@@ -81,7 +81,8 @@ pi.lua                     -- pi: system prompt, skills and an extension that re
   the user to change, an agent's global config (`~/.claude.json`, `~/.claude/settings.json`, `~/.codex/config.toml`,
   `~/.copilot/`, `~/.config/opencode/`, `~/.pi/agent/`, `~/.kiro/`) or a project's. A plan's `mirrors`
   (`duet.LaunchMirror`) are the one way to reach outside the run dir: a directory of links to another directory's
-  entries, made after the files, so the agent finds the user's own config next to duet's files (Kiro's `KIRO_HOME`).
+  entries, made after the files, so the agent finds the user's own config next to duet's files (Kiro's `KIRO_HOME`);
+  a plan's `dirs` are empty directories a mirror does not link over (Kiro's `session-relationships/`).
   Where duet's value replaces the user's own (Codex's `developer_instructions`) or the user's own flag displaces
   duet's (Claude's `--settings`), the header comment, the adapter's health and the manual say so.
 - **The spec has only what the agent can take.** `duet.launch` fills `mcp`, `hooks`, `system_prompt`, `skills` and

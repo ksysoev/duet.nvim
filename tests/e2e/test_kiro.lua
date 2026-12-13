@@ -34,6 +34,7 @@ local USER_FILES = {
   ["steering/style.md"] = "mine",
   ["agents/mine.json"] = '{"name":"mine"}',
   ["agents/duet-nvim.json"] = '{"name":"duet-nvim","prompt":"the user\'s"}',
+  ["session-relationships/.lock"] = "",
 }
 
 ---Set duet up with Kiro as the agent, its `cmd` the fake agent's, `KIRO_HOME` `home` and its
@@ -94,7 +95,7 @@ local function intact(home)
   for rel, content in pairs(USER_FILES) do
     eq({ rel, read(vim.fs.joinpath(home, rel)) }, { rel, content })
   end
-  eq(vim.fn.readdir(home), { "agents", "settings", "steering" })
+  eq(vim.fn.readdir(home), { "agents", "session-relationships", "settings", "steering" })
   eq(vim.fn.readdir(home .. "/agents"), { "duet-nvim.json", "mine.json" })
 end
 
@@ -132,6 +133,10 @@ T["kiro gets duet's agent in a session home that mirrors the user's; duet_ping a
   eq(entry(session_home .. "/settings"), "link -> " .. home .. "/settings")
   eq(entry(session_home .. "/steering"), "link -> " .. home .. "/steering")
   eq(read(session_home .. "/steering/style.md"), "mine")
+  -- session-relationships/: a directory of its own, empty, as Kiro refuses a link there.
+  eq(entry(session_home .. "/session-relationships"), "directory")
+  eq(mode(session_home .. "/session-relationships"), tonumber("700", 8))
+  eq(vim.fn.readdir(session_home .. "/session-relationships"), {})
 
   -- agents/: a directory of its own, with duet's agent, not the user's, and a link to theirs.
   eq(entry(session_home .. "/agents"), "directory")
@@ -408,7 +413,7 @@ T["kiro starts with duet's agent alone when the user's Kiro home is missing"] = 
   local info = e.wait_for_info(child)
   local session_home = session.run_dir .. "/kiro-home"
   eq(info.env.KIRO_HOME, session_home)
-  eq(vim.fn.readdir(session_home), { "agents" })
+  eq(vim.fn.readdir(session_home), { "agents", "session-relationships" })
   eq(vim.fn.readdir(session_home .. "/agents"), { "duet-nvim.json" })
   eq(vim.json.decode(read(session_home .. "/agents/duet-nvim.json")).name, "duet-nvim")
   end_session(session.run_dir)

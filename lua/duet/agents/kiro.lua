@@ -19,6 +19,10 @@
 ---   that the user's home did not have when the session started (`sessions/` on a first-ever run)
 ---   is made in the run dir and lost at exit, and so is an agent created during the session
 ---   (`/agent create`, `kiro-cli agent create`): it is saved in the session's `agents/`.
+---   `session-relationships/` is a real, empty directory too (the plan's `dirs`): Kiro opens its
+---   index there without following links (ENOTDIR for a linked directory, ELOOP for a linked
+---   `.lock`), so what Kiro puts there is lost at exit. A subagent's parent is in its own session
+---   file (`parentSessionId`, in `sessions/`), which is linked.
 ---   An edit to one of the user's agents during the session (`/agent edit`) may not reach their
 ---   file either, if Kiro saves it by replacing the link rather than writing through it.
 --- - The agent's env also has `DUET_KIRO_HOME`, the user's Kiro home the session mirrors. A Neovim
@@ -152,6 +156,8 @@ M.HOME_DIR = "kiro-home"
 M.AGENT_NAME = "duet-nvim"
 M.AGENT_FILE = "kiro-home/agents/duet-nvim.json"
 M.SKILLS_DIR = "skills"
+-- Under the session's Kiro home: a directory of its own, never the user's (M:launch()).
+M.RELATIONSHIPS_DIR = "session-relationships"
 -- In the agent's environment: the user's Kiro home the session home mirrors, so that a duet
 -- session started in the agent's terminal mirrors it too, not this session's home.
 M.MARKER = "DUET_KIRO_HOME"
@@ -654,7 +660,9 @@ function M:launch(spec)
     { path = session_home, source = user_home },
     { path = vim.fs.joinpath(session_home, "agents"), source = vim.fs.joinpath(user_home, "agents") },
   }
-  return { argv = argv, env = env, files = files, mirrors = mirrors }
+  -- Kiro refuses a link for its session-relationships index (the directory or its `.lock`).
+  local dirs = { vim.fs.joinpath(session_home, M.RELATIONSHIPS_DIR) }
+  return { argv = argv, env = env, files = files, mirrors = mirrors, dirs = dirs }
 end
 
 ---Refer to a file in a prompt: `path`, `path (line 10)` or `path (lines 10-20)`.

@@ -179,6 +179,8 @@ for _, case in ipairs(launch_cases) do
     by_path[AGENT_FILE] = nil
     eq(by_path, case.files or {})
     eq(plan.mirrors, mirrors(default_home()))
+    -- Kiro refuses a link for its session-relationships: the session home has its own.
+    eq(plan.dirs, { HOME .. "/session-relationships" })
   end
 end
 
@@ -415,7 +417,7 @@ T["launch()"]["refuses a value that is not UTF-8"]["works"] = function(_, extra,
   eq({ ok, err }, { false, want })
 end
 
-T["launch()"]["writes every file and mirror in the run dir"] = function()
+T["launch()"]["writes every file, mirror and dir in the run dir"] = function()
   local plan = kiro():launch(spec({ mcp = MCP, skills = { SKILL }, system_prompt = "hi" }))
   eq(#plan.files, 2)
   for _, file in ipairs(plan.files) do
@@ -426,6 +428,7 @@ T["launch()"]["writes every file and mirror in the run dir"] = function()
   end
   local checked = assert(require("duet.launch").check(plan, RUN))
   eq(checked.mirrors, plan.mirrors)
+  eq(checked.dirs, plan.dirs)
 end
 
 T["launch()"]["does no I/O"] = function()
