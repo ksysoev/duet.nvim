@@ -112,6 +112,30 @@ T["warns about a key that opens links but is not a click"] = function()
   eq(has(checkhealth(), "WARNING gf opens the link under the mouse but is not a mouse click"), true)
 end
 
+T["gh"] = MiniTest.new_set({
+  parametrize = {
+    { "found", true },
+    { "missing", false },
+  },
+})
+
+-- gh is optional: an ok line with its path when it is on PATH, info otherwise, never a warning.
+T["gh"]["is reported on PATH or as optional"] = function(_, found)
+  -- PATH is only the case's bin dir, so a gh installed on the machine is not found.
+  local bin = h.tmp_dir()
+  if found then
+    h.write_file(bin, "gh", "#!/bin/sh\nexit 0\n")
+    vim.uv.fs_chmod(vim.fs.joinpath(bin, "gh"), tonumber("755", 8))
+  end
+  child.lua("vim.env.PATH = ...", { bin })
+  local report = checkhealth()
+  local gh = vim.fs.joinpath(bin, "gh")
+  eq(has(report, "OK gh found: " .. gh), found)
+  eq(has(report, "gh not found on PATH: :Duet review-pr falls back to git and cannot post the review"), not found)
+  eq(report:find("WARNING gh", 1, true), nil)
+  eq(report:find("ERROR gh", 1, true), nil)
+end
+
 T["a failing check does not hide the others"] = function()
   child.lua([[
     local health = require("duet.health")
