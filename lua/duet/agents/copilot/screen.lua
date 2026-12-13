@@ -15,7 +15,9 @@
 ---   turn runs, `● Working ctrl+c interrupt` (`◎ Working · 1.1 KiB …`), or, with text typed
 ---   meanwhile, `● ctrl+c interrupt · ctrl+enter enqueue`. A Ctrl+C mid-turn ends it with
 ---   `● Operation cancelled by user` in the transcript and the idle footer.
---- - With the sidebar focused, its footer says `→ focus timeline`: a paste would go to it.
+--- - With the sidebar focused, the footer's part left of the sidebar's `│` shows the sidebar's
+---   key hints (`↑/↓ · enter open · x close · n new`), and Copilot's part `→ focus timeline`
+---   when idle (its busy text during a turn): a paste would go to the sidebar.
 --- - Earlier prompts in the transcript are ` ▄▄▄…`, `  ❯ <text>` and ` ▀▀▀…`, one column in and
 ---   with no corners: never the box. The popup of slash commands sits right above the box's top
 ---   row, its rows `┃ ❯ /add-dir  …`: not the box's.
@@ -53,21 +55,43 @@ local NOT_PARSED = "copilot screen: no input box parsed"
 ---@field sidebar? boolean the box is right of the sidebar
 ---@field reason? string why there is no input box; set when `edge` is nil
 
----The bytes of `line` before `glyph`, when `glyph` starts it or follows the sidebar's `│`
----(its first one in the row); nil otherwise.
+---The bytes of `line` before `glyph`, when `glyph` starts it ("") or follows a `│` (the
+---sidebar's border, the last `│` and `glyph` pair in the row: the sidebar's text left of it may
+---hold either); nil otherwise.
 ---@param line string
 ---@param glyph string
 ---@return string|nil
 local function before(line, glyph)
-  local at = line:find(glyph, 1, true)
+  if vim.startswith(line, glyph) then
+    return ""
+  end
+  local pair = M.SIDE .. glyph
+  local at = nil
+  local from = 1
+  while true do
+    local found = line:find(pair, from, true)
+    if not found then
+      break
+    end
+    at = found
+    from = found + 1
+  end
+  return at and line:sub(1, at + #M.SIDE - 1) or nil
+end
+
+---The footer's two parts: the sidebar's (left of its `│`, the first in the row: the sidebar's
+---part is its own key hints or blank) and Copilot's. Without the sidebar (`sidebar` false), or
+---no `│` in the row, the sidebar's part is "".
+---@param footer string
+---@param sidebar boolean
+---@return string side
+---@return string main
+local function footer_parts(footer, sidebar)
+  local at = sidebar and footer:find(M.SIDE, 1, true) or nil
   if not at then
-    return nil
+    return "", footer
   end
-  local prefix = line:sub(1, at - 1)
-  if prefix == "" or vim.endswith(prefix, M.SIDE) then
-    return prefix
-  end
-  return nil
+  return footer:sub(1, at - 1), footer:sub(at + #M.SIDE)
 end
 
 ---Whether `line` is the box's edge (`╹▀`) or top row (`╻▄`), as `corner` and `run` say, at the
@@ -156,12 +180,15 @@ end
 
 ---Parse the screen: the live input box (its input rows and its edge), or why there is none.
 --- - The edge: the last row that is `╹` and a run of `▀` at the first column or right after the
----   sidebar's `│`. None: the reason from the screen, in this order: a row that asks `Do you
+---   sidebar's `│` (the last such pair in the row: the sidebar's text may hold `│`, `┃`, `╹`;
+---   so for the box's other rows). None: the reason from the screen, in this order: a row that asks `Do you
 ---   want to …` (a permission request), `Copilot needs information` (a question), a dialog's
 ---   `esc to cancel` or `esc cancel` (with a boxed dialog's title when it has one), else no box.
 --- - The box: the input rows right above the edge (`┃` and a space, or `┃` alone, in the edge's
 ---   column), at least one, and right above them its top row (`╻▄…`).
---- - The footer, the row below the edge, says `focus timeline`: the sidebar has focus.
+--- - The footer, the row below the edge: the sidebar has focus when the sidebar's part of it
+---   (left of its `│`) holds text (its key hints, `↑/↓ · enter open …`), or it says
+---   `focus timeline`.
 ---@param lines string[]
 ---@return duet.copilot.Screen
 function M.parse(lines)
@@ -186,7 +213,8 @@ function M.parse(lines)
     return { reason = NO_BOX }
   end
   local footer = lines[row + 1] or ""
-  if footer:find("focus timeline", 1, true) then
+  local side = footer_parts(footer, sidebar)
+  if vim.trim(side) ~= "" or footer:find("focus timeline", 1, true) then
     return { reason = "the sidebar has focus" }
   end
   return { edge = row, first = top + 1, last = row - 1, sidebar = sidebar }
@@ -201,8 +229,8 @@ function M.input(lines, parsed)
   local rows = {}
   for k = assert(parsed.first, NOT_PARSED), assert(parsed.last, NOT_PARSED) do
     local line = lines[k]
-    local at = assert(line:find(M.BAR, 1, true), NOT_PARSED)
-    rows[#rows + 1] = (line:sub(at + #M.BAR):gsub("^ ", ""):gsub("%s+$", ""))
+    local prefix = assert(before(line, M.BAR), NOT_PARSED)
+    rows[#rows + 1] = (line:sub(#prefix + #M.BAR + 1):gsub("^ ", ""):gsub("%s+$", ""))
   end
   return table.concat(rows, "\n")
 end
@@ -215,11 +243,7 @@ end
 ---@param parsed duet.copilot.Screen with a box
 ---@return boolean|nil busy nil: can't tell
 function M.busy(lines, parsed)
-  local footer = lines[assert(parsed.edge, NOT_PARSED) + 1] or ""
-  if parsed.sidebar then
-    local at = footer:find(M.SIDE, 1, true)
-    footer = at and footer:sub(at + #M.SIDE) or footer
-  end
+  local _, footer = footer_parts(lines[assert(parsed.edge, NOT_PARSED) + 1] or "", parsed.sidebar == true)
   if vim.trim(footer) == "" then
     return nil
   end

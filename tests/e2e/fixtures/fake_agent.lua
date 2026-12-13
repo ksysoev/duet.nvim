@@ -193,10 +193,12 @@
 -- With FAKE_AGENT_DIALOG=trust, the folder-trust dialog (`╭──╮`, `│ Confirm folder trust │`, …,
 -- `esc to cancel`) shows first instead of the box (event `dialog`). After the prompt
 -- FAKE_AGENT_ASK, the permission request (`Do you want to run this command?`) replaces the box
--- (event `dialog`). Enter or a lone Esc closes either (event `dialog closed`; then `ready` after
--- the folder trust); Esc on the permission request also cancels its turn (event `interrupted`,
--- ` ● Operation cancelled by user` in the transcript); a paste is dropped meanwhile (event `paste
--- dropped`). After the prompt FAKE_AGENT_WORK, the agent works (event `working`): no reply, and
+-- (event `dialog`), FAKE_AGENT_DIALOG_DELAY_MS (default 0) after it is submitted (the box shows
+-- meanwhile: Copilot CLI 1.0.125 runs its Notification hook before it draws the dialog). Enter
+-- closes either (event `dialog closed`; then `ready` after the folder trust). A lone Esc declines
+-- the folder trust (its `3. No (Esc)`: event `trust declined`, exit 1), and closes the
+-- permission request and cancels its turn (events `dialog closed`, `interrupted`; ` ● Operation
+-- cancelled by user` in the transcript); a paste is dropped meanwhile (event `paste dropped`). After the prompt FAKE_AGENT_WORK, the agent works (event `working`): no reply, and
 -- the footer ` ● Working ctrl+c interrupt`, until Ctrl+C (byte 0x03, which the other modes
 -- ignore) cancels it (event `interrupted`, the transcript as after an Esc). No Stop or other hook
 -- runs: the test runs them. `/exit` and the file commands act as in the other modes, and
@@ -236,6 +238,7 @@ local NAMES = {
   "VERSION",
   "OSC9",
   "MODEL_DELAY_MS",
+  "DIALOG_DELAY_MS",
 }
 for _, name in ipairs(NAMES) do
   env["FAKE_AGENT_" .. name] = os.getenv("FAKE_AGENT_" .. name)
@@ -1638,6 +1641,7 @@ if copilot then
     "",
     HINT,
   }
+  local DIALOG_DELAY_MS = tonumber(env.FAKE_AGENT_DIALOG_DELAY_MS) or 0
 
   local shown = false -- the box has shown: `ready` came
   local text = "" -- the box's input
@@ -1732,16 +1736,33 @@ if copilot then
       working = #transcript
       keys.announce("working")
     elseif env.FAKE_AGENT_ASK and prompt == env.FAKE_AGENT_ASK then
-      dialog = "permission"
-      keys.announce("dialog")
+      if DIALOG_DELAY_MS <= 0 then
+        dialog = "permission"
+        keys.announce("dialog")
+        return
+      end
+      local timer = assert(uv.new_timer())
+      timer:start(DIALOG_DELAY_MS, 0, function()
+        timer:close()
+        if exit_code == nil then
+          dialog = "permission"
+          keys.announce("dialog")
+          draw()
+        end
+      end)
     end
   end
 
-  ---The Escape key: closes a dialog (and cancels the turn of a permission request).
+  ---The Escape key: declines the folder trust (exits), or closes the permission request and
+  ---cancels its turn.
   ---@return boolean acted
   keys.lone_escape = function()
     if not dialog then
       return false
+    elseif dialog == "trust" then
+      event("trust declined")
+      exit_code = 1
+      return true
     end
     close_dialog(true)
     return true

@@ -1130,9 +1130,11 @@ status ~
         `integer` (default: `2000`)
         How often duet reads the agent's screen while its status is `busy`
         or `needs you`, in ms, for an agent whose screen says whether it
-        works (Claude Code, Codex): two reads in a row that show no work
-        end the status (an <Esc>). Read each time such a check starts: a
-        check that runs keeps its interval.
+        works (Claude Code, Codex, opencode, Copilot): two reads in a row
+        that show no work end the status (an <Esc>). Read each time such a
+        check starts: a check that runs keeps its interval. Right after a
+        `needs you`, until a read sees its dialog (at most 1 second), duet
+        reads every 100 ms instead.
 
                                                            *duet-config-title*
 title ~
@@ -3489,11 +3491,14 @@ row that show neither turn `busy` into `idle` and end the turn, within about
 does not count: no footer row below the input box (a box taller than the
 terminal, or one that ends on the last row), the slash-command menu or the
 file picker open where the hint would be, or a footer row cut to the
-terminal's width (it ends in `…`). A `needs you` ends so only when the
-first read after it, at once, saw its dialog, and the dialog has gone (<Esc>
-on a permission prompt); one whose first read saw no dialog, such as a
-question Claude Code asks in its reply, stays until the agent's next report,
-whatever you open later (a picker, `/model`). A hook that started before the
+terminal's width (it ends in `…`). A `needs you` ends so only once a read
+after it saw its dialog and the dialog has then closed (<Esc> on a permission
+prompt). duet reads at once after the report, and while the screen still
+shows the input box it reads again every 100 ms for up to 1 second, as an
+agent may draw its dialog just after it reports. One whose reads saw no
+dialog in that second, such as a question Claude Code asks in its reply,
+stays until the agent's next report, whatever you open later (a picker,
+`/model`). A hook that started before the
 first of the two reads that ended the status and reaches duet after it
 applies if it is a `done` (which notifies) or an `idle`, and is dropped if it
 is a `busy` or a `needs you`; a prompt you send between the two reads is
@@ -3526,7 +3531,10 @@ hook (Copilot 1.0.125: <C-c> while it works, <Esc> on a permission
 prompt), so duet reads Copilot's screen as it does Claude Code's: while it
 works, Copilot's footer says `Working` or `ctrl+c interrupt`. Two reads in
 a row without either turn `busy` into `idle` and end the turn, with no
-notification; a `needs you` ends when its dialog has gone.
+notification. Copilot reports a `needs you` just before it draws the
+permission dialog, which duet's reads in the second after the report see; the
+`needs you` ends once its dialog has shown and closed and the footer shows no
+work, else it stays until Copilot's next report.
 
 Codex reports only `done`, through its `notify` program, which it runs at
 the end of each turn (|duet-agents-codex|). `busy` comes from duet: a send

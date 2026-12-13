@@ -176,16 +176,49 @@ T["check"]["keeps a needs you whose dialog no read has seen"] = function()
   eq(status(), "needs_you")
 end
 
+---`n` copies of `screen`.
+---@param screen table
+---@param n integer
+---@return table[]
+local function times(screen, n)
+  local list = {}
+  for i = 1, n do
+    list[i] = screen
+  end
+  return list
+end
+
 -- A needs you with no dialog (a question in the reply): a picker the user opens later and
--- closes is not its dialog.
-T["check"]["keeps a needs you whose first read saw the screen ready, through a later dialog"] = function()
+-- closes is not its dialog. The check reads at a short interval for a second after the report
+-- (some 10 reads), then stops: far fewer than the 40 ready screens before the dialog.
+T["check"]["keeps a needs you whose reads saw the screen ready for a second, through a later dialog"] = function()
   start()
   report("busy", { BUSY })
-  report("needs_you", { QUIET, DIALOG, QUIET })
+  report("needs_you", vim.list_extend(times(QUIET, 40), { DIALOG, QUIET }))
+  h.settle(1500)
+  local n = reads()
   settle()
-  eq(status(), "needs_you")
-  -- The check stopped at the first read.
-  eq(reads(), 1)
+  eq({ status(), reads() }, { "needs_you", n })
+  eq(n < 40, true)
+end
+
+-- Copilot CLI runs its Notification hook before it draws its permission dialog: the first reads
+-- after the needs you still see the input box.
+T["check"]["ends a needs you whose dialog shows only after the report, once it has gone"] = function()
+  start()
+  report("busy", { BUSY })
+  report("needs_you", { QUIET, QUIET, QUIET, DIALOG, QUIET })
+  wait_status("idle")
+  eq(child.lua_get("_G.events[#_G.events - 1]"), { "turn_ended", "idle" })
+end
+
+-- The reads while the dialog is pending do not wait out `status.screen_check_ms`.
+T["check"]["reads a needs you's screen at a short interval until it sees the dialog"] = function()
+  start(false, 3600 * 1000)
+  report("needs_you", { QUIET, QUIET, DIALOG, QUIET })
+  wait_reads(3)
+  h.settle(300)
+  eq({ status(), reads() }, { "needs_you", 3 })
 end
 
 T["check"]["ends a needs you once its dialog has gone"] = function()
@@ -205,6 +238,16 @@ T["check"]["reads at once after a needs you, while a busy's check waits out its 
   wait_reads(1)
   h.settle(100)
   eq({ status(), reads() }, { "needs_you", 1 })
+end
+
+-- A busy while the needs you's dialog is pending (a tool call ended): back to the usual interval.
+T["check"]["a busy after a needs you whose dialog is pending reads at the usual interval"] = function()
+  start(false, 3600 * 1000)
+  report("needs_you", { QUIET })
+  wait_reads(1)
+  report("busy", { QUIET })
+  h.settle(500)
+  eq({ status(), reads() }, { "busy", 0 })
 end
 
 T["check"]["reads at once after a needs you with no check running"] = function()

@@ -1,0 +1,48 @@
+name: real 1.0.125 narrow busy typed
+version: 1.0.125
+source: capture
+size: 44x38
+note: Taken from Copilot CLI 1.0.125 running in duet (Neovim's terminal in tmux), its screen as duet.terminal.screen.snapshot reads it, in a scratch folder.
+note: Shows `next` typed while a turn runs, 44 columns wide: the footer cut to `◉ Wo ctrl+c interrupt · ctrl+enter enqueue`.
+ready: true
+input: 36
+busy: true
+screen:
+|  Current   Sessions   Issues  →  
+|
+| As hawks draw letters in the wind on      ┃
+| high.                                     ┃
+| A hidden spring wakes softly under rock,  ┃
+| And finds a passage through the boulder   ┃
+| block.                                    ┃
+| Small stones descend where winter’s       ┃
+| rivers freeze,                            ┃
+| Then rattle down among the patient trees. ┃
+| At noon, the peaks receive a blaze of     ┃
+| gold,                                     ┃
+| A brilliance neither age nor weather      ┃
+| holds.                                    ┃
+| The marmot wakes beneath an old red       ┃
+| ledge,                                    ┃
+| And listens where the crags divide the    ┃
+| edge.                                     ┃
+| The eagle crosses canyons with no map,    ┃
+| Suspended in the mountain’s widening lap. ┃
+| Snow fills the crevices through every     ┃
+| year,                                     ┃
+| Preserving cold in centuries held near.   ┃
+| The oldest ice keeps secrets of the air,  ┃
+| While melting streams run clear and       ┃
+| everywhere.                               ┃
+| Below the snow, the meadows open wide,    ┃
+| With gentian stars beside the             ┃
+| hillsideside.                             ┃
+| A bell of goat or yak drifts down the     ┃
+| pass,                                     ┃
+| Through fields of pu                      ┃
+|                                           ┃
+| ~/sandbox/.../proj3 Session: 0.35 AIC used 
+|╻▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+|┃ next
+|╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+| ◉ Wo ctrl+c interrupt · ctrl+enter enqueue

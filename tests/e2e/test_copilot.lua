@@ -310,6 +310,19 @@ T["a send while copilot asks to trust the folder waits until the user answers it
   eq(e.notes(child), {})
 end
 
+-- Copilot CLI's folder trust takes Esc for its `3. No (Esc)`: it declines, and Copilot exits.
+T["Esc on copilot's folder trust declines it: copilot exits"] = function()
+  setup_copilot({ FAKE_AGENT_DIALOG = "trust" })
+  e.cmd(child, "Duet")
+  e.wait_for_event(child, "dialog")
+  e.wait_for_terminal(child, "Confirm folder trust")
+  e.wait_for_mode(child, "t")
+  e.type(child, "<Esc>")
+  e.wait_for_event(child, "trust declined")
+  wait_for_status("exited")
+  eq(vim.tbl_contains(e.events(child), "ready"), false)
+end
+
 -- Criterion 3: Ctrl+C mid-turn runs no Stop in Copilot CLI 1.0.125.
 T["Ctrl+C while copilot works: idle within ~6 s, the turn ends, no notification; a send starts a turn after"] = function()
   setup_copilot({ FAKE_AGENT_WORK = "work" })
@@ -344,6 +357,29 @@ T["Esc on copilot's permission request ends its needs you as idle"] = function()
   local reported = child.lua_get("vim.uv.now()")
   h.wait(function()
     return (e.session(child).read_at or 0) > reported
+  end, 6000)
+  e.type(child, "<Esc>")
+  e.wait_for_event(child, "interrupted")
+  wait_idle_within(6000)
+  eq(child.lua_get("_G.turns"), { "turn_started", "turn_ended" })
+end
+
+-- Copilot CLI 1.0.125 runs its Notification hook before it draws the permission dialog: the
+-- reads right after the needs you still see the input box, and a later one sees the dialog.
+T["Esc on copilot's permission request drawn after its needs you ends the needs you as idle"] = function()
+  setup_copilot({ FAKE_AGENT_ASK = "ask", FAKE_AGENT_DIALOG_DELAY_MS = "500" })
+  e.cmd(child, "Duet")
+  e.wait_for_event(child, "ready")
+  record_turns()
+  prompt_agent("ask", "submit")
+  eq(e.copilot_hook(child, "Notification", { notification_type = "permission_prompt" }).code, 0)
+  wait_for_status("needs you")
+  e.wait_for_event(child, "dialog")
+  e.wait_for_terminal(child, "Do you want to run this command?")
+  -- A read of the screen has seen the request since it showed.
+  local shown = child.lua_get("vim.uv.now()")
+  h.wait(function()
+    return (e.session(child).read_at or 0) > shown
   end, 6000)
   e.type(child, "<Esc>")
   e.wait_for_event(child, "interrupted")

@@ -697,8 +697,13 @@ local parse_cases = {
   },
   {
     name = "a box right of the sidebar, its text before the border",
-    lines = box(" a session  " .. SIDE, { "hi", "there" }, " n new " .. SIDE .. IDLE),
+    lines = box(" a session  " .. SIDE, { "hi", "there" }, "       " .. SIDE .. IDLE),
     want = { edge = 4, first = 2, last = 3, sidebar = true },
+  },
+  {
+    name = "a box right of the sidebar whose text holds `│`, `┃` and their pair",
+    lines = box(" a " .. SIDE .. " t" .. B .. " " .. SIDE .. B .. "x " .. SIDE, { "hi" }, "          " .. SIDE .. IDLE),
+    want = { edge = 3, first = 2, last = 2, sidebar = true },
   },
   {
     name = "the edge without a top row",
@@ -733,6 +738,15 @@ local parse_cases = {
   {
     name = "the sidebar focused",
     lines = box("    " .. SIDE, { "" }, " x close · n new " .. SIDE .. " → focus timeline · ? sidebar help"),
+    want = { reason = "the sidebar has focus" },
+  },
+  {
+    name = "the sidebar focused during a turn: its key hints in the footer, no focus timeline",
+    lines = box(
+      "    " .. SIDE,
+      { "" },
+      " ↑/↓ · enter open " .. SIDE .. " ◎ Working · 1.8 KiB ctrl+c interrupt"
+    ),
     want = { reason = "the sidebar has focus" },
   },
   {
@@ -794,7 +808,21 @@ end
 T["busy()"]["reads the footer right of the sidebar's border"] = function()
   local lines = box("  " .. SIDE, { "" }, " Working on it  " .. SIDE .. " ← use sidebar")
   local screen = require("duet.agents.copilot.screen")
-  eq(screen.busy(lines, screen.parse(lines)), false)
+  eq(screen.busy(lines, { edge = 3, first = 2, last = 2, sidebar = true }), false)
+end
+
+T["busy()"]["splits the footer at the sidebar's border, its first `│`"] = function()
+  local lines = box("  " .. SIDE, { "" }, "                " .. SIDE .. " ● Working " .. SIDE .. " model")
+  local screen = require("duet.agents.copilot.screen")
+  local parsed = screen.parse(lines)
+  eq(parsed.sidebar, true)
+  eq(screen.busy(lines, parsed), true)
+end
+
+T["read_screen()"]["gives the input right of the sidebar whose text holds `│`, `┃` and their pair"] = function()
+  local prefix = " a " .. SIDE .. " t" .. B .. " " .. SIDE .. B .. "x " .. SIDE
+  local lines = box(prefix, { "one " .. B .. " two", "" }, "          " .. SIDE .. IDLE)
+  eq(copilot():read_screen(lines), { ready = true, input = "one " .. B .. " two\n", busy = false })
 end
 
 T["read_screen()"]["gives the box's input and busy"] = function()
