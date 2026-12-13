@@ -1,5 +1,6 @@
 local MiniTest = require("mini.test")
 local h = dofile("tests/helpers.lua")
+local captures = dofile("tests/captures/load.lua")
 local eq = MiniTest.expect.equality
 
 local saved_home, saved_marker
@@ -1445,6 +1446,187 @@ T["health()"]["warns when it prints no version"] = function()
   local reports = health_reports({ "true" })
   eq(reports[1]:find("^warn: .*/kiro%-cli %-%-version printed no version$") ~= nil, true)
   eq(reports[#reports], "info: sessions base duet's agent on Kiro's default agent")
+end
+
+T["capabilities"] = function()
+  local agent = kiro()
+  eq(agent.capabilities.screen_busy, true)
+  eq(require("duet.agents").reads_busy(agent), true)
+end
+
+-- Every capture: read_screen gives the input it shows (without the `›` margin) and whether a
+-- turn runs, or why the box is not live.
+T["read_screen()"] = MiniTest.new_set()
+
+---A capture's expected input without the box's margin: `›` and a space on the first row, two
+---spaces on the others.
+---@param input string
+---@return string
+local function unmargined(input)
+  local rows = vim.split(input, "\n", { plain = true })
+  for i, row in ipairs(rows) do
+    rows[i] = i == 1 and row:gsub("^\226\128\186 ?", "") or row:gsub("^  ", "")
+  end
+  return table.concat(rows, "\n")
+end
+
+for _, capture in ipairs(captures.all("kiro")) do
+  T["read_screen()"][capture.name] = function()
+    if capture.ready and not capture.busy_given then
+      error(capture.file .. ": a ready kiro capture needs a busy line")
+    end
+    local want = capture.ready
+        and {
+          ready = true,
+          input = unmargined(assert(capture.input, "a ready capture has an input")),
+          busy = capture.busy,
+        }
+      or { ready = false, reason = capture.reason }
+    eq(kiro():read_screen(capture.lines), want)
+  end
+end
+
+local RULE = ("─"):rep(40)
+local STATUS = "duet-nvim · auto · ◔ 1%"
+local FOLDER = "/work · (main)"
+local IDLE = "›  ask a question or describe a task ↵"
+local WORKING = "›  Kiro is working · 3s · Type to steer · Ctrl+S to queue"
+
+---The box under `above` (the transcript's rows), its prompt rows `prompt`, and `below` under it.
+---@param above string[]
+---@param prompt string[]
+---@param below? string[]
+---@return string[]
+local function screen_of(above, prompt, below)
+  local lines = vim.deepcopy(above)
+  vim.list_extend(lines, { RULE, STATUS, FOLDER, "" })
+  vim.list_extend(lines, prompt)
+  return vim.list_extend(lines, below or {})
+end
+
+T["parse()"] = MiniTest.new_set()
+
+local parse_cases = {
+  { name = "no lines: starting", lines = {}, want = { reason = "Kiro is starting" } },
+  { name = "blank rows: starting", lines = { "", "   " }, want = { reason = "Kiro is starting" } },
+  { name = "an idle box", lines = screen_of({}, { IDLE }), want = { rule = 1, first = 5, last = 5 } },
+  {
+    name = "trailing spaces on its rows",
+    lines = { RULE .. "   ", STATUS .. "  ", FOLDER .. "  ", "  ", "› hi   ", "  there   ", "   " },
+    want = { rule = 1, first = 5, last = 6 },
+  },
+  {
+    name = "a blank row between input rows",
+    lines = screen_of({}, { "› one", "", "  three" }),
+    want = { rule = 1, first = 5, last = 7 },
+  },
+  {
+    name = "an unknown row below the prompt row: fail closed",
+    lines = screen_of({}, { IDLE }, { "Something new" }),
+    want = { reason = "no input box at the bottom of the screen" },
+  },
+  {
+    name = "a picker below the prompt row",
+    lines = screen_of({}, { "› /model" }, { "Select model:   type to search", RULE, " esc to close" }),
+    want = { reason = "a picker is open" },
+  },
+  {
+    name = "the hint after a Ctrl+C",
+    lines = screen_of({}, { IDLE }, { " Press Ctrl+C or Ctrl+D again to exit" }),
+    want = { rule = 1, first = 5, last = 5 },
+  },
+  {
+    name = "the hint after a Ctrl+C and more: fail closed",
+    lines = screen_of({}, { IDLE }, { " Press Ctrl+C or Ctrl+D again to exit", "x" }),
+    want = { reason = "no input box at the bottom of the screen" },
+  },
+  {
+    name = "a transcript rule not followed by a status row is no box",
+    lines = { RULE, "  an earlier prompt", "", IDLE },
+    want = { reason = "no input box on screen" },
+  },
+  {
+    name = "a rule too short is no rule",
+    lines = { ("─"):rep(19), STATUS, FOLDER, "", IDLE },
+    want = { reason = "no input box on screen" },
+  },
+  {
+    name = "an indented rule is no rule",
+    lines = { " " .. RULE, STATUS, FOLDER, "", IDLE },
+    want = { reason = "no input box on screen" },
+  },
+  {
+    name = "an indented status row is no status row",
+    lines = { RULE, "  " .. STATUS, FOLDER, "", IDLE },
+    want = { reason = "no input box on screen" },
+  },
+  {
+    name = "the start-up placeholder",
+    lines = screen_of({}, { "›  Initializing · type to queue a message" }),
+    want = { reason = "Kiro is starting" },
+  },
+  {
+    name = "a permission request",
+    lines = { RULE, " Run it requires approval", " ❯ Allow once", RULE, " esc to close" },
+    want = { reason = "a permission request is open" },
+  },
+  {
+    name = "the folder trust",
+    lines = { " Trust this workspace?", " ❯ Trust, continue", " esc to exit" },
+    want = { reason = "the folder trust dialog is open" },
+  },
+  {
+    name = "something else",
+    lines = { "Welcome", "  ❯ choose" },
+    want = { reason = "no input box on screen" },
+  },
+}
+
+for _, case in ipairs(parse_cases) do
+  T["parse()"][case.name] = function()
+    eq(require("duet.agents.kiro.screen").parse(case.lines), case.want)
+  end
+end
+
+T["busy()"] = MiniTest.new_set()
+
+local busy_cases = {
+  { name = "the idle placeholder", above = { "• hi" }, prompt = IDLE, want = false },
+  { name = "Kiro is working", above = { "• hi" }, prompt = WORKING, want = true },
+  { name = "typed after a turn's end", above = { "▸ Credits: turn 0.1 • session 0.2 | Time: 3s" }, want = false },
+  { name = "typed after a cancelled turn", above = { "▸ Time: 5s", "• Cancelled streaming", "" }, want = false },
+  { name = "typed while a reply streams", above = { "• The Sea", "  waves" }, want = nil },
+  { name = "typed with a Credits row without its time", above = { "▸ Credits: turn 0.1" }, want = nil },
+  { name = "typed while thinking", above = { "ᗢ Thinking... (esc to cancel)", "  └ Tip: …" }, want = true },
+  {
+    name = "typed while a tool runs",
+    above = { "◦ ran 1 command   1.0s", "  └ running Pause   ctrl+b to background" },
+    want = true,
+  },
+  {
+    name = "a done tool, the idle placeholder",
+    above = { "▸ ran 1 command  2s", "• done" },
+    prompt = IDLE,
+    want = false,
+  },
+  {
+    name = "a running tool of an earlier turn, above the transcript's rule",
+    above = { "◦ ran 1 command", "  └ running x", RULE, "  next prompt", "", "• hi" },
+    want = nil,
+  },
+}
+
+for _, case in ipairs(busy_cases) do
+  T["busy()"][case.name] = function()
+    local lines = screen_of(case.above, { case.prompt or "› typed" })
+    local screen = require("duet.agents.kiro.screen")
+    eq(screen.busy(lines, screen.parse(lines)), case.want)
+  end
+end
+
+T["read_screen()"]["gives the box's input and busy"] = function()
+  local lines = screen_of({ "▸ Time: 1s" }, { "› one", "", "  three   " })
+  eq(kiro():read_screen(lines), { ready = true, input = "one\n\nthree", busy = false })
 end
 
 return T

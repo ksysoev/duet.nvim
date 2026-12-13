@@ -90,14 +90,16 @@
 ---   none). No idle: SessionStart runs at the first prompt, not at start-up, and again for each
 ---   subagent. A subagent runs the agent's hooks with its own `session_id` and nothing that marks
 ---   it: its prompt and tool calls report busy, its permission requests needs you. Its end runs
----   SubagentStop and SessionEnd, not Stop (seen with 3.10.2), so it reports no done. An Esc on a
----   permission prompt runs PostToolUse (the call cancelled) and no Stop: busy stays until the
----   next report. An Esc while an allowed command runs runs no hook: needs you stays until the
----   next report. Hooks run only
----   once the user trusts the folder (Kiro asks first). duet's hooks go after the user's agent's
----   when those are a list (`kiro-cli agent upgrade` keeps such a list in a V2 agent); an agent
----   with V2 hooks (an object of camelCase events) keeps them, and duet adds none rather than mix
----   the two formats in one field.
+---   SubagentStop and SessionEnd, not Stop (seen with 3.10.2), so it reports no done. Esc or
+---   Ctrl+C mid-turn runs no Stop, an Esc on a permission prompt runs PostToolUse (the call
+---   cancelled) and no Stop, and an Esc while an allowed command runs runs no hook: the screen
+---   ends the busy or needs you they leave (`capabilities.screen_busy`). PermissionRequest runs
+---   before Kiro draws the permission dialog (the screen still shows the box and `Kiro is
+---   working`): duet.status waits for the dialog while the screen shows the agent working.
+---   Hooks run only once the user trusts the folder (Kiro asks first). duet's hooks go after the
+---   user's agent's when those are a list (`kiro-cli agent upgrade` keeps such a list in a V2
+---   agent); an agent with V2 hooks (an object of camelCase events) keeps them, and duet adds none
+---   rather than mix the two formats in one field.
 --- - No plan hook (|duet-plan|): no hook of duet's agent sees a plan. Checked against 3.10.2 with
 ---   an agent whose hooks dumped every event, and the session's `messages.jsonl`: `/plan` (or
 ---   Shift+Tab) switches the session to Kiro's built-in Plan agent (`kiro_planner`, agent type
@@ -110,10 +112,14 @@
 ---   session's agent, and so does `/agent` and picking it. Kiro documents no plan hook
 ---   (https://kiro.dev/docs/hooks/types/; the hand-off to the default agent:
 ---   https://kiro.dev/docs/custom-agents/built-in/).
---- - duet does not read its screen (no read_screen): a send waits only for its
----   start-up (its output going quiet), not for a dialog (|duet-agents-example|). File references
----   are plain paths.
+--- - The screen (M:read_screen, duet.agents.kiro.screen; 3.10.2 in tmux): a send waits for the
+---   input box, not Kiro's start-up (`Initializing`), a dialog that replaces the box (the folder
+---   trust, a permission request) nor a picker under it (`/model`, `/agent`); `busy`
+---   (`capabilities.screen_busy`) from the prompt row's `Kiro is working`, a running tool or
+---   `Thinking...` above the box; nil with typed text and no turn's end above it.
+---   `KIRO_SCREEN_READER=1` draws the same screen. File references are plain paths.
 
+local screen = require("duet.agents.kiro.screen")
 local utf8 = require("duet.utf8")
 
 local M = {}
@@ -129,6 +135,7 @@ M.capabilities = {
   system_prompt = true,
   skills = true,
   status = { "busy", "done", "needs_you" },
+  screen_busy = true,
 }
 
 -- The Kiro CLI events that run each duet hook (see M:read_status). No matchers.
@@ -677,6 +684,21 @@ function M:format_ref(path, range)
     return ("%s (line %d)"):format(path, range[1])
   end
   return ("%s (lines %d-%d)"):format(path, range[1], range[2])
+end
+
+---The TUI's state on its screen, in one read: ready while its input box is live (see
+---duet.agents.kiro.screen); not ready while it starts up, shows a dialog (the folder trust, a
+---permission request) or a picker, with the reason. `input` is the box's input rows as shown,
+---without the `›` margin. `busy` (a ready screen only) is whether the screen shows a turn
+---running (duet.agents.kiro.screen.busy); nil when it can't tell.
+---@param lines string[] the terminal's screen
+---@return duet.ScreenState
+function M:read_screen(lines)
+  local parsed = screen.parse(lines)
+  if not parsed.rule then
+    return { ready = false, reason = parsed.reason }
+  end
+  return { ready = true, input = screen.input(lines, parsed), busy = screen.busy(lines, parsed) }
 end
 
 -- The status event of each hook event the hook `status` runs on.
