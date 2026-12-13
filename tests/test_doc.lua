@@ -332,6 +332,7 @@ T["module map: a path exists if and only if it is not marked planned"] = functio
   eq(vim.tbl_contains(files, "AGENTS.md"), true)
   eq(vim.tbl_contains(files, "bridge/AGENTS.md"), true)
   eq(vim.tbl_contains(files, "lua/duet/agents/AGENTS.md"), true)
+  eq(vim.tbl_contains(files, "tests/AGENTS.md"), true)
   local wrong = {}
   for _, path in ipairs(files) do
     local dir = vim.fs.dirname(path)

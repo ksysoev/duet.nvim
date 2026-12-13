@@ -1,5 +1,5 @@
 -- Write a capture file (see tests/captures/load.lua) from the screen of a live duet session
--- of the Claude Code adapter, for a manual run against the real agent CLI (AGENTS.md,
+-- of the Claude Code adapter, for a manual run against the real agent CLI (tests/AGENTS.md,
 -- "Manual E2E with tmux"). Run it in the Neovim that holds the session, over its --listen
 -- socket:
 --
@@ -29,6 +29,11 @@
 -- it into place. It returns a summary of what it wrote, with a warning when the file shows
 -- the home directory or the session's root: scrub those before committing. Another capture
 -- file that does not load is skipped when the name is checked.
+--
+-- Before committing: correct ready/input/busy/reason where the adapter reads the screen
+-- wrong (the test then fails until the adapter is fixed), and replace personal paths (home
+-- directory, user name, scratch directories) in `cwd` and the rows with a neutral path of
+-- the same length, so wrapping and rule widths stay valid. Then run `mise run test`.
 
 ---@class duet.test.CaptureOpts
 ---@field slug string

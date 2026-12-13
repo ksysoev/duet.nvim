@@ -40,6 +40,8 @@ in the PR that changes what it says.
   or how duet writes JSON (`lua/duet/utf8.lua`): read `bridge/AGENTS.md`.
 - Before changing an agent adapter or adding one (`lua/duet/agents/`: the adapter contract, the registry, the
   adapters and their screen readers): read `lua/duet/agents/AGENTS.md`.
+- Before writing or changing a test (`tests/`: helpers, acceptance tests, the fake agents, capture files) or running
+  duet against a real agent CLI by hand (manual E2E with tmux): read `tests/AGENTS.md`.
 
 ## Architecture
 
@@ -453,15 +455,7 @@ demo/                      -- the README's clips (replay and record them: CONTRI
                            --   its output (demo/fixtures/<clip>/gh.json), replay prints it again; anything else
                            --   (a write) refused, failing the take; check: every recorded call replayed
   gh/calls.lua             -- the reads it lets through (check), a call's lookup, gh.json parse/encode (pure)
-tests/                     -- unit and integration tests; tests/run.sh runs a suite (tests/runner.lua: files,
-                           --   times); terminal_helpers.lua, links_helpers.lua, review_ui_helpers.lua: per-area
-                           --   child set-up
-  captures/                -- agent screens, one per file (load.lua, capture.lua)
-  e2e/                     -- acceptance tests, helpers.lua, fixtures/fake_agent.lua
-  e2e/test_journeys.lua    -- cross-feature journeys, one case each, against the Claude-like fake
-  e2e/coverage.lua         -- coverage map: each user-facing name and its case (test_coverage.lua checks it)
-  linecov.lua              -- line coverage (luacov) with DUET_COVERAGE=1: start() per process, the stats merge,
-                           --   the report (coverage.sh runs both suites with it)
+tests/                     -- unit, integration and acceptance tests (map and rules: tests/AGENTS.md)
 ```
 
 ## Core contracts
@@ -946,251 +940,23 @@ that clashes, and the walkthrough warns once). Their vimdoc entries say
 
 ## Testing
 
-- Use `mini.test`, bootstrapped by `tests/minimal_init.lua`. Tests come at two levels:
-  - **Unit and integration tests**, `tests/**/test_*.lua` outside `tests/e2e/`, run by `mise run test`: modules and
-    their seams, in process or in a child Neovim.
-  - **Acceptance tests**, `tests/e2e/**/test_*.lua`, run by `mise run test:e2e`: a feature walked the way a user does
-    it, from `:Duet` through the agent's terminal and back (see "Acceptance tests" below).
+How to write tests (helpers, flakes, acceptance tests, capture files, the fake agents, manual E2E against the real
+agent CLI in tmux) is in `tests/AGENTS.md`. Tests use `mini.test`, bootstrapped by `tests/minimal_init.lua`, at two
+levels: unit and integration tests (`tests/**/test_*.lua` outside `tests/e2e/`, `mise run test`) and acceptance tests
+(`tests/e2e/**/test_*.lua`, `mise run test:e2e`).
 
-  `mise run check` runs lint (with the type check and the workflow lint) and both suites. The tasks use `nvim` on
-  `PATH`, or `$DUET_NVIM_BIN`; never `$NVIM`, which holds the parent socket inside a Neovim terminal. CI runs lint
-  and both suites on each PR; its matrix, required checks and coverage are in `CONTRIBUTING.md`.
+- **The acceptance rule**: every acceptance criterion of an issue maps to a test (an acceptance test in `tests/e2e/`
+  for a feature, through user entry points), or, for a criterion that needs the real agent CLI, a "Manual E2E" note
+  in the PR. A bug fix adds a regression test at the lowest level that reproduces it.
+- **Commands**: `mise run check` runs lint (with the type check and the workflow lint) and both suites. The tasks use
+  `nvim` on `PATH`, or `$DUET_NVIM_BIN`; never `$NVIM`, which holds the parent socket inside a Neovim terminal. CI runs
+  lint and both suites on each PR; its matrix, required checks and coverage are in `CONTRIBUTING.md`.
 - **Running part of a suite**: `mise run test tests/test_send.lua …` (or `test:e2e`, or `sh tests/run.sh unit|e2e
   [<file>...]`) runs only those files, each a test file of the suite. `DUET_TEST_TIMES=1` prints each file's time
   and case count after the run (CI's Test jobs set it); a path ending in `.lua` writes them there as well, as a Lua
   table (a later run updates the entries of the files it ran). The logic is in `tests/runner.lua`, tested by `tests/test_runner.lua`.
 - **Coverage**: `mise run coverage` runs both suites with line coverage; for part of a suite and how it works, see
   `CONTRIBUTING.md`.
-- **File size**: keep a test file under about 1500 lines. Split a larger one by the source module its sets test
-  (e.g. `test_terminal_session.lua`, `test_terminal_session_layout.lua`), sets and case names unchanged: a big file
-  is where refactors collide, since every change to its module's tests edits it.
-- **Shared helpers** live in `tests/helpers.lua` (`local h = dofile("tests/helpers.lua")`); new tests must use them
-  instead of defining their own. The child set-up several files of one area share lives next to it, in
-  `tests/terminal_helpers.lua`, `tests/links_helpers.lua` and `tests/review_ui_helpers.lua` (functions that take the
-  file's `child`):
-  - `h.new_child(env?)` makes every child Neovim. `child.setup()` starts it with the test init, HOME and every XDG
-    dir under a fresh per-case dir (`child.home`, removed by `child.stop()`), so tests never touch the real
-    stdpaths. `h.isolated_env(dir)` gives the same env to other subprocesses. `mise run test` gives the runner its own XDG
-    dirs too (not HOME), and `tests/run.sh` unsets the variables duet gives an agent (`NVIM`, `DUET_SESSION`,
-    `DUET_LOG_LEVEL`, `DUET_LUA_DIR`), so a run from an agent's terminal or with `DUET_LOG_LEVEL=debug` sees what CI sees; a test
-    that needs one sets it.
-  - In the child, `_G.h` is the same module, `vim.notify` records into `_G.notes` (`h.record_notify`) and `_G.wait`
-    is `h.wait(fn, ms?)`. In-process tests use `h.capture_notify()`.
-  - `h.fake_agent{ name?, cmd | script, env?, files?, capabilities?, launch?, read_screen?, hook_off?, … }`
-    registers a fake adapter (in the child). Only `test_agents.lua`, whose subject is the registry, registers adapters
-    itself.
-  - `h.terminal_text(buf)` / `h.wait_for_text(buf, needle, ms?)` read a terminal; `h.click(child, needle, …)`
-    clicks text in the terminal of the child's `_G.s` session.
-  - `h.wait` defaults to 3000 ms and scales every timeout by `$DUET_TEST_TIMEOUT_SCALE` for slow runners; use
-    `h.timeout(ms)` for other waits that should scale. `h.settle(ms)` lets scaled time pass, for a check that
-    nothing happens (a key that must not act, a write that must not come), never to wait for something.
-  - Fixture repositories: `h.git_repo(steps?, opts?)` makes one (user set, HEAD on `opts.branch`, default `main`,
-    `core.autocrlf` off) in a new temp dir or `opts.root` (e2e tests: `{ root = child.project }`) and runs its steps
-    (`{ files = { [rel] = content | false }, message? }`: written, or deleted with `false`, then committed when
-    `message` is set). `h.write_file(root, rel, content)` writes a string as is or a list of lines as `writefile()`
-    does, `h.git(root, ...)` runs git (signing off) and `h.commit(root, message)` commits everything. Tests use these
-    rather than copies of their own.
-  - Read a module's state through its public queries (e.g. `duet.watch`'s `is_active()`, `watched_dirs()`,
-    `pending_dirs()`), not through `_`-prefixed test hooks; a value a test must control is an option (e.g.
-    `links.highlight(buf, { now = t })`).
-- Use **table-driven tests** for pure logic (parsers, formatters, protocol, launch plans, `cursor_location`). Name each
-  case.
-- Git-dependent tests create temporary repos with fixtures. Never touch the developer's real repo.
-- Agent interaction is tested with a **fake agent** (e.g. `sh -c 'cat -v'` in the terminal) and a headless parent
-  (`nvim --headless --listen <sock>`) talking to the real bridge. Tests must not require a real agent CLI or network.
-- Every acceptance criterion in an issue maps to a test, or, for manual E2E criteria, a note in the PR describing what
-  you ran.
-
-### Capture files
-
-- **What**: one agent screen per file, `tests/captures/<agent>/<slug>.screen`, with a header (`name`, `version`,
-  `source`, optional `size`, `cwd` and `note`s) and what the adapter must read from it (`ready`, then `input` as a row
-  range and, optionally, `busy` (true or false; every ready Claude capture has it), or `reason`), then `screen:` and
-  the rows, each after a `|`. The header of `tests/captures/load.lua` (the
-  loader) is the source of truth for the format.
-- **Capture or variant**: `source: capture` is a screen taken from the real CLI (new ones are named
-  `real-<version>-<what>`); `variant` is hand-built to cover a case. `version` is the CLI version the screen came from
-  or was modelled on.
-- **Who reads them**: `tests/test_agents_claude.lua` and `tests/test_agents_codex.lua` run every capture of their
-  agent through the adapter's `read_screen`. Codex's are variants built from Codex's own TUI snapshot tests
-  (`codex-rs/tui/src/**/snapshots`), each naming its snapshot in a note.
-  The Claude-like fake takes its logo and folder-trust rows from
-  `real-2.1.332-ready-start` and `real-2.1.332-trust-dialog-100cols`.
-- **Adding one from a tmux run** (see "Manual E2E with tmux"): with the screen on the agent's terminal, run
-
-  ```sh
-  nvim --server <sock> --remote-expr "luaeval('dofile(\"<repo>/tests/captures/capture.lua\")(_A)', ['<slug>'])"
-  ```
-
-  (or `['<slug>', '<version>', '<name>', '<note>']`; the helper's header has the rest). It writes
-  `tests/captures/<agent>/<slug>.screen` with the adapter's current reading as the expectation: check `ready`, `input`,
-  `busy` and `reason` by eye, and correct them if the adapter is wrong (the test then fails until the adapter is fixed).
-  Replace personal paths (home dir, user name, scratch dirs) in `cwd` and the rows with a neutral path of the **same
-  length**, so wrapping and rule widths stay valid (the helper's summary warns when the file shows the home dir or the
-  session's root). Then run `mise run test`.
-
-### Acceptance tests
-
-- **The rule**: every acceptance criterion of a feature issue maps to an acceptance test in `tests/e2e/`, written
-  through user entry points. A feature PR without them is not mergeable. A bug fix adds a regression test at the lowest
-  level that reproduces the bug. Criteria that need the real agent CLI are listed under "Manual E2E" in the PR (see
-  below).
-- **The coverage map**, `tests/e2e/coverage.lua`, lists every `:Duet` subcommand, config option (each
-  `config.schema` key), default terminal key, placeholder, default prompt template, `:checkhealth duet` section and
-  `<Plug>(duet-…)` mapping,
-  each with the case that covers it (`"<file>: <case name>"`) or a `reason`. Update it in the PR that adds, renames or
-  removes one of them: `tests/e2e/test_coverage.lua` fails while a name has no entry, an entry names something gone,
-  or a case is not in its file. A case outside `tests/e2e/` needs `note = "lower level because …"`.
-- **Journeys**, `tests/e2e/test_journeys.lua`: a few cross-feature paths (pair loop, background send, crash and
-  recover, two projects, float layout), one case each. A change that breaks a path a user takes through several
-  features should fail one of them; add a journey for a new such path.
-- **Entry points only**: a case drives duet through what a user has: `:Duet …` commands, mapped keys, mouse clicks,
-  `require("duet").setup()` and the documented public API. Reading state for assertions through the API is fine.
-  Assert on terminal-buffer text, buffer contents, window layout and notifications; no reference screenshots (they
-  drift across Neovim versions).
-- **The fake agent**, `tests/e2e/fixtures/fake_agent.lua`, is a TUI run with `nvim -l`: it draws `fake> ` and the
-  input, echoes a submitted line as `echo: <line>`, parses its input as a byte stream (bracketed paste, Enter), and
-  records every byte it reads and its events (`ready`, `submit`, `escape dropped`, `escape kept`). A submitted
-  `/exit` exits with code 0, `/exit <code>` with that code (0 to 255). In both modes (`fake> ` and Claude-like),
-  submitted file commands (`/write`, `/replace`, `/mkdir`, `/rm`, joined by ` && `, or run later with `/later <ms>`)
-  make its own process change files, each with an event `done <verb> <path>`; one that fails, or a chain with a part
-  that is not one, is an event `fs error`. At start it writes its arguments, environment, cwd, pid and terminal size
-  to an info file (`FAKE_AGENT_INFO`). The test scripts it through `FAKE_AGENT_*` env vars (print,
-  write a file, exit with a code, delay or never become ready, or become ready only once a file exists:
-  `FAKE_AGENT_READY_FILE`, for a case that says when, instead of a timed delay); its header lists them.
-- **The Claude-like fake**: with `FAKE_AGENT_MODE=claude` the fake draws Claude Code's screens (input box, pastes and
-  their summaries, the slash-command menu, the trust and permission dialogs, a tall input, redraws on resize, the agent at work and an
-  Esc that interrupts it: `FAKE_AGENT_WORK`), so a
-  case runs the real Claude adapter against them: `e.new_set({ claude = true })`. The rows live in
-  `tests/e2e/fixtures/claude_screen.lua`, which takes the logo and the trust dialog from capture files of the real CLI
-  (see "Capture files") and has the others literal, copied from captures (version in its header). A change to
-  the adapter's screen reading (`read_screen`), to the waits in `send.lua`, or to the
-  terminal's sizing needs an acceptance case against it. When Claude Code draws a screen differently, capture it from the real CLI and
-  change the fake to match, in the same PR. Knobs that make the fake slower than the real CLI
-  (`FAKE_AGENT_PASTE_DELAY_MS`, `FAKE_AGENT_COMMAND_DELAY_MS`) stand for a late agent and are off by default. The fake
-  does **not** replace the manual run against the real CLI (see "Manual E2E with tmux").
-- **The Codex-like fake**: with `FAKE_AGENT_MODE=codex` the fake draws a Codex CLI screen (the transcript, the `› `
-  composer with its placeholder or input, a paste summary, the footer, the status row of a turn that runs until an
-  Esc: `FAKE_AGENT_WORK`), so a case runs the real Codex adapter:
-  `e.new_set({ codex = true })` (`tests/e2e/test_codex.lua`). Its one dialog is the folder-trust question (`FAKE_AGENT_DIALOG=trust`); no popups.
-- **E2E helpers**, `tests/e2e/helpers.lua` (`local e = dofile("tests/e2e/helpers.lua")`), on top of the shared ones:
-  - `e.new_set(opts?)` returns a set and its child. Before each case the child starts fresh (`e.start`): isolated, in
-    an empty project dir (`child.project`), 120×40, with the fake agent as `agent` and `opts.config` given to
-    `setup()`; `opts.agent_env` goes to the agent. After a failed case it dumps the artifacts, then stops the child.
-    `e.setup_agent(child)` is the agent and `setup()` part of `e.start`, for a `bare` child a case has made duet
-    loadable in its own way (`tests/e2e/test_rock_layout.lua`: a LuaRocks layout built from the checkout).
-    With `opts.claude`, the agent is the real `claude` adapter, whose `cmd` runs the Claude-like fake; with
-    `opts.codex`, the real `codex` adapter runs the Codex-like fake (both: Claude is `agent`, and Codex's fake has its
-    own files, `e.prompts_path(child, "codex")` and the like, which `e.prompts`, `e.events`, `e.wait_for_event`, … take
-    as their last argument; `e.open_codex(child, name?)` opens it). With
-    `opts.bare`, the child is a user's Neovim with only the plugin on the rtp: no adapter, no `setup()`, no `duet.*`
-    module loaded. `e.claude_on_path(child)` puts a `claude` script on the child's PATH that answers `--version`
-    (`e.CLAUDE_VERSION`) and otherwise runs the Claude-like fake, for cases without `setup()` or for the health report.
-    It sets `FAKE_AGENT_MODE=claude` and the fake's file paths in the child's environment, so every agent the child
-    starts afterwards is Claude-like: use it with `opts.bare` (or `opts.claude`), not with the generic fake.
-  - `e.prompts(child)` and `e.wait_for_prompts(child, n, ms?)` read the prompts the Claude-like fake took in;
-    `e.input_box(child)` is what the adapter reads in the input box now (`Session:input()`).
-  - `e.cmd(child, ex)`, `e.type(child, keys)`, `e.click(child, needle, key?, offset?, rest?)` (`rest`: more mouse
-    events at the same place, e.g. the release and second press of a double click), `e.click_at(child, row, col,
-    key?)` (a screen cell, such as another window or a status line), `e.click_panel(child, text, to?)` (a left click
-    on `text` in the current review's panel, or a cell `e.panel_cell(child, text)` gives; with `to`, a drag there),
-    `e.multi_click_panel(child, text, count)` (a double, triple or quadruple click there: the presses in one input,
-    with no probe between them to reset Neovim's click count) and
-    `e.search(child, needle)` (a typed `/\V…<CR>` that puts the cursor on the text) act as the user; `e.write_file(child, rel, lines)` writes a project
-    file, `e.edit(child, rel, lines)` writes it and opens it with `:edit`, `e.buffer_lines(child, rel)` and
-    `e.wait_for_buffer(child, rel, lines, ms?)` read its buffer (`rel` always under `child.project`), and
-    `e.where(child)` is the current window, buffer name and cursor.
-  - `e.wait_for_terminal(child, needle, ms?)` and `e.wait_for_screen(child, needle, ms?)` wait for a text and fail
-    with what was shown; `e.terminal_lines`, `e.screen_lines`, `e.layout` (`winlayout()` with window info),
-    `e.notes`, `e.record` (the agent's bytes) and `e.events` read state; `e.wait_for_event(child, name, count?)` waits
-    for an agent event.
-  - `e.session(child)` is the current session as data (`id`, `buf`, `job`, `exit_code`, `visible`, `window`,
-    `conversation_id`, …);
-    `e.agent_info(child)` / `e.wait_for_info(child, check?)` read the agent's info file (by default, wait for the current session's); `e.mode(child)` /
-    `e.wait_for_mode(child, mode)` the mode, and `e.normal_mode(child)` leaves Terminal mode with `<C-\><C-n>` and
-    waits for `nt`; `e.git_repo(child, rel)` makes another git root under `child.project`;
-    `e.process_alive(pid)` and `e.wait_for_exit(child)` (the child Neovim exited; make it quit with
-    `child.api.nvim_input()`, not `e.type`) check processes; `e.job_running(child, job)` a session's job (false once
-    stopped, though its process may live on: wait for `not e.process_alive(pid)` to see it go), and
-    `e.wait_for_agent_exit(child)` waits until duet has handled the exit of the current session's agent (it fails
-    without one). `e.setup(child, config)` runs `setup()` again with `config` over the fake agent (per-case
-    agent env: `agents = { fake = { env = … } }`), `e.setup_terminal(child, terminal)` with `terminal` options;
-    `e.open_agent(child, text, config?)` sets up with the fake agent printing `text`, runs `:Duet` and waits until it
-    is ready in Terminal mode; `e.open_claude(child, ready?)` runs `:Duet` in a `{ claude = true }` set and waits
-    for the Claude-like fake's input box. `e.wait_watching(child, rel?)` waits until duet's watcher of a project
-    directory (default the project) sees changes, before the agent changes a file there (macOS starts watching
-    late). `e.numbered(n)` gives the lines `line 1` … `line <n>` for a file.
-  - `e.start_bridge(child, opts?)` starts the real bridge (`nvim -l bridge/mcp.lua`) with the child as its editor
-    (`opts.address`, `opts.session` for `DUET_SESSION`, `opts.env`; `NVIM = ""` to leave it out), logging to the child's
-    duet.log; the case is the agent. `bridge:request(id, method, params?)`, `bridge:notify(method, params?)` and
-    `bridge:initialize()` write to its stdin, `bridge:close_stdin()` closes it; `bridge:wait_response(id, ms?)`,
-    `bridge:response(id)` and `bridge:responses()` read its stdout (`bridge.lines`, `bridge.stdout` as it came,
-    `bridge.stderr`), and `bridge:assert_clean()` fails on a stdout line that is not JSON-RPC; `bridge:wait_exit(ms?)`
-    gives its exit code (`bridge.exited_at`, an hrtime). `e.new_set` kills the bridges still running after each case.
-    `e.start_hook(child, name?, input?, opts?)` runs the hook bridge (`nvim -l bridge/hook.lua <name>`) the same way,
-    with `input` written to its stdin, which it then closes. `e.codex_notify(child, payload, name?)` runs the
-    `-c notify=[…]` the Codex-like fake got, as Codex does (the payload's JSON as the last argument, the agent's
-    `NVIM`, `DUET_SESSION` and `DUET_LUA_DIR`), and gives its exit code. `e.focus(child, gained)` reports the
-    child's focus as a terminal does: a TUI (`nvim --server <child> --remote-ui`, in a pty of the child's size)
-    attached on the first call is sent `CSI I` or `CSI O`, and the call waits for the child's FocusGained or
-    FocusLost (`nvim_input()` of `<FocusLost>` runs none); `e.new_set` stops the TUI after the case.
-  - The child's `jobstart()` returns once the job has run exec: a hangup before that (a stop right after a start) would
-    kill the child (`Caught deadly signal 'SIGHUP'`). duet's own stops are safe from it (see `terminal/exec.lua`),
-    but a test's other jobs and wipes are not. `opts.exec_wait = false` (to `e.new_set`) leaves `jobstart()` alone,
-    for a case about that race (`test_terminal_stop.lua`).
-- **Flakes**: no fixed sleeps; every wait polls a condition with a timeout scaled by `$DUET_TEST_TIMEOUT_SCALE` (CI
-  sets 3), and a check that nothing happens lets time pass with `h.settle(ms)`, after a wait for what shows the
-  trigger was handled where there is one. `tests/test_waits.lua` fails on a `vim.wait()` with no condition or a
-  literal timeout and on a `uv.sleep()` anywhere in `tests/`; a line that must keep one (a hung editor a case
-  simulates, the fake agent's own process) ends with `-- wait-ok: <why>`. `n_retry` (attempts per case, the first included: 2 means one retry) may be set on e2e sets only.
-- **Failure artifacts**: a failed case leaves `screen.txt`, `terminal.txt`, `duet.log`, `notes.txt`, `messages.txt`,
-  `record.bin`, `fails.txt` and `state.txt` in `$DUET_E2E_ARTIFACTS/<case>/` (default `.tests/e2e-artifacts/`). CI
-  uploads them as the `e2e-artifacts-<os>-<nvim>` artifact. Of a child that crashed (or is blocked at a prompt), only
-  `fails.txt`, `record.bin` and `duet.log` have content; `state.txt` says which.
-
-### Manual E2E with tmux
-
-The test suite uses a fake agent. For changes to the terminal, sending, links, mouse clicks or the adapter's screen
-heuristics, also run duet against the **real agent CLI** in tmux, where a real TUI draws the screen. Field runs have
-found bugs that unit tests and reviews missed.
-
-- **Setup**: a scratch git repo outside this one (in a temp dir), and an init file that loads this checkout:
-
-  ```lua
-  vim.opt.rtp:prepend("/path/to/duet.nvim")
-  vim.env.DUET_LOG_LEVEL = "debug"
-  require("duet").setup({})
-  ```
-
-- **Start**: `tmux new-session -d -s duet-e2e -x 200 -y 50 -c <repo> "nvim -n -u <init> --listen <sock>"`. Use `-n`
-  and no file argument: the ATTENTION prompt for a swap file left by your own Neovim blocks remote calls. Inside a
-  Claude Code session there is nothing to unset: the Claude adapter starts `claude` without the outer session's
-  variables (`CLAUDECODE`, `CLAUDE_CODE_SESSION_ID`, …; see its `SESSION_ENV`). A variable it does not know yet would
-  still reach the inner `claude`: if its input box's top rule shows the outer session's name, add the variable there.
-  For mouse tests, `tmux set -t duet-e2e mouse on` (never `-g`). Open the agent with `nvim --server <sock> --remote-send
-  ':Duet<CR>'`.
-- **Drive it over `--listen`**: put Lua in script files and run them with `nvim --server <sock> --remote-expr
-  "luaeval('dofile(\"<file>\")(_A)', '<arg>')"`. Inline Lua with quotes breaks the shell quoting, and `luaeval()` passes
-  its argument as `_A`, not `...`. Write to the agent with `vim.fn.chansend(session.job, …)`. A remote call that hangs
-  usually means a hit-enter prompt: look with `tmux capture-pane -p`, then `tmux send-keys Enter`.
-- **Read the terminal buffer**, not the pane: `nvim_buf_get_lines(session.buf, …)` over `--listen`. tmux shows Claude
-  Code's NBSP (U+00A0, e.g. after `❯` or `⎿`) as a plain space. Match text around it with separate `find`s.
-- **Claude Code**: a new scratch repo shows the folder-trust dialog; accept with `\27[B` then `\r`. Print a file
-  reference without a model call with bash mode: `!`, then `echo a.lua:2`, then `\r`. `\27[Z` (shift+tab) cycles the
-  permission modes.
-- **Keys and the mouse**: type keys with `tmux send-keys -t duet-e2e g f`. Inject a click as raw SGR bytes with `tmux
-  send-keys -H <hex>`: `\e[<0;<col>;<row>M` presses the left button and `…m` releases it; add 16 for CTRL. Take the
-  position from `vim.fn.screenpos()` (1-based). Don't use `send-keys -l` or `paste-buffer`: `paste-buffer` turns ESC
-  into a literal `^[`. To see what Neovim read, record `vim.fn.keytrans(typed)` in a `vim.on_key()` callback.
-- **Compare with `main`** in the same session, so the difference is the change: load the old module with
-  `package.loaded["duet.links"] = dofile(<copy of git show main:…>)`, or delete the mapping the change adds. A facade
-  such as `duet.links` copies its sub-modules' functions when it loads: for an old `duet.links.mouse`, set
-  `package.loaded["duet.links.mouse"]`, then clear `package.loaded["duet.links"]` so the next `require` reloads it.
-- **Logs**: grep `stdpath("log")/duet.log` (with `DUET_LOG_LEVEL=debug`) for timeouts and errors. Messages shown with
-  `notify` are in `--remote-expr 'execute("messages")'`.
-- **Clean up** with `tmux kill-session -t duet-e2e`.
-- **In the PR**, describe the run under "Manual E2E": the agent CLI version, the steps, what you saw, and what `main`
-  did with the same steps.
 
 ## Working on an issue
 
@@ -1204,7 +970,7 @@ found bugs that unit tests and reviews missed.
    - MCP: https://modelcontextprotocol.io/specification
 5. Before opening the PR: `mise run fmt` then `mise run check` pass (it runs `mise run lint`, `mise run test` and
    `mise run test:e2e`), docs are updated, and the acceptance criteria are checked off, each with its test (see
-   "Acceptance tests" under Testing).
+   "Acceptance tests" in `tests/AGENTS.md`).
 6. Commits: imperative subject (`Add broker request lifecycle`), body explaining why. Reference the issue in the PR
    (`Closes #N`). No AI attribution trailers or "generated with" lines.
 

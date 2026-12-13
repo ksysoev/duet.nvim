@@ -4,9 +4,11 @@
 -- can be printed next to a capture from the real Claude Code.
 --
 -- The logo and the folder-trust dialog are taken from captures of Claude Code 2.1.332 in a
--- Neovim terminal (tests/captures/claude/real-2.1.332-*.screen, read with
--- tests/captures/load.lua); the other rows are literal here, modelled on captures too. A new
--- capture changes them in one place. The adapter that reads them is
+-- Neovim terminal (tests/captures/claude/real-2.1.332-ready-start.screen and
+-- real-2.1.332-trust-dialog-100cols.screen, read with tests/captures/load.lua); the other
+-- rows are literal here, modelled on captures too. A new capture changes them in one place:
+-- when Claude Code draws a screen differently, capture it from the real CLI and change the
+-- rows here to match, in the same change. The adapter that reads them is
 -- lua/duet/agents/claude.lua (lua/duet/agents/claude/screen.lua).
 --
 -- Claude Code 2.1.332 draws fullscreen: the first row blank, the logo, the transcript, then

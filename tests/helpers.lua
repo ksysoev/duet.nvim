@@ -4,6 +4,7 @@
 -- `H.new_child()`, which loads it as `_G.h` when it starts. Child-side fixtures (the
 -- notify recorder, `wait`, fake agents, terminal text) are called there as `h.*`.
 -- mini.test is required lazily, so a plain `nvim -l` process can load this file too.
+-- Tests use these helpers rather than copies of their own.
 
 local H = {}
 
@@ -122,6 +123,8 @@ end
 
 ---Register a fake agent adapter. Its default launch runs `cmd` and the user's `args`, with
 ---`env` and the user's `env` over it (`agents.<name>` in setup()), and writes `files`.
+---Tests register adapters with it; only tests/test_agents.lua, whose subject is the registry,
+---registers them itself.
 ---@param spec duet.test.FakeAgent
 function H.fake_agent(spec)
   assert(spec.cmd or spec.script, "fake_agent: cmd or script required")
