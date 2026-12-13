@@ -31,7 +31,9 @@
 ---   (done: the main agent's turn ends; duet writes no `decision`, so it stops), Notification
 ---   (`notification_type` permission_prompt or elicitation_dialog: needs you; agent_completed,
 ---   agent_idle and shell_completed are of background work: nothing), SessionStart (idle), and
----   PostToolUse and PostToolUseFailure of every tool (busy again once a permission is granted).
+---   PostToolUse and PostToolUseFailure of every tool (busy again once a permission is granted;
+---   not of a subagent's tool call, whose input has `agentId`). A field may come camelCase
+---   (`hookEventName`, `notificationType`): the docs give both spellings.
 ---   Hooks other than Notification run synchronously: the agent waits for the hook bridge (a
 ---   short RPC), at most `timeoutSec`; a timeout or a failure fails open. In a folder the user has
 ---   not trusted, a plugin's hooks run from 1.0.119 (a regression before it skipped them). Whether
@@ -81,6 +83,11 @@ M.INSTRUCTIONS_ENV = "COPILOT_CUSTOM_INSTRUCTIONS_DIRS"
 -- on the logo and in the input box (seen with 1.0.114). Each is unset in the agent's env, unless
 -- the user sets it in `agents.copilot.env`.
 M.TERMINAL_ENV = { "TMUX", "TMUX_PANE" }
+
+-- The first Copilot CLI whose status hooks duet reads (their VS Code-compatible input), and the
+-- first that runs a plugin's hooks in a folder the user has not trusted.
+M.STATUS_VERSION = "1.0.21"
+M.UNTRUSTED_STATUS_VERSION = "1.0.119"
 
 -- The name of the plugin that holds duet's skills and hooks.
 M.PLUGIN = "duet"
@@ -295,8 +302,41 @@ local EVENT_STATUS = {
   PostToolUseFailure = "busy",
 }
 
----The status event in the input of a hook `status` (see M.hook_events): its `hook_event_name`,
----and a Notification's `notification_type`. Pure.
+-- The events of a tool call, which a subagent's tool calls run too: those say nothing of the
+-- main agent's turn (one after its Stop would make it busy again).
+local TOOL_EVENTS = { PostToolUse = true, PostToolUseFailure = true }
+
+---The value of the first of `keys` in `payload` that is not null: a field in the spellings
+---Copilot's docs give it (snake_case, camelCase).
+---@param payload table
+---@param keys string[]
+---@return any
+local function field(payload, keys)
+  for _, key in ipairs(keys) do
+    local v = arg(payload[key])
+    if v ~= nil then
+      return v
+    end
+  end
+  return nil
+end
+
+---Whether a hook's input is of a subagent's tool call: it names an agent id.
+---@param payload table
+---@return boolean
+local function of_subagent(payload)
+  for _, key in ipairs({ "agent_id", "agentId", "parent_agent_id", "parentAgentId" }) do
+    local id = payload[key]
+    if type(id) == "string" and id ~= "" then
+      return true
+    end
+  end
+  return false
+end
+
+---The status event in the input of a hook `status` (see M.hook_events): its `hook_event_name`
+---(else `hookEventName`), and a Notification's `notification_type` (else `notificationType`).
+---A tool call's event of a subagent (one with an agent id) has none. Pure.
 ---@param payload any the hook's input
 ---@return duet.StatusEvent|nil
 ---@return string|nil err "status: …"
@@ -305,9 +345,12 @@ function M:read_status(payload)
   if type(payload) ~= "table" then
     return nil, "status: the payload is not an object"
   end
-  local name = arg(payload.hook_event_name)
+  local name = field(payload, { "hook_event_name", "hookEventName" })
+  if TOOL_EVENTS[name] and of_subagent(payload) then
+    return nil, ("status: %s of a subagent"):format(name)
+  end
   if name == "Notification" then
-    local kind = arg(payload.notification_type)
+    local kind = field(payload, { "notification_type", "notificationType" })
     local event = NOTIFICATION_STATUS[kind]
     if not event then
       return nil, ("status: no status for the notification %s"):format(vim.inspect(kind))
@@ -383,6 +426,17 @@ function M:health()
     local version = M.parse_version(result.stdout or "")
     if version then
       vim.health.ok("copilot version: " .. version)
+      local parsed = vim.version.parse(version)
+      if parsed and vim.version.lt(parsed, M.STATUS_VERSION) then
+        vim.health.warn(
+          ("copilot %s reports no agent status: it needs %s (%s in a folder you have not trusted)"):format(
+            version,
+            M.STATUS_VERSION,
+            M.UNTRUSTED_STATUS_VERSION
+          ),
+          { "Update Copilot CLI" }
+        )
+      end
     else
       vim.health.warn(label .. " printed no version")
     end

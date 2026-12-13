@@ -2100,13 +2100,16 @@ Neovim's terminal shows them as text. Set them in
 |duet-config-agents-env| to keep them.
 
 Plan review (|duet-plan|) is not supported. The agent status
-(|duet-status|) comes from the plugin's hooks. File references (|duet-context|) are `@path`,
-`@path (line 10)` or `@path (lines 10-20)`: Copilot attaches the file an
-`@path` names. duet does not read Copilot's screen: a send that starts
-the session waits for Copilot to start up (its output going quiet), but no
-send waits for a dialog (what that means: |duet-agents-example|). Sign in
-to Copilot (`copilot login`) before you use it from duet: duet does not
-check the sign-in.
+(|duet-status|) comes from the plugin's hooks, from Copilot 1.0.21; in a
+folder you have not trusted, from 1.0.119, as an older Copilot runs no
+plugin hooks there. `:checkhealth duet` warns about a version before
+1.0.21. File references (|duet-context|) are `@path`, `@path (line 10)`
+or `@path (lines 10-20)`: Copilot attaches the file an `@path` names.
+duet does not read Copilot's screen: a send that starts the session waits
+for Copilot to start up (its output going quiet), but no send waits for a
+dialog (what that means: |duet-agents-example|). Sign in to Copilot
+(`copilot login`) before you use it from duet: duet does not check the
+sign-in.
 
 opencode                                                *duet-agents-opencode*
 
@@ -3421,12 +3424,14 @@ with it; |duet-health| says when the version is too old. A `--settings`
 in |duet-config-agents-args| turns Claude Code's status hooks off
 (|duet-health| says so).
 
-GitHub Copilot CLI (1.0.21 and later) reports them all through the hooks of
-the plugin duet gives it (|duet-agents-copilot|): `busy` when it takes a
-prompt (`UserPromptSubmit`), `done` when it ends its turn (`Stop`),
-`needs you` on a permission prompt or a question (`Notification`), `busy`
-again once a tool call has ended (`PostToolUse`, `PostToolUseFailure`), and
-`idle` when its session starts (`SessionStart`). Each also gives the
+GitHub Copilot CLI (1.0.21 and later; 1.0.119 and later in a folder you
+have not trusted, where an older one runs no plugin hooks) reports them all
+through the hooks of the plugin duet gives it (|duet-agents-copilot|):
+`busy` when it takes a prompt (`UserPromptSubmit`), `done` when it ends
+its turn (`Stop`), `needs you` on a permission prompt or a question
+(`Notification`), `busy` again once a tool call has ended (`PostToolUse`,
+`PostToolUseFailure`; not one of a subagent), and `idle` when its session
+starts (`SessionStart`). Each also gives the
 session Copilot's session id (`session.conversation_id`, shown by
 |:Duet-info|). Copilot waits for each of these hooks but `Notification`
 before it goes on, a short call to the editor (at most 30 s). duet does not

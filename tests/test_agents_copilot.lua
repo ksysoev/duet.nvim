@@ -342,6 +342,52 @@ T["read_status()"] = MiniTest.new_set({
       { hook_event_name = "Notification", notification_type = vim.NIL },
       { nil, "status: no status for the notification nil" },
     },
+    {
+      "a subagent's tool call's end: nothing",
+      payload("PostToolUse", { tool_name = "bash", agentId = "sub-1", agentType = "explore" }),
+      { nil, "status: PostToolUse of a subagent" },
+    },
+    {
+      "a subagent's failed tool call's end: nothing",
+      payload("PostToolUseFailure", { tool_name = "bash", agent_id = "sub-1" }),
+      { nil, "status: PostToolUseFailure of a subagent" },
+    },
+    {
+      "a tool call's end with a parent agent id: nothing",
+      payload("PostToolUse", { parentAgentId = "main" }),
+      { nil, "status: PostToolUse of a subagent" },
+    },
+    {
+      "a tool call's end with a snake_case parent agent id: nothing",
+      payload("PostToolUse", { parent_agent_id = "main" }),
+      { nil, "status: PostToolUse of a subagent" },
+    },
+    {
+      "a tool call's end with an empty or null agent id: busy",
+      payload("PostToolUse", { agentId = "", agent_id = vim.NIL }),
+      { "busy" },
+    },
+    { "a subagent's prompt: busy", payload("UserPromptSubmit", { agentId = "sub-1" }), { "busy" } },
+    {
+      "a camelCase notification: needs you",
+      { sessionId = "abc", hookEventName = "Notification", notificationType = "permission_prompt" },
+      { "needs_you" },
+    },
+    {
+      "a camelCase notification of background work: nothing",
+      { hookEventName = "Notification", notificationType = "agent_completed" },
+      { nil, 'status: no status for the notification "agent_completed"' },
+    },
+    {
+      "snake_case first",
+      { hook_event_name = "Stop", hookEventName = "UserPromptSubmit" },
+      { "done" },
+    },
+    {
+      "a null snake_case name: the camelCase one",
+      { hook_event_name = vim.NIL, hookEventName = "Stop" },
+      { "done" },
+    },
     { "another event", payload("PreToolUse"), { nil, 'status: no status for the hook event "PreToolUse"' } },
     {
       "a camelCase payload (no event name)",
@@ -468,13 +514,38 @@ T["health()"]["warns when the version check fails"] = function()
   eq(reports[1]:find("^warn: .*/copilot %-%-version exited with 3: boom$") ~= nil, true)
 end
 
+local OLD = "warn: copilot %s reports no agent status: it needs 1.0.21 (1.0.119 in a folder you have not trusted)"
+
+T["health()"]["warns about a version too old for the agent status"] = MiniTest.new_set({
+  parametrize = {
+    {
+      "before 1.0.21: warns",
+      "GitHub Copilot CLI 1.0.20.",
+      { "ok: copilot version: 1.0.20", OLD:format("1.0.20"), SIGN_IN },
+    },
+    {
+      "a prerelease before it: warns",
+      "GitHub Copilot CLI 1.0.10-1.",
+      { "ok: copilot version: 1.0.10-1", OLD:format("1.0.10-1"), SIGN_IN },
+    },
+    { "1.0.21: nothing", "GitHub Copilot CLI 1.0.21.", { "ok: copilot version: 1.0.21", SIGN_IN } },
+    { "a later one: nothing", "GitHub Copilot CLI 2.0.0.", { "ok: copilot version: 2.0.0", SIGN_IN } },
+    { "no version number: nothing", "dev build", { "ok: copilot version: dev build", SIGN_IN } },
+  },
+})
+
+T["health()"]["warns about a version too old for the agent status"]["works"] = function(_, output, want)
+  -- The fake prints `output` as `copilot --version` would.
+  eq(health_reports({ ('echo "%s"'):format(output) }), want)
+end
+
 T["health()"]["says nothing of instruction directories in agents.copilot.env"] = function()
-  eq(health_reports({ "echo 1.0.0" }, { [ENV] = "/mine" }, "/editor"), { "ok: copilot version: 1.0.0", SIGN_IN })
+  eq(health_reports({ "echo 1.0.121" }, { [ENV] = "/mine" }, "/editor"), { "ok: copilot version: 1.0.121", SIGN_IN })
 end
 
 T["health()"]["warns that duet replaces instruction directories only in the editor's environment"] = function()
-  eq(health_reports({ "echo 1.0.0" }, nil, "/editor"), {
-    "ok: copilot version: 1.0.0",
+  eq(health_reports({ "echo 1.0.121" }, nil, "/editor"), {
+    "ok: copilot version: 1.0.121",
     SIGN_IN,
     "warn: COPILOT_CUSTOM_INSTRUCTIONS_DIRS is set in Neovim's environment: duet's own replaces it in the sessions it starts",
   })
@@ -482,8 +553,8 @@ end
 
 T["health()"]["says nothing of the editor's instruction directories without a system prompt"] = function()
   eq(
-    health_reports({ "echo 1.0.0" }, nil, "/editor", { system_prompt = false }),
-    { "ok: copilot version: 1.0.0", SIGN_IN }
+    health_reports({ "echo 1.0.121" }, nil, "/editor", { system_prompt = false }),
+    { "ok: copilot version: 1.0.121", SIGN_IN }
   )
 end
 
