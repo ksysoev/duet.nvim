@@ -51,7 +51,8 @@ local function doc_defaults(lines)
   return value
 end
 
----The size budget of a nested AGENTS.md, in bytes.
+---The size budgets of the root AGENTS.md and of a nested one, in bytes.
+local ROOT_BUDGET = 16384
 local NESTED_BUDGET = 12288
 
 ---Whether a path (or glob) exists, from the repo root.
@@ -139,16 +140,23 @@ local function agents_files()
   return found
 end
 
----Why an AGENTS.md is over its size budget, or nil: a nested one may have NESTED_BUDGET bytes;
----the root one has no budget here.
+---Why an AGENTS.md is over its size budget, or nil: the root one may have ROOT_BUDGET bytes, a
+---nested one NESTED_BUDGET.
 ---@param path string relative to the repo root
 ---@param size integer in bytes
 ---@return string|nil
 local function agents_budget(path, size)
-  if path == "AGENTS.md" or size <= NESTED_BUDGET then
+  local root = path == "AGENTS.md"
+  local budget = root and ROOT_BUDGET or NESTED_BUDGET
+  if size <= budget then
     return nil
   end
-  return ("%s: %d bytes, over the %d-byte budget of a nested AGENTS.md"):format(path, size, NESTED_BUDGET)
+  return ("%s: %d bytes, over the %d-byte budget of %s AGENTS.md"):format(
+    path,
+    size,
+    budget,
+    root and "the root" or "a nested"
+  )
 end
 
 ---The CONTENTS entries of doc/duet.txt and its chapter headings (a `N. TITLE  *tag*` line right
@@ -399,7 +407,7 @@ T["module map: the gaps of a map"]["%s"] = function(_, lines, dir, present, want
   eq({ wrong = wrong, checked = checked }, want)
 end
 
-T["nested AGENTS.md files keep to their size budget"] = function()
+T["AGENTS.md files keep to their size budgets"] = function()
   local over = {}
   for _, path in ipairs(agents_files()) do
     over[#over + 1] = agents_budget(path, vim.fn.getfsize(path))
@@ -409,7 +417,13 @@ end
 
 T["AGENTS.md budget"] = MiniTest.new_set({
   parametrize = {
-    { "the root has no budget here", "AGENTS.md", 200000, nil },
+    { "the root at its budget", "AGENTS.md", 16384, nil },
+    {
+      "the root over it, named with its size",
+      "AGENTS.md",
+      16385,
+      "AGENTS.md: 16385 bytes, over the 16384-byte budget of the root AGENTS.md",
+    },
     { "a nested file at the budget", "bridge/AGENTS.md", 12288, nil },
     {
       "a nested file over it, named with its size",
