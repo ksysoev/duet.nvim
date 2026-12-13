@@ -188,19 +188,53 @@ local function times(screen, n)
   return list
 end
 
--- A needs you reported mid-turn whose dialog never shows: a picker the user opens later and
--- closes is not its dialog. While the screen shows the agent working, the check reads at a
--- short interval for a second after the report (some 10 reads), then stops: far fewer than the
--- 40 busy screens before the dialog.
-T["check"]["keeps a needs you whose reads saw the agent working for a second, through a later dialog"] = function()
+-- A needs you reported mid-turn whose dialog shows late: while the reads show the agent
+-- working, the dialog stays pending however long it takes (here some 1.5 s: about 10 reads at the
+-- short interval in the first second, then at the usual one), so an Esc on it later ends the
+-- needs you.
+T["check"]["ends a needs you whose dialog shows long after the report, while reads show work"] = function()
   start()
   report("busy", { BUSY })
-  report("needs_you", vim.list_extend(times(BUSY, 40), { DIALOG, QUIET }))
-  h.settle(1500)
+  report("needs_you", vim.list_extend(times(BUSY, 20), { DIALOG, DIALOG, QUIET }))
+  wait_reads(21)
+  eq(status(), "needs_you")
+  wait_status("idle")
+  eq(child.lua_get("_G.events[#_G.events - 1]"), { "turn_ended", "idle" })
+end
+
+-- Once the wait for the dialog is over, the check reads at the usual interval, not the short one.
+T["check"]["reads a pending dialog's screen at the usual interval once the wait is over"] = function()
+  start(false, 400)
+  report("needs_you", { BUSY })
+  h.settle(1200)
   local n = reads()
-  settle()
-  eq({ status(), reads() }, { "needs_you", n })
-  eq(n < 40, true)
+  h.settle(1300)
+  local more = reads() - n
+  eq({ status(), more >= 1, more <= 6 }, { "needs_you", true, true })
+end
+
+-- Nor do failing reads poll at the short interval forever: a read that fails (the adapter
+-- throws: Session:read gives nil, err) or a check that throws.
+T["check"]["reads at the usual interval once the wait is over, while reads fail"] = MiniTest.new_set({
+  parametrize = { { "a read that fails", "fails" }, { "a check that throws", "throws" } },
+})
+
+T["check"]["reads at the usual interval once the wait is over, while reads fail"]["works"] = function(_, how)
+  start(false, 400)
+  if how == "throws" then
+    child.lua([[
+      _G.s.read_once = function()
+        _G.reads = _G.reads + 1
+        error("a broken check")
+      end
+    ]])
+  end
+  report("needs_you", { "error" })
+  h.settle(1200)
+  local n = reads()
+  h.settle(1300)
+  local more = reads() - n
+  eq({ status(), n >= 5, more >= 1, more <= 6 }, { "needs_you", true, true, true })
 end
 
 -- A needs you with no dialog (a question in the reply): the first read shows the input box and
@@ -225,8 +259,8 @@ T["check"]["keeps a needs you whose first read can't tell whether the agent work
   eq({ status(), reads() }, { "needs_you", 1 })
 end
 
--- Copilot CLI runs its Notification hook mid-turn, before it draws its permission dialog: the
--- first reads after the needs you still see the input box, and the agent working.
+-- An agent may report a needs you mid-turn, before it draws its dialog: the first reads after
+-- the needs you still see the input box, and the agent working.
 T["check"]["ends a needs you whose dialog shows only after the report, once it has gone"] = function()
   start()
   report("busy", { BUSY })

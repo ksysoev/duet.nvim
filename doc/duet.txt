@@ -1134,8 +1134,8 @@ status ~
         that show no work end the status (an <Esc>). Read each time such a
         check starts: a check that runs keeps its interval. Right after a
         `needs you`, while the screen shows the agent working and until a
-        read sees its dialog (at most 1 second), duet reads every 100 ms
-        instead.
+        read sees its dialog, duet reads every 100 ms instead for up to 1
+        second, then at this interval.
 
                                                            *duet-config-title*
 title ~
@@ -3495,12 +3495,13 @@ file picker open where the hint would be, or a footer row cut to the
 terminal's width (it ends in `…`). A `needs you` ends so only once a read
 after it saw its dialog and the dialog has then closed (<Esc> on a permission
 prompt). duet reads at once after the report, and while the screen still
-shows the input box with the agent working it reads again every 100 ms for
-up to 1 second, as an agent may report mid-turn and draw its dialog just
-after. One whose read shows the input box and no work, such as a question
-Claude Code asks in its reply, or whose reads saw no dialog in that second,
-stays until the agent's next report, whatever you open later (a picker,
-`/model`). A hook that started before the
+shows the input box with the agent working it keeps waiting for the dialog,
+however long it takes, as an agent may report mid-turn and draw its dialog
+after: every 100 ms for the first second, then every
+|duet-config-status-screen_check_ms|. One whose read shows the input box and
+no work, such as a question Claude Code asks in its reply, stays until the
+agent's next report, whatever you open later (a picker, `/model`). A hook
+that started before the
 first of the two reads that ended the status and reaches duet after it
 applies if it is a `done` (which notifies) or an `idle`, and is dropped if it
 is a `busy` or a `needs you`; a prompt you send between the two reads is
@@ -3535,10 +3536,10 @@ works, Copilot's footer starts with a spinner (`●`, `◉`, `◎`, `○`) or
 `Working`, or says `ctrl+c interrupt` (the model's name on its right does
 not count). Two reads in a row without any of them turn `busy` into `idle`
 and end the turn, with no notification. Copilot reports a `needs you`
-mid-turn just before it draws the permission dialog, which duet's reads in
-the second after the report see while the footer still shows it working; the
-`needs you` ends once its dialog has shown and closed and the footer shows no
-work, else it stays until Copilot's next report.
+mid-turn just before it draws the permission dialog, which duet's reads after
+the report wait for while the footer still shows it working; the `needs you`
+ends once its dialog has shown and closed and the footer shows no work, else
+it stays until Copilot's next report.
 
 Codex reports only `done`, through its `notify` program, which it runs at
 the end of each turn (|duet-agents-codex|). `busy` comes from duet: a send

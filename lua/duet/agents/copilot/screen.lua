@@ -86,8 +86,8 @@ local function before(line, glyph)
 end
 
 ---The footer's two parts: the sidebar's (left of its `│`, the first in the row: the sidebar's
----part is its own key hints or blank) and Copilot's. Without the sidebar (`sidebar` false), or
----no `│` in the row, the sidebar's part is "".
+---part is its own key hints when focused, else blank or its session list's text) and Copilot's.
+---Without the sidebar (`sidebar` false), or no `│` in the row, the sidebar's part is "".
 ---@param footer string
 ---@param sidebar boolean
 ---@return string side
@@ -193,8 +193,9 @@ end
 --- - The box: the input rows right above the edge (`┃` and a space, or `┃` alone, in the edge's
 ---   column), at least one, and right above them its top row (`╻▄…`).
 --- - The footer, the row below the edge: the sidebar has focus when the sidebar's part of it
----   (left of its `│`) holds text (its key hints, `↑/↓ · enter open …`), or it says
----   `focus timeline`.
+---   (left of its `│`) holds its key hints' `enter open` (`↑/↓ · enter open · x close · n new`),
+---   or Copilot's part says `focus timeline`. Other text in the sidebar's part (an unfocused
+---   sidebar's session list reaching that row) is no focus.
 ---@param lines string[]
 ---@return duet.copilot.Screen
 function M.parse(lines)
@@ -218,9 +219,8 @@ function M.parse(lines)
   if not top_prefix or (top_prefix ~= "") ~= sidebar or row - top < 2 then
     return { reason = NO_BOX }
   end
-  local footer = lines[row + 1] or ""
-  local side = footer_parts(footer, sidebar)
-  if vim.trim(side) ~= "" or footer:find("focus timeline", 1, true) then
+  local side, main = footer_parts(lines[row + 1] or "", sidebar)
+  if side:find("enter open", 1, true) or main:find("focus timeline", 1, true) then
     return { reason = "the sidebar has focus" }
   end
   return { edge = row, first = top + 1, last = row - 1, sidebar = sidebar }

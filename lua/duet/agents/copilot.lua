@@ -40,7 +40,9 @@
 ---   short RPC), at most `timeoutSec`; a timeout or a failure fails open. In a folder the user has
 ---   not trusted, a plugin's hooks run from 1.0.119 (a regression before it skipped them).
 ---   Checked against 1.0.125: a Ctrl+C mid-turn runs no Stop, and an Esc on a permission request
----   runs no hook; the screen ends the busy or needs-you status they leave.
+---   runs no hook; the screen ends the busy or needs-you status they leave. Its Notification
+---   hook runs mid-turn before it draws the permission dialog: duet.status waits for the dialog
+---   while the screen shows the agent working.
 --- - No plan hook (no hook of its plan mode's end).
 --- - The screen (M:read_screen, duet.agents.copilot.screen; 1.0.125 in tmux): a send waits for
 ---   the input box, not a dialog that replaces it (the folder trust, a permission request, a

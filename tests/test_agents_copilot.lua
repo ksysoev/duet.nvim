@@ -750,6 +750,16 @@ local parse_cases = {
     want = { reason = "the sidebar has focus" },
   },
   {
+    name = "an unfocused sidebar's session in the footer row is no focus",
+    lines = box("    " .. SIDE, { "" }, "  ●  Write 60-Line Sea Poem " .. SIDE .. IDLE),
+    want = { edge = 3, first = 2, last = 2, sidebar = true },
+  },
+  {
+    name = "an unfocused sidebar's path row in the footer row is no focus",
+    lines = box("    " .. SIDE, { "" }, "     ~/code/sandbox/copilot/runs/…  " .. SIDE .. " ◎ Working"),
+    want = { edge = 3, first = 2, last = 2, sidebar = true },
+  },
+  {
     name = "a permission request",
     lines = {
       SIDE .. " Run it " .. SIDE,
@@ -837,6 +847,34 @@ T["read_screen()"]["gives the input right of the sidebar whose text holds `│`,
   local prefix = " a " .. SIDE .. " t" .. B .. " " .. SIDE .. B .. "x " .. SIDE
   local lines = box(prefix, { "one " .. B .. " two", "" }, "          " .. SIDE .. IDLE)
   eq(copilot():read_screen(lines), { ready = true, input = "one " .. B .. " two\n", busy = false })
+end
+
+T["read_screen()"]["is ready, busy from Copilot's part, under an unfocused sidebar's session list"] = MiniTest.new_set({
+  parametrize = {
+    {
+      "a session's title, busy",
+      "  ●  Write 60-Line Sea Poem         ",
+      " ◎ Working · 1.8 KiB ctrl+c interrupt",
+      true,
+    },
+    {
+      "a session's path, idle",
+      "     ~/code/sandbox/copilot/runs/…  ",
+      " ← use sidebar · → close sidebar",
+      false,
+    },
+  },
+})
+
+T["read_screen()"]["is ready, busy from Copilot's part, under an unfocused sidebar's session list"]["works"] = function(
+  _,
+  side,
+  main,
+  busy
+)
+  -- A sidebar row is 36 columns, as in the captures.
+  local lines = box("                                    " .. SIDE, { "" }, side .. SIDE .. main)
+  eq(copilot():read_screen(lines), { ready = true, input = "", busy = busy })
 end
 
 T["read_screen()"]["gives the box's input and busy"] = function()
