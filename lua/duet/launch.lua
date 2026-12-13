@@ -95,7 +95,8 @@ end
 ---`hook.lua` and `boot.lua`: a git install; preferred, so it matches the loaded modules), else the `bridge/` of the first
 ---'runtimepath' entry that is duet's: one with `bridge/mcp.lua`, `bridge/hook.lua`,
 ---`bridge/boot.lua` and `plugin/duet.lua`, so another plugin's `bridge/mcp.lua` does not count
----(a LuaRocks install), else nil.
+---(a LuaRocks install: the modules in `share/lua/5.1`, bridge/ in the rock's directory, which
+---rocks.nvim links into `site/pack/luarocks/opt` and `:packadd`s), else nil.
 ---@return string|nil
 function M.bridge_dir()
   local beside = vim.fs.joinpath(root, "bridge")

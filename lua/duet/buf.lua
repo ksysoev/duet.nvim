@@ -1,7 +1,9 @@
 ---@brief Buffers duet makes for itself (`duet://…`) and the text it puts in them: a unique
 --- buffer name, a scratch buffer, the lines of a read-only buffer, text split into lines and
 --- word wrap; a file's own buffer loaded without the swap file's prompt. Pure functions where it
---- can; it loads no other duet module.
+--- can; it loads no other duet module. A scratch buffer, a file's load and duet.show's content are
+--- made from a window that shows no terminal (away_from_terminal()): Neovim's autocmd window would
+--- resize the current terminal's pty.
 
 local M = {}
 

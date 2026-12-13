@@ -1,9 +1,9 @@
 # lua/duet/review/AGENTS.md
 
 The review: a tab that shows changes (or a document) and lets the user annotate them, and what becomes of the
-annotations (a prompt to the agent, or the answer to an agent that waits). Read the root `AGENTS.md` first
-(architecture, broker contract, conventions); this file holds the rules of this directory. The fields and methods are
-in each module's LuaLS annotations and header: read them before you change one.
+annotations (a prompt to the agent, or the answer to an agent that waits). Read the root `AGENTS.md` (architecture,
+conventions) and `lua/duet/AGENTS.md` (the broker) first; this file holds the rules of this directory. The fields and
+methods are in each module's LuaLS annotations and header: read them before you change one.
 
 ## Module map
 
