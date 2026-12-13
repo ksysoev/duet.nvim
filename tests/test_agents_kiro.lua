@@ -219,6 +219,18 @@ local home_cases = {
     want = default_home,
   },
   { name = "a sibling of duet's run root: kept", vim_env = "/run/duet-other/kiro", want = "/run/duet-other/kiro" },
+  -- An outer session's Neovim may have another run root than this one's: its home is known by its shape.
+  {
+    name = "a session home under another run root: ~/.kiro",
+    vim_env = "/var/folders/x/nvim.u/OTHER/duet/abc/kiro-home",
+    want = default_home,
+  },
+  { name = "a path ending in kiro-home only: kept", vim_env = "/data/kiro-home", want = "/data/kiro-home" },
+  {
+    name = "kiro-home not under duet/<id>: kept",
+    vim_env = "/data/other/abc/kiro-home",
+    want = "/data/other/abc/kiro-home",
+  },
 }
 
 for _, case in ipairs(home_cases) do
@@ -378,6 +390,13 @@ T["auth_report()"]["works"] = function(_, result, want)
   eq(require("duet.agents.kiro").auth_report(result), want)
 end
 
+T["auth_report()"]["no answer in time (nil)"] = function()
+  eq(require("duet.agents.kiro").auth_report(nil), {
+    level = "info",
+    message = "could not tell whether kiro-cli is signed in: `kiro-cli whoami` did not answer in time",
+  })
+end
+
 ---Run the adapter's health() with `cmd` a script of `lines` (after the shebang) and the adapter's
 ---`env`; give its reports as "<kind>: <message>", and their advice by index.
 ---@param lines string[]
@@ -456,6 +475,42 @@ T["health()"]["reports ~/.kiro for an outer duet session's KIRO_HOME"] = functio
   local last = reports[#reports]
   eq(last:find(default_home(), 1, true) ~= nil, true)
   eq(last:find(outer, 1, true), nil)
+end
+
+---Run health_reports() with vim.system stubbed: a command whose last word is a key of `results`
+---gives that result from wait() (nil: it did not answer in time).
+---@param results table<string, vim.SystemCompleted|false>
+---@return string[]
+local function stubbed_health_reports(results)
+  local system = vim.system
+  -- selene: allow(incorrect_standard_library_use)
+  vim.system = function(argv)
+    return {
+      wait = function()
+        return results[argv[#argv]] or nil
+      end,
+    }
+  end
+  local ok, reports = pcall(health_reports, { "exit 0" }, { KIRO_HOME = h.tmp_dir() })
+  -- selene: allow(incorrect_standard_library_use)
+  vim.system = system
+  eq(ok, true)
+  return reports
+end
+
+T["health()"]["warns when the version check does not answer in time, and stops"] = function()
+  local reports = stubbed_health_reports({ ["--version"] = false })
+  eq(#reports, 1)
+  eq(reports[1]:find("^warn: .*/kiro%-cli %-%-version did not answer in time$") ~= nil, true)
+end
+
+T["health()"]["says it cannot tell the sign-in when whoami does not answer in time"] = function()
+  local reports = stubbed_health_reports({
+    ["--version"] = { code = 0, signal = 0, stdout = "kiro-cli 3.10.2\n", stderr = "" },
+    whoami = false,
+  })
+  eq(reports[1], "ok: kiro-cli version: 3.10.2")
+  eq(reports[2], "info: could not tell whether kiro-cli is signed in: `kiro-cli whoami` did not answer in time")
 end
 
 T["health()"]["warns when the version check fails, and stops"] = function()

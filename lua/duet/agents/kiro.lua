@@ -10,11 +10,11 @@
 ---   (default `~/.kiro`; a relative path, `/`, the home dir or one of its ancestors is ignored) holds
 ---   all of Kiro's own state but the sign-in. So the session's `KIRO_HOME` is `kiro-home/` in the run
 ---   dir, a link to each entry of the user's Kiro home (`agents.kiro.env.KIRO_HOME`, else the
----   editor's `$KIRO_HOME`, else `~/.kiro`; a `KIRO_HOME` in duet's run root, the session home of
----   an outer duet session, counts as unset), with a real `agents/`: duet's agent file
----   `duet-nvim.json` and a link to each of the user's agents (a user agent named `duet-nvim` does
----   not replace duet's; a project's `.kiro/agents/duet-nvim.json` would, as Kiro prefers a
----   workspace agent of the same name). The links are the plan's `mirrors`, made by duet.launch
+---   editor's `$KIRO_HOME`, else `~/.kiro`; a `KIRO_HOME` shaped like a session home,
+---   `…/duet/<id>/kiro-home`, that of an outer duet session, counts as unset), with a real
+---   `agents/`: duet's agent file `duet-nvim.json` and a link to each of the user's agents (a user
+---   agent named `duet-nvim` does not replace duet's; a project's `.kiro/agents/duet-nvim.json`
+---   would, as Kiro prefers a workspace agent of the same name). The links are the plan's `mirrors`, made by duet.launch
 ---   after the files. Kiro's own writes (sessions, settings, history) go through the links into the
 ---   user's home, so `kiro-cli chat --v3 --resume` finds a duet session later. A top-level entry
 ---   that the user's home did not have when the session started (`sessions/` on a first-ever run)
@@ -76,14 +76,23 @@ local RESOURCES = {
   "skill://.kiro/skills/*/SKILL.md",
 }
 
+---Whether `path` has the shape of a duet session's Kiro home, `…/duet/<session id>/kiro-home`:
+---one of any Neovim's run root, not only this one's.
+---@param path string normalized
+---@return boolean
+local function is_session_home(path)
+  local run_dir = vim.fs.dirname(path)
+  return vim.fs.basename(path) == M.HOME_DIR and vim.fs.basename(vim.fs.dirname(run_dir)) == "duet"
+end
+
 ---The user's Kiro home, as Kiro finds it: `kiro_home` when it is an absolute path other than
----`/`, the home dir or one of its ancestors, else `~/.kiro`. A `kiro_home` in `run_root` is the
----session home of an outer duet session (an agent's terminal inherits its `KIRO_HOME`), not the
----user's: `~/.kiro` too. Pure: reads no file.
+---`/`, the home dir or one of its ancestors, else `~/.kiro`. A `kiro_home` shaped like a session
+---home (`…/duet/<id>/kiro-home`) is that of an outer duet session (an agent's terminal inherits
+---its `KIRO_HOME`, and its Neovim may have another run root), not the user's: `~/.kiro` too.
+---Pure: reads no file.
 ---@param kiro_home? string the `KIRO_HOME` the user gives Kiro
----@param run_root? string the directory of duet's run dirs (duet.launch.run_root())
 ---@return string
-function M.user_home(kiro_home, run_root)
+function M.user_home(kiro_home)
   local home = vim.fs.normalize(vim.uv.os_homedir() or "/", { expand_env = false })
   local default = vim.fs.joinpath(home, ".kiro")
   if type(kiro_home) ~= "string" or not vim.startswith(kiro_home, "/") then
@@ -94,7 +103,7 @@ function M.user_home(kiro_home, run_root)
   if contains_home then
     return default
   end
-  if run_root and select(2, require("duet.util").relpath(path, run_root)) then
+  if is_session_home(path) then
     return default
   end
   return path
@@ -176,7 +185,7 @@ function M:launch(spec)
   vim.validate("spec.run_dir", spec.run_dir, "string")
   local argv = vim.list_extend(vim.deepcopy(self.cmd), { "chat", "--v3", "--agent", M.AGENT_NAME })
   vim.list_extend(argv, vim.deepcopy(self.args or {}))
-  local user_home = M.user_home(given_home(self.env), vim.fs.dirname(spec.run_dir))
+  local user_home = M.user_home(given_home(self.env))
   local session_home = vim.fs.joinpath(spec.run_dir, M.HOME_DIR)
   -- duet's KIRO_HOME wins over the user's, which is the mirror's source.
   local env = vim.tbl_extend("force", {}, self.env or {}, { KIRO_HOME = session_home })
@@ -252,17 +261,18 @@ end
 ---<method>` then the account's email, exit 0). A non-zero exit, most likely not signed in but not
 ---only, is a warning that the sign-in could not be confirmed, with the exit code and stderr's first
 ---line. Shows the method only (letters, digits and spaces), never the account. Pure.
----@param result vim.SystemCompleted|string what the command gave, or why it could not run
+---@param result vim.SystemCompleted|string|nil what the command gave, why it could not run, or
+---  nil when it did not answer in time
 ---@return duet.agents.AuthReport
 function M.auth_report(result)
   local function unknown(detail)
     return { level = "info", message = "could not tell whether kiro-cli is signed in: " .. detail }
   end
+  if result == nil or (type(result) == "table" and result.code == 124 and result.signal == 9) then
+    return unknown("`kiro-cli whoami` did not answer in time")
+  end
   if type(result) ~= "table" then
     return unknown(first_line(tostring(result)) or "the command failed")
-  end
-  if result.code == 124 and result.signal == 9 then
-    return unknown("`kiro-cli whoami` did not answer in time")
   end
   if result.code ~= 0 then
     -- Never its stdout, which may name the account: stderr's first line.
@@ -292,7 +302,7 @@ function M:health()
   local env = vim.tbl_extend("force", vim.fn.environ(), self.env or {})
   ---@param extra string[]
   ---@return boolean ok
-  ---@return vim.SystemCompleted|string result
+  ---@return vim.SystemCompleted|string|nil result nil when it did not answer in time
   local function run(extra)
     local argv = vim.list_extend(vim.deepcopy(self.cmd), extra)
     return pcall(function()
@@ -303,6 +313,10 @@ function M:health()
   local ok, result = run({ "--version" })
   if not ok then
     vim.health.warn(("%s failed: %s"):format(label, tostring(result)))
+    return
+  end
+  if result == nil or (type(result) == "table" and result.code == 124 and result.signal == 9) then
+    vim.health.warn(label .. " did not answer in time")
     return
   end
   ---@cast result vim.SystemCompleted
@@ -325,9 +339,9 @@ function M:health()
     )
   end
   local auth_ok, auth = run({ "whoami" })
-  local report = M.auth_report(auth_ok and auth or tostring(auth))
+  local report = auth_ok and M.auth_report(auth) or M.auth_report(tostring(auth))
   vim.health[report.level](report.message, report.advice)
-  local home = M.user_home(given_home(self.env), require("duet.launch").run_root())
+  local home = M.user_home(given_home(self.env))
   if vim.uv.fs_stat(home) then
     vim.health.info(("sessions mirror your Kiro home %s"):format(home))
   else

@@ -598,20 +598,32 @@ T["write()"]["a missing source links nothing"] = function()
   eq(exists(missing), false)
 end
 
+T["write()"]["a source that is not a directory links nothing"] = function()
+  local not_dir = user_home({ f = "a file" }) .. "/f"
+  local run_dir = vim.fs.joinpath(h.tmp_dir(), "s1")
+  local path = run_dir .. "/home"
+  local ok = launch().write(run_dir, {}, { { path = path, source = not_dir } })
+  eq(ok, true)
+  eq(vim.fn.readdir(path), {})
+  eq(entry(not_dir), "file: a file")
+end
+
 T["write()"]["fails on a source it cannot read, and removes the run dir, not what its links point to"] = function()
   local home = user_home(USER_FILES)
-  local not_dir = user_home({ f = "a file" }) .. "/f"
+  local unreadable = user_home({ f = "a file" })
+  vim.uv.fs_chmod(unreadable, 0)
   local run_dir = vim.fs.joinpath(h.tmp_dir(), "s1")
   local ok, err = launch().write(run_dir, {}, {
     { path = run_dir .. "/home", source = home },
-    { path = run_dir .. "/other", source = not_dir },
+    { path = run_dir .. "/other", source = unreadable },
   })
+  vim.uv.fs_chmod(unreadable, tonumber("700", 8))
   eq(ok, nil)
   ---@cast err string
-  eq(vim.startswith(err, ("launch: cannot link %s: "):format(not_dir)), true)
+  eq(vim.startswith(err, ("launch: cannot link %s: "):format(unreadable)), true)
   eq(exists(run_dir), false)
   intact(home, USER_FILES)
-  eq(entry(not_dir), "file: a file")
+  eq(entry(unreadable .. "/f"), "file: a file")
 end
 
 T["write()"]["fails on an error reading a source's entries, and removes the run dir"] = function()

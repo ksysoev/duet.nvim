@@ -1,8 +1,9 @@
 ---@brief Launch planning: what the core gives an adapter and what it does with the answer.
 --- Builds the duet.LaunchSpec (optional parts only when the adapter's capabilities allow
 --- them), asks the adapter for its duet.LaunchPlan, checks it, writes its files (mode 0600)
---- into a new run dir (mode 0700), then its mirrors' links (duet.LaunchMirror), and adds `$NVIM`, `$DUET_SESSION`, `$DUET_LUA_DIR` and
---- `$DUET_LOG_LEVEL` to its env, which the agent's hooks inherit. The terminal spawns the plan.
+--- into a new run dir (mode 0700), then its mirrors' links (duet.LaunchMirror), and adds `$NVIM`,
+--- `$DUET_SESSION`, `$DUET_LUA_DIR` and `$DUET_LOG_LEVEL` to its env, which the agent's hooks
+--- inherit. The terminal spawns the plan.
 --- M.options() gives what a session offers the agent: duet's MCP server (the bridge,
 --- `nvim -l <bridge_dir>/mcp.lua`), the system prompt, the skills (M.register_skill()) and the
 --- tool timeout. M.bridge_dir() finds the bridge scripts: next to duet's Lua modules (a git
@@ -683,14 +684,15 @@ function M.job_env(env, environ, truecolor)
 end
 
 ---Link each entry of `mirror.source` in `mirror.path`, except a name `mirror.path` already holds
----(lstat: a link there counts too, and is never followed). A missing source links nothing.
+---(lstat: a link there counts too, and is never followed). A missing source, or one that is not a
+---directory, links nothing.
 ---@param mirror duet.LaunchMirror
 ---@return boolean|nil ok
 ---@return string|nil err
 local function link_mirror(mirror)
   local iter, scan_err, scan_code = vim.uv.fs_scandir(mirror.source)
   if not iter then
-    if scan_code == "ENOENT" then
+    if scan_code == "ENOENT" or scan_code == "ENOTDIR" then
       return true
     end
     return nil, ("launch: cannot link %s: %s"):format(mirror.source, scan_err)
