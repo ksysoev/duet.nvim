@@ -1213,6 +1213,37 @@ function E.claude_hook(child, event, fields, session)
   return { code = code, stdout = hook.stdout, stderr = hook.stderr }
 end
 
+---Run the hook of `event` that `:Duet` gave Copilot CLI in its plugin's `hooks.json`
+---(`--plugin-dir`), as Copilot runs it: its `bash` string with `sh -c`, with the entry's `env`
+---(duet's variables), or without one the agent's environment (`NVIM`, `DUET_SESSION`,
+---`DUET_LUA_DIR`), Copilot's PascalCase input with `fields` on stdin. Waits until it has exited
+---and returns its exit code, stdout and stderr.
+---@param child table
+---@param event string e.g. "UserPromptSubmit"
+---@param fields? table over the payload's session_id, timestamp, cwd and hook_event_name
+---@return { code: integer, stdout: string, stderr: string }
+function E.copilot_hook(child, event, fields)
+  local info = E.wait_for_info(child)
+  local at = vim.fn.index(info.args, "--plugin-dir")
+  assert(at >= 0, "no --plugin-dir")
+  local path = info.args[at + 2] .. "/hooks.json"
+  local hooks = vim.json.decode(table.concat(vim.fn.readfile(path), "\n")).hooks
+  local entry = assert(assert(hooks[event], "no hook of " .. event)[1], "no entry of " .. event)
+  local payload = vim.tbl_extend("force", {
+    session_id = "copilot-1",
+    timestamp = "2026-12-13T10:00:00.000Z",
+    cwd = child.project,
+    hook_event_name = event,
+  }, fields or {})
+  local env = info.env
+  local hook = E.start_hook(child, nil, vim.json.encode(payload), {
+    command = { "sh", "-c", entry.bash },
+    env = entry.env or { NVIM = env.NVIM, DUET_SESSION = env.DUET_SESSION, DUET_LUA_DIR = env.DUET_LUA_DIR },
+  })
+  local code = hook:wait_exit()
+  return { code = code, stdout = hook.stdout, stderr = hook.stderr }
+end
+
 ---Run the `notify` program duet gave Codex (the `-c notify=[…]` in the Codex-like fake's
 ---arguments, see `E.agent_info`) as Codex runs it at the end of a turn: `payload` as JSON in
 ---the last argument, stdin closed, with the agent's `NVIM`, `DUET_SESSION` and `DUET_LUA_DIR`.

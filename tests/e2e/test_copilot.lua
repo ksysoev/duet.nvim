@@ -2,10 +2,12 @@
 -- agent through `agents.copilot.cmd`, as a user points it at their copilot: `:Duet` starts it with
 -- `--additional-mcp-config @<run dir>/mcp.json`, `--plugin-dir <run dir>/plugin` and the system
 -- prompt in an instructions directory of the run dir, and the bridge started from that config
--- answers `duet_ping`.
+-- answers `duet_ping`; the status hooks of the plugin's `hooks.json`, run as Copilot runs them,
+-- change duet's agent status.
 
 local MiniTest = require("mini.test")
 local e = dofile("tests/e2e/helpers.lua")
+local h = dofile("tests/helpers.lua")
 local eq = MiniTest.expect.equality
 
 ---@type duet.e2e.Bridge|nil
@@ -114,6 +116,61 @@ T["copilot gets --additional-mcp-config @<file> and --plugin-dir <dir> in the ru
   local result = current:wait_response(1).result
   eq(result.isError, false)
   eq(result.content[1].text, "pong (Neovim " .. child.lua_get("tostring(vim.version())") .. ")")
+end
+
+-- The agent status: the hooks of the plugin's hooks.json, run as Copilot runs them, report
+-- busy, needs you, busy, done and idle, and give the session Copilot's session id.
+T["copilot's plugin hooks report its status: busy, needs you, busy, done, idle"] = function()
+  setup_copilot()
+  local session, info = open()
+  local plugin = assert(after(info.args, "--plugin-dir"))
+  eq(plugin, session.run_dir .. "/plugin")
+  eq(mode(plugin .. "/hooks.json"), tonumber("600", 8))
+  local plugin_dirs = vim.tbl_filter(function(word)
+    return word == "--plugin-dir"
+  end, info.args)
+  eq(#plugin_dirs, 1)
+
+  local function status()
+    return child.lua_get([[require("duet").status({ icons = false })]])
+  end
+  local function wait_status(want)
+    local got
+    if not h.wait(function()
+      got = status()
+      return got == want
+    end, e.TIMEOUT) then
+      error(("the status is %q, not %q"):format(got, want), 2)
+    end
+  end
+  local OK = { code = 0, stdout = "", stderr = "" }
+
+  -- Hidden, so the turn's end stays done.
+  e.cmd(child, "Duet close")
+  eq(e.copilot_hook(child, "SessionStart", { source = "new" }), OK)
+  wait_status("idle")
+  eq(e.copilot_hook(child, "UserPromptSubmit", { prompt = "hi" }), OK)
+  wait_status("busy")
+  eq(e.session(child).conversation_id, "copilot-1")
+  eq(
+    e.copilot_hook(child, "Notification", {
+      session_id = vim.NIL,
+      sessionId = "copilot-1",
+      notification_type = "permission_prompt",
+      message = "Allow bash?",
+    }),
+    OK
+  )
+  wait_status("needs you")
+  eq(e.copilot_hook(child, "PostToolUse", { tool_name = "bash" }), OK)
+  wait_status("busy")
+  -- A background agent's end says nothing of the main agent's turn.
+  eq(e.copilot_hook(child, "Notification", { notification_type = "agent_completed" }), OK)
+  eq(status(), "busy")
+  eq(e.copilot_hook(child, "Stop", { stop_reason = "end_turn" }), OK)
+  wait_status("done")
+  e.cmd(child, "Duet open")
+  wait_status("idle")
 end
 
 T["the user's COPILOT_CUSTOM_INSTRUCTIONS_DIRS in agents.copilot.env comes before duet's directory"] = function()
