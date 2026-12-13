@@ -128,6 +128,7 @@ local M = {}
 local builtin = {
   claude = "duet.agents.claude",
   codex = "duet.agents.codex",
+  copilot = "duet.agents.copilot",
   opencode = "duet.agents.opencode",
 }
 
@@ -549,6 +550,51 @@ function M.mcp_json(spec)
       },
     },
   })
+end
+
+---A YAML double-quoted scalar of `text` (valid UTF-8): `\` and `"` escaped, and the characters
+---YAML does not print as they are as escapes: C0 controls and DEL as `\xNN`, C1 controls
+---(U+0080 to U+009F) as `\uNNNN`, U+FFFE and U+FFFF as `\uFFFE`, `\uFFFF`.
+---@param text string
+---@return string
+local function yaml_string(text)
+  local escaped = text
+    :gsub('[\\"]', "\\%0")
+    :gsub("[%z\1-\31\127]", function(c)
+      return ("\\x%02x"):format(c:byte())
+    end)
+    :gsub("\194([\128-\159])", function(c)
+      return ("\\u%04X"):format(c:byte())
+    end)
+    :gsub("\239\191([\190\191])", function(c)
+      return ("\\u%04X"):format(0xFFC0 + c:byte() - 128)
+    end)
+  return '"' .. escaped .. '"'
+end
+
+---The text of a skill's SKILL.md, the format Claude Code and GitHub Copilot CLI read from a
+---plugin's `skills/<name>/SKILL.md`: YAML frontmatter with its `name` and `description`, then its
+---content, ending with a newline. Pure. Text that is not valid UTF-8 throws (`error(msg, 0)`):
+---`the skill's <field> is not valid UTF-8`, naming the field, not its text (the content can be
+---long), for the adapter to say which file.
+---@param skill duet.LaunchSkill
+---@return string
+function M.skill_md(skill)
+  vim.validate("skill", skill, "table")
+  local utf8 = require("duet.utf8")
+  for _, field in ipairs({ "name", "description", "content" }) do
+    if utf8.find_invalid(skill[field]) then
+      error(("the skill's %s is not valid UTF-8"):format(field), 0)
+    end
+  end
+  return table.concat({
+    "---",
+    "name: " .. yaml_string(skill.name),
+    "description: " .. yaml_string(skill.description),
+    "---",
+    "",
+    skill.content,
+  }, "\n") .. (vim.endswith(skill.content, "\n") and "" or "\n")
 end
 
 local FEATURES = {

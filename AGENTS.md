@@ -17,8 +17,8 @@ A Neovim plugin for pairing with AI coding agents. It combines three things:
    prompt) or by the agent (a blocking tool call that returns the annotations). Plan review hooks into the agent's plan
    mode.
 
-**duet is agent-agnostic.** Claude Code, Codex CLI and opencode are the built-in adapters; others follow. Never let
-agent-specific knowledge leak into core modules.
+**duet is agent-agnostic.** Claude Code, Codex CLI, opencode and GitHub Copilot CLI are the built-in adapters; others
+follow. Never let agent-specific knowledge leak into core modules.
 
 ## Status
 
@@ -84,7 +84,9 @@ lua/duet/
   version.lua              -- duet's version: parse (`rocks-*/duet.nvim/<ver>-<rev>` in a path → `<ver>`, pure), get
                            --   (the bridge dir's path resolved, else "dev"; the bridge loads it too)
   agents/init.lua          -- adapter registry and user overrides; mcp_json (spec.mcp as the `mcpServers` JSON
-                           --   most CLIs read, pure; the Claude adapter's mcp.json, the manual's adapter recipe)
+                           --   most CLIs read, pure; the Claude adapter's mcp.json, the manual's adapter recipe);
+                           --   skill_md (a skill's SKILL.md: YAML frontmatter, then its content; pure; the Claude
+                           --   and Copilot adapters' plugins)
   agents/claude.lua        -- Claude Code adapter; its plan hook's formats (read_plan: tool_input.plan or
                            --   planFilePath; plan_decision: the PreToolUse hookSpecificOutput JSON, an
                            --   allow with tool_input as updatedInput); hook_events (plan_review:
@@ -115,6 +117,14 @@ lua/duet/
   agents/codex/screen.lua  -- Codex's screen: the composer (the last `› ` row), its input rows, dialogs, busy (the
                            --   footer's `esc to interrupt`, else the nearest first-column row above the composer:
                            --   the status row `(0s • esc to interrupt)`; nil: without the hint or cut with `…`) (pure)
+  agents/copilot.lua       -- GitHub Copilot CLI adapter: duet's MCP server as `--additional-mcp-config @<run
+                           --   dir>/mcp.json` (mcp_config, pure: a `local` server, tools `*`, tool_timeout_ms as
+                           --   its timeout), the skills as a plugin `duet` (`--plugin-dir`, plugin.json at its
+                           --   root), the system prompt as `.github/instructions/duet.instructions.md` of a run
+                           --   dir directory named in `COPILOT_CUSTOM_INSTRUCTIONS_DIRS` (instructions_dirs: after
+                           --   the user's from agents.copilot.env); tmux's variables unset in the agent's env and
+                           --   its health's (TERMINAL_ENV); no read_screen, no hooks; its health: the version
+                           --   (parse_version), the sign-in not checked, the variable only in the editor's env
   agents/opencode.lua      -- opencode adapter: duet's MCP server and the system prompt's file (`instructions`) in
                            --   `OPENCODE_CONFIG_CONTENT` (config_content, pure: the user's value from
                            --   agents.opencode.env merged in; not a JSON object: an error), the prompt in the run
@@ -607,7 +617,8 @@ with `capabilities.skills` and `capabilities.mcp` while the `skills` option is o
 `walkthrough` and `review-pr`, whose bodies are `review/walkthrough/prompt.lua`'s and `review/review_pr.lua`'s
 `skill()`, at the bottom of `launch.lua`). The Claude
 adapter writes them as a plugin `duet` in the run dir (`plugin/.claude-plugin/plugin.json`,
-`plugin/skills/<name>/SKILL.md`) passed with `--plugin-dir`, so Claude Code shows `/duet:<name>`. The session keeps the
+`plugin/skills/<name>/SKILL.md`, `agents.skill_md()`) passed with `--plugin-dir`, so Claude Code shows `/duet:<name>`;
+the Copilot adapter the same with `plugin/plugin.json`, which Copilot shows as `/duet:<name>` too. The session keeps the
 plan's `argv` and file paths for `:Duet info`, which shows them through `launch.redact()`.
 
 **Agent status** (`lua/duet/status.lua`, #446): `status.get(session)` is `"exited"` once the session no longer runs,

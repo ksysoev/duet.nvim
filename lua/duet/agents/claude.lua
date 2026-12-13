@@ -156,46 +156,16 @@ end
 -- The name of the plugin that holds duet's skills: Claude Code shows them as `/duet:<skill>`.
 M.PLUGIN = "duet"
 
----A YAML double-quoted scalar of `text` (valid UTF-8): `\` and `"` escaped, and the characters
----YAML does not print as they are as escapes: C0 controls and DEL as `\xNN`, C1 controls
----(U+0080 to U+009F) as `\uNNNN`, U+FFFE and U+FFFF as `\uFFFE`, `\uFFFF`.
----@param text string
----@return string
-local function yaml_string(text)
-  local escaped = text
-    :gsub('[\\"]', "\\%0")
-    :gsub("[%z\1-\31\127]", function(c)
-      return ("\\x%02x"):format(c:byte())
-    end)
-    :gsub("\194([\128-\159])", function(c)
-      return ("\\u%04X"):format(c:byte())
-    end)
-    :gsub("\239\191([\190\191])", function(c)
-      return ("\\u%04X"):format(0xFFC0 + c:byte() - 128)
-    end)
-  return '"' .. escaped .. '"'
-end
-
----The text of a skill's SKILL.md: YAML frontmatter with its name and description, then its
----content. Text that is not valid UTF-8 throws, as for the JSON files; the error names the field,
----not its text (the content can be long).
+---The text of a skill's SKILL.md (duet.agents.skill_md()), its error worded as this adapter's: it
+---names the file and the field, not its text (the content can be long).
 ---@param skill duet.LaunchSkill
 ---@return string
 local function skill_file(skill)
-  local name = ("plugin/skills/%s/SKILL.md"):format(utf8.repair(skill.name))
-  for _, field in ipairs({ "name", "description", "content" }) do
-    if utf8.find_invalid(skill[field]) then
-      error(("claude: cannot write %s: the skill's %s is not valid UTF-8"):format(name, field), 0)
-    end
+  local ok, text = pcall(require("duet.agents").skill_md, skill)
+  if not ok then
+    error(("claude: cannot write plugin/skills/%s/SKILL.md: %s"):format(utf8.repair(skill.name), tostring(text)), 0)
   end
-  return table.concat({
-    "---",
-    "name: " .. yaml_string(skill.name),
-    "description: " .. yaml_string(skill.description),
-    "---",
-    "",
-    skill.content,
-  }, "\n") .. (vim.endswith(skill.content, "\n") and "" or "\n")
+  return text --[[@as string]]
 end
 
 ---The session's mcp.json: the standard config (duet.agents.mcp_json()), its error worded as this
