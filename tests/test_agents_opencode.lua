@@ -551,6 +551,19 @@ local parse_cases = {
     want = { reason = "a dialog is open: Select model" },
   },
   {
+    name = "a dialog's title row over a transcript prompt's bar row, the box intact",
+    lines = after(
+      { "  " .. B, "  " .. B .. "  Use the bash tool    Select model        esc", "  " .. B, "" },
+      box("  ", { "" }, IDLE)
+    ),
+    want = { reason = "a dialog is open: Select model" },
+  },
+  {
+    name = "a later input row that ends in two spaces and esc is no title",
+    lines = box("  ", { "first line", "then press  esc" }, IDLE),
+    want = { edge = 6, first = 2, last = 3, width = 33 },
+  },
+  {
     name = "a row that ends in esc after one space is no title",
     lines = after({ "     to stop it, press esc" }, box("  ", { "" }, IDLE)),
     want = { edge = 6, first = 3, last = 3, width = 33 },

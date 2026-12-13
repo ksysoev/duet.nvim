@@ -86,11 +86,11 @@ enforces it; a line that must keep a plain sleep ends with `-- wait-ok: <why>`. 
   path a user takes through several features should fail one of them; add one for a new such path.
 - **The fakes**: `e2e/fixtures/fake_agent.lua` is the agent of every e2e case, scripted with `FAKE_AGENT_*`
   (its header). With `e.new_set({ claude = true })` it draws Claude Code's screens and the real Claude adapter reads
-  them; with `{ codex = true }`, Codex's screens and the Codex adapter; with `{ opencode = true }`, opencode's. A change to an adapter's `read_screen`, to the
-  waits in `send.lua` or to the terminal's sizing needs an acceptance case against the Claude-like fake. When Claude
-  Code draws a screen differently, capture it from the real CLI and change the fake (`claude_screen.lua`) in the same
-  PR. The fake's slow knobs (its header) stand for a late agent and are off by default. The fakes do not replace the manual run against
-  the real CLI.
+  them; with `{ codex = true }`, Codex's screens and the Codex adapter; with `{ opencode = true }`, opencode's. A
+  change to an adapter's `read_screen`, to the waits in `send.lua` or to the terminal's sizing needs an acceptance case
+  against the Claude-like fake. When Claude Code draws a screen differently, capture it from the real CLI and change
+  the fake (`claude_screen.lua`) in the same PR. The fake's slow knobs (its header) stand for a late agent and are off
+  by default. The fakes do not replace the manual run against the real CLI.
 - **Helpers**: `tests/e2e/helpers.lua` (`local e = dofile("tests/e2e/helpers.lua")`); `e.new_set(opts?)` gives a set
   and a child that starts fresh before each case.
 - **Failure artifacts**: a failed case leaves its screen, terminal, log, notes, messages, the agent's bytes and its

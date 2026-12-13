@@ -51,14 +51,11 @@ local NOT_PARSED = "opencode screen: no input box parsed"
 ---@field reason? string why there is no input box; set when `edge` is nil
 
 ---The title of a dialog, when `line` is a dialog's title row: text, two spaces or more, and
----`esc` at its end (trailing spaces trimmed). A `┃` row (the box, a permission request, a
----question, a transcript prompt) is never one.
+---`esc` at its end (trailing spaces trimmed). The title may be drawn over a transcript prompt's
+---`┃` row; the live box's own rows are never checked (see M.parse).
 ---@param line string
 ---@return string|nil
 local function title_of(line)
-  if line:match("^%s*" .. M.BAR) then
-    return nil
-  end
   local before = line:gsub("%s+$", ""):match("^(.-%S)%s%s+esc$")
   if not before then
     return nil
@@ -138,7 +135,8 @@ end
 
 ---Parse the screen: the live input box (its input rows and its edge), or why there is none.
 ---In this order:
---- - a dialog's title row anywhere (see title_of): `a dialog is open: <title>`;
+--- - a dialog's title row anywhere but in the live box (see title_of): `a dialog is open:
+---   <title>`, so typed input that ends in `  esc` stays input;
 --- - the last edge row (see edge_of): broken, `a dialog is open`; none, the reason from the
 ---   screen (a permission request, a question, starting up, or no box);
 --- - the box: the `┃` rows right above the edge at its indent (see box_row), at least four
@@ -147,12 +145,6 @@ end
 ---@param lines string[]
 ---@return duet.opencode.Screen
 function M.parse(lines)
-  for _, line in ipairs(lines) do
-    local title = title_of(line)
-    if title then
-      return { reason = "a dialog is open: " .. title }
-    end
-  end
   local row, edge
   for i = #lines, 1, -1 do
     edge = edge_of(lines[i])
@@ -161,14 +153,24 @@ function M.parse(lines)
       break
     end
   end
+  -- The box's rows (an intact edge's), which no title check reads.
+  local top = row
+  if edge and not edge.broken then
+    while top > 1 and box_row(lines[top - 1], edge.indent) do
+      top = top - 1
+    end
+  end
+  for i, line in ipairs(lines) do
+    local in_box = top ~= nil and i >= top and i < row
+    local title = not in_box and title_of(line) or nil
+    if title then
+      return { reason = "a dialog is open: " .. title }
+    end
+  end
   if not edge then
     return { reason = no_box_reason(lines) }
   elseif edge.broken then
     return { reason = "a dialog is open" }
-  end
-  local top = row
-  while top > 1 and box_row(lines[top - 1], edge.indent) do
-    top = top - 1
   end
   if row - top < 4 then
     return { reason = NO_BOX }
