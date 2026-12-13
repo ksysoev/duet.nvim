@@ -150,7 +150,12 @@ local PRELUDE = [[
   vim.cmd.cd(project)
   -- Claude's payload and decision format, so the hook's results are Claude's.
   local claude = require("duet.agents.claude")
-  h.fake_agent({ script = "cat", read_plan = claude.read_plan, plan_decision = claude.plan_decision })
+  -- It draws a line at start: an adapter without read_screen is ready once its output goes quiet.
+  h.fake_agent({
+    script = "echo READY; exec cat",
+    read_plan = claude.read_plan,
+    plan_decision = claude.plan_decision,
+  })
   require("duet").setup(vim.tbl_deep_extend("force", { agent = "fake", review = { key_guard_ms = 0 } }, config))
   _G.s = assert(require("duet.terminal").open())
   local broker = require("duet.broker")

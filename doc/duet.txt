@@ -772,7 +772,10 @@ send ~
         How long, in milliseconds, a send waits for the agent to be ready
         for input: started, with its input prompt on screen rather than a
         dialog. After that the send fails, or goes on (see
-        |duet-config-send-on_ready_timeout|). See |duet-send|.
+        |duet-config-send-on_ready_timeout|). See |duet-send|. For an
+        adapter without `read_screen`, it also caps the start-up wait,
+        counted from the agent's start, after which the first send goes
+        on anyway (see |duet-agents-example|).
                                            *duet-config-send-on_ready_timeout*
     on_ready_timeout ~
         `"fail"|"send"` (default: `"fail"`)
@@ -2096,11 +2099,9 @@ Plan review (|duet-plan|) and the agent status (|duet-status|) are not
 supported: the agent status of Copilot shows only `starting`, `running`
 and `exited`. File references (|duet-context|) are `@path`,
 `@path (line 10)` or `@path (lines 10-20)`: Copilot attaches the file an
-`@path` names. duet does not read Copilot's screen, so a send does not
-wait for its prompt or a dialog (what that means: |duet-agents-example|).
-Nor does it wait for Copilot to start: a send that starts the session
-(`:Duet send` or `:Duet ask` with none open) can reach Copilot before its
-input is up and be lost. Open Copilot first (`:Duet`), then send. Sign in
+`@path` names. duet does not read Copilot's screen: a send that starts
+the session waits for Copilot to start up (its output going quiet), but no
+send waits for a dialog (what that means: |duet-agents-example|). Sign in
 to Copilot (`copilot login`) before you use it from duet: duet does not
 check the sign-in.
 
@@ -2141,11 +2142,9 @@ Plan review (|duet-plan|) and the agent status (|duet-status|) are not
 supported: the agent status of opencode shows only `starting`, `running`
 and `exited`. File references (|duet-context|) are plain paths,
 `path (line 10)` or `path (lines 10-20)`: an `@` in opencode's input opens
-its file search. duet does not read opencode's screen, so a send does not
-wait for its prompt or a dialog (what that means: |duet-agents-example|).
-Nor does it wait for opencode to start: a send that starts the session
-(`:Duet send` or `:Duet ask` with none open) reaches opencode before its
-input is up and is lost. Open opencode first (`:Duet`), then send.
+its file search. duet does not read opencode's screen: a send that starts
+the session waits for opencode to start up (its output going quiet), but
+no send waits for a dialog (what that means: |duet-agents-example|).
 Set up opencode (its provider and sign-in) before you use it from duet.
 
 Writing an adapter                                       *duet-agents-adapter*
@@ -2197,16 +2196,24 @@ when the session gives no `mcp` (duet found no bridge: |duet-bridge|), and
 the agent then starts without it. `:Duet info` shows the command line and
 the files (|:Duet-info|).
 
-What you get without `read_screen`: duet can't read the agent's screen, so
-it takes the agent as ready as soon as it runs. A send (|duet-send|)
-pastes the text and presses <Enter> after |duet-config-send-submit_delay_ms|
-without waiting for the agent's prompt, and can't tell when the agent shows
-a dialog, so text sent then goes to the dialog. Nor does the next send wait
-until the agent has taken that <Enter> in, so two quick sends can end up in
-one message. The rest works: the context, links in its output, the MCP
-tools, reviews and walkthroughs.
-|duet-config-send-ready_timeout_ms| and |duet-config-send-on_ready_timeout|
-apply only to an adapter that reads the screen.
+What you get without `read_screen`: duet can't read the agent's screen.
+From the session's start until the agent is first seen ready, it waits for
+the agent to start up: the agent is ready once its terminal has drawn some
+output and then shown nothing new for about 300 ms. So a send that starts
+the session (`:Duet send` or `:Duet ask` with none open) goes in once the
+agent's TUI is up. An agent whose output never goes quiet (an animated
+start-up screen) is taken as ready after
+|duet-config-send-ready_timeout_ms|, counted from its start, with a line in
+the log (|duet-log|) and no error, whatever
+|duet-config-send-on_ready_timeout| says. From then on the agent is ready
+whenever it runs: a send (|duet-send|) pastes the text and presses <Enter>
+after |duet-config-send-submit_delay_ms| without waiting for the agent's
+prompt, and can't tell when the agent shows a dialog, so text sent then
+goes to the dialog. Nor does the next send wait until the agent has taken
+that <Enter> in, so two quick sends can end up in one message. The rest
+works: the context, links in its output, the MCP tools, reviews and
+walkthroughs. |duet-config-send-on_ready_timeout| applies only to an
+adapter that reads the screen.
 
 Then add what the agent supports, one field at a time (all below):
 - `format_ref`: file references in the agent's own form, such as an `@`
@@ -2297,9 +2304,11 @@ Fields:
                   the next send waits until <Enter> has been taken in (the
                   box changed and no longer shows the text), so two sends
                   can't merge into one message (see |duet-send|). Without
-                  `read_screen`, duet sends text as soon as the agent runs
-                  and can't tell when it is asking something, so define it
-                  for any agent with a TUI. It replaces the methods
+                  `read_screen`, duet waits only for the agent's start-up
+                  (its output going quiet, see |duet-agents-example|),
+                  then sends text whenever the agent runs, and can't tell
+                  when it is asking something, so define it for any agent
+                  with a TUI. It replaces the methods
                   `is_ready` and `read_input`, which are gone:
                   |duet.agents.register()| rejects an adapter with either.
 - `format_ref`    (optional) `fun(self, path, range?): string`: how to
@@ -3277,8 +3286,12 @@ session:read()
     Read the agent's terminal screen once and ask its adapter what it shows
     (`read_screen`, see |duet-agents-adapter|). Returns the state,
     `{ ready, input?, reason?, busy? }`, or `nil` and an error message if
-    the agent is gone or the adapter failed. An adapter without
-    `read_screen` is ready whenever the agent runs.
+    the agent is gone or the adapter failed. With an adapter without
+    `read_screen`, the screen is not read: until the agent is first seen
+    ready, it is not ready (`reason` "starting up") until its terminal has
+    drawn some output and then shown nothing new for about 300 ms, or
+    |duet-config-send-ready_timeout_ms| has passed since it started; from
+    then on it is ready whenever the agent runs.
 
                                                      *duet-session-when_ready*
 session:when_ready({timeout_ms}, {cb} [, {opts}])

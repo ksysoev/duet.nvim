@@ -222,8 +222,9 @@ local child = h.new_child()
 -- 'titlestring' as Neovim evaluates it) and `_G.wait_title(want)` (waits for it, gives it).
 local PRELUDE = [=[
   local home = ...
+  -- It draws a line at start: an adapter without read_screen is ready once its output goes quiet.
   h.fake_agent({
-    script = [[while IFS= read -r line; do
+    script = [[echo READY; while IFS= read -r line; do
       [ "$line" = exit ] && exit 3
       printf '\033]0;%s\007' "$line"
     done]],

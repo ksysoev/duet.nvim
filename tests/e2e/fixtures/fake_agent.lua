@@ -44,6 +44,12 @@
 --   FAKE_AGENT_READY_FILE=<path>      draw the prompt only once <path> exists (polled), after
 --                                     FAKE_AGENT_READY_DELAY_MS: the test says when it is ready
 --   FAKE_AGENT_NEVER_READY=1          never draw the prompt
+--   FAKE_AGENT_DROP_EARLY=1           drop the bytes read before the prompt is drawn (event
+--                                     `input before ready`), as a TUI that is not up yet loses
+--                                     them (the Claude-like and Codex-like modes always do)
+--   FAKE_AGENT_ANIMATE_MS=<n>         draw a spinner frame every <n> ms, from the start and
+--                                     forever, at the first row's last column (the cursor
+--                                     saved and restored): its output never goes quiet
 --   FAKE_AGENT_INFO=<path>            write (replace) <path> at start, before the print, with
 --                                     a JSON object: `args` (the script's arguments), `env`
 --                                     (its environment), `cwd`, `pid`, and the terminal's
@@ -167,6 +173,8 @@ local NAMES = {
   "READY_DELAY_MS",
   "READY_FILE",
   "NEVER_READY",
+  "DROP_EARLY",
+  "ANIMATE_MS",
   "INFO",
   "MODE",
   "PROMPTS",
@@ -593,6 +601,12 @@ keys = {
     event("ready")
   end,
 }
+if env.FAKE_AGENT_DROP_EARLY == "1" then
+  ---Whether the prompt is drawn: input before it is dropped (FAKE_AGENT_DROP_EARLY).
+  keys.started = function()
+    return ready
+  end
+end
 
 -- The Claude-like mode (see the header). -------------------------------------
 
@@ -1422,6 +1436,15 @@ local function start()
   end
   -- Ask the terminal to bracket pastes, as agent TUIs do.
   out("\27[?2004h")
+  local animate_ms = tonumber(env.FAKE_AGENT_ANIMATE_MS) or 0
+  if animate_ms > 0 then
+    local frames, frame = { "|", "/", "-", "\\" }, 0
+    local spinner = assert(uv.new_timer())
+    spinner:start(0, animate_ms, function()
+      frame = frame % #frames + 1
+      out(("\0277\27[1;%dH%s\0278"):format(width, frames[frame]))
+    end)
+  end
   local reading, read_err = stdin:read_start(function(err, data)
     if err or not data then
       exit_code = exit_code or 0 -- the terminal is gone

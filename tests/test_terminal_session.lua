@@ -265,7 +265,8 @@ T["session"]["restart starts a new session in the same window"] = function()
 end
 
 T["session"]["state follows the session's lifecycle"] = function()
-  fake("fake", CAT)
+  -- It draws a line at start: an adapter without read_screen is ready once its output goes quiet.
+  fake("fake", { "sh", "-c", "echo READY; exec cat" })
   local states = child.lua([[
     local states = {}
     local function record(s)
@@ -274,8 +275,8 @@ T["session"]["state follows the session's lifecycle"] = function()
     end
     local s = assert(T.open())
     record(s)
-    -- The fake adapter can't read the screen: the first read finds it ready.
-    s:read()
+    -- The fake adapter can't read the screen: ready once its output has gone quiet.
+    assert(wait(function() return select(2, s:state()).was_ready end))
     record(s)
     s:hide()
     vim.fn.jobstop(s.job)

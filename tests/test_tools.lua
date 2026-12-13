@@ -23,7 +23,8 @@ local PRELUDE = [[
   vim.fn.writefile({ "local b = 1", "return b" }, project .. "/lua/b.lua")
   vim.cmd.cd(project)
   _G.project = vim.fs.normalize(vim.uv.fs_realpath(project))
-  h.fake_agent({ script = "cat" })
+  -- It draws a line at start: an adapter without read_screen is ready once its output goes quiet.
+  h.fake_agent({ script = "echo READY; exec cat" })
   require("duet").setup({ agent = "fake" })
   _G.call = function(tool, args, session_id)
     local broker = require("duet.broker")

@@ -397,15 +397,28 @@ S["starts the agent and waits until it is ready"] = function()
   eq(child.lua_get("require('duet.terminal').list()[1]:is_ready()"), true)
 end
 
-S["does not wait for an agent without read_screen"] = function()
-  fake([[sleep 5]])
+-- #631: without read_screen, only the start-up waits (for output, then quiet).
+S["waits only for the start-up of an agent without read_screen"] = function()
+  fake([[sleep 0.4; printf 'UP\r\n'; sleep 5]])
   child.lua([[
     local base = require("duet.agents").get("fake")
     h.fake_agent({ cmd = base.cmd, capabilities = base.capabilities, launch = base.launch })
   ]])
-  child.lua("_G.send('now')")
+  child.lua("_G.send('one')")
+  -- Nothing before the agent has drawn its output and gone quiet.
+  child.lua([[
+    local buf = require("duet.terminal").list()[1].buf
+    assert(wait(function()
+      return table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false)):find("UP", 1, true) ~= nil
+    end))
+  ]])
+  eq(child.lua_get("#_G.writes"), 0)
+  child.lua("vim.wait(h.timeout(2000), function() return #_G.writes >= 1 end, 5)")
+  eq(child.lua_get("_G.writes[1]"), P .. "one" .. E)
+  -- Once seen ready, a send goes out at once.
+  child.lua("_G.wait_done(1); _G.writes = {}; _G.send('two')")
   child.lua("vim.wait(h.timeout(1000), function() return #_G.writes >= 1 end, 5)")
-  eq(child.lua_get("_G.writes[1]"), P .. "now" .. E)
+  eq(child.lua_get("_G.writes[1]"), P .. "two" .. E)
 end
 
 S["waits while the agent is asking something"] = function()
