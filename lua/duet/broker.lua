@@ -6,10 +6,12 @@
 --- their registry and the result their handler gives: a tool's is a string, a hook's a
 --- duet.broker.HookResult. A handler runs on the main loop and settles its request when it can,
 --- e.g. once the user has acted, so the editor never waits for it.
---- Nothing is registered when this module loads: the built-in tools and prompts, whose specs
+--- Nothing is registered when this module loads: the built-in tools, prompts and hooks, whose specs
 --- live in duet.broker.builtin with handlers that `require` their feature module only when
 --- they run, are registered the first time the registry is used (at the bottom of this file),
---- so that lazy loading keeps working. See |duet-broker|.
+--- so that lazy loading keeps working: a registration of the same name, made before or after that,
+--- replaces the built-in one. Arguments, payloads and cancel reasons given as `vim.NIL` (JSON null)
+--- count as none. See |duet-broker|.
 
 local log = require("duet.log")
 
@@ -31,7 +33,9 @@ local WATCH_INTERVAL_MS = 1000
 ---"cancel" cancels it with the reason "timeout", so the handler's `on_cancel` can answer.
 ---@field on_timeout? duet.broker.OnTimeout
 ---Runs on the main loop, on the turn after `submit`. Returns the result text, `nil, err` to
----fail, or nothing to settle `req` later with `req:resolve()` or `req:reject()`.
+---fail, or nothing to settle `req` later with `req:resolve()` or `req:reject()`. A throw fails
+---the request: "<tool>: <msg>" (an error table's `message`), else "<tool>: failed". It must never
+---wait synchronously for the user.
 ---@field handler fun(args: table, req: duet.broker.Request): string|nil, string|nil
 
 ---@class duet.broker.HookSpec
@@ -76,7 +80,8 @@ local WATCH_INTERVAL_MS = 1000
 
 ---What a failed `submit` or `get_prompt` was about, so the bridge can answer with the right
 ---JSON-RPC error: "unknown" (no such tool or prompt), "invalid_params" (a required prompt
----argument missing), or nil (the prompt itself failed).
+---argument missing, or one that is not a string: the handler does not run), either of those
+---when a prompt handler returned it as its third value, or nil (the prompt itself failed).
 ---@alias duet.broker.ErrorKind "unknown"|"invalid_params"
 
 ---@class duet.broker.SubmitOpts

@@ -3,9 +3,9 @@
 The bridge processes: what an agent runs to reach the editor. Each is a Lua script run with `nvim -l` (Neovim as a Lua
 interpreter, so no Node, Python or Go), talks to the parent editor over msgpack-RPC on `$NVIM`, and calls
 `duet.broker` there. The MCP bridge speaks MCP (newline-delimited JSON-RPC) with the agent on stdio; the hook bridge
-runs once per agent hook. Read the root `AGENTS.md` first (architecture, broker contract, conventions); this file
-holds the rules of this directory and of the JSON duet writes. The details are in each module's header and LuaLS
-annotations: read them before you change one.
+runs once per agent hook. Read the root `AGENTS.md` first (architecture, conventions) and, for the broker the
+bridges call, `lua/duet/AGENTS.md`; this file holds the rules of this directory and of the JSON duet writes. The
+details are in each module's header and LuaLS annotations: read them before you change one.
 
 ## Module map
 

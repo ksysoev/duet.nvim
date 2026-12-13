@@ -59,7 +59,7 @@ local M = {}
 ---@field stale_at? number when the first quiet read of the run that last ended a status ran
 ---  (vim.uv.hrtime(), its quiet_at): a busy or needs you whose hook started before it is dropped
 
--- Each session's state, while the session is around.
+-- Each session's state, while the session is around: a weak table, never a field of the session.
 ---@type table<duet.Session, duet.status.State>
 local states = setmetatable({}, { __mode = "k" })
 
@@ -343,7 +343,8 @@ local function sync_check(session, soon)
 end
 
 ---Turn each running session whose agent's last report is a done shown in the current tab idle,
----while Neovim has focus: the user has seen it.
+---while Neovim has focus: the user has seen it. Runs on a later turn after BufWinEnter, TabEnter,
+---WinEnter and FocusGained.
 local function check_seen()
   if not focused then
     return
@@ -494,6 +495,8 @@ end
 ---and starts one on every send. The status does not change: the agent reports it, except for
 ---an agent whose hook `status` is wired (`session.hooks`) and that reports done but not busy
 ---(Codex): the send makes it busy, and starts a turn unless it is in one; its done ends it.
+---A busy report during a turn starts none. A command local to the agent that runs no hook leaves
+---the turn open: a known limit.
 ---@param session duet.Session
 function M.sent(session)
   -- This runs a loop turn after the send's Enter: the agent may have exited meanwhile, and its

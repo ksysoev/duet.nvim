@@ -1,5 +1,7 @@
 ---@brief Helpers shared by the MCP tool handlers (duet.tools.*): an argument with JSON null as
---- missing, a check of arguments against a small type spec, and the session a call comes from.
+--- missing, a check of arguments against a small type spec, the session a call comes from (strict,
+--- or with the current tab's root as a fallback), and the review spec of a tool's diff range
+--- arguments (base, against, staged, untracked).
 
 local M = {}
 

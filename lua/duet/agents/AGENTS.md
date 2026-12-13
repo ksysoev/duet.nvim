@@ -1,12 +1,13 @@
 # lua/duet/agents/AGENTS.md
 
 The agent adapters: how duet launches an agent CLI, what the agent supports, and how duet reads its screen and its hook
-payloads. Read the root `AGENTS.md` first (architecture, launch, status, broker, conventions); this file holds the rules
-of this directory. The contract itself is the LuaLS annotations at the top of `init.lua` (`duet.Agent`,
-`duet.Capabilities`, `duet.LaunchSpec`, `duet.LaunchPlan`, `duet.HookEvent`, `duet.HookSpec`, `duet.HookPlan`,
-`duet.ScreenState`, …): read them before you change an adapter, and change the contract there. Each adapter's header
-comment says what it verified against its CLI (versions, flags, file formats, docs). The user's side, built-in adapters
-and the recipe for a new one, is the manual's `*duet-agents*` (`doc/duet.txt`): point to it rather than restate it.
+payloads. Read the root `AGENTS.md` (architecture, conventions) and `lua/duet/AGENTS.md` (launch, status, broker) first;
+this file holds the rules of this directory. The contract itself is the LuaLS annotations at the top of `init.lua`
+(`duet.Agent`, `duet.Capabilities`, `duet.LaunchSpec`, `duet.LaunchPlan`, `duet.HookEvent`, `duet.HookSpec`,
+`duet.HookPlan`, `duet.ScreenState`, …): read them before you change an adapter, and change the contract there. Each
+adapter's header comment says what it verified against its CLI (versions, flags, file formats, docs). The user's side,
+built-in adapters and the recipe for a new one, is the manual's `*duet-agents*` (`doc/duet.txt`): point to it rather
+than restate it.
 
 ## Module map
 

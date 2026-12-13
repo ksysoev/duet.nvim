@@ -4,6 +4,11 @@
 --- dir, `stdpath("run")/duet/<id>/`, that holds the files the adapter asked for; `duet.launch`
 --- prepares the plan and writes them, the session spawns it. The run dir is removed when the
 --- job exits. See |duet-terminal|.
+--- Other modules read a session's lifecycle through Session:state() and Session:is_running(),
+--- write to the agent through Session:write(), and hide and show a terminal window through
+--- Session:hide_restorable(): none sets a terminal window's config or layout. They may read
+--- duet.terminal.layout's sizes (layout.axis(), layout.editor_size()), and duet.open.txn's
+--- rollback puts a terminal split's width or height back after a failed open.
 
 local M = {}
 
