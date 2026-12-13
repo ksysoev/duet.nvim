@@ -19,7 +19,7 @@ local T = MiniTest.new_set({
 
 local RUN = "/run/duet/s1"
 local HOME = RUN .. "/kiro-home"
-local AGENT_FILE = HOME .. "/agents/duet.json"
+local AGENT_FILE = HOME .. "/agents/duet-nvim.json"
 local SKILLS = RUN .. "/skills"
 
 ---The user's default Kiro home.
@@ -82,7 +82,7 @@ end
 ---@return table
 local function config(user_home, extra)
   return vim.tbl_extend("force", {
-    name = "duet",
+    name = "duet-nvim",
     description = DESCRIPTION,
     mcpServers = {},
     tools = { "*" },
@@ -104,7 +104,7 @@ end
 
 T["launch()"] = MiniTest.new_set()
 
-local ARGV = { "kiro-cli", "chat", "--v3", "--agent", "duet" }
+local ARGV = { "kiro-cli", "chat", "--v3", "--agent", "duet-nvim" }
 
 local launch_cases = {
   {
@@ -163,7 +163,7 @@ local launch_cases = {
     name = "a wrapper cmd",
     opts = { cmd = { "/opt/kiro/bin/kiro-cli" } },
     spec = {},
-    argv = { "/opt/kiro/bin/kiro-cli", "chat", "--v3", "--agent", "duet" },
+    argv = { "/opt/kiro/bin/kiro-cli", "chat", "--v3", "--agent", "duet-nvim" },
     config = config(default_home()),
   },
 }
@@ -211,6 +211,14 @@ local home_cases = {
     end,
     want = default_home,
   },
+  -- The session home of an outer duet session, which an agent's terminal inherits: not the user's.
+  { name = "an outer duet session's home: ~/.kiro", vim_env = "/run/duet/s0/kiro-home", want = default_home },
+  {
+    name = "agents.kiro.env's KIRO_HOME, an outer duet session's home: ~/.kiro",
+    env = "/run/duet/s0/kiro-home",
+    want = default_home,
+  },
+  { name = "a sibling of duet's run root: kept", vim_env = "/run/duet-other/kiro", want = "/run/duet-other/kiro" },
 }
 
 for _, case in ipairs(home_cases) do
@@ -234,12 +242,12 @@ T["launch()"]["refuses a value that is not UTF-8"] = MiniTest.new_set({
     {
       "a bridge path",
       { mcp = vim.tbl_extend("force", MCP, { command = { "/bin/nvim", "-l", "/caf\233/bridge/mcp.lua" } }) },
-      "kiro: cannot write kiro-home/agents/duet.json: '/caf\239\191\189/bridge/mcp.lua' is not valid UTF-8, which it must be",
+      "kiro: cannot write kiro-home/agents/duet-nvim.json: '/caf\239\191\189/bridge/mcp.lua' is not valid UTF-8, which it must be",
     },
     {
       "the system prompt",
       { system_prompt = "\255" },
-      "kiro: cannot write kiro-home/agents/duet.json: '\239\191\189' is not valid UTF-8, which it must be",
+      "kiro: cannot write kiro-home/agents/duet-nvim.json: '\239\191\189' is not valid UTF-8, which it must be",
     },
     {
       "a skill's content",
@@ -294,7 +302,7 @@ T["launch()"]["gets what duet.launch offers a Kiro session"] = function()
   eq(s.hooks, nil)
   local plan = kiro():launch(s)
   local by_path = files(plan)
-  local agent = vim.json.decode(by_path[vim.fs.joinpath(s.run_dir, "kiro-home/agents/duet.json")])
+  local agent = vim.json.decode(by_path[vim.fs.joinpath(s.run_dir, "kiro-home/agents/duet-nvim.json")])
   local server = agent.mcpServers.duet
   eq(vim.list_extend({ server.command }, server.args), s.mcp.command)
   eq(server.env, s.mcp.env)
@@ -342,11 +350,11 @@ T["auth_report()"] = MiniTest.new_set({
       { level = "ok", message = "kiro-cli: signed in" },
     },
     {
-      "not signed in: stderr's first line, never stdout",
+      "a non-zero exit: not confirmed, with stderr's first line, never stdout",
       { code = 1, stdout = "someone@example.com\n", stderr = "Not logged in\nmore\n" },
       {
         level = "warn",
-        message = "kiro-cli: not signed in (`kiro-cli whoami` exited with 1: Not logged in)",
+        message = "could not confirm the Kiro sign-in (`kiro-cli whoami` exited with 1: Not logged in)",
         advice = { "Run `kiro-cli login`" },
       },
     },
@@ -436,10 +444,18 @@ T["health()"]["warns about a version before 3.0 and a missing sign-in; says the 
   eq(reports, {
     "ok: kiro-cli version: 2.9.0",
     "warn: kiro-cli 2.9.0 is older than 3.0.0: duet's agent file is in the V3 format",
-    "warn: kiro-cli: not signed in (`kiro-cli whoami` exited with 1: Not logged in)",
+    "warn: could not confirm the Kiro sign-in (`kiro-cli whoami` exited with 1: Not logged in)",
     "info: your Kiro home " .. home .. " does not exist yet: sessions start with duet's agent only",
   })
   eq(advice, { [2] = { "Update Kiro CLI (`kiro-cli update`)" }, [3] = { "Run `kiro-cli login`" } })
+end
+
+T["health()"]["reports ~/.kiro for an outer duet session's KIRO_HOME"] = function()
+  local outer = vim.fs.joinpath(require("duet.launch").run_root(), "s0", "kiro-home")
+  local reports = health_reports(fake_cli("3.10.2", SIGNED_IN), { KIRO_HOME = outer })
+  local last = reports[#reports]
+  eq(last:find(default_home(), 1, true) ~= nil, true)
+  eq(last:find(outer, 1, true), nil)
 end
 
 T["health()"]["warns when the version check fails, and stops"] = function()

@@ -2242,16 +2242,20 @@ change.
 
 Kiro takes an agent for one run only by name (`--agent <name>`), and finds
 agents in its home, `KIRO_HOME` (`~/.kiro` by default), and in a project's
-`.kiro/agents/`. So duet starts `kiro-cli chat --v3 --agent duet`, then
-|duet-config-agents-args|, with `KIRO_HOME` set to a session home in the
-session's run dir, `<run dir>/kiro-home`, and writes nothing to your Kiro
-home or the project:
+`.kiro/agents/`. So duet starts `kiro-cli chat --v3 --agent duet-nvim`,
+then |duet-config-agents-args|, with `KIRO_HOME` set to a session home in
+the session's run dir, `<run dir>/kiro-home`, and writes nothing to your
+Kiro home or the project:
 - The session home links each entry of your Kiro home: the one
   `KIRO_HOME` in |duet-config-agents-env| names, else the editor's
   `$KIRO_HOME`, else `~/.kiro` (as Kiro, duet ignores a relative path, `/`
-  and your home directory or one of its ancestors). Its `agents/` is a
-  directory of its own: duet's agent `duet.json`, and a link to each of
-  your agents. An agent of yours named `duet` does not replace duet's.
+  and your home directory or one of its ancestors; duet also ignores the
+  session home of another duet session, which a Neovim started in its
+  terminal inherits). Its `agents/` is a directory of its own: duet's
+  agent `duet-nvim.json`, and a link to each of your agents. An agent of
+  yours named `duet-nvim` does not replace duet's, but a project's
+  `.kiro/agents/duet-nvim.json` does: Kiro prefers a project's agent to
+  one of the same name in its home.
 - duet's agent file has duet's MCP server (|duet-launch|) in
   `mcpServers`, the system prompt (|duet-config-system_prompt|) as its
   `prompt`, which Kiro adds to its own, and each of duet's skills
@@ -2262,10 +2266,16 @@ home or the project:
   project's, and reading the project's files without asking.
 Your settings, steering, MCP servers, agents and sign-in stay yours and
 apply. What Kiro writes (its sessions, settings, history) goes through the
-links into your Kiro home, so `kiro-cli --resume` finds a duet session
-later. A top-level entry your Kiro home does not have when the session
-starts (such as `sessions/` before Kiro's first run) is made in the run
-dir and gone when the session ends. Removing the run dir removes the
+links into your Kiro home, so `kiro-cli chat --v3 --resume` finds a duet
+session later (plain `kiro-cli chat --resume` may first ask you to choose
+between Kiro's V3 and V2); Kiro then warns that the agent `duet-nvim` is
+not found and resumes with its default agent. A top-level entry your Kiro
+home does not have when the session starts (such as `sessions/` before
+Kiro's first run) is made in the run dir and gone when the session ends.
+So is an agent you create during a session (`/agent create` or
+`kiro-cli agent create`): it is saved in the session's `agents/`. Create
+agents outside duet, or in the project's `.kiro/agents/`. Removing the run
+dir removes the
 links, never what they point to. When your Kiro home does not exist yet,
 the session home holds only duet's agent.
 
@@ -2275,8 +2285,8 @@ Kiro asks to trust the folder as it does on its own. A tool call of an MCP
 server times out after 24 hours in Kiro, whatever
 |duet-config-tool_timeout_ms| says. `:checkhealth duet` reports Kiro's
 version, a warning before 3.0, whether it is signed in (`kiro-cli whoami`;
-the sign-in method, never the account), and the Kiro home sessions
-mirror.
+the sign-in method, never the account; a warning when it cannot confirm
+the sign-in), and the Kiro home sessions mirror.
 
 Plan review (|duet-plan|) and the agent status (|duet-status|) are not
 supported: the agent status of Kiro shows only `starting`, `running` and

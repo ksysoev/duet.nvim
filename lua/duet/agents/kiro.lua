@@ -1,5 +1,5 @@
 ---@brief Kiro CLI adapter.
---- Maps a duet.LaunchSpec to Kiro CLI's command line: `kiro-cli chat --v3 --agent duet`, with
+--- Maps a duet.LaunchSpec to Kiro CLI's command line: `kiro-cli chat --v3 --agent duet-nvim`, with
 --- `KIRO_HOME` a session home in the run dir that mirrors the user's Kiro home through symlinks,
 --- so duet writes nothing to `~/.kiro` or a project's `.kiro/`.
 --- From Kiro's docs (https://kiro.dev/docs/cli/v3/, https://kiro.dev/docs/configuration/,
@@ -10,12 +10,16 @@
 ---   (default `~/.kiro`; a relative path, `/`, the home dir or one of its ancestors is ignored) holds
 ---   all of Kiro's own state but the sign-in. So the session's `KIRO_HOME` is `kiro-home/` in the run
 ---   dir, a link to each entry of the user's Kiro home (`agents.kiro.env.KIRO_HOME`, else the
----   editor's `$KIRO_HOME`, else `~/.kiro`), with a real `agents/`: duet's agent file `duet.json`
----   and a link to each of the user's agents (a user agent named `duet` does not replace duet's).
----   The links are the plan's `mirrors`, made by duet.launch after the files. Kiro's own writes
----   (sessions, settings, history) go through the links into the user's home, so `kiro-cli --resume`
----   finds a duet session later. A top-level entry that the user's home did not have when the
----   session started (`sessions/` on a first-ever run) is made in the run dir and lost at exit.
+---   editor's `$KIRO_HOME`, else `~/.kiro`; a `KIRO_HOME` in duet's run root, the session home of
+---   an outer duet session, counts as unset), with a real `agents/`: duet's agent file
+---   `duet-nvim.json` and a link to each of the user's agents (a user agent named `duet-nvim` does
+---   not replace duet's; a project's `.kiro/agents/duet-nvim.json` would, as Kiro prefers a
+---   workspace agent of the same name). The links are the plan's `mirrors`, made by duet.launch
+---   after the files. Kiro's own writes (sessions, settings, history) go through the links into the
+---   user's home, so `kiro-cli chat --v3 --resume` finds a duet session later. A top-level entry
+---   that the user's home did not have when the session started (`sessions/` on a first-ever run)
+---   is made in the run dir and lost at exit, and so is an agent created during the session
+---   (`/agent create`, `kiro-cli agent create`): it is saved in the session's `agents/`.
 --- - The agent file (V3 format, no V2-only `toolsSettings`, `allowedTools`, `toolAliases` or object
 ---   `hooks`, which V3 would migrate): `prompt` duet's system prompt (Kiro's base system prompt
 ---   still applies); `mcpServers` duet's bridge (`command`, `args`, `env`; Kiro passes its own
@@ -27,11 +31,12 @@
 ---   long Kiro-specific `prompt`. No tool is pre-approved: Kiro asks, as with its default agent.
 --- - MCP tool calls in V3 have a fixed 24 h timeout (kirodotdev/Kiro#12781); an entry's `timeout`
 ---   is the handshake only, so `tool_timeout_ms` is not passed.
---- - The user's `args` go after duet's (`chat --v3 --agent duet <args>`): `kiro-cli [OPTIONS] chat
+--- - The user's `args` go after duet's (`chat --v3 --agent duet-nvim <args>`): `kiro-cli [OPTIONS] chat
 ---   [OPTIONS]`, and the options a user passes (`--model`, `--resume`) are chat's.
 --- - `--trust-workspace` is not passed: Kiro asks to trust a folder as it does on its own.
 --- - `kiro-cli --version` prints `kiro-cli 3.10.2`. `kiro-cli whoami` prints `Logged in with
----   <method>` and the account's email, exit 0; not signed in, a non-zero exit.
+---   <method>` and the account's email, exit 0; a non-zero exit (not signed in, or another
+---   failure: its output then is undocumented) means the sign-in could not be confirmed.
 --- - No hooks: no plan review, no status. duet does not read its screen (no read_screen): a send
 ---   waits only for its start-up (its output going quiet), not for a dialog (|duet-agents-example|).
 ---   File references are plain paths.
@@ -55,8 +60,9 @@ M.MIN_VERSION = "3.0.0"
 -- Under the run dir: the session's Kiro home, duet's agent in it, and the skills (outside the
 -- Kiro home, so no link of the user's can take their place).
 M.HOME_DIR = "kiro-home"
-M.AGENT_NAME = "duet"
-M.AGENT_FILE = "kiro-home/agents/duet.json"
+-- Not `duet`, a name a project's own agent may well have: a workspace agent wins over a global one.
+M.AGENT_NAME = "duet-nvim"
+M.AGENT_FILE = "kiro-home/agents/duet-nvim.json"
 M.SKILLS_DIR = "skills"
 
 local DESCRIPTION = "duet.nvim: the Neovim this Kiro runs in: open files, show documents, ask for reviews"
@@ -71,10 +77,13 @@ local RESOURCES = {
 }
 
 ---The user's Kiro home, as Kiro finds it: `kiro_home` when it is an absolute path other than
----`/`, the home dir or one of its ancestors, else `~/.kiro`. Pure: reads no file.
+---`/`, the home dir or one of its ancestors, else `~/.kiro`. A `kiro_home` in `run_root` is the
+---session home of an outer duet session (an agent's terminal inherits its `KIRO_HOME`), not the
+---user's: `~/.kiro` too. Pure: reads no file.
 ---@param kiro_home? string the `KIRO_HOME` the user gives Kiro
+---@param run_root? string the directory of duet's run dirs (duet.launch.run_root())
 ---@return string
-function M.user_home(kiro_home)
+function M.user_home(kiro_home, run_root)
   local home = vim.fs.normalize(vim.uv.os_homedir() or "/", { expand_env = false })
   local default = vim.fs.joinpath(home, ".kiro")
   if type(kiro_home) ~= "string" or not vim.startswith(kiro_home, "/") then
@@ -83,6 +92,9 @@ function M.user_home(kiro_home)
   local path = vim.fs.normalize(kiro_home, { expand_env = false })
   local _, contains_home = require("duet.util").relpath(home, path)
   if contains_home then
+    return default
+  end
+  if run_root and select(2, require("duet.util").relpath(path, run_root)) then
     return default
   end
   return path
@@ -164,7 +176,7 @@ function M:launch(spec)
   vim.validate("spec.run_dir", spec.run_dir, "string")
   local argv = vim.list_extend(vim.deepcopy(self.cmd), { "chat", "--v3", "--agent", M.AGENT_NAME })
   vim.list_extend(argv, vim.deepcopy(self.args or {}))
-  local user_home = M.user_home(given_home(self.env))
+  local user_home = M.user_home(given_home(self.env), vim.fs.dirname(spec.run_dir))
   local session_home = vim.fs.joinpath(spec.run_dir, M.HOME_DIR)
   -- duet's KIRO_HOME wins over the user's, which is the mirror's source.
   local env = vim.tbl_extend("force", {}, self.env or {}, { KIRO_HOME = session_home })
@@ -237,8 +249,9 @@ function M.parse_version(output)
 end
 
 ---Say whether Kiro is signed in, from what `kiro-cli whoami` gave (3.10.2: `Logged in with
----<method>` then the account's email, exit 0; a non-zero exit when not signed in). Shows the
----method only (letters, digits and spaces), never the account. Pure.
+---<method>` then the account's email, exit 0). A non-zero exit, most likely not signed in but not
+---only, is a warning that the sign-in could not be confirmed, with the exit code and stderr's first
+---line. Shows the method only (letters, digits and spaces), never the account. Pure.
 ---@param result vim.SystemCompleted|string what the command gave, or why it could not run
 ---@return duet.agents.AuthReport
 function M.auth_report(result)
@@ -256,7 +269,7 @@ function M.auth_report(result)
     local detail = first_line(result.stderr)
     return {
       level = "warn",
-      message = ("kiro-cli: not signed in (`kiro-cli whoami` exited with %d%s)"):format(
+      message = ("could not confirm the Kiro sign-in (`kiro-cli whoami` exited with %d%s)"):format(
         result.code,
         detail and (": " .. detail) or ""
       ),
@@ -314,7 +327,7 @@ function M:health()
   local auth_ok, auth = run({ "whoami" })
   local report = M.auth_report(auth_ok and auth or tostring(auth))
   vim.health[report.level](report.message, report.advice)
-  local home = M.user_home(given_home(self.env))
+  local home = M.user_home(given_home(self.env), require("duet.launch").run_root())
   if vim.uv.fs_stat(home) then
     vim.health.info(("sessions mirror your Kiro home %s"):format(home))
   else

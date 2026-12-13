@@ -696,8 +696,11 @@ local function link_mirror(mirror)
     return nil, ("launch: cannot link %s: %s"):format(mirror.source, scan_err)
   end
   while true do
-    local name = vim.uv.fs_scandir_next(iter)
+    local name, next_err = vim.uv.fs_scandir_next(iter)
     if not name then
+      if next_err then
+        return nil, ("launch: cannot link %s: %s"):format(mirror.source, next_err)
+      end
       break
     end
     local link = vim.fs.joinpath(mirror.path, name)

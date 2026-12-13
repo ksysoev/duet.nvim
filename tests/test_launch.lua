@@ -614,6 +614,24 @@ T["write()"]["fails on a source it cannot read, and removes the run dir, not wha
   eq(entry(not_dir), "file: a file")
 end
 
+T["write()"]["fails on an error reading a source's entries, and removes the run dir"] = function()
+  local home = user_home(USER_FILES)
+  local run_dir = vim.fs.joinpath(h.tmp_dir(), "s1")
+  -- A read error in the middle of a directory cannot be set up in a test: stub it.
+  local fs_scandir_next = vim.uv.fs_scandir_next
+  -- selene: allow(incorrect_standard_library_use)
+  vim.uv.fs_scandir_next = function()
+    return nil, "EIO: i/o error"
+  end
+  local ok, result, err = pcall(launch().write, run_dir, {}, { { path = run_dir .. "/home", source = home } })
+  -- selene: allow(incorrect_standard_library_use)
+  vim.uv.fs_scandir_next = fs_scandir_next
+  eq(ok, true)
+  eq({ result, err }, { nil, ("launch: cannot link %s: EIO: i/o error"):format(home) })
+  eq(exists(run_dir), false)
+  intact(home, USER_FILES)
+end
+
 -- prepare() ------------------------------------------------------------------
 
 local saved_level

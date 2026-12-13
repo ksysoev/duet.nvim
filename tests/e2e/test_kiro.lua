@@ -1,6 +1,6 @@
 -- Acceptance tests of the Kiro CLI adapter (issue #663), its `cmd` pointed at the fake agent
 -- through `agents.kiro.cmd`, as a user points it at their kiro-cli: `:Duet` starts it with
--- `chat --v3 --agent duet` and `KIRO_HOME` a session home in the run dir, which links each entry
+-- `chat --v3 --agent duet-nvim` and `KIRO_HOME` a session home in the run dir, which links each entry
 -- of the user's Kiro home and holds duet's agent file in its own `agents/`; the bridge started
 -- from the agent file's MCP server answers `duet_ping`; ending the session removes the run dir and
 -- leaves the user's Kiro home as it was.
@@ -30,7 +30,7 @@ local USER_FILES = {
   ["settings/cli.json"] = '{"chat.defaultModel":"mine"}',
   ["steering/style.md"] = "mine",
   ["agents/mine.json"] = '{"name":"mine"}',
-  ["agents/duet.json"] = '{"name":"duet","prompt":"the user\'s"}',
+  ["agents/duet-nvim.json"] = '{"name":"duet-nvim","prompt":"the user\'s"}',
 }
 
 ---Set duet up with Kiro as the agent, its `cmd` the fake agent's and `KIRO_HOME` `home`.
@@ -85,7 +85,7 @@ local function intact(home)
     eq({ rel, read(vim.fs.joinpath(home, rel)) }, { rel, content })
   end
   eq(vim.fn.readdir(home), { "agents", "settings", "steering" })
-  eq(vim.fn.readdir(home .. "/agents"), { "duet.json", "mine.json" })
+  eq(vim.fn.readdir(home .. "/agents"), { "duet-nvim.json", "mine.json" })
 end
 
 ---End the session through the agent, and wait until duet has removed its run dir.
@@ -111,7 +111,7 @@ T["kiro gets duet's agent in a session home that mirrors the user's; duet_ping a
   local session = assert(e.session(child))
   eq(session.agent, "kiro")
   local info = e.wait_for_info(child)
-  eq(info.args, { "chat", "--v3", "--agent", "duet" })
+  eq(info.args, { "chat", "--v3", "--agent", "duet-nvim" })
 
   -- KIRO_HOME: the session home in the run dir, not the user's.
   local session_home = session.run_dir .. "/kiro-home"
@@ -124,11 +124,11 @@ T["kiro gets duet's agent in a session home that mirrors the user's; duet_ping a
   -- agents/: a directory of its own, with duet's agent, not the user's, and a link to theirs.
   eq(entry(session_home .. "/agents"), "directory")
   eq(entry(session_home .. "/agents/mine.json"), "link -> " .. home .. "/agents/mine.json")
-  local agent_file = session_home .. "/agents/duet.json"
+  local agent_file = session_home .. "/agents/duet-nvim.json"
   eq(entry(agent_file), "file")
   eq(mode(agent_file), tonumber("600", 8))
   local agent = vim.json.decode(read(agent_file))
-  eq(agent.name, "duet")
+  eq(agent.name, "duet-nvim")
   eq(agent.prompt:find("open_file", 1, true) ~= nil, true)
   eq(agent.includeMcpJson, true)
   eq(vim.tbl_contains(agent.resources, "skill://" .. session.run_dir .. "/skills/walkthrough/SKILL.md"), true)
@@ -171,8 +171,8 @@ T["kiro starts with duet's agent alone when the user's Kiro home is missing"] = 
   local session_home = session.run_dir .. "/kiro-home"
   eq(info.env.KIRO_HOME, session_home)
   eq(vim.fn.readdir(session_home), { "agents" })
-  eq(vim.fn.readdir(session_home .. "/agents"), { "duet.json" })
-  eq(vim.json.decode(read(session_home .. "/agents/duet.json")).name, "duet")
+  eq(vim.fn.readdir(session_home .. "/agents"), { "duet-nvim.json" })
+  eq(vim.json.decode(read(session_home .. "/agents/duet-nvim.json")).name, "duet-nvim")
   end_session(session.run_dir)
   eq(vim.uv.fs_lstat(home), nil)
 end
