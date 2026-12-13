@@ -389,7 +389,8 @@ T["split_agent_arg()"] = MiniTest.new_set({
     { "--agent <name>", { "--model", "m", "--agent", "x", "--resume" }, "x", { "--model", "m", "--resume" } },
     { "--agent=<name>", { "--agent=x", "--resume" }, "x", { "--resume" } },
     { "the last one, all taken out", { "--agent", "a", "--agent=b" }, "b", {} },
-    { "an --agent with no name: taken out", { "--resume", "--agent" }, false, { "--resume" } },
+    { "an --agent with nothing after it: kept, for Kiro", { "--resume", "--agent" }, false, { "--resume", "--agent" } },
+    { "an --agent before a flag: kept, for Kiro", { "--agent", "--resume" }, false, { "--agent", "--resume" } },
     { "an empty --agent=: none", { "--agent=" }, false, {} },
     { "after --: kept", { "--agent", "a", "--", "--agent", "b" }, "a", { "--", "--agent", "b" } },
   },
@@ -532,6 +533,7 @@ local function user_setup(user_files, args)
 end
 
 local FALLBACK = "; duet's agent is Kiro's default agent"
+local NOT_COPIED = " (a project's .kiro/agents are not copied: they would skip Kiro's folder trust)"
 
 -- read_config() over a workspace `ws/` and a Kiro home `home/`: the agent it finds (`want`: its
 -- name, its path and its fields) or none, and the start of each warning.
@@ -580,7 +582,7 @@ local read_cases = {
     name = "a file named like it with another name field is not it",
     files = { ["home/agents/bee.json"] = '{"name":"other"}' },
     args = { "--agent", "bee" },
-    warnings = { "kiro: your agent 'bee' is not found in {ws}/.kiro/agents or {home}/agents" .. FALLBACK },
+    warnings = { "kiro: your agent 'bee' is not found in {home}/agents" .. NOT_COPIED .. FALLBACK },
   },
   {
     name = "found by its file name without a name field",
@@ -589,13 +591,19 @@ local read_cases = {
     want = { name = "mine", path = "home/agents/mine.json", agent = { prompt = "p" } },
   },
   {
-    name = "the workspace's agent over the Kiro home's",
+    name = "a project's agent is not copied: the Kiro home's of the same name",
     files = {
       ["ws/.kiro/agents/mine.json"] = '{"name":"mine","model":"ws"}',
       ["home/agents/mine.json"] = '{"name":"mine","model":"home"}',
     },
     args = { "--agent", "mine" },
-    want = { name = "mine", path = "ws/.kiro/agents/mine.json", agent = { name = "mine", model = "ws" } },
+    want = { name = "mine", path = "home/agents/mine.json", agent = { name = "mine", model = "home" } },
+  },
+  {
+    name = "an agent only a project has: not found",
+    files = { ["ws/.kiro/agents/mine.json"] = '{"name":"mine"}' },
+    args = { "--agent", "mine" },
+    warnings = { "kiro: your agent 'mine' is not found in {home}/agents" .. NOT_COPIED .. FALLBACK },
   },
   {
     name = "the default agent of the Kiro home's settings",
@@ -606,14 +614,19 @@ local read_cases = {
     want = { name = "mine", path = "home/agents/mine.json", agent = { name = "mine" } },
   },
   {
-    name = "the workspace's default agent over the Kiro home's",
+    name = "a project's default agent setting is not read: the Kiro home's",
     files = {
       ["ws/.kiro/settings/cli.json"] = '{"chat.defaultAgent":"a"}',
       ["home/settings/cli.json"] = '{"chat.defaultAgent":"b"}',
       ["home/agents/a.json"] = '{"name":"a"}',
       ["home/agents/b.json"] = '{"name":"b"}',
     },
-    want = { name = "a", path = "home/agents/a.json", agent = { name = "a" } },
+    want = { name = "b", path = "home/agents/b.json", agent = { name = "b" } },
+  },
+  {
+    name = "a project's default agent setting alone: Kiro's default agent, no warning",
+    files = { ["ws/.kiro/settings/cli.json"] = '{"chat.defaultAgent":"a"}', ["home/agents/a.json"] = '{"name":"a"}' },
+    warnings = {},
   },
   {
     name = "--agent over the default agent setting",
@@ -639,7 +652,7 @@ local read_cases = {
   {
     name = "a missing agent: a warning",
     files = { ["home/settings/cli.json"] = '{"chat.defaultAgent":"nope"}' },
-    warnings = { "kiro: your agent 'nope' is not found in {ws}/.kiro/agents or {home}/agents" .. FALLBACK },
+    warnings = { "kiro: your agent 'nope' is not found in {home}/agents" .. NOT_COPIED .. FALLBACK },
   },
   {
     name = "invalid JSON: a warning",
@@ -682,10 +695,38 @@ local read_cases = {
     want = { name = "mine", path = "home/agents/mine.json", agent = { prompt = "From a file.\n" } },
   },
   {
-    name = "an absolute file:// prompt",
+    name = "a file:// prompt in a parent directory",
+    files = { ["home/agents/mine.json"] = '{"prompt":"file://../p.md"}', ["home/p.md"] = "Up." },
+    args = { "--agent", "mine" },
+    want = { name = "mine", path = "home/agents/mine.json", agent = { prompt = "Up." } },
+  },
+  {
+    name = "an absolute file:// prompt: a warning, as Kiro refuses the agent",
     files = { ["home/agents/mine.json"] = '{"prompt":"file://{ws}/p.md"}', ["ws/p.md"] = "Absolute." },
     args = { "--agent", "mine" },
-    want = { name = "mine", path = "home/agents/mine.json", agent = { prompt = "Absolute." } },
+    warnings = {
+      "kiro: cannot read your agent 'mine' ({home}/agents/mine.json): its prompt file://{ws}/p.md is an absolute "
+        .. "file:// URI, which Kiro refuses in an agent"
+        .. FALLBACK,
+    },
+  },
+  {
+    name = "a file://~ prompt: a warning, as Kiro refuses the agent",
+    files = { ["home/agents/mine.json"] = '{"prompt":"file://~/p.md"}' },
+    args = { "--agent", "mine" },
+    warnings = {
+      "kiro: cannot read your agent 'mine' ({home}/agents/mine.json): its prompt file://~/p.md is an absolute "
+        .. "file:// URI, which Kiro refuses in an agent"
+        .. FALLBACK,
+    },
+  },
+  {
+    name = "a number JSON cannot hold: a warning",
+    files = { ["home/agents/mine.md"] = "---\nname: mine\nlimit: 1e999\n---\n" },
+    args = { "--agent", "mine" },
+    warnings = {
+      "kiro: cannot read your agent 'mine' ({home}/agents/mine.md): a number in it is too large for JSON" .. FALLBACK,
+    },
   },
   {
     name = "a file:// prompt it cannot read: a warning",
@@ -708,14 +749,9 @@ local read_cases = {
     warnings = { "kiro: your agent 'duet-nvim' has the name of duet's own" .. FALLBACK },
   },
   {
-    name = "a settings file it cannot read: a warning, then the next one",
-    files = {
-      ["ws/.kiro/settings/cli.json"] = "nope",
-      ["home/settings/cli.json"] = '{"chat.defaultAgent":"mine"}',
-      ["home/agents/mine.json"] = '{"name":"mine"}',
-    },
-    want = { name = "mine", path = "home/agents/mine.json", agent = { name = "mine" } },
-    warnings = { "kiro: cannot read your Kiro settings {ws}/.kiro/settings/cli.json: invalid JSON: " },
+    name = "a settings file it cannot read: a warning, Kiro's default agent",
+    files = { ["home/settings/cli.json"] = "nope", ["home/agents/mine.json"] = '{"name":"mine"}' },
+    warnings = { "kiro: cannot read your Kiro settings {home}/settings/cli.json: invalid JSON: " },
   },
   {
     name = "an MCP server of theirs named duet: a warning",
@@ -742,7 +778,7 @@ local read_cases = {
     name = "*.json.example and *.bak files are not agents",
     files = { ["home/agents/mine.json.example"] = '{"name":"mine"}', ["home/agents/mine.json.bak"] = '{"name":"mine"}' },
     args = { "--agent", "mine" },
-    warnings = { "kiro: your agent 'mine' is not found in {ws}/.kiro/agents or {home}/agents" .. FALLBACK },
+    warnings = { "kiro: your agent 'mine' is not found in {home}/agents" .. NOT_COPIED .. FALLBACK },
   },
 }
 
@@ -919,7 +955,7 @@ T["health()"]["reports the version, the sign-in and the Kiro home sessions mirro
     "ok: kiro-cli version: 3.10.2",
     "ok: kiro-cli: signed in (Builder ID)",
     "info: sessions mirror your Kiro home " .. home,
-    "info: sessions in " .. vim.fn.getcwd() .. " base duet's agent on Kiro's default agent",
+    "info: sessions base duet's agent on Kiro's default agent",
   })
   eq(advice, {})
 end
@@ -932,7 +968,7 @@ T["health()"]["warns about a version before 3.0 and a missing sign-in; says the 
     "warn: kiro-cli 2.9.0 is older than 3.0.0: duet's agent file is in the V3 format",
     "warn: could not confirm the Kiro sign-in (`kiro-cli whoami` exited with 1: Not logged in)",
     "info: your Kiro home " .. home .. " does not exist yet: sessions start with duet's agent only",
-    "info: sessions in " .. vim.fn.getcwd() .. " base duet's agent on Kiro's default agent",
+    "info: sessions base duet's agent on Kiro's default agent",
   })
   eq(advice, { [2] = { "Update Kiro CLI (`kiro-cli update`)" }, [3] = { "Run `kiro-cli login`" } })
 end

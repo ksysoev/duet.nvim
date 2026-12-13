@@ -247,7 +247,11 @@ T["kiro warns about an agent it cannot find, and uses Kiro's default agent"] = f
   eq(#notes, 1)
   eq(notes[1].level, vim.log.levels.WARN)
   eq(vim.startswith(notes[1].msg, "[duet] kiro: your agent 'nope' is not found in "), true)
-  eq(vim.endswith(notes[1].msg, home .. "/agents; duet's agent is Kiro's default agent"), true)
+  eq(
+    notes[1].msg,
+    ("[duet] kiro: your agent 'nope' is not found in %s/agents (a project's .kiro/agents are not copied: "):format(home)
+      .. "they would skip Kiro's folder trust); duet's agent is Kiro's default agent"
+  )
   -- Kiro's default agent's fields.
   eq({ agent.tools, agent.includeMcpJson }, { { "*" }, true })
   ping(agent)

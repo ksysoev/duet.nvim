@@ -32,7 +32,7 @@ opencode/screen.lua        -- opencode's screen: the input box, its input rows, 
 kiro.lua                   -- Kiro CLI: duet's agent file (MCP server, prompt, skills), based on the user's
                            --   agent (`read_config`), in a session `KIRO_HOME` that mirrors the user's Kiro
                            --   home (`mirrors`); no read_screen, no hooks; health (version, sign-in, agent)
-kiro/agent.lua             -- Kiro: the user's agent: which one (`--agent`, `chat.defaultAgent`), its file
+kiro/agent.lua             -- Kiro: the user's agent, from the Kiro home only: which one, its file
 kiro/front_matter.lua      -- Kiro: a Markdown agent's YAML front matter, a strict subset (pure)
 pi.lua                     -- pi: system prompt, skills and an extension that registers the MCP server
                            --   (`pi.registerMcpServer`) as files in the run dir; no read_screen, no hooks;

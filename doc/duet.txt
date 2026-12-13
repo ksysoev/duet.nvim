@@ -2312,16 +2312,20 @@ and resources apply in a duet session. That agent is, in this order:
 - the one an `--agent <name>` (or `--agent=<name>`) in
   |duet-config-agents-args| names, which duet takes out of Kiro's command
   line, e.g. `agents = { kiro = { args = { "--agent", "reviewer" } } }`;
-- else your default agent, the setting `chat.defaultAgent` of the
-  project's `.kiro/settings/cli.json`, else of your Kiro home's
-  `settings/cli.json` (`kiro-cli agent set-default <name>`);
+- else your default agent, the setting `chat.defaultAgent` of your Kiro
+  home's `settings/cli.json` (`kiro-cli agent set-default <name>`);
 - else Kiro's built-in default agent (`kiro_default`): duet's agent then
   has what that agent has (above).
-duet finds the agent as Kiro does: a `.json` file, or a `.md` file whose
-YAML front matter has the fields and whose text below it is the prompt,
-in the project's `.kiro/agents/`, then your Kiro home's `agents/`, named
-by its `name` field, else by its file name. A `prompt` of `file://<path>`
-is that file's text (a relative path from the agent's file). The front
+duet reads only your Kiro home: a project's `.kiro/agents/` and
+`.kiro/settings/cli.json` are not copied, even where Kiro would prefer
+them, since Kiro loads a folder's agents only once you trust the folder,
+and duet's copy would skip that question. An agent named only in a
+project is not found. duet finds the agent as Kiro does: a `.json` file,
+or a `.md` file whose YAML front matter has the fields and whose text
+below it is the prompt, in your Kiro home's `agents/`, named by its
+`name` field, else by its file name. A `prompt` of `file://<path>` is
+that file's text, the path relative to the agent's file (Kiro refuses an
+agent whose `file://` path is absolute or starts with `~`). The front
 matter may use most of YAML: mappings, lists, quoted and plain values,
 flow `[…]` and `{…}` on one line, and `|` or `>` blocks; not anchors,
 aliases or tags. To duet's copy, which duet writes as JSON, duet adds:
@@ -2331,7 +2335,8 @@ warning, and duet's tools are then not in the session); `@duet` to a
 Kiro gives it no tools); its system prompt after yours; its skills to
 `resources`. Kiro upgrades the copy of an older (V2) agent on load, never
 your file. An agent duet cannot use (not found, a file it cannot read or
-parse, a `file://` prompt it cannot read, Kiro's other built-in agents
+parse, a `file://` prompt it cannot read or that is absolute, a number
+too large for JSON, Kiro's other built-in agents
 `kiro_help` and `kiro_planner`, which have no file, or one named
 `duet-nvim`) gives a warning when the session starts, and duet's agent is
 then the one Kiro's default agent gives.
@@ -2343,8 +2348,8 @@ server times out after 24 hours in Kiro, whatever
 |duet-config-tool_timeout_ms| says. `:checkhealth duet` reports Kiro's
 version, a warning before 3.0, whether it is signed in (`kiro-cli whoami`;
 the sign-in method, never the account; a warning when it cannot confirm
-the sign-in), the Kiro home sessions mirror, and the agent a session in
-the current directory bases duet's on, with its warnings.
+the sign-in), the Kiro home sessions mirror, and the agent sessions base
+duet's on, with its warnings.
 
 Plan review (|duet-plan|) and the agent status (|duet-status|) are not
 supported: the agent status of Kiro shows only `starting`, `running` and
