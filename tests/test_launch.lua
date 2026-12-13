@@ -627,6 +627,26 @@ T["write()"]["makes a plan's dirs empty, mode 0700, and a mirror links nothing o
   intact(home, USER_FILES)
 end
 
+T["write()"]["fails on a dir it cannot make, and removes the run dir"] = function()
+  local run_dir = vim.fs.joinpath(h.tmp_dir(), "s1")
+  local dir = run_dir .. "/home/session-relationships"
+  -- A directory that cannot be made in a fresh run dir cannot be set up in a test: stub it.
+  local util = require("duet.util")
+  local mkdir_private = util.mkdir_private
+  ---@diagnostic disable-next-line: duplicate-set-field -- a stub, restored below
+  util.mkdir_private = function(path)
+    if path == dir then
+      return nil, "EACCES: permission denied"
+    end
+    return mkdir_private(path)
+  end
+  local ok, result, err = pcall(launch().write, run_dir, {}, {}, { dir })
+  util.mkdir_private = mkdir_private
+  eq(ok, true)
+  eq({ result, err }, { nil, ("launch: cannot create %s: EACCES: permission denied"):format(dir) })
+  eq(exists(run_dir), false)
+end
+
 T["write()"]["a missing source links nothing"] = function()
   local run_dir = vim.fs.joinpath(h.tmp_dir(), "s1")
   local path = run_dir .. "/home"

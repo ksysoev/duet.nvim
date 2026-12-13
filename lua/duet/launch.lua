@@ -771,8 +771,8 @@ end
 
 ---Write `files` with mode 0600 into a new run dir (mode 0700), then make the `mirrors`' links.
 ---The order keeps every write inside the run dir: first the directories (the run dir, each
----mirror's, then the `dirs`, mode 0700; a mirror links nothing over one), then the files (and their directories), and only then the links, each
----where no name is yet (duet.LaunchMirror). A short write fails like a write error. On failure,
+---mirror's, then the `dirs`, mode 0700; a mirror links nothing over one), then the files (and
+---their directories), and only then the links, each where no name is yet (duet.LaunchMirror). A short write fails like a write error. On failure,
 ---a run dir this call created is removed again (its links, never what they point to).
 ---@param run_dir string
 ---@param files duet.LaunchFile[] checked by check()

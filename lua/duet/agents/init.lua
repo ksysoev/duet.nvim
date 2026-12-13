@@ -56,7 +56,8 @@ local M = {}
 ---A directory of the run dir that mirrors another directory through symlinks: the core creates
 ---`path` (mode 0700) and links each entry of `source` in it (`path/<name>` → `source/<name>`),
 ---except a name `path` already holds (a file of the plan, a directory of the plan's `dirs`, a
----directory a file or an earlier mirror made), after it has written the plan's files, so no file of the plan is written through a link.
+---directory a file or an earlier mirror made), after it has written the plan's files, so no file
+---of the plan is written through a link.
 ---A missing `source`, or one that is not a directory, links nothing. The links are the only way
 ---a plan reaches outside the run dir: what the agent writes through them lands in the files they
 ---point to. Removing the run dir removes the links, never what they point to.
