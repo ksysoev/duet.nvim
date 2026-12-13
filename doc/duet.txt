@@ -2184,9 +2184,9 @@ nothing to `~/.pi` or the project:
   (|duet-launch|) for this session with `pi.registerMcpServer`: its
   `command`, `args` and `env`, `exposure = "direct"`, so the model sees
   duet's tools as tools (pi's default hides them behind its `codemode`
-  tool), and `timeout`: |duet-config-tool_timeout_ms|, in whole seconds,
-  rounded up (pi waits 60 s for a tool call without it). `/mcp` in pi
-  lists `duet`, with the extension as its source.
+  tool), and `timeout`: |duet-config-tool_timeout_ms|, in seconds (a
+  fraction when needed; pi waits 60 s for a tool call without it).
+  `/mcp` in pi lists `duet`, with the extension as its source.
 - `--append-system-prompt <run dir>/system-prompt.md`: the system prompt
   (|duet-config-system_prompt|), which pi adds to its own and to your
   `AGENTS.md`.

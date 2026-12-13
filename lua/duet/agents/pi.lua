@@ -13,8 +13,9 @@
 ---   install. So duet writes one, `pi/duet.ts` in the run dir (M.extension_source), which registers
 ---   `duet`. `exposure = "direct"`: the default (`codemode`) declares no tool to the model, only a
 ---   script runner that reaches them. `timeout` is in seconds (default 60) per request:
----   `tool_timeout_ms`, rounded up. The first prompt waits up to 10 s for a server with `direct`
----   tools.
+---   `tool_timeout_ms`, exact: a fraction is allowed, and rounding up could take duet's largest
+---   value past Node's largest timer, which then fires at once. The first prompt waits up to
+---   10 s for a server with `direct` tools.
 ---   Rejected: an MCP client of duet's own in the extension (more code, when pi has one), and the
 ---   third-party pi-mcp-adapter (another install, and it changes pi's global settings).
 ---   Caveats: a server named `duet` in the user's `mcp.json` (or the project's) takes precedence
@@ -79,7 +80,7 @@ local function json(value)
 end
 
 ---The MCP server's config for `pi.registerMcpServer`: duet's bridge as a stdio server, its tools
----declared to the model (`direct`), and `tool_timeout_ms` as its timeout in seconds, rounded up.
+---declared to the model (`direct`), and `tool_timeout_ms` as its timeout in seconds, exact.
 ---Pure.
 ---@param spec duet.LaunchSpec
 ---@return table
@@ -92,7 +93,7 @@ function M.server_config(spec)
     -- An object even when empty: `[]` is not one.
     env = next(env) == nil and vim.empty_dict() or vim.deepcopy(env),
     exposure = "direct",
-    timeout = spec.tool_timeout_ms and math.ceil(spec.tool_timeout_ms / 1000) or nil,
+    timeout = spec.tool_timeout_ms and spec.tool_timeout_ms / 1000 or nil,
     description = DESCRIPTION,
   }
 end

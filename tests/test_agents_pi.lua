@@ -76,10 +76,17 @@ local launch_cases = {
     server = server(),
   },
   {
-    name = "an mcp server with a tool timeout, in seconds rounded up",
+    name = "an mcp server with a tool timeout, in seconds, exact",
     spec = { mcp = MCP, tool_timeout_ms = 3600001 },
     argv = { "pi", "-e", EXTENSION },
-    server = server({ timeout = 3601 }),
+    server = server({ timeout = 3600.001 }),
+  },
+  {
+    -- Rounded up, 2147484 s is past Node's largest timer (2^31 - 1 ms), which then fires at once.
+    name = "the largest tool timeout stays within Node's largest timer",
+    spec = { mcp = MCP, tool_timeout_ms = 2147483647 },
+    argv = { "pi", "-e", EXTENSION },
+    server = server({ timeout = 2147483.647 }),
   },
   { name = "a tool timeout without mcp: nothing", spec = { tool_timeout_ms = 1000 }, argv = { "pi" }, files = {} },
   {
@@ -220,7 +227,7 @@ T["launch()"]["gets what duet.launch offers a pi session"] = function()
   local config = registered(by_path[vim.fs.joinpath(s.run_dir, "pi/duet.ts")])
   eq(vim.list_extend({ config.command }, config.args), s.mcp.command)
   eq(config.env, s.mcp.env)
-  eq(config.timeout, math.ceil(s.tool_timeout_ms / 1000))
+  eq(config.timeout, s.tool_timeout_ms / 1000)
   eq(config.exposure, "direct")
   eq(by_path[vim.fs.joinpath(s.run_dir, "system-prompt.md")], s.system_prompt)
   eq(by_path[vim.fs.joinpath(s.run_dir, "skills/walkthrough/SKILL.md")] ~= nil, true)

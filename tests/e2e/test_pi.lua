@@ -101,7 +101,7 @@ T["pi gets the system prompt, the MCP server's extension and the skills from the
     vim.list_extend({ server.command }, server.args),
     { child.lua_get("vim.v.progpath"), "-l", vim.fs.normalize(vim.fn.fnamemodify("bridge/mcp.lua", ":p")) }
   )
-  eq(server.timeout, math.ceil(child.lua_get([[require("duet.config").get().tool_timeout_ms]]) / 1000))
+  eq(server.timeout, child.lua_get([[require("duet.config").get().tool_timeout_ms]]) / 1000)
   eq({ server.env.NVIM, server.env.DUET_SESSION }, { child.lua_get("vim.v.servername"), session.id })
 
   -- Start it as pi does, with that environment, and call duet_ping.
