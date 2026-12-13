@@ -964,6 +964,54 @@ T["health()"]["keeps the warning of a regular config file it cannot open"] = fun
   eq(reports[3]:find("not a regular file", 1, true), nil)
 end
 
+T["health()"]["warns about a config file under a CODEX_HOME it cannot search"] = function()
+  local dir = vim.fn.tempname()
+  h.write_file(dir, "config.toml", 'notify = ["x"]\n')
+  assert(vim.uv.fs_chmod(dir, 0))
+  MiniTest.finally(function()
+    vim.uv.fs_chmod(dir, tonumber("755", 8))
+    vim.fn.delete(dir, "rf")
+  end)
+  if vim.uv.fs_stat(dir .. "/config.toml") then
+    MiniTest.skip("a mode 000 directory is still searchable here (root?)")
+  end
+  local reports = health_reports(SIGNED_IN, { CODEX_HOME = dir })
+  local shown = vim.pesc(vim.fn.fnamemodify(dir, ":~") .. "/config.toml")
+  eq(#reports, 3)
+  eq(reports[3]:find("^warn: cannot read " .. shown .. ": EACCES") ~= nil, true)
+end
+
+T["health()"]["takes a config path under a regular file or a dangling symlink for a missing file"] = function()
+  local cases = {
+    {
+      name = "under a regular file (ENOTDIR)",
+      make = function(dir)
+        h.write_file(dir, "home", "a file, not a directory\n")
+        return dir .. "/home"
+      end,
+    },
+    {
+      name = "a dangling symlink",
+      make = function(dir)
+        vim.fn.mkdir(dir .. "/home", "p")
+        assert(vim.uv.fs_symlink(dir .. "/gone.toml", dir .. "/home/config.toml"))
+        return dir .. "/home"
+      end,
+    },
+  }
+  for _, case in ipairs(cases) do
+    local dir = vim.fn.tempname()
+    vim.fn.mkdir(dir, "p")
+    local home = case.make(dir)
+    local reports = health_reports(SIGNED_IN, { CODEX_HOME = home })
+    vim.fn.delete(dir, "rf")
+    eq(
+      { case.name, reports },
+      { case.name, { "ok: codex version: codex-cli 9.9.9", "ok: codex: signed in (ChatGPT)" } }
+    )
+  end
+end
+
 T["root_notify()"] = MiniTest.new_set()
 
 local root_notify_cases = {

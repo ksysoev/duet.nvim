@@ -557,15 +557,18 @@ local function config_files(env)
 end
 
 ---The line on which a config file of Codex's sets `notify` in its root table (read only), or nil:
----a missing file, none there, or a file that exists but cannot be read or is not a regular file
----(never opened), which is a warning.
+---a missing file (ENOENT or ENOTDIR, a dangling symlink too), none there, or a file that cannot be
+---read or is not a regular file (never opened), which is a warning: any other stat error, such
+---as EACCES on a parent directory, too.
 ---@param path string
 ---@param shown string the path as messages show it
 ---@return integer|nil
 local function file_notify(path, shown)
-  local stat = vim.uv.fs_stat(path)
+  local stat, stat_err, code = vim.uv.fs_stat(path)
   local text, read_err
-  if stat and stat.type ~= "file" then
+  if not stat and code ~= "ENOENT" and code ~= "ENOTDIR" then
+    read_err = stat_err
+  elseif stat and stat.type ~= "file" then
     -- Never opened (symlinks followed): a FIFO would block the read, a device such as
     -- /dev/zero would never end it.
     read_err = "not a regular file"
