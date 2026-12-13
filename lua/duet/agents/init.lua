@@ -134,6 +134,7 @@ local builtin = {
   codex = "duet.agents.codex",
   copilot = "duet.agents.copilot",
   opencode = "duet.agents.opencode",
+  pi = "duet.agents.pi",
 }
 
 ---@type table<string, duet.Agent>
@@ -577,8 +578,8 @@ local function yaml_string(text)
   return '"' .. escaped .. '"'
 end
 
----The text of a skill's SKILL.md, the format Claude Code and GitHub Copilot CLI read from a
----plugin's `skills/<name>/SKILL.md`: YAML frontmatter with its `name` and `description`, then its
+---The text of a skill's SKILL.md, the Agent Skills format Claude Code and GitHub Copilot CLI
+---read from a plugin's `skills/<name>/SKILL.md`, and pi from a skill directory: YAML frontmatter with its `name` and `description`, then its
 ---content, ending with a newline. Pure. Text that is not valid UTF-8 throws (`error(msg, 0)`):
 ---`the skill's <field> is not valid UTF-8`, naming the field, not its text (the content can be
 ---long), for the adapter to say which file.
