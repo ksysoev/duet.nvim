@@ -26,6 +26,9 @@ Early development. Work through the issues in milestone order: M0, M1, M1.5 Stab
 M5. Before you start an issue, check that its dependencies are merged. If the code disagrees with this file or #1, the
 merged code wins. Update this file in the same PR when you change architecture or conventions.
 
+The maintainer process (releasing, CI and its required checks, the site and the demo clips, and how the tooling
+works) is in [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## Nested AGENTS.md
 
 Some directories have an `AGENTS.md` of their own with the map and rules of that directory. An agent that loads nested
@@ -37,6 +40,8 @@ in the PR that changes what it says.
   or how duet writes JSON (`lua/duet/utf8.lua`): read `bridge/AGENTS.md`.
 - Before changing the core in `lua/duet/` (sessions and the terminal, send, status, the broker, launch, the tools,
   links, open, context, …; not `agents/` or `review/`): read `lua/duet/AGENTS.md`.
+- Before changing an agent adapter or adding one (`lua/duet/agents/`: the adapter contract, the registry, the
+  adapters and their screen readers): read `lua/duet/agents/AGENTS.md`.
 
 ## Architecture
 
@@ -77,53 +82,7 @@ relative to its directory), so the PR that adds a module drops its marker.
 plugin/duet.lua            -- defines :Duet and the <Plug>(duet-…) mappings; loads no duet module at startup
 lua/duet/
   AGENTS.md                -- the core's map and rules: every module of lua/duet/ but agents/ and review/
-  agents/init.lua          -- adapter registry and user overrides; mcp_json (spec.mcp as the `mcpServers` JSON
-                           --   most CLIs read, pure; the Claude adapter's mcp.json, the manual's adapter recipe);
-                           --   skill_md (a skill's SKILL.md: YAML frontmatter, then its content; pure; the Claude
-                           --   and Copilot adapters' plugins)
-  agents/claude.lua        -- Claude Code adapter; its plan hook's formats (read_plan: tool_input.plan or
-                           --   planFilePath; plan_decision: the PreToolUse hookSpecificOutput JSON, an
-                           --   allow with tool_input as updatedInput); hook_events (plan_review:
-                           --   PreToolUse of ExitPlanMode; status: UserPromptSubmit, Stop, Notification,
-                           --   SessionStart, PostToolUse (busy, every tool: needs you clears once a granted tool
-                           --   has run), StopFailure only from 2.1.78 and PostToolUseFailure only from 2.1.119,
-                           --   has_stop_failure and has_post_tool_use_failure of spec.version); spec.hooks in one settings.json (hooks.<event>);
-                           --   no settings.json of its own when its cmd or args pass --settings (hook_off:
-                           --   every hook);
-                           --   its health warns about that, about other ExitPlanMode hooks in Claude's settings
-                           --   (plan_hook_conflicts, pure; the user's and the project root's files, each read once,
-                           --   never written) and about a settings file it cannot read; the sign-in
-                           --   (`auth status`, from 2.1.40: has_auth_status; auth_report, pure; the method only);
-                           --   skills as a plugin `duet` in the run dir (`--plugin-dir`, SKILL.md with YAML
-                           --   frontmatter), its health: `--help` lists `--plugin-dir` (has_plugin_dir, pure)
-  agents/claude/screen.lua -- Claude Code's screen: classify lines, parse the input box, busy (the spinner row
-                           --   above the box, `esc to interrupt` in its footer; nil: no footer row, a
-                           --   menu or picker open (rows in their layout), or a footer row cut with `…`) (pure)
-  agents/codex.lua         -- Codex CLI adapter: everything as `-c` TOML overrides (MCP server, its tool timeout,
-                           --   env_vars the bridge needs, developer_instructions), no files; a small TOML value
-                           --   encoder (M.toml); an MCP name that is not a bare key refused; no plan hook;
-                           --   the hook `status` as `-c notify=[…]` (status: done only; read_status,
-                           --   read_conversation: `thread-id`; hook_off: a `-c notify` of the user's in cmd or
-                           --   args); screen_busy (#484: a turn no notify ends ends as idle); an outer Codex
-                           --   session's variables (SESSION_ENV) and tmux's (TERMINAL_ENV, #503) unset in the
-                           --   agent's env and its health's; its health: the sign-in (`login status`:
-                           --   auth_report, pure), the status off
-  agents/codex/screen.lua  -- Codex's screen: the composer (the last `› ` row), its input rows, dialogs, busy (the
-                           --   footer's `esc to interrupt`, else the nearest first-column row above the composer:
-                           --   the status row `(0s • esc to interrupt)`; nil: without the hint or cut with `…`) (pure)
-  agents/copilot.lua       -- GitHub Copilot CLI adapter: duet's MCP server as `--additional-mcp-config @<run
-                           --   dir>/mcp.json` (mcp_config, pure: a `local` server, tools `*`, tool_timeout_ms as
-                           --   its timeout), the skills as a plugin `duet` (`--plugin-dir`, plugin.json at its
-                           --   root), the system prompt as `.github/instructions/duet.instructions.md` of a run
-                           --   dir directory named in `COPILOT_CUSTOM_INSTRUCTIONS_DIRS` (instructions_dirs: after
-                           --   the user's from agents.copilot.env); tmux's variables unset in the agent's env and
-                           --   its health's (TERMINAL_ENV); no read_screen, no hooks; its health: the version
-                           --   (parse_version), the sign-in not checked, the variable only in the editor's env
-  agents/opencode.lua      -- opencode adapter: duet's MCP server and the system prompt's file (`instructions`) in
-                           --   `OPENCODE_CONFIG_CONTENT` (config_content, pure: the user's value from
-                           --   agents.opencode.env merged in; not a JSON object: an error), the prompt in the run
-                           --   dir; no read_screen, no hooks; its health: the version (parse_version: v1 and v2),
-                           --   the user's value (check_user_config), one only in the editor's env
+  agents/                  -- the agent adapters (map and rules: lua/duet/agents/AGENTS.md)
   review/source.lua        -- git ranges → files and old/new contents (git plumbing, no UI; a worktree side
                            --   read from a regular file or a symlink only, else `not a regular file`, #619), the git
                            --   duet.review.SourceLike (scope, labels, real path); repo_state() for the default;
@@ -378,88 +337,13 @@ tests/                     -- unit and integration tests; tests/run.sh runs a su
 
 These are the main interfaces. Change them only deliberately, and update #1 and this file when you do.
 
-**Agent adapter** (`lua/duet/agents/*.lua`):
+**Agent adapter** (`lua/duet/agents/*.lua`): the contract is the annotations in `lua/duet/agents/init.lua`
+(`duet.Agent`, `duet.Capabilities`, `duet.LaunchSpec`, `duet.LaunchPlan`, …), and its rules are in
+`lua/duet/agents/AGENTS.md`: the core branches on `capabilities`, never on the agent's name, calls adapters through
+the `agents.*` wrappers where one exists, and `launch` stays pure.
 
-```lua
----@class duet.Agent
----@field name string
----@field cmd string[]                                              -- before any arguments duet adds
----@field args? string[]                                            -- extra arguments after cmd (agents.<name>.args)
----@field env? table<string,string>                                 -- extra environment (agents.<name>.env)
----@field version_args? string[]                                    -- cmd + these print its version: spec.version
----@field capabilities { mcp: boolean, plan_hook: boolean, system_prompt: boolean, skills?: boolean, status?: duet.StatusEvent[], screen_busy?: boolean }  -- duet.Capabilities
----@field hook_events? table<string, duet.HookEvent[]>             -- per duet hook, the agent events that run it
----@field launch fun(self, spec: duet.LaunchSpec): duet.LaunchPlan   -- pure: argv, env, files to write
----@field read_screen? fun(self, lines: string[]): duet.ScreenState  -- one call per read of the screen
----@field format_ref? fun(self, path: string, range?: integer[]): string  -- e.g. "@path (lines 10-20)"
----@field submit_text? fun(self, text: string): string                 -- text to paste before Enter submits it
----@field health? fun(self)                                            -- extra vim.health reports
----@field read_plan? fun(self, payload: any): duet.HookPlan|nil, string|nil  -- pure; required with plan_hook
----@field plan_decision? fun(self, decision?: "allow"|"deny", reason?: string, payload?: any): duet.broker.HookResult  -- pure; ditto
----@field read_status? fun(self, payload: any): duet.StatusEvent|nil, string|nil  -- pure; required with capabilities.status
----@field hook_off? fun(self, name: string): string|false|nil          -- pure: why this instance can't run duet hook `name`
----@field read_conversation? fun(self, payload: any): string|nil      -- pure: the conversation id in a `status` payload
-
----@alias duet.StatusEvent "busy"|"done"|"needs_you"|"idle"
-
----@class duet.HookEvent              -- an agent event that runs a duet hook (hook_events[name])
----@field event string                  -- e.g. Claude's "PreToolUse"
----@field matcher? string               -- e.g. "ExitPlanMode"
-
----@class duet.HookPlan                -- returned by read_plan: the plan in the hook `plan_review`'s payload
----@field text? string
----@field path? string                  -- a file that holds it (absolute, or relative to the session's root)
-
----@class duet.ScreenState             -- returned by read_screen
----@field ready boolean                 -- the TUI accepts input (its prompt, not a dialog)
----@field input? string                 -- input box as shown; send waits for it to change. nil: can't read it
----@field reason? string                -- why not ready: logged, and in the error, when a wait times out
----@field busy? boolean                 -- the agent shows it works (true), shows it does not (false); nil: can't
-                                        --   tell. Read with capabilities.screen_busy only
-
----@class duet.LaunchSpec              -- built by the core
----@field cwd string
----@field session_id string
----@field run_dir string                -- stdpath("run")/duet/<session-id>; all plan files live here
----@field mcp? { name: string, command: string[], env: table<string,string> }
----@field hooks? { name: string, event: string, matcher?: string, command: string[], timeout_s?: integer, async?: boolean }[]  -- duet.HookSpec[]
----@field system_prompt? string
----@field skills? { name: string, description: string, content: string }[]  -- duet.LaunchSkill[]
----@field tool_timeout_ms? integer
----@field version? string               -- what cmd + version_args printed, trimmed (launch.agent_version())
-
----@class duet.LaunchPlan              -- returned by the adapter
----@field argv string[]
----@field env? table<string,string|vim.NIL>   -- over the editor's env; vim.NIL unsets one. missing: none
----@field files? { path: string, content: string }[]   -- duet.LaunchFile[], written by duet.launch (0600) before spawn
-```
-
-These blocks restate the annotations in `lua/duet/agents/init.lua`, field by field; change both together.
-`register` rejects an adapter with `is_ready` or `read_input` (removed: `read_screen` replaced them), with an error
-that names `read_screen`, one with a malformed `hook_events`, and one with `capabilities.plan_hook` but without
-`read_plan`, `plan_decision` and a non-empty `hook_events.plan_review`, and one whose `capabilities.status` is not a
-non-empty list of status events (`duet.StatusEvent`) or that lacks `read_status` and a non-empty `hook_events.status`,
-and one whose `hook_off` or `read_conversation` is not a function, and one whose `capabilities.screen_busy` is not a
-boolean or is true without `read_screen` (`agents.reads_busy(agent)`: both). `agents.hook_off(agent, name)` (nil for an adapter
-without it, for nil or false, and for a throw or a value that is not a string, logged) leaves a hook out of
-`launch.spec()` (the Codex adapter: `status` when the user's `cmd` or `args` set `notify`; the Claude adapter:
-`plan_review` and `status` when they pass `--settings`), and `agents.read_conversation(agent, payload)` gives only a
-non-empty string. The core
-calls those through `agents.read_plan(agent, payload)` (`nil, "plan: …"` for an adapter without it, one that throws or
-gives neither a non-blank `text` nor a non-empty `path`) and `agents.plan_decision(agent, decision?, reason?,
-payload?)` (`payload`: the hook's, which the Claude adapter's allow echoes as `updatedInput`, since Claude Code shows
-its own dialog for ExitPlanMode after an allow without it; an adapter that throws or gives no hook result:
-`{ exit_code = 0 }`, logged), so the hook's payload and answer stay in the adapter's format and `plan.lua` knows
-neither.
-
-The core branches on `capabilities`, never on `agent.name`. `if agent == "claude"` must not appear outside
-`agents/claude.lua`. `agents.get(name)` returns a fresh instance with the user's `config.agents[name]` overrides
-(`cmd`, `args`, `env`) already applied, so adapters read `self.cmd`, `self.args` and `self.env` rather than their
-defaults. `launch` must stay pure: what it needs from the CLI comes in the spec, such as `spec.version`
-(`launch.agent_version(agent, root)`, for an adapter with `version_args`; the Claude adapter names the hook event StopFailure
-only from 2.1.78 on, `has_stop_failure`, and PostToolUseFailure only from 2.1.119 on, `has_post_tool_use_failure`, as a Claude Code before 2.1.101 ignores a settings file with an event it does
-not know). What `duet.launch` builds, offers and writes for a session: `lua/duet/AGENTS.md` (Launch) and
-`launch.lua`.
+**Launch**: what `duet.launch` builds, offers and writes for a session is in `lua/duet/AGENTS.md` (Launch)
+and `launch.lua`.
 
 **Agent status, session readiness and lifecycle, broker**: the rules are in `lua/duet/AGENTS.md`, the details in
 `status.lua`, `terminal.lua` and `broker.lua`.
@@ -728,72 +612,31 @@ that clashes, and the walkthrough warns once). Their vimdoc entries say
   `tests/test_doc.lua` checks that every schema key has a help tag (`duet-config-<path>`, `*` segments dropped, `.`
   as `-`) and that the vimdoc's Defaults block equals `config.defaults`.
 - **Logging**: `log.lua` loads in the bridges too; its rules are in `lua/duet/AGENTS.md`.
-- **Site**: the manual's one source is `doc/duet.txt`; the site on GitHub Pages (https://ksysoev.github.io/duet.nvim/)
-  is generated from it, one page per numbered section, and a landing page as its index, generated from `README.md`
-  (`scripts/site/readme.lua` parses it, `scripts/site/landing.lua` frames it), so the README is the one source of the
-  features, install and quick start: the README's own parts (badges, the early-development note, the pointers to
-  the manual and the contributing guide) sit between `<!-- landing: skip -->` and `<!-- landing: end -->`. `mise run
-  site` builds it into `.site/` (ignored; open
-  `.site/index.html`) with `scripts/site.lua`, which fails, naming the line, on a `|tag|` or `'option'` with no target
-  (duet's tags, else Neovim's from `$VIMRUNTIME/doc/tags`, linked to neovim.io), on a duplicate tag or anchor and on
-  a code span the parser cannot close (keep a code span on one line of the manual), and on a README link to a page or
-  anchor of the site the build does not have and a README construct the landing page cannot render. The
-  workflow `site.yml` builds it on a PR that changes the manual, the README, the generator, duet (`lua/`, `bridge/`, `plugin/`),
-  the demo (`demo/`) or the tools' pins (`mise.toml`, `mise.lock`), and builds and deploys it on such a push to main. The generator's modules are pure and tested
-  by `tests/test_site.lua`. **The demo GIFs** are part of each deploy: the workflow's job Render runs `mise run
-  demo:ci` (every clip that has a fixture, replayed with the pinned Claude Code; vhs and ttyd pinned as tools of that
-  task, ffmpeg Ubuntu 24.04's, the font by `mise run demo:font`, and `/private/tmp` linked to `/tmp`: the fixtures
-  are recorded on macOS, and render.sh refuses a replay where `/private/tmp/duet-demo` is not the scene) and uploads them as the artifact `demo-gifs`; on main, Build puts
-  them in `.site/demo/<clip>.gif` before the Pages upload. `mise run site` does not render them. A clip that fails
-  fails the run, naming the clip, and nothing is deployed, the manual's changes included: a change that
-  breaks a replay (a new or renamed MCP tool changes the requests the mock matches) records the fixtures again
-  (`mise run demo:record <clip>`; how to replay and record: `CONTRIBUTING.md`) in the same PR. The README (its
-  hero and the feature sections' collapsed clips, each `<img>` with its width and height), and so the landing page,
-  shows `https://ksysoev.github.io/duet.nvim/demo/<clip>.gif` (`landing.DEMO_URL`); a test checks each such clip has a
-  fixture, and a clip with no fixture yet keeps its user-attachments URL, listed in `tests/test_site.lua`'s
-  `WAITING_FOR_FIXTURE`, which leaves that list with its fixture. The workflow uses no cache: a PR's run could poison the one main uses.
-- **Tooling**: [mise](https://mise.jdx.dev) (`mise.toml`) pins StyLua, selene, lua-language-server, actionlint and
-  zizmor and defines the tasks. Run `mise trust && mise install` once.
-- **Workflow lint**: `mise run lint` (so `check` and CI's lint job) runs `mise run lint:workflows` on `.github/`:
-  [actionlint](https://github.com/rhysd/actionlint) checks the workflows' syntax, `${{ }}` expressions, contexts and
-  `needs` (its shellcheck and pyflakes passes off, so the result does not depend on what is on `PATH`), and
-  [zizmor](https://docs.zizmor.sh) their security (template injection, unpinned actions, permissions, persisted
-  credentials) with its offline audits, failing on any finding. Actions are pinned by commit SHA with the version
-  in a comment (`uses: actions/checkout@<sha> # v7.0.1`); Dependabot (`.github/dependabot.yml`) proposes updates
-  weekly, a week after a release. A zizmor finding that stays gets an ignore with its reason, inline
-  (`# zizmor: ignore[<audit>] <why>`) or in a `zizmor.yml`; none does today. Each job of `release.yml` has its own
-  permissions (`permissions: {}` at the top).
-- **Coverage**: `mise run coverage` runs both suites with line coverage and writes `.tests/coverage/lcov.info`
-  (LCOV, paths from the repo root) and `.tests/coverage/summary.txt` (per file and total, also printed). Its
-  `deps:coverage` task installs luacov 0.17.0 and luacov-reporter-lcov 0.2 as pinned rocks into `.tests/rocks/`,
-  with Lua 5.1.5 (and the luarocks mise installs with it) as that task's own tool, so `mise install` and the other
-  tasks install none of it. `DUET_COVERAGE=1` turns coverage on in every process the tests run: the runner and each
-  child Neovim (`tests/minimal_init.lua`) and each bridge (a guarded hook at the top of `bridge/boot.lua`, silent on
-  stdout). Without it nothing is loaded and no stats file is written. Each process saves its own stats file under
-  `.tests/coverage/stats/` on `VimLeave`, after duet's own exit handlers (a killed process loses its stats), and `nvim -l tests/linecov.lua
-  report` merges them (`tests/coverage.sh`). Only `lua/`, `bridge/` and `plugin/` count, a file no process loaded
-  with no hits; the lines a bridge runs before the hook in `boot.lua` (the first lines of `bridge/mcp.lua`, `bridge/hook.lua`
-  and `bridge/boot.lua`) are never counted.
-  The line hook makes a run about 1.4 times slower than a normal one, so `test` and `check` leave it off.
+- **Site and demo**: the site is generated from `doc/duet.txt` and, for its landing page, `README.md`, so the README
+  is the one source of the features, install and quick start; its own parts (badges, notes, pointers) stay between
+  `<!-- landing: skip -->` and `<!-- landing: end -->`. `mise run site` fails on a `|tag|` or `'option'` with no
+  target, a duplicate tag or anchor, a README link to a site page or anchor that does not exist, a README construct
+  the landing page cannot render, and a code span the parser cannot close: keep a code span on one line of the
+  manual. A change that breaks a demo clip's replay (a new or renamed MCP tool changes the requests the mock matches)
+  records its fixture again (`mise run demo:record <clip>`) in the same PR. How the site and the clips are built:
+  `CONTRIBUTING.md`.
+- **Tooling**: [mise](https://mise.jdx.dev) (`mise.toml`) pins the tools and defines the tasks. Run `mise trust && mise
+  install` once.
+- **Workflows**: `mise run lint` lints `.github/` (actionlint, zizmor) and fails on any finding. Pin an action by
+  commit SHA with the version in a comment (`uses: actions/checkout@<sha> # v7.0.1`). A zizmor finding that stays gets
+  an ignore with its reason, inline (`# zizmor: ignore[<audit>] <why>`) or in a `zizmor.yml`. Give each job of
+  `release.yml` its own permissions (`permissions: {}` at the top). No cache in a workflow that deploys: a PR's run
+  could poison the one `main` uses.
 - **Formatting and lint**: StyLua (`stylua.toml`) and selene (`selene.toml` + `vim.yml`). Run `mise run fmt`, then
   `mise run lint`, before committing. Test files `require("mini.test")` instead of using the `MiniTest` global.
-  selene's std knows Neovim's names, so a misspelled `vim.api.*`, `vim.fn.*` or `vim.fs.*` fails lint (as do the
-  wrong number of arguments to a `vim.api` function, too many to a Lua one, and a deprecated API function):
-  `nvim.yml` is generated from the pinned Neovim (the one CI's lint job installs, v0.12.6) by
-  `scripts/selene_std.lua`; `vim.yml`, kept by hand, bases on it and adds the names it misses, such as one only
-  nightly or 0.11 has, each with a comment. Never edit `nvim.yml`: on a bump of the pinned Neovim, change `PIN` in
-  the script with the CI pin and run `mise run std` with that nvim (`$DUET_NVIM_BIN`; the script refuses another
-  version), then fix what `mise run lint` finds. A test that stubs a `vim` function (`vim.system = …`) says
-  `-- selene: allow(incorrect_standard_library_use)` on the line before.
-- **Type check**: `mise run typecheck` runs lua-language-server over the whole repo (plugin code and tests) at
-  Hint level, with `.luarc.json`, and fails on any finding; `mise run lint` runs it, so `check` and CI's lint job
-  do too. `.luarc.json` turns on the opt-in groups `luadoc`, `strict`, `unused`, `await` and `conventions`
-  (`strong`, i.e. `no-unknown`, stays off): a function with any `@param` or `@return` annotates every parameter and
-  return value (`incomplete-signature-doc`; an unused parameter is `_`, left out of the annotations), no unused
-  locals, and a function that yields through `coroutine.yield` (`review/source.lua`'s `await`), and each one that
-  calls it, is `---@async`. The Neovim runtime it checks against comes from `nvim` on `PATH`, or `$DUET_NVIM_BIN`,
-  and the findings depend on its annotations (CI pins Neovim v0.12.6 for it). Libraries (the Neovim runtime, mini.test) come in
-  through `.luarc.json`. Fix a finding (the annotation, a `---@cast`, an `assert()` on a helper's result in a test)
+  selene knows Neovim's names (`nvim.yml`, generated: never edit it; a name it misses goes in `vim.yml` with a
+  comment; on a bump of the pinned Neovim, `mise run std`: see `CONTRIBUTING.md`). A test that stubs a `vim`
+  function (`vim.system = …`) says `-- selene: allow(incorrect_standard_library_use)` on the line before.
+- **Type check**: `mise run typecheck` runs lua-language-server over the whole repo (plugin code and tests) and
+  fails on any finding; `mise run lint` runs it, so `check` and CI's lint job do too. A function with any `@param` or
+  `@return` annotates every parameter and return value (`incomplete-signature-doc`; an unused parameter is `_`, left
+  out of the annotations), no unused locals, and a function that yields through `coroutine.yield`
+  (`review/source.lua`'s `await`), and each one that calls it, is `---@async`. Fix a finding (the annotation, a `---@cast`, an `assert()` on a helper's result in a test)
   rather than suppress it; a genuine false positive is suppressed at the line only, with its reason:
   `---@diagnostic disable-next-line: <code> -- <reason>`. Never file-wide, never in `.luarc.json`.
 - **Convention checks**: `tests/test_conventions.lua` (part of `mise run test`) scans `lua/`, `bridge/` and `plugin/`
@@ -821,29 +664,14 @@ that clashes, and the walkthrough warns once). Their vimdoc entries say
     it, from `:Duet` through the agent's terminal and back (see "Acceptance tests" below).
 
   `mise run check` runs lint (with the type check and the workflow lint) and both suites. The tasks use `nvim` on
-  `PATH`, or `$DUET_NVIM_BIN`; never `$NVIM`, which holds the parent socket inside a Neovim terminal. CI runs both suites, as
-  the "Test" and "E2E" jobs, alongside "Lint & format" (not after it), in one of two matrices. A PR runs ubuntu ×
-  {v0.11.7, stable, nightly} and macOS × stable. The full matrix, ubuntu and macOS × {v0.11.7, stable, nightly}, runs
-  on every push to main, daily (a schedule on main), on a manual run (`workflow_dispatch`) and on a PR with the
-  `ci:full` label (when it is added, and on each push while it is there; label a PR that touches macOS- or
-  version-specific code; a re-run of an earlier run keeps that run's matrix). Nightly cells run but are not required checks: the required ones are Lint & format, and
-  Test and E2E on ubuntu v0.11.7, ubuntu stable and macOS stable. A newer push cancels a PR's run; a run on main is
-  never cancelled.
-  The ubuntu stable cell of Test and E2E, and no other, also runs its suite with coverage (`DUET_COVERAGE=1`, after
-  `mise run deps:coverage`), writes the report and uploads `.tests/coverage/lcov.info` to Codecov with the flag
-  `unit` or `e2e` (`codecov/codecov-action`, the `CODECOV_TOKEN` repo secret); an upload that fails, e.g. on a
-  fork's PR without the secret, leaves the job green, and so does a failed luacov install or report. `codecov.yml` at the repo root keeps Codecov's statuses
-  informational (nothing fails on coverage), declares the two flags, and has Codecov comment on the PR once both
-  uploads are in (`after_n_builds: 2`).
+  `PATH`, or `$DUET_NVIM_BIN`; never `$NVIM`, which holds the parent socket inside a Neovim terminal. CI runs lint
+  and both suites on each PR; its matrix, required checks and coverage are in `CONTRIBUTING.md`.
 - **Running part of a suite**: `mise run test tests/test_send.lua …` (or `test:e2e`, or `sh tests/run.sh unit|e2e
   [<file>...]`) runs only those files, each a test file of the suite. `DUET_TEST_TIMES=1` prints each file's time
   and case count after the run (CI's Test jobs set it); a path ending in `.lua` writes them there as well, as a Lua
   table (a later run updates the entries of the files it ran). The logic is in `tests/runner.lua`, tested by `tests/test_runner.lua`.
-- **Coverage of a run**: `DUET_COVERAGE=1 mise run test …` (or `test:e2e`, after `mise run deps:coverage`) collects
-  stats for those files only; `nvim -l tests/linecov.lua report` then writes the reports. The report merges every
-  stats file in `.tests/coverage/stats/`, so `rm -rf .tests/coverage` first, or earlier runs count too. `mise run coverage` does
-  both for the whole of both suites (see Coverage under Conventions). The merge and the stats format are tested by
-  `tests/test_linecov.lua`.
+- **Coverage**: `mise run coverage` runs both suites with line coverage; for part of a suite and how it works, see
+  `CONTRIBUTING.md`.
 - **File size**: keep a test file under about 1500 lines. Split a larger one by the source module its sets test
   (e.g. `test_terminal_session.lua`, `test_terminal_session_layout.lua`), sets and case names unchanged: a big file
   is where refactors collide, since every change to its module's tests edits it.
@@ -1074,50 +902,6 @@ found bugs that unit tests and reviews missed.
 - **Clean up** with `tmux kill-session -t duet-e2e`.
 - **In the PR**, describe the run under "Manual E2E": the agent CLI version, the steps, what you saw, and what `main`
   did with the same steps.
-
-## Releasing
-
-A tag is a release, and the tag is the only version: nothing in the repo holds one (the rockspec is generated, and
-`duet.version` reads the install path). `.github/workflows/release.yml` (`Release`) runs on a pushed `v*` tag:
-
-- **Cut a release**: `git tag vX.Y.Z <commit>` on a commit of `main` whose CI ran (CI runs on the last commit of
-  each push to `main` only, so tag one of those), then `git push origin vX.Y.Z`.
-  The rock `duet.nvim X.Y.Z` is published to luarocks.org
-  ([luarocks-tag-release](https://github.com/lumen-oss/luarocks-tag-release): `lua/` as its modules, Neovim's runtime
-  directories and `bridge/` copied), then a GitHub Release with generated notes.
-- **A pre-release**: `vX.Y.Z-<pre>` (e.g. `v1.2.0-rc.1`) makes a GitHub pre-release only, no rock.
-- **The rockspec's description** (#618) is `.github/extra.rockspec`, which both jobs that run the action (LuaRocks,
-  Rock (test mode)) pass as its `template`: summary (the GitHub repo's description), the detailed text (plain text,
-  blank lines as paragraphs), license, homepage (the docs site), `issues_url`, `maintainer` and the labels `neovim`,
-  `ai`, `code-review`. Lux takes the template's `description` table whole, in place of the one the action generates,
-  so every field is in the file. luarocks.org fills a module's page from the first rockspec uploaded only and never
-  updates it, so a change to the text reaches https://luarocks.org/modules/ksysoev/duet.nvim by hand: paste it from
-  that file into the module's Edit form there.
-- **The gate** (job Check, `scripts/release.sh`, tested by `tests/test_release.lua`): the tag is `vX.Y.Z` or
-  `vX.Y.Z-<pre>` (SemVer: no leading zeros, `<pre>` of `[0-9A-Za-z.-]`; another `v*` tag fails, other tags never
-  start the workflow), the commit is on `main` (GitHub's compare: `identical` or `behind`), and a `ci.yml` run on
-  `main` for that commit succeeded. While one still runs, Check waits (polls every 30 s, an hour at most); with no run
-  after 2 minutes, or only failed ones, it fails, naming why. Only runs of `main`'s own events count (push, schedule,
-  dispatch). A completed run passes when it concluded `success`, or else when every job of its latest attempt that
-  counts concluded `success` (a skipped one does not): all jobs count but the Neovim nightly cells (a name ending in
-  `nvim nightly)`), which are not required checks, so a new required job counts with no edit to the gate. A run that
-  passes with failed nightly cells gets a `::warning::` naming them and the run; a counted job that did not succeed
-  fails the gate, naming the job and the run. `ci.yml` is unchanged: a nightly failure still turns the run red on
-  `main`. Nothing is published before Check passes. The gate catches mistakes, not abuse: a tag runs the workflow and
-  script of its own commit, so anyone who can push a tag can change them (tags are not protected). Run a check
-  locally with `GH_REPO=ksysoev/duet.nvim sh scripts/release.sh on-main <sha>` (or `ci <full sha>`, `classify
-  <tag>`).
-- **The secret**: the LuaRocks job runs in the GitHub environment `luarocks`, which holds `LUX_API_KEY` (a
-  luarocks.org API key of the rock's owner); no other job sees it. The jobs' permissions are their own (`permissions:
-  {}` at the top).
-- **Re-running** a release is safe: the action skips a version luarocks.org has, and Publish skips a GitHub Release
-  that exists. So re-run a run that failed after the upload (e.g. in the action's test of the published rock): the
-  rock is out, the GitHub Release is not yet. A published rock version cannot be replaced: fix forward with the next
-  patch version.
-- **A PR** that changes the workflow, the script, the template or what the rock ships (`lua/`, `bridge/` and Neovim's
-  runtime directories the action copies, `plugin/` and `doc/` among them: the workflow's `paths`, kept in step with its
-  `copy_directories`) runs the action's test mode (job `Rock (test mode)`: the rock built as 0.0.0 and installed
-  locally, no upload, no secret), since a published rock version cannot be replaced.
 
 ## Working on an issue
 

@@ -1,6 +1,6 @@
 name: Release
 
-# A tag is a release (see AGENTS.md, Releasing). The tag is the only version: nothing in the repo
+# A tag is a release (see CONTRIBUTING.md, Releasing). The tag is the only version: nothing in the repo
 # holds one.
 # - vX.Y.Z on a commit of main whose CI succeeded: the rock duet.nvim X.Y.Z on luarocks.org, then a
 #   GitHub Release with generated notes.

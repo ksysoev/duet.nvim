@@ -111,7 +111,8 @@ local M = {}
 ---What the adapter's read_screen tells from the terminal's screen.
 ---@class duet.ScreenState
 ---@field ready boolean the TUI accepts input: its input prompt is on screen, not a dialog
----@field input? string the input box as shown, nil if none (or the adapter can't read it)
+---@field input? string the input box as shown (a send waits for it to change), nil if none (or the adapter
+---  can't read it)
 ---@field reason? string why it is not ready, for the log and the error of a send that times out
 ---@field busy? boolean the agent shows it works (a spinner, a hint to interrupt it): true; the screen shows
 ---  it does not: false; nil when the adapter can't tell. Read with `capabilities.screen_busy` only
@@ -194,7 +195,8 @@ end
 ---but without `read_plan`, `plan_decision` and the events that run the hook (`hook_events.plan_review`),
 ---one whose `capabilities.status` is not a non-empty list of status events, one with it but
 ---without `read_status` and the events that run the hook `status` (`hook_events.status`), and one
----whose `capabilities.screen_busy` is not a boolean, or is true without `read_screen`.
+---whose `capabilities.screen_busy` is not a boolean, or is true without `read_screen`; a malformed
+---`hook_events`, and a `hook_off` or `read_conversation` that is not a function, are too.
 ---@param adapter duet.Agent
 function M.register(adapter)
   vim.validate("adapter", adapter, "table")
