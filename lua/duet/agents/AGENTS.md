@@ -35,9 +35,10 @@ opencode.lua               -- opencode: MCP server and system prompt file in `OP
 - **The core branches on `capabilities`, never on the agent's name.** A comparison with a built-in agent's name, or
   `agent.name ==`/`~=`, belongs only in that agent's adapter modules (`tests/test_conventions.lua`'s `agent-name`).
   A feature that only some agents support gets a capability (or an optional adapter function) and the core asks it.
-- **The core calls adapters through `init.lua`'s wrappers**, never the adapter's own function: `agents.read_screen`,
+- **The core calls adapters through `init.lua`'s wrappers** where one exists: `agents.read_screen`,
   `agents.submit_text`, `agents.read_plan`, `agents.plan_decision`, `agents.read_status`, `agents.reports`,
-  `agents.reads_busy`, `agents.hook_off`, `agents.read_conversation`. Those that call the adapter guard the call (pcall),
+  `agents.reads_busy`, `agents.hook_off`, `agents.read_conversation`. Any other call of an adapter function
+  (`launch` in `duet.launch`, `format_ref` in the context, `health` in `agents.health()`) is under pcall. The wrappers guard the call,
   check the result and give the core a value it can trust: an adapter that throws or returns nonsense is logged and fails open (no
   decision, the text as it was, nil and why), never an error in the editor or a hung agent.
 - **Agent formats stay in the adapter.** Hook payloads and answers, event names, file formats and screen layouts are
@@ -64,8 +65,9 @@ opencode.lua               -- opencode: MCP server and system prompt file in `OP
 - **Per-session files only.** Every file of the plan (`files`) lives in `spec.run_dir`; `duet.launch` writes them
   (0600, run dir 0700) and the adapter passes them with CLI flags or environment variables. Never write to, or ask
   the user to change, an agent's global config (`~/.claude.json`, `~/.claude/settings.json`, `~/.codex/config.toml`,
-  `~/.copilot/`, `~/.config/opencode/`) or a project's. Where the agent's only channel replaces the user's own value
-  (Codex's `developer_instructions`, a `--settings` the user passes), the header comment and the manual say so.
+  `~/.copilot/`, `~/.config/opencode/`) or a project's. Where duet's value replaces the user's own (Codex's
+  `developer_instructions`) or the user's own flag displaces duet's (Claude's `--settings`), the header comment, the
+  adapter's health and the manual say so.
 - **The spec has only what the agent can take.** `duet.launch` fills `mcp`, `hooks`, `system_prompt`, `skills` and
   `tool_timeout_ms` only when `capabilities` allow them, so an adapter handles a missing field, not a capability check.
 - **`env`**: `vim.NIL` unsets a variable the agent would inherit. Adapters unset what would mislead the inner agent:
@@ -97,8 +99,8 @@ opencode.lua               -- opencode: MCP server and system prompt file in `OP
   TUI's prompt, not a dialog), `input` (the box as shown; nil when it cannot read it) and `reason` when not ready;
   `busy` only with `capabilities.screen_busy` (nil: cannot tell, never a guess). An adapter without it is always
   ready and its sends do not wait.
-- **Screen parsing lives in `<agent>/screen.lua`**, with no I/O and no other duet modules, so the tests and
-  `tests/captures/capture.lua` load it on its own.
+- **Screen parsing lives in `<agent>/screen.lua`**, with no I/O and no other duet modules, so the adapter tests
+  can load it on its own.
 - **Tested against captures.** `tests/captures/<agent>/*.screen` hold real screens (and hand-built variants) with
   what the adapter must read; `tests/test_agents_claude.lua` and `tests/test_agents_codex.lua` run every one of
   their agent. A change to how the CLI draws a screen
@@ -108,4 +110,4 @@ opencode.lua               -- opencode: MCP server and system prompt file in `OP
 ### External facts
 
 - CLI flags, hook schemas and config formats change often. Verify them against the CLI's current docs or source and
-  the installed version, and update the header comment's "verified against" line in the same PR.
+  the installed version, and update the header comment's note of the versions and sources it was checked against in the same PR.

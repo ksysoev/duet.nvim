@@ -468,7 +468,7 @@ These are the main interfaces. Change them only deliberately, and update #1 and 
 **Agent adapter** (`lua/duet/agents/*.lua`): the contract is the annotations in `lua/duet/agents/init.lua`
 (`duet.Agent`, `duet.Capabilities`, `duet.LaunchSpec`, `duet.LaunchPlan`, …), and its rules are in
 `lua/duet/agents/AGENTS.md`: the core branches on `capabilities`, never on the agent's name, calls adapters through
-the `agents.*` wrappers, and `launch` stays pure.
+the `agents.*` wrappers where one exists, and `launch` stays pure.
 
 **Launch** (`lua/duet/launch.lua`): `duet.launch` builds the spec (`mcp`, `hooks`, `system_prompt`, `skills` and
 `tool_timeout_ms` only when `capabilities` allow them; `hooks`: each duet hook the session offers (`duet.HookOffer`
