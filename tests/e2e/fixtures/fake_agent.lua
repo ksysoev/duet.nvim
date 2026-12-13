@@ -177,7 +177,11 @@
 -- the footer's progress bar and `esc interrupt`, until a lone Esc (event `interrupted`).
 -- FAKE_AGENT_PASTE_DELAY_MS (default 0) shows a paste that long after it is read, and drops an
 -- Enter read before then (event `enter dropped`): it stands for a TUI that takes a paste in
--- late. `/exit` and the file commands act as in the other modes, and warnings are events.
+-- late. FAKE_AGENT_MODEL_DELAY_MS (default 0) draws the box's model row empty for that long
+-- after the box shows, as opencode 2.5.1 does on a cold start (event `model shown` once it is
+-- drawn); an Enter before then submits nothing (event `enter without a model`: the real one
+-- opens the dialog to connect a provider). `/exit` and the file commands act as in the other
+-- modes, and warnings are events.
 --
 -- stdout belongs to the terminal: diagnostics go to stderr.
 
@@ -212,6 +216,7 @@ local NAMES = {
   "COMMAND_DELAY_MS",
   "VERSION",
   "OSC9",
+  "MODEL_DELAY_MS",
 }
 for _, name in ipairs(NAMES) do
   env["FAKE_AGENT_" .. name] = os.getenv("FAKE_AGENT_" .. name)
@@ -1331,6 +1336,8 @@ if opencode then
     BAR,
   }
   local PASTE_DELAY_MS = tonumber(env.FAKE_AGENT_PASTE_DELAY_MS) or 0
+  local MODEL_DELAY_MS = tonumber(env.FAKE_AGENT_MODEL_DELAY_MS) or 0
+  local model_shown = MODEL_DELAY_MS <= 0 -- the box's model row names the model
   local shown = false -- the box has shown: `ready` came
   local text = "" -- the box's input
   local transcript = {} ---@type string[] prompts taken in, oldest first
@@ -1385,7 +1392,7 @@ if opencode then
         -- The placeholder only on the home screen, before the first prompt.
         add_rows(rows, (text == "" and #transcript == 0) and PLACEHOLDER or text)
         rows[#rows + 1] = BAR
-        rows[#rows + 1] = MODEL
+        rows[#rows + 1] = model_shown and MODEL or BAR
         local edge = "  " .. CORNER .. HALF:rep(math.max(1, width - 4))
         if dialog == "whats-new" then
           -- The dialog's body is drawn over the edge: it breaks.
@@ -1454,6 +1461,10 @@ if opencode then
       return
     elseif arriving then
       event("enter dropped")
+      return
+    elseif not model_shown then
+      -- opencode 2.5.1 opens the dialog to connect a provider: the prompt is not submitted.
+      event("enter without a model")
       return
     elseif vim.trim(text) == "" then
       return
@@ -1537,6 +1548,15 @@ if opencode then
     else
       shown = true
       keys.announce("ready")
+    end
+    if not model_shown then
+      local timer = assert(uv.new_timer())
+      timer:start(MODEL_DELAY_MS, 0, function()
+        timer:close()
+        model_shown = true
+        keys.announce("model shown")
+        draw()
+      end)
     end
     draw()
   end

@@ -1,9 +1,0 @@
-name: v2 starting its background server
-version: 2.5.1
-source: variant
-size: 120x40
-note: What opencode 2.5.1 prints while it starts its background server, before its first screen (the real capture of that moment, real-2.5.1-starting, is blank).
-ready: false
-reason: no input box on screen: starting up
-screen:
-|Starting background server...

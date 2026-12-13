@@ -106,8 +106,9 @@ opencode/screen.lua        -- opencode's screen: the input box, its input rows, 
 - **Tested against captures.** `tests/captures/<agent>/*.screen` hold real screens (and hand-built variants) with
   what the adapter must read; `tests/test_agents_claude.lua`, `tests/test_agents_codex.lua` and
   `tests/test_agents_opencode.lua` run every one of their agent. A change to how the CLI draws a screen
-  comes with a capture of it (`tests/AGENTS.md`, "Capture files"), and a change to the Claude reading with the
-  Claude-like fake updated to match (`tests/e2e/fixtures/claude_screen.lua`).
+  comes with a capture of it (`tests/AGENTS.md`, "Capture files"), and a change to the Claude or opencode reading
+  with the fake's mode updated to match (Claude-like: `tests/e2e/fixtures/claude_screen.lua`; opencode-like: its
+  mode in `tests/e2e/fixtures/fake_agent.lua`).
 
 ### External facts
 

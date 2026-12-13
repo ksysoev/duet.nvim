@@ -477,6 +477,14 @@ local function after(above, lines)
   return vim.list_extend(vim.deepcopy(above), lines)
 end
 
+---A popup row at indent `  ` holding `text`, closed by a `┃` at the box's right end (33
+---characters, as long as box()'s edge).
+---@param text string
+---@return string
+local function popup(text)
+  return "  " .. B .. text .. (" "):rep(29 - #text) .. B
+end
+
 local IDLE = "   ~/project:main          ctrl+p commands"
 
 T["parse()"] = MiniTest.new_set()
@@ -516,11 +524,38 @@ local parse_cases = {
   },
   {
     name = "the popup's rows above the box are not its own",
-    lines = after({
-      "  " .. B .. " /agents       Switch agent      " .. B,
-      "  " .. B .. " /compact      Compact session   " .. B,
-    }, box("  ", { "/" }, IDLE)),
+    lines = after(
+      { popup(" /agents      Switch agent"), popup(" /compact     Compact session") },
+      box("  ", { "/" }, IDLE)
+    ),
     want = { edge = 7, first = 4, last = 4, width = 33 },
+  },
+  {
+    name = "an input row that ends in a bar short of the box's end is the box's",
+    lines = box("  ", { "a " .. B }, IDLE),
+    want = { edge = 5, first = 2, last = 2, width = 33 },
+  },
+  {
+    name = "a cold start: the model row empty",
+    lines = { "  " .. B, "  " .. B .. "  Ask anything", "  " .. B, "  " .. B, "  " .. EDGE, IDLE },
+    want = { reason = "no model yet: starting up" },
+  },
+  {
+    name = "a cold start: no provider selected",
+    lines = {
+      "  " .. B,
+      "  " .. B .. "  Ask anything",
+      "  " .. B,
+      "  " .. B .. "  Build · No provider selected Connect a provider",
+      "  " .. EDGE,
+      IDLE,
+    },
+    want = { reason = "no provider selected" },
+  },
+  {
+    name = "the sidebar's text right of an empty model row is not a model",
+    lines = { "  " .. B, "  " .. B .. "  hi", "  " .. B, "  " .. B .. (" "):rep(40) .. "main", "  " .. EDGE },
+    want = { reason = "no model yet: starting up" },
   },
   {
     name = "a transcript prompt above the box, a blank row between",

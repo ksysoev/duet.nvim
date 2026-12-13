@@ -215,6 +215,22 @@ late["waits for its input box; nothing is lost"] = function()
   eq(e.notes(c), {})
 end
 
+-- opencode 2.5.1 on a cold start: the box shows before its model row names a model, and Enter
+-- then opens the dialog to connect a provider.
+local cold, cold_child = e.new_set({ opencode = true, agent_env = { FAKE_AGENT_MODEL_DELAY_MS = "800" } })
+T["a send that starts opencode before its model shows"] = cold
+
+cold["waits for the model row; nothing is lost"] = function()
+  local c = cold_child
+  e.cmd(c, "Duet send hello")
+  eq(e.wait_for_prompts(c, 1), { "hello" })
+  local events = e.events(c)
+  eq(vim.tbl_contains(events, "enter without a model"), false)
+  eq(vim.tbl_contains(events, "model shown"), true)
+  eq(e.record(c), sent("hello"))
+  eq(e.notes(c), {})
+end
+
 local news, news_child = e.new_set({ opencode = true, agent_env = { FAKE_AGENT_DIALOG = "whats-new" } })
 T["a send while opencode shows What's new"] = news
 

@@ -10,8 +10,11 @@
 ---   blank `┃` rows included), a padding row and the row of the agent, the model and the provider
 ---   (`┃  Build · Big Pickle OpenCode`). Its edge, the row below, is `╹` (U+2579) and a run of `▀`
 ---   (U+2580) as wide as the box. A paste of 3 lines or more, or of more than 150 characters,
----   shows as a summary, `[Pasted ~N lines]`. With the sidebar (a wide terminal), its text is on the right of
----   these rows, after many spaces.
+---   shows as a summary, `[Pasted ~N lines]`. With the sidebar (a wide terminal), its text is on
+---   the right of these rows, after many spaces.
+--- - On a cold start, v2 draws the box before it has resolved the model: first with an empty model
+---   row (`┃` alone), then `┃  Build · No provider selected Connect a provider`. Enter there opens
+---   the dialog to connect a provider, so the box is not ready until its model row names a model.
 --- - The footer, right below the edge: the folder, the context and `ctrl+p commands` when idle;
 ---   while a turn runs, a progress bar of `⬝` (U+2B1D) and `■` (U+25A0) first, then `esc
 ---   interrupt` (`esc again to interrupt` after one Esc).
@@ -23,7 +26,7 @@
 ---   right end. Over the box it breaks the edge (`╹▀▀▀▀▀▀    Session    ▀▀▀▀▀▀▀▀`). A permission
 ---   request (`△ Permission required`) and a question of the agent (`↑↓ select  enter submit
 ---   esc dismiss`) replace the box: `┃` rows with no edge.
---- - v2 starts with a blank screen, then `Starting background server...`, before its first.
+--- - v2 starts with a blank screen, then `Starting background server...`, before its box.
 --- A row of the transcript that ends in two spaces and `esc` reads as a dialog's title: the
 --- send then waits until it scrolls away (or the send's timeout).
 
@@ -68,6 +71,7 @@ end
 ---@class duet.opencode.Edge
 ---@field indent string
 ---@field width integer display cells, the indent included
+---@field chars integer characters, the indent included: each one cell wide
 ---@field broken boolean a run of `▀` again after other text: a dialog drawn over it
 
 ---The box's edge, when `line` is one: spaces, `╹`, a run of `▀`, then nothing or other text
@@ -90,25 +94,31 @@ local function edge_of(line)
   return {
     indent = indent,
     width = vim.fn.strdisplaywidth(line:sub(1, at - 1)),
+    chars = vim.fn.strchars(line:sub(1, at - 1)),
     broken = line:find(M.HALF, at, true) ~= nil,
   }
 end
 
----Whether `line` is a row of the box whose rows start with `indent` and `┃`: the bar, then the
----end of the row or a space; not a popup's row (a second `┃` at its end, after other text).
+---Whether `line` is a row of the box above `edge`: its indent and `┃`, then the end of the row
+---or a space; not a popup's row, whose second `┃` closes it at the box's right end (the row
+---as long as the edge, counted in characters: the edge's are one cell each whatever
+---'ambiwidth' says). An input row that ends in `┃` short of that is the box's.
 ---@param line string
----@param indent string
+---@param edge duet.opencode.Edge
 ---@return boolean
-local function box_row(line, indent)
-  local head = indent .. M.BAR
+local function box_row(line, edge)
+  local head = edge.indent .. M.BAR
   if line:sub(1, #head) ~= head then
     return false
   end
   local rest = line:sub(#head + 1):gsub("%s+$", "")
   if rest == "" then
     return true
+  elseif rest:sub(1, 1) ~= " " then
+    return false
   end
-  return rest:sub(1, 1) == " " and not (vim.endswith(rest, M.BAR) and vim.trim(rest) ~= M.BAR)
+  local popup = vim.endswith(rest, M.BAR) and vim.fn.strchars(head .. rest) == edge.chars
+  return not popup
 end
 
 ---Why there is no box, from what the screen shows instead.
@@ -134,6 +144,25 @@ local function no_box_reason(lines)
   return NO_BOX
 end
 
+---`line` cut to its first `width` display cells.
+---@param line string
+---@param width integer
+---@return string
+local function cut(line, width)
+  if vim.fn.strdisplaywidth(line) <= width then
+    return line
+  end
+  local kept, cells = {}, 0
+  for _, char in ipairs(vim.fn.split(line, "\\zs")) do
+    cells = cells + vim.fn.strdisplaywidth(char)
+    if cells > width then
+      break
+    end
+    kept[#kept + 1] = char
+  end
+  return table.concat(kept)
+end
+
 ---Parse the screen: the live input box (its input rows and its edge), or why there is none.
 ---In this order:
 --- - a dialog's title row anywhere but in the live box (see title_of): `a dialog is open:
@@ -142,7 +171,9 @@ end
 ---   screen (a permission request, a question, starting up, or no box);
 --- - the box: the `┃` rows right above the edge at its indent (see box_row), at least four
 ---   (the top padding, an input row, the padding and the model's row); its input rows are those
----   between the top padding and the padding.
+---   between the top padding and the padding;
+--- - the model row (the box's last): empty, `no model yet: starting up`; `No provider selected`,
+---   `no provider selected` (Enter would open the dialog to connect one).
 ---@param lines string[]
 ---@return duet.opencode.Screen
 function M.parse(lines)
@@ -157,7 +188,7 @@ function M.parse(lines)
   -- The box's rows (an intact edge's), which no title check reads.
   local top = row
   if edge and not edge.broken then
-    while top > 1 and box_row(lines[top - 1], edge.indent) do
+    while top > 1 and box_row(lines[top - 1], edge) do
       top = top - 1
     end
   end
@@ -176,26 +207,14 @@ function M.parse(lines)
   if row - top < 4 then
     return { reason = NO_BOX }
   end
+  -- Cut at the box's right end: the sidebar's text is not the model's.
+  local model = vim.trim(cut(lines[row - 1], edge.width):sub(#edge.indent + #M.BAR + 1))
+  if model == "" then
+    return { reason = "no model yet: starting up" }
+  elseif model:find("No provider selected", 1, true) then
+    return { reason = "no provider selected" }
+  end
   return { edge = row, first = top + 1, last = row - 3, width = edge.width }
-end
-
----`line` cut to its first `width` display cells.
----@param line string
----@param width integer
----@return string
-local function cut(line, width)
-  if vim.fn.strdisplaywidth(line) <= width then
-    return line
-  end
-  local kept, cells = {}, 0
-  for _, char in ipairs(vim.fn.split(line, "\\zs")) do
-    cells = cells + vim.fn.strdisplaywidth(char)
-    if cells > width then
-      break
-    end
-    kept[#kept + 1] = char
-  end
-  return table.concat(kept)
 end
 
 ---The input rows as shown, without the indent, the `┃` and the two spaces after it, cut at the
