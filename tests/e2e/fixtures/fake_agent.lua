@@ -37,6 +37,8 @@
 --                                     `escape dropped` (an escape sequence that never ended),
 --                                     `escape kept` (a start of the paste marker, waited for)
 --   FAKE_AGENT_PRINT=<text>           print <text> at start ("\n" becomes "\r\n")
+--   FAKE_AGENT_VERSION_LINE=<text>    outside the Claude-like mode, `--version` (the first
+--                                     argument) prints <text> and exits 0 (Kiro CLI's)
 --   FAKE_AGENT_WRITE=<path>           write (replace) <path> at start, with
 --   FAKE_AGENT_WRITE_CONTENT=<text>   this content (default empty)
 --   FAKE_AGENT_EXIT=<code>            exit with <code> at start, after the print and the write
@@ -237,6 +239,7 @@ local NAMES = {
   "PASTE_DELAY_MS",
   "COMMAND_DELAY_MS",
   "VERSION",
+  "VERSION_LINE",
   "OSC9",
   "MODEL_DELAY_MS",
   "DIALOG_DELAY_MS",
@@ -265,6 +268,13 @@ local full_screen = claude or codex or opencode or copilot
 -- selene: allow(global_usage)
 if claude and (_G.arg or {})[1] == "--version" then
   io.write((env.FAKE_AGENT_VERSION or "2.1.332") .. " (Claude Code)\n")
+  os.exit(0)
+end
+-- In another mode, with FAKE_AGENT_VERSION_LINE: print that line and exit (Kiro CLI's
+-- `kiro-cli 3.10.2`).
+-- selene: allow(global_usage)
+if not claude and env.FAKE_AGENT_VERSION_LINE and (_G.arg or {})[1] == "--version" then
+  io.write(env.FAKE_AGENT_VERSION_LINE .. "\n")
   os.exit(0)
 end
 

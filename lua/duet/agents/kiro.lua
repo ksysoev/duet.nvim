@@ -69,9 +69,34 @@
 --- - `kiro-cli --version` prints `kiro-cli 3.10.2`. `kiro-cli whoami` prints `Logged in with
 ---   <method>` and the account's email, exit 0; a non-zero exit (not signed in, or another
 ---   failure: its output then is undocumented) means the sign-in could not be confirmed.
---- - No hooks: no plan review, no status. duet does not read its screen (no read_screen): a send
----   waits only for its start-up (its output going quiet), not for a dialog (|duet-agents-example|).
----   File references are plain paths.
+--- - Status hooks (|duet-status|), from Kiro's docs (https://kiro.dev/docs/hooks/types/,
+---   https://kiro.dev/docs/hooks/actions/, https://kiro.dev/docs/cli/v3/hooks-migration/) and
+---   checked against 3.10.2 with an agent whose hooks dumped their input and environment: a V3
+---   agent's `hooks` is a list of `{ name, trigger = <PascalCase event>, matcher?, timeout?
+---   (seconds, default 60), action = { type = "command", command = <shell string> } }`. Kiro runs
+---   the command with a shell, its JSON input on stdin, in Kiro's own environment, which has duet's
+---   variables (`NVIM`, `DUET_SESSION`, …): an entry has no `env`. Kiro documents no background
+---   hook: a hook `async` in the spec runs like the others, at most its `timeout`. The input has
+---   `hook_event_name` and `session_id`. UserPromptSubmit (busy), PermissionRequest (needs you;
+---   from 3.4.0, so left out when `spec.version`, what `kiro-cli --version` printed, is before it,
+---   and kept when the version is unknown; with no output Kiro asks the user as usual),
+---   PostToolUse (busy again once a tool call has ended: after the user allows a permission,
+---   needs you stays until the tool has run), Stop (done; none while `running_jobs` lists a
+---   subagent: Kiro resumes the main agent's turn once the subagent ends, and Stops again with
+---   none). No idle: SessionStart runs at the first prompt, not at start-up, and again for each
+---   subagent. A subagent runs the agent's hooks with its own `session_id` and nothing that marks
+---   it: its prompt and tool calls report busy, its permission requests needs you. Its end runs
+---   SubagentStop and SessionEnd, not Stop (seen with 3.10.2), so it reports no done. An Esc on a
+---   permission prompt runs PostToolUse (the call cancelled) and no Stop: busy stays until the
+---   next report. An Esc while an allowed command runs runs no hook: needs you stays until the
+---   next report. Hooks run only
+---   once the user trusts the folder (Kiro asks first). duet's hooks go after the user's agent's
+---   when those are a list (`kiro-cli agent upgrade` keeps such a list in a V2 agent); an agent
+---   with V2 hooks (an object of camelCase events) keeps them, and duet adds none rather than mix
+---   the two formats in one field.
+--- - No plan hook. duet does not read its screen (no read_screen): a send waits only for its
+---   start-up (its output going quiet), not for a dialog (|duet-agents-example|). File references
+---   are plain paths.
 
 local utf8 = require("duet.utf8")
 
@@ -79,15 +104,34 @@ local M = {}
 
 M.name = "kiro"
 M.cmd = { "kiro-cli" }
+-- duet.launch runs `kiro-cli --version` once and gives its output as `spec.version`: the
+-- PermissionRequest hook is left out of a Kiro that does not have it.
+M.version_args = { "--version" }
 M.capabilities = {
   mcp = true,
   plan_hook = false,
   system_prompt = true,
   skills = true,
+  status = { "busy", "done", "needs_you" },
+}
+
+-- The Kiro CLI events that run each duet hook (see M:read_status). No matchers.
+---@type table<string, duet.HookEvent[]>
+M.hook_events = {
+  status = {
+    { event = "UserPromptSubmit" },
+    { event = "Stop" },
+    { event = "PermissionRequest" },
+    -- After a tool call, whatever the tool: busy again once the user has granted a permission.
+    { event = "PostToolUse" },
+    -- No SessionStart (idle): Kiro runs it at the first prompt, and for each subagent.
+  },
 }
 
 -- The first Kiro CLI with the V3 harness by default, the agent format duet writes.
 M.MIN_VERSION = "3.0.0"
+-- The first Kiro CLI with the PermissionRequest hook: before it, no needs you.
+M.PERMISSION_VERSION = "3.4.0"
 
 -- Under the run dir: the session's Kiro home, duet's agent in it, and the skills (outside the
 -- Kiro home, so no link of the user's can take their place).
@@ -193,6 +237,65 @@ local function json(value)
   return vim.json.encode(value)
 end
 
+---Quote a word for a POSIX shell: Kiro runs a hook's command with a shell, and duet labels a
+---command with it.
+---@param word string
+---@return string
+local function shell_quote(word)
+  if word:match("^[%w%%%+,%-%./:=@_]+$") then
+    return word
+  end
+  return "'" .. word:gsub("'", [['\'']]) .. "'"
+end
+
+---@param argv string[]
+---@return string
+local function shell_join(argv)
+  return table.concat(vim.tbl_map(shell_quote, argv), " ")
+end
+
+-- The first Kiro CLI that runs each hook event a Kiro from M.MIN_VERSION may not.
+local EVENT_SINCE = {
+  PermissionRequest = M.PERMISSION_VERSION,
+}
+
+---Whether the Kiro whose `--version` printed `version` runs the hook event `event`: not when the
+---version parses and is before the event's (EVENT_SINCE); yes when it is unknown or does not
+---parse.
+---@param event string
+---@param version string|nil what `kiro-cli --version` printed (`spec.version`)
+---@return boolean
+local function runs_event(event, version)
+  local since = EVENT_SINCE[event]
+  if not since or not version then
+    return true
+  end
+  local parsed = vim.version.parse(M.parse_version(version) or "")
+  return not parsed or not vim.version.lt(parsed, since)
+end
+
+---The agent's `hooks` entry of each hook of the spec that this Kiro runs (runs_event()), in its
+---order: named `duet-<hook>-<event>`, its command the hook command quoted for the shell, its
+---timeout the hook's (Kiro's default without one). No `env`: Kiro runs a hook in its own
+---environment, which has duet's variables.
+---@param spec duet.LaunchSpec
+---@return table[]
+local function hook_entries(spec)
+  local out = {}
+  for _, hook in ipairs(spec.hooks or {}) do
+    if runs_event(hook.event, spec.version) then
+      out[#out + 1] = {
+        name = ("duet-%s-%s"):format(hook.name, hook.event),
+        trigger = hook.event,
+        matcher = hook.matcher,
+        timeout = hook.timeout_s,
+        action = { type = "command", command = shell_join(hook.command) },
+      }
+    end
+  end
+  return out
+end
+
 ---duet's MCP server as an entry of the agent's `mcpServers`.
 ---@param mcp { name: string, command: string[], env: table<string, string> }
 ---@return table
@@ -265,10 +368,19 @@ local function based_on(spec, user)
     agent.resources = type(agent.resources) == "table" and agent.resources or {}
     vim.list_extend(agent.resources, skill_resources(spec))
   end
+  -- After theirs when theirs are a list (V3); V2 hooks (an object) stay theirs alone (the header).
+  local hooks = hook_entries(spec)
+  if #hooks > 0 then
+    if agent.hooks == nil or (type(agent.hooks) == "table" and next(agent.hooks) == nil) then
+      agent.hooks = hooks
+    elseif type(agent.hooks) == "table" and vim.islist(agent.hooks) then
+      vim.list_extend(agent.hooks, hooks)
+    end
+  end
   return agent
 end
 
----duet's agent: its MCP server, prompt and skills, added to the user's agent (`spec.config`,
+---duet's agent: its MCP server, prompt, skills and hooks, added to the user's agent (`spec.config`,
 ---M:read_config()), else to what Kiro's default agent has. Pure.
 ---@param spec duet.LaunchSpec
 ---@param user_home string the user's Kiro home (M.user_home())
@@ -285,6 +397,7 @@ function M.agent_config(spec, user_home)
   local resources = vim.list_extend({}, RESOURCES)
   resources[#resources + 1] = ("skill://%s/skills/*/SKILL.md"):format(user_home)
   vim.list_extend(resources, skill_resources(spec))
+  local hooks = hook_entries(spec)
   return {
     name = M.AGENT_NAME,
     description = DESCRIPTION,
@@ -294,6 +407,7 @@ function M.agent_config(spec, user_home)
     includeMcpJson = true,
     resources = resources,
     permissions = { rules = { { capability = "fs_read", match = { "./**" }, effect = "allow" } } },
+    hooks = #hooks > 0 and hooks or nil,
   }
 end
 
@@ -545,14 +659,63 @@ function M:format_ref(path, range)
   return ("%s (lines %d-%d)"):format(path, range[1], range[2])
 end
 
----Quote a word for a POSIX shell, for the label of a command.
----@param word string
----@return string
-local function shell_quote(word)
-  if word:match("^[%w%%%+,%-%./:=@_]+$") then
-    return word
+-- The status event of each hook event the hook `status` runs on.
+local EVENT_STATUS = {
+  UserPromptSubmit = "busy",
+  PermissionRequest = "needs_you",
+  PostToolUse = "busy",
+  Stop = "done",
+}
+
+---Whether a Stop's input lists a subagent that still runs (`running_jobs`): Kiro then resumes the
+---main agent's turn once the subagent ends, and Stops again with none.
+---@param payload table
+---@return boolean
+local function runs_subagent(payload)
+  local jobs = payload.running_jobs
+  if type(jobs) ~= "table" then
+    return false
   end
-  return "'" .. word:gsub("'", [['\'']]) .. "'"
+  for _, job in ipairs(jobs) do
+    if type(job) == "table" and job.kind == "subagent" then
+      return true
+    end
+  end
+  return false
+end
+
+---The status event in the input of a hook `status` (see M.hook_events): its `hook_event_name`.
+---A Stop while a subagent still runs has none. Pure.
+---@param payload any the hook's input
+---@return duet.StatusEvent|nil
+---@return string|nil err "status: …"
+function M:read_status(payload)
+  if type(payload) ~= "table" then
+    return nil, "status: the payload is not an object"
+  end
+  local name = payload.hook_event_name
+  if name == "Stop" and runs_subagent(payload) then
+    return nil, "status: Stop with a subagent still running"
+  end
+  local event = EVENT_STATUS[name]
+  if not event then
+    return nil, ("status: no status for the hook event %s"):format(vim.inspect(name ~= vim.NIL and name or nil))
+  end
+  return event
+end
+
+---The session id in a payload of the hook `status`: `session_id`, nil without one. Pure.
+---@param payload any the hook's input
+---@return string|nil
+function M:read_conversation(payload)
+  if type(payload) ~= "table" then
+    return nil
+  end
+  local id = payload.session_id
+  if type(id) == "string" and id ~= "" then
+    return id
+  end
+  return nil
 end
 
 ---The first non-blank line of `text`, trimmed, or nil.
@@ -620,9 +783,10 @@ end
 
 ---Report the CLI version: the whole `cmd` plus `--version`, with a short timeout, in the
 ---environment a session's agent gets (the editor's, with `env`); a version before M.MIN_VERSION
----is a warning. Then whether Kiro is signed in (`cmd` plus `whoami`, M.auth_report()), the
----Kiro home a session mirrors, and the agent duet's is based on (M:read_config()), with its
----warnings.
+---is a warning, one before M.PERMISSION_VERSION a note (no needs you). Then whether Kiro is
+---signed in (`cmd` plus `whoami`, M.auth_report()), the Kiro home a session mirrors, and the agent
+---duet's is based on (M:read_config()), with its warnings, and a note when its hooks are in the V2
+---format (duet adds none to them).
 function M:health()
   self:health_cli()
   local home = M.user_home(given_home(self.env))
@@ -641,6 +805,12 @@ function M:health()
   end
   if config then
     vim.health.info(("sessions base duet's agent on your agent '%s' (%s)"):format(config.name, config.path))
+    local hooks = config.agent.hooks
+    if type(hooks) == "table" and next(hooks) ~= nil and not vim.islist(hooks) then
+      vim.health.info(
+        ("your agent '%s' has hooks in the V2 format: duet adds no status hooks to it"):format(config.name)
+      )
+    end
   else
     vim.health.info("sessions base duet's agent on Kiro's default agent")
   end
@@ -685,6 +855,10 @@ function M:health_cli()
     vim.health.warn(
       ("kiro-cli %s is older than %s: duet's agent file is in the V3 format"):format(version, M.MIN_VERSION),
       { "Update Kiro CLI (`kiro-cli update`)" }
+    )
+  elseif parsed and vim.version.lt(parsed, M.PERMISSION_VERSION) then
+    vim.health.info(
+      ("kiro-cli %s reports no needs you (its PermissionRequest hook is from %s)"):format(version, M.PERMISSION_VERSION)
     )
   end
   local auth_ok, auth = run({ "whoami" })

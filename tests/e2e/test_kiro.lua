@@ -5,7 +5,8 @@
 -- from the agent file's MCP server answers `duet_ping`; ending the session removes the run dir and
 -- leaves the user's Kiro home as it was. Duet's agent is based on the user's agent (#664): the one
 -- their `--agent` (taken out of Kiro's command line) or their default agent setting names, JSON
--- or Markdown; one it cannot find or read is a warning, and Kiro's default agent it is.
+-- or Markdown; one it cannot find or read is a warning, and Kiro's default agent it is. The hooks
+-- of duet's agent file report the agent status (#665).
 
 local MiniTest = require("mini.test")
 local h = dofile("tests/helpers.lua")
@@ -36,14 +37,16 @@ local USER_FILES = {
 }
 
 ---Set duet up with Kiro as the agent, its `cmd` the fake agent's, `KIRO_HOME` `home` and its
----`args` `args`.
+---`args` `args`; its `--version` prints `kiro-cli <version>` (default 3.10.2).
 ---@param home string
 ---@param args? string[]
-local function setup_kiro(home, args)
+---@param version? string
+local function setup_kiro(home, args, version)
   local fake_env = {
     FAKE_AGENT_RECORD = e.record_path(child),
     FAKE_AGENT_EVENTS = e.events_path(child),
     FAKE_AGENT_INFO = e.info_path(child),
+    FAKE_AGENT_VERSION_LINE = "kiro-cli " .. (version or "3.10.2"),
     KIRO_HOME = home,
   }
   child.lua(
@@ -275,6 +278,125 @@ T["kiro warns about an agent it cannot parse, and uses Kiro's default agent"] = 
     true
   )
   eq(agent.tools, { "*" })
+  end_session(session.run_dir)
+end
+
+---Run the hook of `event` that duet's agent file gives Kiro as Kiro runs it: its command with a
+---shell, in the agent's environment, a payload of Kiro CLI 3.10.2's shape (`fields` over it) on
+---stdin. Waits until it has exited.
+---@param agent table duet's agent file, decoded
+---@param env table<string, string> the agent's environment
+---@param event string
+---@param fields? table
+---@return { code: integer, stdout: string, stderr: string }
+local function kiro_hook(agent, env, event, fields)
+  local found
+  for _, hook in ipairs(agent.hooks or {}) do
+    if hook.trigger == event then
+      found = hook
+    end
+  end
+  assert(found, "no hook of " .. event)
+  local payload =
+    vim.tbl_extend("force", { session_id = "kiro-1", hook_event_name = event, cwd = child.project }, fields or {})
+  local hook = e.start_hook(child, nil, vim.json.encode(payload), {
+    command = { "sh", "-c", found.action.command },
+    env = { NVIM = env.NVIM, DUET_SESSION = env.DUET_SESSION, DUET_LUA_DIR = env.DUET_LUA_DIR },
+  })
+  local code = hook:wait_exit()
+  return { code = code, stdout = hook.stdout, stderr = hook.stderr }
+end
+
+-- The agent status: the hooks of duet's agent file, run as Kiro runs them, report busy, needs
+-- you, busy and done; a done the user has seen turns idle, and a send starts a turn.
+T["kiro's agent hooks report its status: busy, needs you, busy, done, idle; a send starts a turn"] = function()
+  setup_kiro(h.tmp_dir())
+  e.cmd(child, "Duet")
+  local session = assert(e.session(child))
+  local info = e.wait_for_info(child)
+  local agent = vim.json.decode(read(session.run_dir .. "/kiro-home/agents/duet-nvim.json"))
+  eq(
+    vim.tbl_map(function(hook)
+      return hook.trigger
+    end, agent.hooks),
+    { "UserPromptSubmit", "Stop", "PermissionRequest", "PostToolUse" }
+  )
+
+  local function status()
+    return child.lua_get([[require("duet").status({ icons = false })]])
+  end
+  local function wait_status(want)
+    local got
+    if not h.wait(function()
+      got = status()
+      return got == want
+    end, e.TIMEOUT) then
+      error(("the status is %q, not %q"):format(got, want), 2)
+    end
+  end
+  local OK = { code = 0, stdout = "", stderr = "" }
+  child.lua([[
+    _G.turns = {}
+    local st = require("duet.status")
+    for _, event in ipairs({ "turn_started", "turn_ended" }) do
+      st.on(event, function(data)
+        table.insert(_G.turns, { event, data.source or "agent" })
+      end)
+    end
+  ]])
+
+  -- Hidden, so the turn's end stays done.
+  e.cmd(child, "Duet close")
+  eq(kiro_hook(agent, info.env, "UserPromptSubmit", { prompt = "hi" }), OK)
+  wait_status("busy")
+  eq(e.session(child).conversation_id, "kiro-1")
+  eq(
+    kiro_hook(agent, info.env, "PermissionRequest", {
+      tool_name = "shell",
+      tool_input = { command = "ls" },
+      permission = { capability = "shell", resource = "ls", command = "ls" },
+    }),
+    OK
+  )
+  wait_status("needs you")
+  eq(kiro_hook(agent, info.env, "PostToolUse", { tool_name = "shell", tool_response = { output = "a" } }), OK)
+  wait_status("busy")
+  eq(kiro_hook(agent, info.env, "Stop", { running_jobs = {} }), OK)
+  wait_status("done")
+  e.cmd(child, "Duet open")
+  wait_status("idle")
+  eq(child.lua_get("_G.turns"), { { "turn_started", "agent" }, { "turn_ended", "agent" } })
+
+  -- The next prompt, sent through duet, starts a turn of its own.
+  e.cmd(child, "Duet send next")
+  eq(
+    h.wait(function()
+      return e.record(child):find("\27[200~next\27[201~\r", 1, true) ~= nil
+    end, e.TIMEOUT),
+    true
+  )
+  h.wait(function()
+    return #child.lua_get("_G.turns") > 2
+  end, e.TIMEOUT)
+  eq(child.lua_get("_G.turns"), {
+    { "turn_started", "agent" },
+    { "turn_ended", "agent" },
+    { "turn_started", "send" },
+  })
+  end_session(session.run_dir)
+end
+
+T["kiro before 3.4.0 gets no PermissionRequest hook"] = function()
+  -- The version probe (`kiro-cli --version`, before the first session) with a slow runner's time.
+  child.lua("require('duet.launch').VERSION_TIMEOUT_MS = ...", { h.timeout(1000) })
+  setup_kiro(h.tmp_dir(), nil, "3.3.0")
+  local session, _, agent = start()
+  eq(
+    vim.tbl_map(function(hook)
+      return hook.trigger
+    end, agent.hooks),
+    { "UserPromptSubmit", "Stop", "PostToolUse" }
+  )
   end_session(session.run_dir)
 end
 
