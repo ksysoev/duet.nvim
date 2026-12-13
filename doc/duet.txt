@@ -54,10 +54,10 @@ New to duet? Start with |duet-getting-started|.
 A first session with duet: install it, open the agent, send it context,
 let it show you code, and review its changes. Each step links to the
 chapter with the details. The steps use Claude Code, the default agent;
-with Codex CLI (|duet-agents-codex|) and GitHub Copilot CLI
-(|duet-agents-copilot|) all but plan review work the same, and with
-opencode (|duet-agents-opencode|), pi (|duet-agents-pi|) and Kiro CLI
-(|duet-agents-kiro|) all but plan review and the agent status.
+with Codex CLI (|duet-agents-codex|), GitHub Copilot CLI
+(|duet-agents-copilot|) and Kiro CLI (|duet-agents-kiro|) all but plan
+review work the same, and with opencode (|duet-agents-opencode|) and pi
+(|duet-agents-pi|) all but plan review and the agent status.
 
 Install ~
 You need Neovim >= 0.11, `git`, and the agent's CLI (`claude`) on your
@@ -1684,9 +1684,9 @@ Run `:checkhealth duet` to check:
   (|duet-agents-copilot|). For pi, its version from `pi --version`, and a
   warning when it is before 0.99, which has no MCP support
   (|duet-agents-pi|). For Kiro CLI, its version from `kiro-cli --version`
-  (a warning before 3.0), its sign-in from `kiro-cli whoami` (the method,
-  never the account), and the Kiro home sessions mirror
-  (|duet-agents-kiro|).
+  (a warning before 3.0, a note before 3.4 that it reports no
+  `needs you`), its sign-in from `kiro-cli whoami` (the method, never the
+  account), and the Kiro home sessions mirror (|duet-agents-kiro|).
 - reloading changed files (|duet-watch|): whether it is disabled, whether
   duet or Neovim itself (0.13 and later) watches, and while an agent
   session runs how many directories are watched, with a warning for each
@@ -2030,8 +2030,8 @@ duet only talks to adapters. Built-in adapters:
               server, the system prompt and the skills; not plan review,
               nor the agent status (|duet-agents-pi|).
   `kiro`      Kiro CLI (https://kiro.dev/docs/cli/). Supports the MCP
-              server, the system prompt and the skills; not plan review,
-              nor the agent status (|duet-agents-kiro|).
+              server, the system prompt, the skills and the agent status
+              (|duet-status|); not plan review (|duet-agents-kiro|).
 
 duet never changes an agent's own configuration files. For Claude Code, it
 writes a per-session `mcp.json` and `settings.json` and passes them with
@@ -2353,14 +2353,19 @@ tools, as with its default agent. duet does not pass `--trust-workspace`:
 Kiro asks to trust the folder as it does on its own. A tool call of an MCP
 server times out after 24 hours in Kiro, whatever
 |duet-config-tool_timeout_ms| says. `:checkhealth duet` reports Kiro's
-version, a warning before 3.0, whether it is signed in (`kiro-cli whoami`;
-the sign-in method, never the account; a warning when it cannot confirm
-the sign-in), the Kiro home sessions mirror, and the agent sessions base
-duet's on, with its warnings.
+version, a warning before 3.0, a note before 3.4 (no `needs you`), whether
+it is signed in (`kiro-cli whoami`; the sign-in method, never the account;
+a warning when it cannot confirm the sign-in), the Kiro home sessions
+mirror, and the agent sessions base duet's on, with its warnings and a
+note when its hooks are in the V2 format.
 
-Plan review (|duet-plan|) and the agent status (|duet-status|) are not
-supported: the agent status of Kiro shows only `starting`, `running` and
-`exited`. File references (|duet-context|) are plain paths,
+duet's agent has hooks that run duet's hook bridge on Kiro's events
+`UserPromptSubmit`, `Stop`, `PermissionRequest` and `PostToolUse`, for the
+agent status (|duet-status|). They go after the hooks of the agent it is
+based on. An agent whose hooks are in the older V2 format (an object of
+events, such as `agentSpawn`) keeps them, and duet adds none: its status
+then shows only `starting`, `running` and `exited`. Plan review
+(|duet-plan|) is not supported. File references (|duet-context|) are plain paths,
 `path (line 10)` or `path (lines 10-20)`. duet does not read Kiro's
 screen: a send that starts the session waits for Kiro to start up (its
 output going quiet), but no send waits for a dialog (what that means:
@@ -3695,6 +3700,24 @@ mid-turn just before it draws the permission dialog, which duet's reads after
 the report wait for while the footer still shows it working; the `needs you`
 ends once its dialog has shown and closed and the footer shows no work, else
 it stays until Copilot's next report.
+
+Kiro CLI reports `busy`, `needs you` and `done` through the hooks of the
+agent duet gives it (|duet-agents-kiro|): `busy` when it takes a prompt
+(`UserPromptSubmit`), `needs you` when it asks for a permission
+(`PermissionRequest`, Kiro CLI 3.4 and later; duet decides nothing, and
+Kiro asks you as usual), `busy` again once a tool call has ended
+(`PostToolUse`), and `done` when it ends its turn (`Stop`). It reports no
+`idle`: Kiro runs its `SessionStart` hook at the first prompt, not when it
+starts. Each also gives the session Kiro's session id
+(`session.conversation_id`, shown by |:Duet-info|). A subagent runs the
+same hooks, with its own session id and nothing that tells it apart: its
+prompt and tool calls show `busy`, its permission requests `needs you`,
+and its session id may show until the main agent's next report; Kiro then
+ends with a turn of the main agent, which reports `done`. Each hook is a
+short call to the editor, which Kiro lets run 30 s at most. An interrupt (<Esc>
+while it works, or on a permission prompt) runs no `Stop`, and duet does
+not read Kiro's screen yet: the status stays `busy` (or `needs you`) until
+Kiro's next report, such as the `busy` of your next prompt.
 
 Codex reports only `done`, through its `notify` program, which it runs at
 the end of each turn (|duet-agents-codex|). `busy` comes from duet: a send

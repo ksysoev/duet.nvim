@@ -192,6 +192,72 @@ T["launch()"]["writes no V2-only field, and empty objects as objects"] = functio
   eq(files(kiro():launch(spec()))[AGENT_FILE]:find('"mcpServers":{}', 1, true) ~= nil, true)
 end
 
+---`word` quoted for a POSIX shell, as the adapter quotes a hook command's words.
+---@param word string
+---@return string
+local function sh_quote(word)
+  if word:match("^[%w%%%+,%-%./:=@_]+$") then
+    return word
+  end
+  return "'" .. word:gsub("'", [['\'']]) .. "'"
+end
+
+-- A hook command whose words need quoting: a space and a quote in its paths.
+local HOOK_CMD = { "/opt/my nvim/bin/nvim", "-l", "/p/it's/hook.lua", "status" }
+local HOOK_LINE = [['/opt/my nvim/bin/nvim' -l '/p/it'\''s/hook.lua' status]]
+
+---The spec's hooks of the status hook on `events`, each with HOOK_CMD.
+---@param events string[]
+---@return duet.HookSpec[]
+local function status_hooks(events)
+  return vim.tbl_map(function(event)
+    return { name = "status", event = event, command = HOOK_CMD, timeout_s = 30, async = true }
+  end, events)
+end
+
+---The agent's `hooks` entry of the status hook on `event`.
+---@param event string
+---@return table
+local function status_entry(event)
+  return {
+    name = "duet-status-" .. event,
+    trigger = event,
+    timeout = 30,
+    action = { type = "command", command = HOOK_LINE },
+  }
+end
+
+T["launch()"]["writes each hook as an entry of the agent's hooks, its command quoted for the shell"] = function()
+  local hooks = status_hooks({ "UserPromptSubmit", "Stop" })
+  hooks[#hooks + 1] = { name = "other", event = "PreToolUse", matcher = "shell", command = { "/bin/x" } }
+  local plan = kiro():launch(spec({ hooks = hooks }))
+  eq(agent_file(plan).hooks, {
+    status_entry("UserPromptSubmit"),
+    status_entry("Stop"),
+    {
+      name = "duet-other-PreToolUse",
+      trigger = "PreToolUse",
+      matcher = "shell",
+      action = { type = "command", command = "/bin/x" },
+    },
+  })
+  -- No env: Kiro runs a hook in its own environment, which has duet's variables.
+  eq(files(plan)[AGENT_FILE]:find('"env"', 1, true), nil)
+end
+
+T["launch()"]["the hook command runs as given through a shell"] = function()
+  local line = agent_file(kiro():launch(spec({ hooks = status_hooks({ "Stop" }) }))).hooks[1].action.command
+  local result = vim.system({ "sh", "-c", "printf '%s\\n' " .. line }):wait()
+  eq(result.stdout, table.concat(HOOK_CMD, "\n") .. "\n")
+end
+
+T["launch()"]["refuses a hook command that is not UTF-8"] = function()
+  local hooks = { { name = "status", event = "Stop", command = { "/p/\255/hook" } } }
+  local ok, err = pcall(kiro().launch, kiro(), spec({ hooks = hooks }))
+  eq(ok, false)
+  eq(tostring(err):find("is not valid UTF-8", 1, true) ~= nil, true)
+end
+
 T["launch()"]["writes args as an array for a one-word mcp command"] = function()
   local plan = kiro():launch(spec({ mcp = vim.tbl_extend("force", MCP, { command = { "/bin/duet-mcp" } }) }))
   eq(files(plan)[AGENT_FILE]:find('"args":[]', 1, true) ~= nil, true)
@@ -367,10 +433,43 @@ T["launch()"]["gets what duet.launch offers a Kiro session"] = function()
   local launch = require("duet.launch")
   local s = launch.spec(kiro(), assert(launch.options(kiro(), "s1", "/work")))
   eq(s.config, nil)
-  eq(s.hooks, nil)
+  local hook = assert(s.hooks)[1].command
+  eq(
+    vim.tbl_map(function(spec_hook)
+      return { spec_hook.name, spec_hook.event }
+    end, s.hooks),
+    {
+      { "status", "UserPromptSubmit" },
+      { "status", "Stop" },
+      { "status", "PermissionRequest" },
+      { "status", "PostToolUse" },
+    }
+  )
   local plan = kiro():launch(s)
   local by_path = files(plan)
   local agent = vim.json.decode(by_path[vim.fs.joinpath(s.run_dir, "kiro-home/agents/duet-nvim.json")])
+  local command = table.concat(vim.tbl_map(sh_quote, hook), " ")
+  eq(agent.hooks, {
+    {
+      name = "duet-status-UserPromptSubmit",
+      trigger = "UserPromptSubmit",
+      timeout = 30,
+      action = { type = "command", command = command },
+    },
+    { name = "duet-status-Stop", trigger = "Stop", timeout = 30, action = { type = "command", command = command } },
+    {
+      name = "duet-status-PermissionRequest",
+      trigger = "PermissionRequest",
+      timeout = 30,
+      action = { type = "command", command = command },
+    },
+    {
+      name = "duet-status-PostToolUse",
+      trigger = "PostToolUse",
+      timeout = 30,
+      action = { type = "command", command = command },
+    },
+  })
   local server = agent.mcpServers.duet
   eq(vim.list_extend({ server.command }, server.args), s.mcp.command)
   eq(server.env, s.mcp.env)
@@ -507,6 +606,41 @@ local based_cases = {
     user = { hooks = vim.NIL, model = vim.NIL, tools = vim.NIL },
     want = { hooks = vim.NIL, model = vim.NIL, tools = { "@duet" } },
   },
+  {
+    name = "no hooks of theirs: duet's",
+    user = {},
+    extra = { hooks = status_hooks({ "Stop" }) },
+    want = { hooks = { status_entry("Stop") } },
+  },
+  {
+    name = "a null hooks: duet's",
+    user = { hooks = vim.NIL },
+    extra = { hooks = status_hooks({ "Stop" }) },
+    want = { hooks = { status_entry("Stop") } },
+  },
+  {
+    name = "their hooks a list (V3): duet's after theirs",
+    user = { hooks = { { name = "lint", trigger = "Stop", action = { type = "command", command = "make lint" } } } },
+    extra = { hooks = status_hooks({ "UserPromptSubmit", "Stop" }) },
+    want = {
+      hooks = {
+        { name = "lint", trigger = "Stop", action = { type = "command", command = "make lint" } },
+        status_entry("UserPromptSubmit"),
+        status_entry("Stop"),
+      },
+    },
+  },
+  {
+    name = "their hooks an object (V2): theirs alone",
+    user = { hooks = { agentSpawn = { { command = "git status" } } } },
+    extra = { hooks = status_hooks({ "Stop" }) },
+    want = { hooks = { agentSpawn = { { command = "git status" } } } },
+  },
+  {
+    name = "no hooks offered: theirs as they are",
+    user = { hooks = { { name = "lint", trigger = "Stop", action = { type = "command", command = "make lint" } } } },
+    want = { hooks = { { name = "lint", trigger = "Stop", action = { type = "command", command = "make lint" } } } },
+  },
 }
 
 for _, case in ipairs(based_cases) do
@@ -530,6 +664,15 @@ T["launch()"]["bases duet's agent on the user's: empty objects stay objects"] = 
   eq(text:find('"mcpServers":{}', 1, true) ~= nil, true)
   eq(text:find('"toolsSettings":{}', 1, true) ~= nil, true)
   eq(text:find('"tools":[]', 1, true) ~= nil, true)
+end
+
+T["launch()"]["bases duet's agent on the user's: an empty hooks object or list is duet's"] = function()
+  for _, text in ipairs({ '{"name":"mine","hooks":{}}', '{"name":"mine","hooks":[]}' }) do
+    local user = vim.json.decode(text)
+    local plan =
+      kiro():launch(spec({ hooks = status_hooks({ "Stop" }), config = { name = "mine", path = "/x", agent = user } }))
+    eq({ text, agent_file(plan).hooks }, { text, { status_entry("Stop") } })
+  end
 end
 
 T["launch()"]["bases duet's agent on the user's: writes no null"] = function()
@@ -938,6 +1081,92 @@ T["format_ref()"]["works"] = function(_, args, want)
   eq(kiro():format_ref(args.path, args.range), want)
 end
 
+-- Kiro CLI 3.10.2's hook inputs, as its hooks got them.
+local PAYLOADS = {
+  UserPromptSubmit = { session_id = "k-1", hook_event_name = "UserPromptSubmit", cwd = "/w", prompt = "hi" },
+  Stop = {
+    session_id = "k-1",
+    hook_event_name = "Stop",
+    cwd = "/w",
+    running_jobs = { { job_id = "j1", kind = "subagent" } },
+  },
+  PermissionRequest = {
+    session_id = "k-1",
+    hook_event_name = "PermissionRequest",
+    cwd = "/w",
+    tool_name = "shell",
+    tool_input = { command = "ls" },
+    permission = { capability = "shell", resource = "ls", command = "ls" },
+  },
+  PostToolUse = {
+    session_id = "k-1",
+    hook_event_name = "PostToolUse",
+    cwd = "/w",
+    tool_name = "shell",
+    tool_input = { command = "ls" },
+    tool_response = { output = "a" },
+  },
+  PreToolUse = { session_id = "k-1", hook_event_name = "PreToolUse", cwd = "/w", tool_name = "shell" },
+  SessionStart = { session_id = "k-1", hook_event_name = "SessionStart", cwd = "/w" },
+}
+
+-- Each case: its name, the payload, the status event (false: none) and the error.
+T["read_status()"] = MiniTest.new_set({
+  parametrize = {
+    { "UserPromptSubmit: busy", PAYLOADS.UserPromptSubmit, "busy", false },
+    { "PermissionRequest: needs you", PAYLOADS.PermissionRequest, "needs_you", false },
+    { "PostToolUse: busy", PAYLOADS.PostToolUse, "busy", false },
+    { "Stop: done, with a subagent still running", PAYLOADS.Stop, "done", false },
+    {
+      "SessionStart: none (it runs at the first prompt, and for subagents)",
+      PAYLOADS.SessionStart,
+      false,
+      'status: no status for the hook event "SessionStart"',
+    },
+    { "PreToolUse: none", PAYLOADS.PreToolUse, false, 'status: no status for the hook event "PreToolUse"' },
+    {
+      "SubagentStop: none",
+      { session_id = "k-2", hook_event_name = "SubagentStop" },
+      false,
+      'status: no status for the hook event "SubagentStop"',
+    },
+    { "no event name", { session_id = "k-1" }, false, "status: no status for the hook event nil" },
+    { "a null event name", { hook_event_name = vim.NIL }, false, "status: no status for the hook event nil" },
+    { "an event name not a string", { hook_event_name = 1 }, false, "status: no status for the hook event 1" },
+    { "not an object", "Stop", false, "status: the payload is not an object" },
+    { "null", vim.NIL, false, "status: the payload is not an object" },
+  },
+})
+
+T["read_status()"]["works"] = function(_, payload, want, err)
+  local got, got_err = kiro():read_status(payload)
+  eq({ got or false, got_err or false }, { want, err })
+end
+
+T["read_conversation()"] = MiniTest.new_set({
+  parametrize = {
+    { "session_id", PAYLOADS.Stop, "k-1" },
+    { "none", { hook_event_name = "Stop" }, false },
+    { "empty", { session_id = "" }, false },
+    { "null", { session_id = vim.NIL }, false },
+    { "not a string", { session_id = 1 }, false },
+    { "not an object", "k-1", false },
+  },
+})
+
+T["read_conversation()"]["works"] = function(_, payload, want)
+  eq(kiro():read_conversation(payload) or false, want)
+end
+
+T["hook_events"] = MiniTest.new_set()
+
+T["hook_events"]["each event of the hook status has a status Kiro reports"] = function()
+  for _, ev in ipairs(kiro().hook_events.status) do
+    local got = kiro():read_status(PAYLOADS[ev.event])
+    eq({ ev.event, vim.tbl_contains(kiro().capabilities.status, got) }, { ev.event, true })
+  end
+end
+
 T["parse_version()"] = MiniTest.new_set({
   parametrize = {
     { "kiro-cli's", "kiro-cli 3.10.2\n", "3.10.2" },
@@ -1071,6 +1300,32 @@ T["health()"]["warns about a version before 3.0 and a missing sign-in; says the 
     "info: sessions base duet's agent on Kiro's default agent",
   })
   eq(advice, { [2] = { "Update Kiro CLI (`kiro-cli update`)" }, [3] = { "Run `kiro-cli login`" } })
+end
+
+T["health()"]["notes that a version before 3.4.0 reports no needs you"] = function()
+  local home = h.tmp_dir()
+  local reports, advice = health_reports(fake_cli("3.3.1", SIGNED_IN), { KIRO_HOME = home })
+  eq(reports[1], "ok: kiro-cli version: 3.3.1")
+  eq(reports[2], "info: kiro-cli 3.3.1 reports no needs you (its PermissionRequest hook is from 3.4.0)")
+  eq(reports[3], "ok: kiro-cli: signed in (Builder ID)")
+  eq(advice, {})
+end
+
+T["health()"]["notes that duet adds no status hooks to an agent with V2 hooks"] = function()
+  local home = h.tmp_dir()
+  h.write_file(home, "agents/old.json", '{"name":"old","hooks":{"agentSpawn":[{"command":"git status"}]}}')
+  h.write_file(home, "agents/new.json", '{"name":"new","hooks":[]}')
+  h.write_file(home, "settings/cli.json", '{"chat.defaultAgent":"old"}')
+  local reports = health_reports(fake_cli("3.10.2", SIGNED_IN), { KIRO_HOME = home })
+  eq(vim.list_slice(reports, 4), {
+    ("info: sessions base duet's agent on your agent 'old' (%s/agents/old.json)"):format(home),
+    "info: your agent 'old' has hooks in the V2 format: duet adds no status hooks to it",
+  })
+  h.write_file(home, "settings/cli.json", '{"chat.defaultAgent":"new"}')
+  reports = health_reports(fake_cli("3.10.2", SIGNED_IN), { KIRO_HOME = home })
+  eq(vim.list_slice(reports, 4), {
+    ("info: sessions base duet's agent on your agent 'new' (%s/agents/new.json)"):format(home),
+  })
 end
 
 T["health()"]["reports the marker's home for an outer duet session's KIRO_HOME"] = function()
