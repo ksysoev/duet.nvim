@@ -304,9 +304,9 @@ T["agents"]["says when claude is too old for StopFailure"] = function()
 end
 
 -- #476: PostToolUseFailure came with 2.1.119: with an older claude, a granted tool that fails
--- leaves needs you until the turn ends.
+-- leaves needs you until the screen shows work or the turn ends.
 T["agents"]["says when claude is too old for PostToolUseFailure"] = function()
-  local info = "agent status: needs you stays until the turn ends when a granted tool fails: "
+  local info = "agent status: needs you stays until the screen shows work or the turn ends when a granted tool fails: "
     .. "PostToolUseFailure needs Claude Code 2.1.119 or later"
   local cases = {
     { version = "2.1.118 (Claude Code)", want = true },

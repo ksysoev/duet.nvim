@@ -621,4 +621,43 @@ T["Esc on kiro's permission request drawn after its needs you ends as idle"] = f
   eq(child.lua_get("_G.turns"), { "turn_started", "turn_ended" })
 end
 
+-- Kiro CLI 3.10.2 runs no hook when the user allows a permission: its PostToolUse comes when the
+-- tool ends. The screen shows it working meanwhile, so the needs you turns busy.
+T["kiro working after the user allows its permission request is busy, not needs you"] = function()
+  setup_kiro(h.tmp_dir(), nil, nil, { env = { FAKE_AGENT_ASK = "ask", FAKE_AGENT_ASK_WORK = "1" } })
+  local agent, env = open_ready()
+  record_turns()
+  prompt_agent(agent, env, "ask", "dialog")
+  eq(kiro_hook(agent, env, "PermissionRequest", { tool_name = "shell", tool_input = { command = "ask" } }).code, 0)
+  wait_for_status("needs you")
+  e.wait_for_terminal(child, "requires approval")
+  -- A read of the screen has seen the request since it showed.
+  local shown = child.lua_get("vim.uv.now()")
+  eq(
+    h.wait(function()
+      return (e.session(child).read_at or 0) > shown
+    end, 6000),
+    true
+  )
+  e.type(child, "<CR>")
+  e.wait_for_event(child, "working")
+  e.wait_for_terminal(child, "Kiro is working")
+  -- Two reads 2 s apart that show it working, the first up to 2 s after the allow: within 6 s
+  -- (scaled on a slow runner).
+  local got
+  local busy = h.wait(function()
+    got = status_now()
+    return got == "busy"
+  end, 6000)
+  eq({ got, busy }, { "busy", true })
+  -- The turn goes on, and nothing notifies (the terminal is shown).
+  eq(child.lua_get("_G.turns"), { "turn_started" })
+  eq(e.notes(child), {})
+  -- Esc on the running tool runs no hook: the screen ends the busy as for any busy.
+  e.type(child, "<Esc>")
+  e.wait_for_event(child, "interrupted")
+  wait_idle_within(6000)
+  eq(child.lua_get("_G.turns"), { "turn_started", "turn_ended" })
+end
+
 return T
