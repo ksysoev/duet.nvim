@@ -963,16 +963,16 @@ T["options()"]["adds registered parts to the built-in prompt, in order, a replac
 end
 
 T["options()"]["the explain part asks for the tour and the notes the protocol asks for"] = function()
-  -- #551: the always-loaded part says what the walkthrough protocol and the tool's description
+  -- #551: the always-loaded part says what the explanation protocol and the tool's description
   -- say (#547), in their words, and nothing of the guidance they replaced.
-  local walkthrough = vim.split(options().system_prompt, "\n\n", { plain = true })[3]
-  local protocol = require("duet.review.walkthrough.prompt").text()
+  local explain = vim.split(options().system_prompt, "\n\n", { plain = true })[3]
+  local protocol = require("duet.review.explain.prompt").text()
   local tool = vim.iter(require("duet.broker").list_tools()):find(function(t)
     return t.name == "explain"
   end).description
   local function where(text)
     local found = {}
-    for name, source in pairs({ part = walkthrough, protocol = protocol, tool = tool }) do
+    for name, source in pairs({ part = explain, protocol = protocol, tool = tool }) do
       found[name] = source:find(text, 1, true) ~= nil
     end
     return found
@@ -990,24 +990,23 @@ T["options()"]["the explain part asks for the tour and the notes the protocol as
   eq(where("a context step on a file the changes leave unchanged"), { part = true, protocol = true, tool = false })
   eq(where("right before"), all)
   eq(where("never a restatement of the diff"), { part = true, protocol = false, tool = true })
-  eq({ walkthrough:find("the broad view first", 1, true), walkthrough:find("an explanation in `body`", 1, true) }, {})
+  eq({ explain:find("the broad view first", 1, true), explain:find("an explanation in `body`", 1, true) }, {})
 end
 
 T["options()"]["the explain part leaves a read-only explanation to its answer"] = function()
   -- "apply the annotations" holds for the agent's own changes only; with `read_only` the
   -- answer's instructions decide: answer with `show`, never edit or post.
   local parts = vim.split(options().system_prompt, "\n\n", { plain = true })
-  local walkthrough = parts[3]
+  local explain = parts[3]
   eq(
-    walkthrough:find("apply the annotations it returns the same way, except on changes that are not yours", 1, true)
-      ~= nil,
+    explain:find("apply the annotations it returns the same way, except on changes that are not yours", 1, true) ~= nil,
     true
   )
-  -- Asked to review a pull request or a teammate's branch with them: a read_only walkthrough.
-  eq(walkthrough:find("a pull request or a teammate's branch they ask you to review", 1, true) ~= nil, true)
-  eq(walkthrough:find("call it with `read_only` true, never edit the code, never post anything", 1, true) ~= nil, true)
-  eq(walkthrough:find("purpose", 1, true), nil)
-  local instructions = require("duet.tools.walkthrough").READ_ONLY_INSTRUCTIONS
+  -- Asked to review a pull request or a teammate's branch with them: a read_only explanation.
+  eq(explain:find("a pull request or a teammate's branch they ask you to review", 1, true) ~= nil, true)
+  eq(explain:find("call it with `read_only` true, never edit the code, never post anything", 1, true) ~= nil, true)
+  eq(explain:find("purpose", 1, true), nil)
+  local instructions = require("duet.tools.explain").READ_ONLY_INSTRUCTIONS
   eq(instructions:find("never edit the code, and never post anything", 1, true) ~= nil, true)
   eq(instructions:find("call `show` once", 1, true) ~= nil, true)
   for _, word in ipairs({ "draft", "concern", "gh api", "review_document" }) do
@@ -1019,8 +1018,8 @@ T["options()"]["no text sent to the agent names a walkthrough"] = function()
   -- The agent knows the feature as explain: the tools and prompts it lists, the prompt and the
   -- protocol, the skill, the system prompt, the tool's fixed answers and its argument errors.
   local broker = require("duet.broker")
-  local tool = require("duet.tools.walkthrough")
-  local model = require("duet.review.walkthrough.model")
+  local tool = require("duet.tools.explain")
+  local model = require("duet.review.explain.model")
   local opts = options()
   local _, not_object = model.parse("nope")
   local _, no_groups = model.parse({ title = "t", overview = "" })
@@ -1031,7 +1030,7 @@ T["options()"]["no text sent to the agent names a walkthrough"] = function()
     tools = vim.json.encode(broker.list_tools()),
     prompts = vim.json.encode(broker.list_prompts()),
     prompt = prompt,
-    protocol = require("duet.review.walkthrough.prompt").skill(),
+    protocol = require("duet.review.explain.prompt").skill(),
     system_prompt = opts.system_prompt,
     skills = vim.json.encode(opts.skills),
     answers = table.concat({
@@ -1101,7 +1100,7 @@ T["options()"]["give Claude Code the bridge in mcp.json, the plan hook, the skil
   eq(plan.files[4].path, plugin .. "/skills/explain/SKILL.md")
   local skill = plan.files[4].content
   eq(vim.startswith(skill, '---\nname: "explain"\ndescription: "Explain the changes'), true)
-  eq(skill:find(require("duet.review.walkthrough.prompt").text(), 1, true) ~= nil, true)
+  eq(skill:find(require("duet.review.explain.prompt").text(), 1, true) ~= nil, true)
   eq(plan.files[2].path, settings)
   local hook = vim.json.decode(plan.files[2].content).hooks.PreToolUse[1]
   eq(hook.matcher, "ExitPlanMode")
@@ -1508,8 +1507,8 @@ T["options()"]["the built-in skill explain: its description and the explain prot
   local skills = assert(options().skills, "no skills")
   eq(skills[1].name, "explain")
   eq(skills[1].description:find("walk them through", 1, true) ~= nil, true)
-  eq(skills[1].content, require("duet.review.walkthrough.prompt").skill())
-  eq(vim.startswith(skills[1].content, require("duet.review.walkthrough.prompt").text()), true)
+  eq(skills[1].content, require("duet.review.explain.prompt").skill())
+  eq(vim.startswith(skills[1].content, require("duet.review.explain.prompt").text()), true)
 end
 
 T["options()"]["explain is the one built-in skill; it covers a pull request"] = function()

@@ -1,9 +1,9 @@
--- Acceptance tests of the walkthrough's context steps (issue #342): the agent calls the MCP
--- tool `walkthrough` through the real bridge (`nvim -l bridge/mcp.lua`), the case being the
+-- Acceptance tests of the explanation's context steps (issue #342): the agent calls the MCP
+-- tool `explain` through the real bridge (`nvim -l bridge/mcp.lua`), the case being the
 -- agent, with a step on a file the changes leave unchanged. The review shows that file alone,
--- read-only, at the step's lines; the user steps across it with the walkthrough's keys and
+-- read-only, at the step's lines; the user steps across it with the explanation's keys and
 -- annotates it, and the call gets the answer. The agent's terminal runs the Claude-like fake.
--- Split from test_walkthrough.lua (#549).
+-- Split from test_explain.lua (#549).
 
 local MiniTest = require("mini.test")
 local e = dofile("tests/e2e/helpers.lua")
@@ -28,7 +28,7 @@ end
 
 -- The project, on main: zeta.lua (z1 z2 z3 z4) and alpha.lua (a1 a2 a3) are committed; the
 -- worktree changes z2 z3 to Z2 Z3 and a1 to A1, and adds the untracked file mid.lua, as an
--- agent does. The review lists alpha.lua, mid.lua, zeta.lua; the walkthrough goes zeta.lua,
+-- agent does. The review lists alpha.lua, mid.lua, zeta.lua; the explanation goes zeta.lua,
 -- mid.lua, alpha.lua.
 local function project(child)
   h.git_repo({
@@ -114,7 +114,7 @@ local function connect()
   bridge:initialize()
 end
 
----Call `tool` (default walkthrough) with `args` (default WALK), no wait for the answer.
+---Call `tool` (default explain) with `args` (default WALK), no wait for the answer.
 ---@param id integer
 ---@param args? table
 ---@param tool? string
@@ -167,7 +167,7 @@ local function panel()
   ]])
 end
 
----Where the walkthrough is: the number of the panel's current entry (`1.2`: the second step of
+---Where the explanation is: the number of the panel's current entry (`1.2`: the second step of
 ---group 1), or `Overview`. A step on code has no description (#545): its entry says where.
 ---@return string|nil
 local function position()
@@ -196,7 +196,7 @@ local function highlighted(which)
     local buf = vim.api.nvim_win_get_buf(view:windows()[...])
     local marks = {}
     for name, ns in pairs(vim.api.nvim_get_namespaces()) do
-      if vim.startswith(name, "duet.walkthrough.range.") then
+      if vim.startswith(name, "duet.explain.range.") then
         for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, { details = true })) do
           -- An hl_group up to the mark's end (exclusive, at column 0), a number_hl_group and a
           -- sign to its end row.
@@ -261,7 +261,7 @@ end
 -- The cases type the review's keys right after it opens, from the agent's terminal: without
 -- the key guard.
 local main = new_set({ review = { key_guard_ms = 0 } })
-T["walkthrough"] = main
+T["explanation"] = main
 
 ---The step markers in the buffer of the current review's `which` window: `{ line, sign, heading,
 ---title, highlight }` each, in line order: `heading` is the group's name line above the first
@@ -279,7 +279,7 @@ local function markers(which)
     local buf = vim.api.nvim_win_get_buf(win)
     local out = {}
     for name, ns in pairs(vim.api.nvim_get_namespaces()) do
-      if vim.startswith(name, "duet.walkthrough.steps.") then
+      if vim.startswith(name, "duet.explain.steps.") then
         for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, { details = true })) do
           local d = mark[4]
           local sign = vim.trim(d.sign_text or "")
@@ -418,7 +418,7 @@ main["a context step shows its unchanged file read-only in one pane; ]s and [s c
     child.lua([[
       local buf = vim.api.nvim_win_get_buf(require("duet.review.ui").current():windows().new)
       for name, ns in pairs(vim.api.nvim_get_namespaces()) do
-        if vim.startswith(name, "duet.walkthrough.steps.") then
+        if vim.startswith(name, "duet.explain.steps.") then
           local mark = vim.api.nvim_buf_get_extmarks(buf, ns, { 1, 0 }, { 1, -1 }, { details = true })[1]
           local lines = mark and mark[4].virt_lines or {}
           -- The title's attention, then the first line of the note.
@@ -497,7 +497,7 @@ main["an annotation on a context step left by :tabclose: :Duet review lists its 
   e.cmd(child, "tabclose")
   eq(answer(1), { CLOSED, false })
 
-  -- The walkthrough's changes: the uncommitted ones, untracked files with them.
+  -- The explanation's changes: the uncommitted ones, untracked files with them.
   e.cmd(child, "Duet review --worktree --untracked")
   -- The default vim.ui.select asks with a numbered list.
   e.wait_for_screen(child, "Resume 1 annotation")
@@ -580,7 +580,7 @@ main["a context step on a FIFO, a device or a directory fails at once, and the e
 end
 
 -- git cannot hash a FIFO: the listing of the changes failed for every file (#622).
-main["a tracked file replaced by a FIFO: the walkthrough opens, the FIFO not covered"] = function()
+main["a tracked file replaced by a FIFO: the explanation opens, the FIFO not covered"] = function()
   local root = child.project
   h.write_file(root, "pipe.txt", { "p" })
   h.git(root, "add", "pipe.txt")
@@ -596,7 +596,7 @@ main["a tracked file replaced by a FIFO: the walkthrough opens, the FIFO not cov
   eq(answer(1), { APPROVED, false })
 end
 
-main["a context step first: the walkthrough opens on its file, alone in its pane, at its line"] = function()
+main["a context step first: the explanation opens on its file, alone in its pane, at its line"] = function()
   commit_base()
   connect()
   local walk = vim.deepcopy(CONTEXT_WALK)

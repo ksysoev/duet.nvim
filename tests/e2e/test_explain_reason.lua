@@ -1,9 +1,9 @@
--- Acceptance tests of a walkthrough's reasons (issue #395): the agent calls the MCP tool
--- `walkthrough` through the real bridge (`nvim -l bridge/mcp.lua`), the case being the agent,
+-- Acceptance tests of an explanation's reasons (issue #395): the agent calls the MCP tool
+-- `explain` through the real bridge (`nvim -l bridge/mcp.lua`), the case being the agent,
 -- with an optional `reason` on groups and steps. The panel shows each in its attention's mark
 -- (`[focus: <reason>]`), and the description of a step its own, else its group's. The agent's
--- terminal runs the Claude-like fake. The rest of the walkthrough is in
--- tests/e2e/test_walkthrough.lua and tests/e2e/test_walkthrough_groups.lua.
+-- terminal runs the Claude-like fake. The rest of the explanation is in
+-- tests/e2e/test_explain.lua and tests/e2e/test_explain_groups.lua.
 
 local MiniTest = require("mini.test")
 local e = dofile("tests/e2e/helpers.lua")
@@ -21,7 +21,7 @@ local function project(child)
   }, { root = child.project })
 end
 
----The walkthrough's arguments: two groups that cover every change, with `reasons` (`group1`,
+---The explanation's arguments: two groups that cover every change, with `reasons` (`group1`,
 ---`step1`, `group2`) where given.
 ---@param reasons? table
 ---@return table
@@ -87,7 +87,7 @@ set, own = e.new_set({
     end,
   },
 })
-T["walkthrough reasons"] = set
+T["explanation reasons"] = set
 
 ---Run `:Duet`, wait for the agent's input box, then start the bridge for its session.
 local function connect()
@@ -169,7 +169,7 @@ local function current_title()
     for _, win in pairs(view:windows()) do
       local buf = vim.api.nvim_win_get_buf(win)
       for name, ns in pairs(vim.api.nvim_get_namespaces()) do
-        if vim.startswith(name, "duet.walkthrough.steps.") then
+        if vim.startswith(name, "duet.explain.steps.") then
           for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, { details = true })) do
             local virt = mark[4].virt_lines or {}
             for i, line in ipairs(virt) do

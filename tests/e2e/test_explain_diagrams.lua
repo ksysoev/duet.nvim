@@ -1,12 +1,12 @@
--- Acceptance tests of a walkthrough's Mermaid diagrams (issue #579): the agent calls the MCP tool
--- `walkthrough` through the real bridge (`nvim -l bridge/mcp.lua`), the case being the agent.
+-- Acceptance tests of an explanation's Mermaid diagrams (issue #579): the agent calls the MCP tool
+-- `explain` through the real bridge (`nvim -l bridge/mcp.lua`), the case being the agent.
 -- The overview's and a text step's ```mermaid fences are shown in a float over the diff,
 -- rendered by a fake renderer: a shell script `mmdflux` the case writes into a bin dir put first
 -- on the child's PATH, so a real renderer on this machine changes nothing. The panel shows a
 -- placeholder line in place of each fence. The agent's terminal runs the Claude-like fake.
 --
--- Criterion 10's header (a view without a panel): no user entry point opens a walkthrough
--- without a panel, so tests/test_walkthrough_diagram.lua tests it on the walkthrough's module.
+-- Criterion 10's header (a view without a panel): no user entry point opens an explanation
+-- without a panel, so tests/test_explain_diagram.lua tests it on the explanation's module.
 
 local MiniTest = require("mini.test")
 local e = dofile("tests/e2e/helpers.lua")
@@ -37,7 +37,7 @@ local OVERVIEW = "Flow:\n" .. fence({ "graph LR", "  A --> B" }) .. "\nDone."
 local OVERVIEW_PANEL = { "Nums", "", "Flow:", "[diagram: graph LR] gm", "Done." }
 local OVERVIEW_FLOAT = { "R| graph LR", "R|   A --> B" }
 
----A walkthrough titled Nums of nums.lua with `overview` and a group "Core" of `steps`, then REST.
+---An explanation titled Nums of nums.lua with `overview` and a group "Core" of `steps`, then REST.
 ---@param overview string
 ---@param steps? table[]
 ---@return table
@@ -171,7 +171,7 @@ local PRELUDE = [[
       title = title .. chunk[1]
     end
     local errors = {}
-    local ns = vim.api.nvim_get_namespaces()["duet.walkthrough.diagram"]
+    local ns = vim.api.nvim_get_namespaces()["duet.explain.diagram"]
     for _, m in ipairs(vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, { details = true })) do
       if m[4].hl_group == "DuetDiagramError" then
         errors[#errors + 1] = m[2] + 1

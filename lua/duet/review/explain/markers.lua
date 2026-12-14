@@ -1,4 +1,4 @@
----@brief A walkthrough's step markers (duet.review.walkthrough): what it draws in the diff's
+---@brief An explanation's step markers (duet.review.explain): what it draws in the diff's
 --- windows, and keeps in line there. Each step on the file shown has a marker at its first line,
 --- in the diff window of its side: a sign and a virtual line above, `<sign> step 1.2: <title>`
 --- (the current step's: its attention and reason after its title, then its note, wrapped to its
@@ -6,15 +6,15 @@
 --- step on code, the group's heading. The note and a group's summary have their inline markdown
 --- drawn (duet.review.markdown, review.explain.markdown): its markers hidden, each span's
 --- DuetMarkdown* group over the note's or the summary's. The other window gets blank lines in
---- line with them, through a Pad of the walkthrough's own (duet.review.pad), and, above the first
+--- line with them, through a Pad of the explanation's own (duet.review.pad), and, above the first
 --- lines, where the pad draws none, blank lines of its own and a scroll sync that keeps both
 --- windows in line there.
 --- The markers are drawn again when a window's text width changes, through the owner's `redraw`.
 ---
---- The markers reach the review only through their target (duet.walkthrough.MarkersTarget): the
+--- The markers reach the review only through their target (duet.explain.MarkersTarget): the
 --- view's windows, `across`, `fit` and `layer`, where each step is now (read only: the owner
 --- tracks the steps' lines), the position and the file shown. They require neither the
---- walkthrough nor the review session.
+--- explanation nor the review session.
 
 local M = {}
 
@@ -50,7 +50,7 @@ function M.scope(namespace, wins)
   if vim.api.nvim__ns_set then
     local ok, err = pcall(vim.api.nvim__ns_set, namespace, { wins = wins })
     if not ok then
-      require("duet.log").debug("walkthrough: extmarks in every window: %s", err)
+      require("duet.log").debug("explain: extmarks in every window: %s", err)
     end
   end
 end
@@ -109,7 +109,7 @@ local function scrolled_now(win, event, last, views)
   return type(change) == "table" and (change.topline ~= 0 or change.topfill ~= 0) and last[win] ~= scroll_of(views[win])
 end
 
----@class duet.walkthrough.MarkerLine
+---@class duet.explain.MarkerLine
 ---@field buf integer
 ---@field win integer
 ---@field row integer
@@ -120,7 +120,7 @@ end
 
 ---Add `text` (a first chunk) to `entry` and `suffix` after it, in `suffix_hl` (else `line_hl`):
 ---on its line when it fits the text of `win`, else under it, wrapped to `width` as a note is.
----@param entry duet.walkthrough.MarkerLine
+---@param entry duet.explain.MarkerLine
 ---@param win integer
 ---@param width integer
 ---@param text string
@@ -155,7 +155,7 @@ end
 
 ---Add `lines` to `entry`, wrapped to `width` and indented as a note is, in `hl`; with
 ---`markdown`, their inline markdown drawn (the option on), each span's group over `hl`.
----@param entry duet.walkthrough.MarkerLine
+---@param entry duet.explain.MarkerLine
 ---@param lines string[]
 ---@param width integer
 ---@param hl string
@@ -194,11 +194,11 @@ local function add_wrapped(entry, lines, width, hl, markdown)
 end
 
 ---The diff's windows, as the view gives them: `old` and `new`, either missing.
----@alias duet.walkthrough.Windows { old: integer|nil, new: integer|nil }
+---@alias duet.explain.Windows { old: integer|nil, new: integer|nil }
 
----What the markers reach of the walkthrough and its review: the owner gives it.
----@class duet.walkthrough.MarkersTarget
----@field windows fun(): duet.walkthrough.Windows|nil the diff's windows; nil while the review is not open
+---What the markers reach of the explanation and its review: the owner gives it.
+---@class duet.explain.MarkersTarget
+---@field windows fun(): duet.explain.Windows|nil the diff's windows; nil while the review is not open
 ---@field across duet.review.Across the view's across() (duet.review.Pad)
 ---@field fit duet.review.Fit the view's fit() (duet.review.Pad)
 ---@field layer fun(): duet.review.Layer|nil the view's filler layer (duet.review.Pad)
@@ -206,12 +206,12 @@ end
 ---@field current fun(): integer, string|nil the position (0 the overview, k the k-th step) and the file the view shows (nil before the first)
 ---@field redraw fun() draw the markers again, the owner's way (with what it does around them), when a window's text width changed
 
----A walkthrough's step markers in the diff's windows, and what keeps the windows in line with
+---An explanation's step markers in the diff's windows, and what keeps the windows in line with
 ---them: the pad, the blank lines above a window's first line and the scroll sync there.
----@class duet.walkthrough.Markers
----@field walk duet.walkthrough.Walkthrough
----@field steps duet.walkthrough.Step[]
----@field target duet.walkthrough.MarkersTarget
+---@class duet.explain.Markers
+---@field walk duet.explain.Explanation
+---@field steps duet.explain.Step[]
+---@field target duet.explain.MarkersTarget
 ---@field ns integer the markers' extmarks
 ---@field marked table<integer, true> the buffers the markers are drawn in
 ---@field scrolled table<integer, string> what show_above_first() last scrolled each window up to, by window
@@ -229,13 +229,13 @@ local Markers = {}
 Markers.__index = Markers
 M.Markers = Markers
 
----The markers of `steps` (model.steps(walk)) of walkthrough number `nth` (its namespaces'
+---The markers of `steps` (model.steps(walk)) of explanation number `nth` (its namespaces'
 ---names), drawn through `target`; nothing drawn yet.
----@param walk duet.walkthrough.Walkthrough
----@param steps duet.walkthrough.Step[]
+---@param walk duet.explain.Explanation
+---@param steps duet.explain.Step[]
 ---@param nth integer
----@param target duet.walkthrough.MarkersTarget
----@return duet.walkthrough.Markers
+---@param target duet.explain.MarkersTarget
+---@return duet.explain.Markers
 function Markers.new(walk, steps, nth, target)
   local self = setmetatable({
     walk = walk,
@@ -250,14 +250,14 @@ function Markers.new(walk, steps, nth, target)
     rewrap_pending = false,
     sync_failed = false,
   }, Markers)
-  self.ns = vim.api.nvim_create_namespace("duet.walkthrough.steps." .. nth)
-  self.top_ns = vim.api.nvim_create_namespace("duet.walkthrough.top." .. nth)
+  self.ns = vim.api.nvim_create_namespace("duet.explain.steps." .. nth)
+  self.top_ns = vim.api.nvim_create_namespace("duet.explain.top." .. nth)
   self.pad = require("duet.review.pad").Pad.new(target.across, target.fit, target.layer)
   return self
 end
 
 ---The diff's windows while the review is open and shows a file, else nil.
----@return duet.walkthrough.Windows|nil
+---@return duet.explain.Windows|nil
 function Markers:windows()
   local _, path = self.target.current()
   return path and self.target.windows() or nil
@@ -330,7 +330,7 @@ end
 ---there (draw_top()).
 ---@param win integer
 ---@param first integer
----@param wins duet.walkthrough.Windows
+---@param wins duet.explain.Windows
 function Markers:reveal(win, first, wins)
   local top = self.top
   if first > (top and top[win] or 1) then
@@ -490,7 +490,7 @@ end
 ---top), and both are scrolled alike. A window shows the lines above its first one only as far as
 ---it is scrolled up to them ('topfill'), and diff mode syncs the other window's to its filler
 ---lines only, so sync_top() puts it back.
----@param wins duet.walkthrough.Windows
+---@param wins duet.explain.Windows
 function Markers:draw_top(wins)
   self:clear_top()
   local old, new = wins.old, wins.new
@@ -553,14 +553,14 @@ end
 ---the next step on that line. Above the title of a group's first step on code, the group's
 ---heading (model.heading()): its name line, with the group's attention and reason, and, while
 ---that step is the current one, its summary, wrapped as the note is.
----@param wins duet.walkthrough.Windows
----@return duet.walkthrough.MarkerLine[]
+---@param wins duet.explain.Windows
+---@return duet.explain.MarkerLine[]
 function Markers:marker_lines(wins)
-  local model = require("duet.review.walkthrough.model")
+  local model = require("duet.review.explain.model")
   local sign = require("duet.config").get().review.explain.sign
   local pos, path = self.target.current()
   local note = model.note(self.walk, pos)
-  local lines = {} ---@type duet.walkthrough.MarkerLine[]
+  local lines = {} ---@type duet.explain.MarkerLine[]
   local line_of = {} ---@type table<string, integer>
   for k, step in ipairs(self.steps) do
     local line = step.file == path and self.target.at(k).line or nil
@@ -607,7 +607,7 @@ end
 ---current step's with its own highlight, after clearing what was drawn. The steps on one line
 ---share one mark, their virtual lines in step order: Neovim keeps no order among marks at one
 ---place (#518). Gives the lines drawn (none while the review is not open or shows no file).
----@return duet.walkthrough.MarkerLine[]
+---@return duet.explain.MarkerLine[]
 function Markers:draw()
   self:clear()
   self.widths = {}
@@ -751,7 +751,7 @@ function Markers:on_scrolled(event)
   local ok, why = pcall(self.sync_top, self, event)
   if not ok and not self.sync_failed then
     self.sync_failed = true
-    require("duet.log").warn("walkthrough: windows not scrolled alike: %s", why)
+    require("duet.log").warn("explain: windows not scrolled alike: %s", why)
   end
 end
 

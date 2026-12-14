@@ -1,5 +1,5 @@
--- Acceptance tests of the inline markdown in a walkthrough's note and a group's summary in the
--- diff (issue #575): the agent calls the MCP tool `walkthrough` through the real bridge (`nvim -l
+-- Acceptance tests of the inline markdown in an explanation's note and a group's summary in the
+-- diff (issue #575): the agent calls the MCP tool `explain` through the real bridge (`nvim -l
 -- bridge/mcp.lua`), the case being the agent. The current step's body and its group's summary
 -- are drawn with their markdown's markers hidden, each span in its DuetMarkdown* group over the
 -- note's (or the summary's) group, list items with a hanging indent, fenced blocks as written,
@@ -33,7 +33,7 @@ for i = 1, 30 do
 end
 local LONG = table.concat(WORDS, " ")
 
----A walkthrough of nums.lua with a group "Core" of `steps`, then REST; `group` over the group.
+---An explanation of nums.lua with a group "Core" of `steps`, then REST; `group` over the group.
 ---@param steps table[]
 ---@param group? table
 ---@return table
@@ -47,7 +47,7 @@ local function walk(steps, group)
   }
 end
 
----A walkthrough of one step on line 5 of nums.lua with the body `body`.
+---An explanation of one step on line 5 of nums.lua with the body `body`.
 ---@param body string
 ---@param group? table
 ---@return table
@@ -57,18 +57,18 @@ end
 
 -- The child of the case running: each set's hook sets it.
 local child
--- The bridge of the case running: walkthrough() starts it; nil between cases.
+-- The bridge of the case running: explain() starts it; nil between cases.
 ---@type duet.e2e.Bridge
 local bridge
 
----A set of cases with the Claude-like fake, `walkthrough` over the review.explain options.
----@param walkthrough? table
+---A set of cases with the Claude-like fake, `explain` over the review.explain options.
+---@param explain? table
 ---@return table
-local function new_set(walkthrough)
+local function new_set(explain)
   local set, own
   set, own = e.new_set({
     claude = true,
-    config = { review = { key_guard_ms = 0, explain = walkthrough } },
+    config = { review = { key_guard_ms = 0, explain = explain } },
     hooks = {
       pre_case = function()
         child = own
@@ -76,7 +76,7 @@ local function new_set(walkthrough)
       post_case = function()
         if bridge then
           local b = bridge
-          ---@diagnostic disable-next-line: cast-local-type -- nil only between cases: walkthrough() sets it before a case uses it
+          ---@diagnostic disable-next-line: cast-local-type -- nil only between cases: explain() sets it before a case uses it
           bridge = nil
           b:assert_clean()
         end
@@ -90,7 +90,7 @@ end
 ---session and call `w` as call 1; wait until the review shows nums.lua, then go to its first
 ---step (`]s`). The review's keys on the file's own buffer follow <LocalLeader>, here `,`.
 ---@param w table
-local function walkthrough(w)
+local function explain(w)
   h.git_repo({
     { files = { ["nums.lua"] = OLD }, message = "initial" },
     { files = { ["nums.lua"] = NEW } },
@@ -171,7 +171,7 @@ local function virt()
     local buf = vim.api.nvim_win_get_buf(view:windows().new)
     local out = {}
     for name, ns in pairs(vim.api.nvim_get_namespaces()) do
-      if vim.startswith(name, "duet.walkthrough.steps.") then
+      if vim.startswith(name, "duet.explain.steps.") then
         for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, { details = true })) do
           vim.list_extend(out, mark[4].virt_lines or {})
         end
@@ -233,7 +233,7 @@ local on = new_set()
 T["markdown"] = on
 
 on["code and bold in a note: the markers hidden, each span's group over the note's"] = function()
-  walkthrough(one("Calls `parse()` and **checks the length**."))
+  explain(one("Calls `parse()` and **checks the length**."))
   wait_lines({
     {
       { "  Calls ", NOTE },
@@ -249,7 +249,7 @@ on["code and bold in a note: the markers hidden, each span's group over the note
 end
 
 on["italic, strikethrough and a link: their groups, the URL not shown"] = function()
-  walkthrough(one("An *italic* word, ~~gone~~, and [the docs](https://example.com/x)."))
+  explain(one("An *italic* word, ~~gone~~, and [the docs](https://example.com/x)."))
   wait_lines({
     {
       { "  An ", NOTE },
@@ -268,7 +268,7 @@ on["italic, strikethrough and a link: their groups, the URL not shown"] = functi
 end
 
 on["a group's summary: its markdown drawn over DuetExplainSummary"] = function()
-  walkthrough(one("About five.", { summary = "Renames **b** in `x.lua`." }))
+  explain(one("About five.", { summary = "Renames **b** in `x.lua`." }))
   wait_lines({
     {
       { "  Renames ", SUMMARY },
@@ -285,7 +285,7 @@ on["a group's summary: its markdown drawn over DuetExplainSummary"] = function()
 end
 
 on["two list items, one wider than the window: its rows after the first under its text"] = function()
-  walkthrough(one("- short item\n- " .. LONG))
+  explain(one("- short item\n- " .. LONG))
   local note
   h.wait(function()
     note = vim.tbl_map(text_of, lines_in(NOTE))
@@ -341,7 +341,7 @@ end
 on["a bold span across the wrap width: both pieces bold, no row wider, again after a resize"] = function()
   local span = table.concat(vim.list_slice(WORDS, 5, 16), " ")
   local body = table.concat(vim.list_slice(WORDS, 1, 4), " ") .. " **" .. span .. "** end"
-  walkthrough(one(body))
+  explain(one(body))
   local function wait_wrapped()
     if not h.wait(function()
       return (bold_wrapped(span))
@@ -364,7 +364,7 @@ on["a bold span across the wrap width: both pieces bold, no row wider, again aft
 end
 
 on["a fenced block: drawn as written, fences included, nothing in it highlighted"] = function()
-  walkthrough(one("Before:\n```lua\nlocal x = **y** `z`\n```\nAfter."))
+  explain(one("Before:\n```lua\nlocal x = **y** `z`\n```\nAfter."))
   wait_lines({
     { { "  Before:", NOTE } },
     { { "  ```lua", NOTE } },
@@ -386,7 +386,7 @@ on["without the markdown_inline parser: the note as written, logged once, no not
       return add(lang, ...)
     end
   ]])
-  walkthrough(walk({
+  explain(walk({
     { title = "Five", body = "Calls **this**.", file = "nums.lua", line = 5 },
     { title = "Eight", body = "And `that`.", file = "nums.lua", line = 8 },
   }))
@@ -428,7 +428,7 @@ on["DuetMarkdown* groups: a user's definition wins over the default, before and 
     own()
     vim.api.nvim_create_autocmd("ColorScheme", { callback = own })
   ]])
-  walkthrough(one("A **bold** `code` word."))
+  explain(one("A **bold** `code` word."))
   wait_lines({
     {
       { "  A ", NOTE },
@@ -454,7 +454,7 @@ local off = new_set({ markdown = false })
 T["markdown off"] = off
 
 off["review.explain.markdown = false: the note as written, in DuetExplainNote only"] = function()
-  walkthrough(one("Calls `parse()` and **checks**.", { summary = "Renames **b**." }))
+  explain(one("Calls `parse()` and **checks**.", { summary = "Renames **b**." }))
   wait_lines({ { { "  Calls `parse()` and **checks**.", NOTE } } })
   eq(lines_in(SUMMARY), { { { "  Renames **b**.", SUMMARY } } })
   wait_rows({ h.glyph(0xEB70) .. " step 1.1: Five", "  Calls `parse()` and **checks**.", "line 5" })

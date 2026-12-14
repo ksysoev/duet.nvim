@@ -4,8 +4,8 @@
 #
 #   sh demo/project.sh review        -- duet.nvim itself at the parent of PR #554 (REVIEW_BASE), with
 #                                       the PR's change (REVIEW_CHANGE) applied, uncommitted
-#   sh demo/project.sh explain       -- duet.nvim itself at the parent of PR #502 (WALKTHROUGH_BASE),
-#                                       with the PR's change (WALKTHROUGH_CHANGE) applied, uncommitted
+#   sh demo/project.sh explain       -- duet.nvim itself at the parent of PR #502 (EXPLAIN_BASE),
+#                                       with the PR's change (EXPLAIN_CHANGE) applied, uncommitted
 #   sh demo/project.sh plan          -- duet.nvim itself at PLAN_BASE, before issue #453 (the MCP
 #                                       tool set_quickfix), which Claude plans; Claude Code's plans
 #                                       directory in the scene (plans/, ignored)
@@ -19,8 +19,8 @@ REVIEW_BASE=53b990ee910121ea0d3e57f892cfc2562ce64b29
 REVIEW_CHANGE=3ef1ee21b12312d94efd3a86a78f28ce1af03f41
 # PR #502 (Add Terminal mode to <Plug>(duet-toggle) and <Plug>(duet-close)): its merge commit and
 # parent.
-WALKTHROUGH_BASE=117559ac6d4d497730e08cf4d84cdd7b2945f9a6
-WALKTHROUGH_CHANGE=2feb26e970b4c10a57f1a754c1d83a2cc024a57c
+EXPLAIN_BASE=117559ac6d4d497730e08cf4d84cdd7b2945f9a6
+EXPLAIN_CHANGE=2feb26e970b4c10a57f1a754c1d83a2cc024a57c
 # Issue #453 (MCP tool: set_quickfix) is not done at this commit (#603's merge).
 PLAN_BASE=281f5442f35dd44c64d6c8571ae9ed4ec45122df
 URL=https://github.com/ksysoev/duet.nvim.git
@@ -30,7 +30,7 @@ scene=${1:?usage: project.sh review|explain|plan, or project.sh commit <scene>}
 if [ "$scene" = commit ]; then
   case "${2:-}" in
   review) echo "$REVIEW_BASE" ;;
-  explain) echo "$WALKTHROUGH_BASE" ;;
+  explain) echo "$EXPLAIN_BASE" ;;
   plan) echo "$PLAN_BASE" ;;
   *) echo "none" ;;
   esac
@@ -46,8 +46,8 @@ review)
   change=$REVIEW_CHANGE
   ;;
 explain)
-  base=$WALKTHROUGH_BASE
-  change=$WALKTHROUGH_CHANGE
+  base=$EXPLAIN_BASE
+  change=$EXPLAIN_CHANGE
   ;;
 plan)
   base=$PLAN_BASE

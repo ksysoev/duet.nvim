@@ -1,10 +1,10 @@
--- Acceptance tests of the walkthrough tool (issue #339): the agent calls the MCP tool
--- `walkthrough` through the real bridge (`nvim -l bridge/mcp.lua`), the case being the agent;
--- the walkthrough opens on a review of the changes, the user steps through it with its keys
+-- Acceptance tests of the explain tool (issue #339): the agent calls the MCP tool
+-- `explain` through the real bridge (`nvim -l bridge/mcp.lua`), the case being the agent;
+-- the explanation opens on a review of the changes, the user steps through it with its keys
 -- (`]s`, `[s`, `<CR>` on the panel, `r`), annotates and ends it (`q`, `:tabclose`), and the
 -- call gets the answer. The agent's terminal runs the Claude-like fake.
 --
--- Criterion 8 (Claude Code calls walkthrough on a scratch change, the user steps through it)
+-- Criterion 8 (Claude Code calls explain on a scratch change, the user steps through it)
 -- needs the real CLI: see "Manual E2E" in the PR.
 
 local MiniTest = require("mini.test")
@@ -30,7 +30,7 @@ end
 
 -- The project, on main: zeta.lua (z1 z2 z3 z4) and alpha.lua (a1 a2 a3) are committed; the
 -- worktree changes z2 z3 to Z2 Z3 and a1 to A1, and adds the untracked file mid.lua, as an
--- agent does. The review lists alpha.lua, mid.lua, zeta.lua; the walkthrough goes zeta.lua,
+-- agent does. The review lists alpha.lua, mid.lua, zeta.lua; the explanation goes zeta.lua,
 -- mid.lua, alpha.lua.
 local function project(child)
   h.git_repo({
@@ -127,7 +127,7 @@ local function connect()
   bridge:initialize()
 end
 
----Call `tool` (default walkthrough) with `args` (default WALK), no wait for the answer.
+---Call `tool` (default explain) with `args` (default WALK), no wait for the answer.
 ---@param id integer
 ---@param args? table
 ---@param tool? string
@@ -180,7 +180,7 @@ local function panel()
   ]])
 end
 
----Where the walkthrough is: the number of the panel's current entry (`1.2`: the second step of
+---Where the explanation is: the number of the panel's current entry (`1.2`: the second step of
 ---group 1), or `Overview`. A step on code has no description (#545): its entry says where.
 ---@return string|nil
 local function position()
@@ -216,7 +216,7 @@ local function highlighted(which)
     local buf = vim.api.nvim_win_get_buf(view:windows()[...])
     local marks = {}
     for name, ns in pairs(vim.api.nvim_get_namespaces()) do
-      if vim.startswith(name, "duet.walkthrough.range.") then
+      if vim.startswith(name, "duet.explain.range.") then
         for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, { details = true })) do
           -- An hl_group up to the mark's end (exclusive, at column 0), a number_hl_group and a
           -- sign to its end row.
@@ -305,7 +305,7 @@ end
 -- The cases type the review's keys right after it opens, from the agent's terminal: without
 -- the key guard.
 local main = new_set({ review = { key_guard_ms = 0 } })
-T["walkthrough"] = main
+T["explanation"] = main
 
 -- Criterion 1 --------------------------------------------------------------------------------
 
@@ -455,7 +455,7 @@ main["changes no step covers: a last group lists them, ]s visits them, the overv
   eq(answer(1), { APPROVED, false })
 end
 
-main["a walkthrough that covers every change has no such group and no count"] = function()
+main["an explanation that covers every change has no such group and no count"] = function()
   connect()
   call(1)
   wait_review()
@@ -611,7 +611,7 @@ end
 
 -- Criterion 4 --------------------------------------------------------------------------------
 
-main["a walkthrough that does not fit the diff fails, naming each step, and opens nothing"] = function()
+main["an explanation that does not fit the diff fails, naming each step, and opens nothing"] = function()
   connect()
   local bad = vim.deepcopy(WALK)
   bad.groups[1].steps[1].file = "nope.lua"
@@ -638,7 +638,7 @@ end
 
 -- Criterion 5 --------------------------------------------------------------------------------
 
-main["a second walkthrough or request_review while the agent waits is an error"] = function()
+main["a second explanation or request_review while the agent waits is an error"] = function()
   connect()
   call(1)
   wait_review()
@@ -656,7 +656,7 @@ end
 -- Criterion 6 --------------------------------------------------------------------------------
 
 local keys = new_set({ review = { key_guard_ms = 0, explain = { next_step = "gn", prev_step = "gp" } } })
-T["walkthrough keys"] = keys
+T["explanation keys"] = keys
 
 keys["the step key options change the keys"] = function()
   connect()
@@ -710,7 +710,7 @@ local function markers(which)
     local buf = vim.api.nvim_win_get_buf(win)
     local out = {}
     for name, ns in pairs(vim.api.nvim_get_namespaces()) do
-      if vim.startswith(name, "duet.walkthrough.steps.") then
+      if vim.startswith(name, "duet.explain.steps.") then
         for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, { details = true })) do
           local d = mark[4]
           local sign = vim.trim(d.sign_text or "")
@@ -748,14 +748,14 @@ local function wait_markers(which, want)
   end
 end
 
----How many extmarks of a walkthrough (its namespaces' names start with "duet.walkthrough") are in
+---How many extmarks of an explanation (its namespaces' names start with "duet.explain") are in
 ---all buffers.
 ---@return integer
-local function walkthrough_marks()
+local function explain_marks()
   return child.lua([[
     local n = 0
     for name, ns in pairs(vim.api.nvim_get_namespaces()) do
-      if vim.startswith(name, "duet.walkthrough") then
+      if vim.startswith(name, "duet.explain") then
         for _, buf in ipairs(vim.api.nvim_list_bufs()) do
           n = n + #vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, {})
         end
@@ -839,7 +839,7 @@ main["annotations on a marked line work as before and are handed over without th
   eq(answer(1), { "## zeta.lua:2 (+)\nfirst and second\n", false })
 end
 
-main["q, Q and :tabclose leave no walkthrough marks in any buffer"] = function()
+main["q, Q and :tabclose leave no explanation marks in any buffer"] = function()
   connect()
   for id, finish in ipairs({ ",q", ",Q", "tabclose" }) do
     call(id)
@@ -856,7 +856,7 @@ main["q, Q and :tabclose leave no walkthrough marks in any buffer"] = function()
       e.type(child, finish)
     end
     answer(id)
-    eq({ finish, walkthrough_marks() }, { finish, 0 })
+    eq({ finish, explain_marks() }, { finish, 0 })
   end
 end
 
@@ -996,7 +996,7 @@ local function diff_cursor(which)
   )
 end
 
-main["the walkthrough opens at the overview on the first step's file, at its line, the panel focused"] = function()
+main["the explanation opens at the overview on the first step's file, at its line, the panel focused"] = function()
   connect()
   -- The review lists alpha.lua first; the first step is on zeta.lua.
   call(1)
@@ -1046,14 +1046,14 @@ end
 
 -- The range highlight off its step (issue #370) ----------------------------------------------
 
----How many marks of a walkthrough's range are in all buffers (two a range: the text's group, and
+---How many marks of an explanation's range are in all buffers (two a range: the text's group, and
 ---the line numbers or the bar).
 ---@return integer
 local function ranges()
   return child.lua([[
     local n = 0
     for name, ns in pairs(vim.api.nvim_get_namespaces()) do
-      if vim.startswith(name, "duet.walkthrough.range.") then
+      if vim.startswith(name, "duet.explain.range.") then
         for _, buf in ipairs(vim.api.nvim_list_bufs()) do
           n = n + #vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, {})
         end
@@ -1063,7 +1063,7 @@ local function ranges()
   ]])
 end
 
----Wait until the review shows `file` and the walkthrough's range has `count` marks.
+---Wait until the review shows `file` and the explanation's range has `count` marks.
 ---@param file string
 ---@param count integer
 local function wait_shown(file, count)
@@ -1190,7 +1190,7 @@ main[":colorscheme while a step is shown keeps its range and markers highlighted
       local buf = vim.api.nvim_win_get_buf(require("duet.review.ui").current():windows().new)
       local kinds = {}
       for name, ns in pairs(vim.api.nvim_get_namespaces()) do
-        if vim.startswith(name, "duet.walkthrough.range.") then
+        if vim.startswith(name, "duet.explain.range.") then
           for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, { details = true })) do
             kinds[#kinds + 1] = mark[4].number_hl_group or mark[4].sign_text or mark[4].hl_group
           end
@@ -1414,7 +1414,7 @@ main["the range: a bar in the sign column without line numbers, the numbers with
 end
 
 local sign = new_set({ review = { key_guard_ms = 0, explain = { sign = "→" } } })
-T["walkthrough sign"] = sign
+T["explanation sign"] = sign
 
 sign["review.explain.sign sets the markers' sign"] = function()
   connect()

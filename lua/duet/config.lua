@@ -394,9 +394,9 @@ local current
 ---@type table|nil
 local last_user_opts
 -- The user's review.explain of the config in use (the last setup() that worked), or nil: which
--- explanation keys the user set, which the merged config cannot tell (walkthrough_keys()).
+-- explanation keys the user set, which the merged config cannot tell (explain_keys()).
 ---@type table|nil
-local user_walkthrough
+local user_explain
 
 -- A non-empty list is a leaf value: it replaces, and its indexes are not option keys.
 local function is_list(t)
@@ -527,13 +527,13 @@ local function replace_same_keys(keys, user)
 end
 
 -- The review's own keys (duet.review.keys: the view's, the review session's q, Q, O and the
--- walkthrough's r, then diff mode's ]c and [c), those of the file's own buffer that follow
+-- explanation's r, then diff mode's ]c and [c), those of the file's own buffer that follow
 -- <LocalLeader> (each with `own = "leader"`: the review's q, Q, O and r, the annotation keys, and
 -- R, f, F and ?), and the panel's mouse keys
 -- (a click, and the double to quadruple click with its drag and release), in that order: a
--- walkthrough's key (WALKTHROUGH_KEYS) may not be one of them, the start of one or start with one
+-- explanation's key (EXPLAIN_KEYS) may not be one of them, the start of one or start with one
 -- (overlap()), on any of the review's buffers. tests/test_review_ui_keys.lua checks that every key
--- a walkthrough's review maps is in duet.review.keys, and refused here.
+-- an explanation's review maps is in duet.review.keys, and refused here.
 local REVIEW_KEYS = {}
 do
   local keys = require("duet.review.keys")
@@ -553,9 +553,9 @@ do
   end
 end
 
--- The walkthrough's keys (|duet-config-review-explain|), which must all differ, none the start
+-- The explanation's keys (|duet-config-review-explain|), which must all differ, none the start
 -- of another.
-local WALKTHROUGH_KEYS = require("duet.review.keys").walkthrough
+local EXPLAIN_KEYS = require("duet.review.keys").explain
 
 ---How keys `a` and `b` overlap, as typed (vim.keycode()): "same", "prefix" (`a` is the start of
 ---`b`) or "extends" (`b` is the start of `a`); nil when they do not. The review maps its keys with
@@ -576,11 +576,11 @@ local function overlap(a, b)
   return nil
 end
 
--- The walkthrough's group keys, added after its step keys: a default of these yields to a step key
+-- The explanation's group keys, added after its step keys: a default of these yields to a step key
 -- the user set that overlaps it (overlap(): a config written before them keeps working).
-local GROUP_KEYS = require("duet.review.keys").walkthrough_groups
+local GROUP_KEYS = require("duet.review.keys").explain_groups
 
--- The walkthrough keys whose default yields, each with the keys it yields to when the user set
+-- The explanation keys whose default yields, each with the keys it yields to when the user set
 -- them: a group key's to the step keys, the diagram key's to the step and group keys (added after
 -- them: a config written before it keeps working).
 ---@type table<string, string[]>
@@ -588,16 +588,16 @@ local YIELDS_TO = {}
 do
   local names = require("duet.review.keys")
   for _, group in ipairs(GROUP_KEYS) do
-    YIELDS_TO[group] = names.walkthrough_steps
+    YIELDS_TO[group] = names.explain_steps
   end
-  for _, diagram in ipairs(names.walkthrough_diagram) do
-    YIELDS_TO[diagram] = vim.list_extend(vim.list_extend({}, names.walkthrough_steps), GROUP_KEYS)
+  for _, diagram in ipairs(names.explain_diagram) do
+    YIELDS_TO[diagram] = vim.list_extend(vim.list_extend({}, names.explain_steps), GROUP_KEYS)
   end
 end
 
----review.explain: the walkthrough's keys (nil: left out, no key), its markers' sign and
+---review.explain: the explanation's keys (nil: left out, no key), its markers' sign and
 ---whether its notes draw markdown.
----@class duet.config.Walkthrough
+---@class duet.config.Explain
 ---@field next_step? string
 ---@field prev_step? string
 ---@field next_group? string
@@ -607,16 +607,16 @@ end
 ---@field sign? string
 ---@field markdown? boolean
 
----Leave out of the merged walkthrough keys `keys` each key with a default that yields (YIELDS_TO)
+---Leave out of the merged explanation keys `keys` each key with a default that yields (YIELDS_TO)
 ---the user did not set whose default overlaps (overlap()) a key it yields to the user set: that
 ---action has no key.
----@param keys duet.config.Walkthrough merged review.explain (its keys, sign and markdown), changed in place
+---@param keys duet.config.Explain merged review.explain (its keys, sign and markdown), changed in place
 ---@param user table|nil the user's review.explain
 local function yield_group_defaults(keys, user)
   if type(user) ~= "table" then
     return
   end
-  for _, name in ipairs(WALKTHROUGH_KEYS) do
+  for _, name in ipairs(EXPLAIN_KEYS) do
     if YIELDS_TO[name] and user[name] == nil and keys[name] then
       for _, other in ipairs(YIELDS_TO[name]) do
         if user[other] ~= nil and overlap(user[other], keys[name]) then
@@ -669,14 +669,14 @@ local function typed(lhs)
   return ("%s (%s)"):format(lhs, as_typed(lhs))
 end
 
----Why the walkthrough's keys `keys` cannot be used: a key of the review's own (REVIEW_KEYS), the
+---Why the explanation's keys `keys` cannot be used: a key of the review's own (REVIEW_KEYS), the
 ---same key twice, or a key that is the start of another of them (overlap()), which the review's
 ---`nowait` mappings would make unreachable; a key left out (nil) is not compared. nil when they
 ---can.
 ---@param keys { next_step: string, prev_step: string, next_group?: string, prev_group?: string, mark_group?: string, diagram?: string }
 ---@return string|nil err
-function M.check_walkthrough_keys(keys)
-  for _, name in ipairs(WALKTHROUGH_KEYS) do
+function M.check_explain_keys(keys)
+  for _, name in ipairs(EXPLAIN_KEYS) do
     for _, own in ipairs(REVIEW_KEYS) do
       local how = keys[name] and overlap(keys[name], own)
       if how == "same" then
@@ -692,9 +692,9 @@ function M.check_walkthrough_keys(keys)
       end
     end
   end
-  for i, a in ipairs(WALKTHROUGH_KEYS) do
-    for j = i + 1, #WALKTHROUGH_KEYS do
-      local b = WALKTHROUGH_KEYS[j]
+  for i, a in ipairs(EXPLAIN_KEYS) do
+    for j = i + 1, #EXPLAIN_KEYS do
+      local b = EXPLAIN_KEYS[j]
       local how = keys[a] and keys[b] and overlap(keys[a], keys[b])
       if how == "same" then
         return ("review.explain: %s and %s are the same key (%s, %s)"):format(a, b, keys[a], keys[b])
@@ -714,9 +714,9 @@ local HOW = { same = "is", prefix = "is the start of", extends = "starts with" }
 ---user did not set it, and a key it yields to that the user set, kept so far (`kept`), overlaps
 ---it (overlap()) as typed now.
 ---@param name string
----@param keys duet.config.Walkthrough
+---@param keys duet.config.Explain
 ---@param user table the user's review.explain
----@param kept string[] the keys kept so far, in WALKTHROUGH_KEYS order
+---@param kept string[] the keys kept so far, in EXPLAIN_KEYS order
 ---@return boolean
 local function yields(name, keys, user, kept)
   if not YIELDS_TO[name] or user[name] ~= nil then
@@ -730,20 +730,20 @@ local function yields(name, keys, user, kept)
   return false
 end
 
----The walkthrough's keys (review.explain) as a walkthrough maps them now: setup()'s yield
----(yield_group_defaults()) and check (check_walkthrough_keys()) again, with <Leader> and
+---The explanation's keys (review.explain) as an explanation maps them now: setup()'s yield
+---(yield_group_defaults()) and check (check_explain_keys()) again, with <Leader> and
 ---<LocalLeader> as they are now, since a leader set after setup() can make a key clash, or end
 ---an overlap. A group key (or the diagram key) the user did not set is its default again, left
 ---out silently (no problem) while a key it yields to (YIELDS_TO) that the user set, and kept,
 ---overlaps it now (yields()). A key that
 ---clashes is left out (nil: its action has no key), with why: it is one of the review's own keys
----(REVIEW_KEYS) or a walkthrough key before it in WALKTHROUGH_KEYS (the later one is left out),
+---(REVIEW_KEYS) or an explanation key before it in EXPLAIN_KEYS (the later one is left out),
 ---the start of one, or starts with one (overlap()).
----@return duet.config.Walkthrough keys a copy of review.explain (its keys, sign and markdown), the keys left out nil
+---@return duet.config.Explain keys a copy of review.explain (its keys, sign and markdown), the keys left out nil
 ---@return string[] problems one line per key that clashes: the key, what it clashes with, the leaders
-function M.walkthrough_keys()
+function M.explain_keys()
   local keys = vim.deepcopy(M.get().review.explain)
-  local user = user_walkthrough or {}
+  local user = user_explain or {}
   -- A default setup() left out is decided again here.
   for name in pairs(YIELDS_TO) do
     if user[name] == nil then
@@ -752,7 +752,7 @@ function M.walkthrough_keys()
   end
   local problems = {} ---@type string[]
   local kept = {} ---@type string[]
-  for _, name in ipairs(WALKTHROUGH_KEYS) do
+  for _, name in ipairs(EXPLAIN_KEYS) do
     if keys[name] and yields(name, keys, user, kept) then
       keys[name] = nil
     end
@@ -817,7 +817,7 @@ function M.setup(opts)
   local user_review = type(opts.review) == "table" and opts.review or {}
   yield_group_defaults(merged.review.explain, user_review.explain)
   -- Checks across options, on the merged config.
-  err = M.check_walkthrough_keys(merged.review.explain)
+  err = M.check_explain_keys(merged.review.explain)
   if err then
     util.notify("invalid config: " .. err, vim.log.levels.ERROR)
     return nil, err
@@ -826,7 +826,7 @@ function M.setup(opts)
     util.notify("unknown option(s): " .. table.concat(unknown, ", "), vim.log.levels.WARN)
   end
   current = merged
-  user_walkthrough = type(user_review.explain) == "table" and vim.deepcopy(user_review.explain) or nil
+  user_explain = type(user_review.explain) == "table" and vim.deepcopy(user_review.explain) or nil
   replace_same_keys(current.terminal.keys, type(opts.terminal) == "table" and opts.terminal.keys or nil)
   return true
 end

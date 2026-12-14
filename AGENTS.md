@@ -40,7 +40,7 @@ repo root) does not: read the nested file yourself before you change that direct
 - `lua/duet/agents/AGENTS.md`: before changing or adding an agent adapter (the contract, the registry, the screen
   readers).
 - `lua/duet/review/AGENTS.md`: before changing the review (views, sources, renderers, annotations, the waiting review,
-  the annotation format, walkthroughs).
+  the annotation format, explanations).
 - `tests/AGENTS.md`: before writing or changing a test (helpers, acceptance tests, the fake agents, capture files) or
   running duet against a real agent CLI by hand (manual E2E with tmux).
 
@@ -94,7 +94,7 @@ nested file's paths relative to its directory), so the PR that adds a module dro
 plugin/duet.lua            -- defines :Duet and the <Plug>(duet-…) mappings; loads no duet module at startup
 lua/duet/                  -- the core (map and rules: lua/duet/AGENTS.md)
   agents/                  -- the agent adapters (map and rules: lua/duet/agents/AGENTS.md)
-  review/                  -- the review and walkthroughs (map and rules: lua/duet/review/AGENTS.md)
+  review/                  -- the review and explanations (map and rules: lua/duet/review/AGENTS.md)
 bridge/                    -- the bridge processes, run with `nvim -l` (map and rules: bridge/AGENTS.md)
 doc/duet.txt               -- the user manual (vimdoc), the source of the site's pages
 scripts/selene_std.lua     -- writes selene's Neovim std (nvim.yml) from the pinned Neovim: `mise run std`
@@ -145,7 +145,7 @@ deliberately, and update that `AGENTS.md` when you do.
 - **Config**: every new option gets an entry in `config.schema` (the source of truth for allowed keys), a default in
   `config.defaults` when it has one, and a vimdoc entry (the schema's fields: `duet.config.SchemaEntry`).
   Read options with `config.get()` at call time rather than caching them. An option read only when a session (or a
-  terminal, a walkthrough) starts, which a later `setup()` does not reach, says so in the vimdoc. `tests/test_doc.lua`
+  terminal, an explanation) starts, which a later `setup()` does not reach, says so in the vimdoc. `tests/test_doc.lua`
   checks each key's help tag and the vimdoc's Defaults block.
 - **Tooling**: [mise](https://mise.jdx.dev) (`mise.toml`) pins the tools and defines the tasks. Run `mise trust && mise
   install` once. How the tools work: `CONTRIBUTING.md`.

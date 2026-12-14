@@ -2,7 +2,7 @@
 --- annotations) is saved as a markdown file under
 --- `stdpath("state")/duet/history/<repo>/`: a small front matter (scope, agent, outcome, date,
 --- `kind: plan` or `kind: explain` for a plan review or an explanation, and `read_only: true`
---- for a walkthrough of changes the agent must not edit) and, after a blank line, the revdiff text
+--- for an explanation of changes the agent must not edit) and, after a blank line, the revdiff text
 --- of its annotations, byte for byte. Files older than `history.keep_days` days are removed after
 --- each write and when |:Duet-history| lists them. `:Duet history` is one picker of the documents
 --- the agent showed in this Neovim (duet.show) and the saved reviews of the project, newest first;
@@ -30,7 +30,7 @@ local M = {}
 ---@field outcome duet.history.Outcome how the annotations were handed over
 ---@field text string their revdiff text
 ---@field time? integer os.time() of the entry (default now)
----@field read_only? boolean a walkthrough of changes the agent must not edit
+---@field read_only? boolean an explanation of changes the agent must not edit
 ---(|duet-tools-explain| `read_only`), which a resend words as it did: saved as
 ---`read_only: true` (nil or false: no key)
 ---@field kind? duet.history.Kind saved as `kind: plan` or `kind: explain` (nil or "review": no key)
@@ -484,8 +484,8 @@ end
 ---Send a saved review's text to the agent again, as a review is sent: the `review.header`
 ---option, a blank line, the instructions to answer its questions when it has any (and the agent
 ---has MCP; a text that does not parse has none) and the text. An entry with `read_only`
----(a walkthrough of changes the agent must not edit) is sent as that walkthrough's prompt once
----the agent no longer waits (duet.tools.walkthrough.read_only_prompt()). A text left pasted but not
+---(an explanation of changes the agent must not edit) is sent as that explanation's prompt once
+---the agent no longer waits (duet.tools.explain.read_only_prompt()). A text left pasted but not
 ---submitted (the agent is asking something) is a warning: Enter in its input box sends it.
 ---@param entry duet.history.Entry
 function M.resend(entry)
@@ -495,7 +495,7 @@ function M.resend(entry)
   end
   local prompt
   if entry.read_only == true then
-    prompt = require("duet.tools.walkthrough").read_only_prompt(entry.text)
+    prompt = require("duet.tools.explain").read_only_prompt(entry.text)
   else
     local deliver = require("duet.review.deliver")
     local records = require("duet.review.format").parse(entry.text)

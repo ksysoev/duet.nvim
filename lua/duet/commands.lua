@@ -238,10 +238,10 @@ M.register("review", {
 M.register("explain", {
   desc = "Ask the agent to explain changes (the explain tool)",
   impl = function(args, opts)
-    return require("duet.review.walkthrough.prompt").cmd(args, opts)
+    return require("duet.review.explain.prompt").cmd(args, opts)
   end,
   complete = function(arglead, args)
-    return require("duet.review.walkthrough.prompt").complete(arglead, args)
+    return require("duet.review.explain.prompt").complete(arglead, args)
   end,
 })
 

@@ -10,7 +10,7 @@
 --- line past the other side's count inside a change with filler lines), a pad is as tall as
 --- the lines it matches.
 ---
---- Each owner of virtual lines in the diff (the annotator, the walkthrough's step markers)
+--- Each owner of virtual lines in the diff (the annotator, the explanation's step markers)
 --- has a Pad of its own and draws it again after its own lines: the pads of two owners add up
 --- at a place.
 ---
@@ -20,7 +20,7 @@
 --- as a note's anchor, changes it), so a mark of their own could draw above the note. Those
 --- blank lines have the highlight `DuetPadBlank`, by which the heights leave them out.
 ---
---- Another owner's pad (the walkthrough's, facing a note) puts its blank lines in the note's
+--- Another owner's pad (the explanation's, facing a note) puts its blank lines in the note's
 --- mark too, through a `fit` of the annotator's (the view's fit()). Each pad's blank lines are
 --- tagged as its own (a highlight of its own before `DuetPadBlank`), so a pad's fit or clear
 --- replaces or removes only its own lines there: the pads still add up.
@@ -35,7 +35,7 @@
 --- (DiffDelete, the window's 'fillchars' `diff` character) facing line g0 + j, then a blank line
 --- for each virtual line at gap g0 + j; in the other side, after the lines below line g0 + k, a
 --- blank line for each drawn filler line, facing the last of diff mode's filler lines. The lines
---- above line g0 + k + 1 (a walkthrough's marker on the line after the block) stay right above
+--- above line g0 + k + 1 (an explanation's marker on the line after the block) stay right above
 --- that line, so they face diff mode's filler lines, never a blank line: the row right above the
 --- filler side's line in line with it is always a filler line. The layer ends the filler side's
 --- lines with a blank line for each of them, so the lines below stay in line; when it draws

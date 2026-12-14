@@ -4,7 +4,7 @@
 --- path; the new side of a worktree file may be the file's own buffer instead, which you can
 --- edit. Where the cursor is in the review comes from the hunks of |vim.diff()|
 --- (duet.review.diff), not from the highlighting. A context file (duet.review.File's `context`:
---- unchanged, listed for a walkthrough's context step) is shown in one pane: the old window is
+--- unchanged, listed for an explanation's context step) is shown in one pane: the old window is
 --- closed, the new one shows its lines read-only, every line on the new side (`"+"`). An
 --- added file is shown so too (the file's own buffer for a worktree file), every line with
 --- |hl-DuetReviewFileAdded|, and a deleted file in the old window alone, every line on the
@@ -27,7 +27,7 @@ local made = 0
 -- The renderers made, for the names of their namespaces of the one-pane coloring.
 local colored = 0
 
--- The priority of the one-pane coloring: under the walkthrough's range (200) and the
+-- The priority of the one-pane coloring: under the explanation's range (200) and the
 -- annotations' marks, over nothing of the diff's (no diff mode in one pane).
 local COLOR_PRIORITY = 50
 

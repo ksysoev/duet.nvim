@@ -1,9 +1,9 @@
 -- Unit tests of duet.review.markdown (issue #575), in process: the rows render() gives a
--- walkthrough's note or a group's summary, with Neovim's markdown_inline parser. Each row is
+-- explanation's note or a group's summary, with Neovim's markdown_inline parser. Each row is
 -- written `<text>|<group>` per run (nested spans: `<text>|<outer>,<inner>`), the runs joined by
 -- `+` (a run in the base group: no `|`).
--- How the markers draw them is in tests/test_walkthrough_markers.lua, the walkthrough as a user
--- sees it in tests/e2e/test_walkthrough_markdown.lua.
+-- How the markers draw them is in tests/test_explain_markers.lua, the explanation as a user
+-- sees it in tests/e2e/test_explain_markdown.lua.
 
 local MiniTest = require("mini.test")
 local h = dofile("tests/helpers.lua")

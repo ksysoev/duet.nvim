@@ -308,7 +308,7 @@ T["validation error"] = MiniTest.new_set({
       "^review.explain.next_step: <tab> is a key of the review",
     },
     {
-      "the walkthrough's r as a step key",
+      "the explanation's r as a step key",
       { review = { explain = { prev_step = "r" } } },
       "^review.explain.prev_step: r is a key of the review",
     },
@@ -434,15 +434,15 @@ T["validation error"]["%s"] = function(_, opts, pattern)
   eq(vim.startswith(capture.messages[1].msg, "[duet] invalid config: "), true)
 end
 
-T["the walkthrough's keys: a valid custom set"] = function()
-  local walkthrough = { next_step = "gn", prev_step = "gp", next_group = "gj", prev_group = "gk", mark_group = "gm" }
-  eq(config().setup({ review = { explain = walkthrough } }), true)
-  eq(config().get().review.explain, vim.tbl_extend("force", walkthrough, { sign = h.glyph(0xEB70), markdown = true }))
+T["the explanation's keys: a valid custom set"] = function()
+  local explain = { next_step = "gn", prev_step = "gp", next_group = "gj", prev_group = "gk", mark_group = "gm" }
+  eq(config().setup({ review = { explain = explain } }), true)
+  eq(config().get().review.explain, vim.tbl_extend("force", explain, { sign = h.glyph(0xEB70), markdown = true }))
 end
 
 -- A config written before the group keys sets a step key to a group key's default: that default
 -- yields (no key), and setup() works; a group key the user set never yields.
-T["the walkthrough's keys: a group key's default yields to a step key set"] = MiniTest.new_set({
+T["the explanation's keys: a group key's default yields to a step key set"] = MiniTest.new_set({
   parametrize = {
     {
       "next_step on ]g",
@@ -477,13 +477,13 @@ T["the walkthrough's keys: a group key's default yields to a step key set"] = Mi
   },
 })
 
-T["the walkthrough's keys: a group key's default yields to a step key set"]["%s"] = function(_, user, expected)
+T["the explanation's keys: a group key's default yields to a step key set"]["%s"] = function(_, user, expected)
   eq(config().setup({ review = { explain = user } }), true)
   eq(capture.messages, {})
   eq(config().get().review.explain, vim.tbl_extend("force", expected, { sign = h.glyph(0xEB70), markdown = true }))
 end
 
-T["the walkthrough's keys: a group key set never yields"] = function()
+T["the explanation's keys: a group key set never yields"] = function()
   local ok, err = config().setup({ review = { explain = { next_step = "]g", next_group = "]g" } } })
   eq(ok, nil)
   eq(err, "review.explain: next_step and next_group are the same key (]g, ]g)")
@@ -498,7 +498,7 @@ T["the explanation's keys: review.explain sets them, review.walkthrough is unkno
   eq(config().setup({ review = { explain = { next_step = "]e" } } }), true)
   eq(capture.messages, {})
   eq(config().get().review.explain.next_step, "]e")
-  eq(config().walkthrough_keys().next_step, "]e")
+  eq(config().explain_keys().next_step, "]e")
   eq(config().get().review.walkthrough, nil)
 
   eq(config().setup({ review = { walkthrough = { next_step = "]w" } }, terminal = { layout = "float" } }), true)
@@ -507,15 +507,15 @@ T["the explanation's keys: review.explain sets them, review.walkthrough is unkno
   })
   eq(config().get().terminal.layout, "float")
   eq(config().get().review.explain.next_step, "]s")
-  eq(config().walkthrough_keys().next_step, "]s")
+  eq(config().explain_keys().next_step, "]s")
   eq(config().schema["review.walkthrough"], nil)
   eq(config().defaults.review.walkthrough, nil)
 end
 
--- The walkthrough's keys as a walkthrough maps them (walkthrough_keys()): setup()'s check again
+-- The explanation's keys as an explanation maps them (explain_keys()): setup()'s check again
 -- with the leaders of now. Each case sets the leaders, runs setup(), sets the leaders again, then
 -- checks the keys kept and the problems.
-T["the walkthrough's keys at map time"] = MiniTest.new_set({
+T["the explanation's keys at map time"] = MiniTest.new_set({
   hooks = {
     post_case = function()
       vim.g.mapleader = nil
@@ -568,7 +568,7 @@ T["the walkthrough's keys at map time"] = MiniTest.new_set({
       },
     },
     {
-      "two walkthrough keys the same once the leader changes: the later one is left out",
+      "two explanation keys the same once the leader changes: the later one is left out",
       { leader = " " },
       { next_step = "<Leader>s", prev_group = "gs" },
       { leader = "g" },
@@ -576,7 +576,7 @@ T["the walkthrough's keys at map time"] = MiniTest.new_set({
       { 'review.explain.prev_group: gs is the same key as next_step <Leader>s (gs), with mapleader "g": left out' },
     },
     {
-      "a walkthrough key the start of an earlier one",
+      "an explanation key the start of an earlier one",
       { leader = " " },
       { next_step = "<Leader>sx", mark_group = "zs" },
       { leader = "z" },
@@ -593,11 +593,11 @@ local function set_leaders(l)
   vim.g.maplocalleader = l.localleader
 end
 
-T["the walkthrough's keys at map time"]["%s"] = function(_, before, user, after, keys, problems)
+T["the explanation's keys at map time"]["%s"] = function(_, before, user, after, keys, problems)
   set_leaders(before)
   eq(config().setup({ review = { explain = user } }), true)
   set_leaders(after)
-  local got, why = config().walkthrough_keys()
+  local got, why = config().explain_keys()
   eq(got, vim.tbl_extend("force", keys, { sign = h.glyph(0xEB70), markdown = true }))
   eq(why, problems)
   -- The config itself is not changed.
@@ -620,7 +620,7 @@ end
 -- A group key's default yields (silently, no problem line) to a step key the user set that
 -- overlaps it with the leaders of map time, whatever it did at setup(). Each case sets the
 -- leaders, runs setup(), sets the leaders again, then checks the keys kept and the problems.
-T["the walkthrough's keys at map time: a group key's default yields with the leaders of now"] = MiniTest.new_set({
+T["the explanation's keys at map time: a group key's default yields with the leaders of now"] = MiniTest.new_set({
   hooks = {
     post_case = function()
       vim.g.mapleader = nil
@@ -676,7 +676,7 @@ T["the walkthrough's keys at map time: a group key's default yields with the lea
   },
 })
 
-T["the walkthrough's keys at map time: a group key's default yields with the leaders of now"]["%s"] = function(
+T["the explanation's keys at map time: a group key's default yields with the leaders of now"]["%s"] = function(
   _,
   before,
   user,
@@ -687,31 +687,31 @@ T["the walkthrough's keys at map time: a group key's default yields with the lea
   set_leaders(before)
   eq(config().setup({ review = { explain = user } }), true)
   set_leaders(after)
-  local got, why = config().walkthrough_keys()
+  local got, why = config().explain_keys()
   eq(got, vim.tbl_extend("force", keys, { sign = h.glyph(0xEB70), markdown = true }))
   eq(why, problems or {})
   eq(capture.messages, {})
   -- The leaders back as they were at setup(): the keys setup() kept.
   set_leaders(before)
-  eq(config().walkthrough_keys(), config().get().review.explain)
+  eq(config().explain_keys(), config().get().review.explain)
 end
 
-T["the walkthrough's keys at map time: the keys of the last setup() that worked"] = function()
+T["the explanation's keys at map time: the keys of the last setup() that worked"] = function()
   vim.g.mapleader = "]"
   eq(config().setup({ review = { explain = { next_step = "<Leader>g" } } }), true)
   -- An invalid setup() keeps the previous config, and the keys the user set in it.
   eq(config().setup({ review = { explain = { next_step = 1 } } }), nil)
   vim.g.mapleader = " "
-  eq(config().walkthrough_keys().next_group, "]g")
+  eq(config().explain_keys().next_group, "]g")
   vim.g.mapleader = "]"
-  eq(config().walkthrough_keys().next_group, nil)
+  eq(config().explain_keys().next_group, nil)
   vim.g.mapleader = nil
 end
 
 T["review.explain.markdown: a boolean, not a key"] = function()
   eq(config().setup({ review = { explain = { markdown = false } } }), true)
   eq(config().get().review.explain.markdown, false)
-  local keys, problems = config().walkthrough_keys()
+  local keys, problems = config().explain_keys()
   eq(keys.markdown, false)
   eq(problems, {})
   eq(capture.messages, {})
@@ -719,7 +719,7 @@ T["review.explain.markdown: a boolean, not a key"] = function()
   eq(capture.messages[1].msg:find("review.explain.markdown", 1, true) ~= nil, true)
 end
 
--- review.explain.diagram (#579): a key, checked like the other walkthrough keys; its default
+-- review.explain.diagram (#579): a key, checked like the other explanation keys; its default
 -- yields to a step or group key the user set that overlaps it, so a config written before it
 -- keeps working.
 T["review.explain.diagram"] = MiniTest.new_set({
@@ -757,7 +757,7 @@ T["review.explain.diagram"]["%s"] = function(_, user, want)
   eq(ok, true)
   eq(capture.messages, {})
   eq(config().get().review.explain.diagram, want.diagram)
-  local keys, problems = config().walkthrough_keys()
+  local keys, problems = config().explain_keys()
   eq({ keys.diagram, problems }, { want.diagram, {} })
 end
 

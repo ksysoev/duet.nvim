@@ -242,7 +242,7 @@ end
 ---An `on_submit` that sends the annotations as send_review() does, but to the session
 ---`agent_of` gives, never another one: when it gives nil and an error (e.g. the agent is gone
 ---or exited), the send fails and the annotations are kept. With `prompt`, the prompt is what
----it gives (e.g. a walkthrough of changes under review: duet.tools.walkthrough) instead of
+---it gives (e.g. an explanation of changes under review: duet.tools.explain) instead of
 ---review_prompt().
 ---@param agent_of fun(): duet.Session|nil, string|nil
 ---@param prompt? duet.review.PromptFn

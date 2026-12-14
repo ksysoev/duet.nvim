@@ -373,7 +373,7 @@ T["pads"]["a line past the other side's count in a change: the filler layer's, i
   in_line({ { 3, 5 } })
 end
 
--- A second owner of virtual lines (as the walkthrough's step markers): its pad and the
+-- A second owner of virtual lines (as the explanation's step markers): its pad and the
 -- annotator's add up at a place.
 T["pads"]["an annotation facing another owner's lines: the two pads add up"] = function()
   child.lua("_G.open(...)", { RANGE, "mod.lua" })
@@ -407,11 +407,11 @@ T["pads"]["an annotation facing another owner's lines: the two pads add up"] = f
   in_line(BELOW)
 end
 
--- Issue #418: another owner's pad (the walkthrough's) facing a note puts its blank rows after the
+-- Issue #418: another owner's pad (the explanation's) facing a note puts its blank rows after the
 -- note, through the view's fit(), and the annotator keeps them there as it draws the notes again.
 
 ---In the child: a marker above new c (line 3, the gap below B, paired with old b's) and its pad,
----which fits its blank lines through the view (as the walkthrough's), drawn again.
+---which fits its blank lines through the view (as the explanation's), drawn again.
 local function mark_new_c()
   child.lua([[
     local ns = vim.api.nvim_create_namespace("test.marker")
@@ -473,7 +473,7 @@ T["owners"]["a marker facing a note: the note under its line, then the marker's 
   eq(child.lua("return _G.below('old', 2, 4)"), { h.glyph(0xEA6B) .. " one", "two", "", "c" })
   eq(child.lua("return _G.below('new', 2, 4)"), { "", "", "marker", "c" })
   in_line(BELOW)
-  -- Drawn again (as the walkthrough does on each step): the same.
+  -- Drawn again (as the explanation does on each step): the same.
   mark_new_c()
   eq(child.lua("return _G.below('old', 2, 4)"), { h.glyph(0xEA6B) .. " one", "two", "", "c" })
   in_line(BELOW)
@@ -667,7 +667,7 @@ T["blocks"]["at the top of a file: nothing drawn above the first line"] = functi
 end
 
 ---In the child: a marker above line `line` of the new window, and its pad with the view's fit
----and layer, as the walkthrough's.
+---and layer, as the explanation's.
 ---@param line integer
 local function mark_new(line)
   child.lua(
@@ -722,7 +722,7 @@ T["blocks"]["the issue's case: a note on a removed line and a marker above the l
     vim.api.nvim_buf_set_extmark(buf, ns, 2, 0, { virt_lines = { { { "marker" } } }, virt_lines_above = true })
   ]])
   eq(child.lua("return _G.below('new', 2, 6)"), { "marker", "-", "", "-", "-", "c" })
-  -- The marker and its pad cleared (as a walkthrough that ends): the note's block stays.
+  -- The marker and its pad cleared (as an explanation that ends): the note's block stays.
   child.lua([[
     _G.marker_pad:clear()
     local ns = vim.api.nvim_create_namespace("test.marker")

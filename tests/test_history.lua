@@ -581,9 +581,9 @@ for _, case in ipairs(resend_question_cases) do
   end
 end
 
--- read_only: a read-only walkthrough's entry is resent with that walkthrough's wording.
+-- read_only: a read-only explanation's entry is resent with that explanation's wording.
 local resend_read_only_cases = {
-  { name = "true: the read-only walkthrough's prompt", read_only = true },
+  { name = "true: the read-only explanation's prompt", read_only = true },
   { name = "none: review.header and the questions instructions" },
 }
 
@@ -601,12 +601,12 @@ for _, case in ipairs(resend_read_only_cases) do
       local text = "## a:1 (+)\nwhy??\n"
       H.resend({ path = "/x.md", scope = "s", agent = "plain", outcome = "submit", date = "", text = text,
         read_only = read_only })
-      local walkthrough = require("duet.tools.walkthrough")
+      local explain = require("duet.tools.explain")
       local deliver = require("duet.review.deliver")
       local records = require("duet.review.format").parse(text)
       return {
         _G.sent,
-        walkthrough.read_only_prompt(text),
+        explain.read_only_prompt(text),
         deliver.review_prompt(text, records, deliver.target_agent()),
       }
     ]],

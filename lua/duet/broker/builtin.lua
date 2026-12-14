@@ -383,7 +383,7 @@ M.tools = {
     end,
     on_timeout = "cancel",
     handler = function(args, req)
-      return require("duet.tools.walkthrough").call(args, req)
+      return require("duet.tools.explain").call(args, req)
     end,
   },
 }
@@ -411,7 +411,7 @@ M.prompts = {
       },
     },
     handler = function(args)
-      return require("duet.review.walkthrough.prompt").prompt(args.what)
+      return require("duet.review.explain.prompt").prompt(args.what)
     end,
   },
 }

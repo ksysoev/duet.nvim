@@ -1,12 +1,12 @@
--- Acceptance tests of the inline markdown in a walkthrough's description in the review's panel
--- (issue #576): the agent calls the MCP tool `walkthrough` through the real bridge (`nvim -l
+-- Acceptance tests of the inline markdown in an explanation's description in the review's panel
+-- (issue #576): the agent calls the MCP tool `explain` through the real bridge (`nvim -l
 -- bridge/mcp.lua`), the case being the agent. The overview and a text step's description are
 -- drawn with their markdown's markers hidden, each span in its DuetMarkdown* group over
 -- DuetReviewDescription, a list item's rows under its text, a fenced block as written, wrapped to
 -- the panel's width. Another review's description (request_review) is shown as written. The
 -- agent's terminal runs the Claude-like fake.
 --
--- Criterion 4's header (a view without a panel): no user entry point opens a walkthrough without
+-- Criterion 4's header (a view without a panel): no user entry point opens an explanation without
 -- a panel, so tests/test_review_outline.lua tests it at the view.
 
 local MiniTest = require("mini.test")
@@ -29,7 +29,7 @@ local FIVE = { title = "Five", body = "About five.", file = "nums.lua", line = 5
 -- An overview with bold, code and a link, wider than the panel's 30 columns (the editor's 120 / 4).
 local OVERVIEW = "See **the parser**, `parse()` and [the docs](https://example.com/x) first."
 
--- The panel's description of a walkthrough titled Nums with OVERVIEW, and its spans (line of the
+-- The panel's description of an explanation titled Nums with OVERVIEW, and its spans (line of the
 -- panel, start and end column, group).
 local DRAWN = {
   lines = { "Nums", "", "See the parser, parse() and", "the docs first." },
@@ -40,7 +40,7 @@ local DRAWN = {
   },
 }
 
----A walkthrough titled Nums of nums.lua with `overview` and a group "Core" of `steps`, then REST.
+---An explanation titled Nums of nums.lua with `overview` and a group "Core" of `steps`, then REST.
 ---@param overview string
 ---@param steps? table[]
 ---@return table
@@ -56,14 +56,14 @@ local child
 ---@type duet.e2e.Bridge
 local bridge
 
----A set of cases with the Claude-like fake, `walkthrough` over the review.explain options.
----@param walkthrough? table
+---A set of cases with the Claude-like fake, `explain` over the review.explain options.
+---@param explain? table
 ---@return table
-local function new_set(walkthrough)
+local function new_set(explain)
   local set, own
   set, own = e.new_set({
     claude = true,
-    config = { review = { key_guard_ms = 0, explain = walkthrough } },
+    config = { review = { key_guard_ms = 0, explain = explain } },
     hooks = {
       pre_case = function()
         child = own

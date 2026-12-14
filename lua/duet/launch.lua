@@ -941,7 +941,7 @@ M.register_skill("explain", {
     .. "present the changes (yours, the uncommitted ones, a commit, a branch or a pull request), or to "
     .. "review a pull request, a branch or a teammate's change with them.",
   content = function()
-    return require("duet.review.walkthrough.prompt").skill()
+    return require("duet.review.explain.prompt").skill()
   end,
 })
 

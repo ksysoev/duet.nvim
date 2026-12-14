@@ -72,11 +72,11 @@ local M = {}
 ---@field agent? fun(): string|nil the name of the agent the annotations go to, for the review
 ---history (|duet-review-history|; nil: "none")
 ---@field read_only? boolean saved with each entry of the review history, so a resend
----words the annotations as the owner did (a `read_only` walkthrough)
+---words the annotations as the owner did (a `read_only` explanation)
 ---@field kind? duet.history.Kind saved with each entry of the review history, so `:Duet history`
----labels it (a plan review, a walkthrough; nil: a review)
+---labels it (a plan review, an explanation; nil: a review)
 ---@field keys? duet.review.ExtraKey[] more keys of the owner on the view, after `q`, `Q` and `O` (see
----duet.review.ViewOpts.keys), e.g. a walkthrough's step keys
+---duet.review.ViewOpts.keys), e.g. an explanation's step keys
 
 ---@class duet.review.ReviewSession
 ---@field view duet.review.View

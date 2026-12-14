@@ -111,7 +111,7 @@ T["context files"]["annotations on its own files only: no file added, the source
   eq(child.lua("return { _G.paths(), _G.asked, _G.messages() }"), { CHANGES, 0, {} })
 end
 
-T["context files"]["a walkthrough's own context file and an annotated one are listed once"] = function()
+T["context files"]["an explanation's own context file and an annotated one are listed once"] = function()
   local spec = vim.tbl_extend("force", RANGE, { context = { "work.lua" } })
   child.lua("_G.seeded(...)", { spec, { { file = "work.lua", side = "+", start_line = 1, text = "x" } } })
   eq(child.lua("return { _G.paths(), _G.asked }"), { with("work.lua [context]"), 0 })

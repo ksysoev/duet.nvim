@@ -1,9 +1,9 @@
--- Tests of duet.review.walkthrough.markers (issue #568) called directly, in a child Neovim: two
+-- Tests of duet.review.explain.markers (issue #568) called directly, in a child Neovim: two
 -- windows in diff mode stand for a review's, and the markers' target is a table of the test's,
--- with no walkthrough tool, view or review session. The marker lines of a step (its title, the
+-- with no explain tool, view or review session. The marker lines of a step (its title, the
 -- current step's attention and reason and wrapped note, a group's heading) and the blank lines
 -- above the first line with the scroll sync that keeps the two windows in line there. The
--- walkthrough as a user sees it is in tests/e2e/test_walkthrough*.lua.
+-- explanation as a user sees it is in tests/e2e/test_explain*.lua.
 
 local MiniTest = require("mini.test")
 local h = dofile("tests/helpers.lua")
@@ -13,7 +13,7 @@ local child = h.new_child()
 
 -- In the child: `_G.open(old, new, width)` puts buffers of the lines `old` and `new` side by side
 -- in diff mode, the new window `width` columns wide, no sign, number or fold column (its text as
--- wide as the window); `_G.markers(args, pos)` makes the markers of the walkthrough `args` (the
+-- wide as the window); `_G.markers(args, pos)` makes the markers of the explanation `args` (the
 -- tool's arguments) on the file `a.lua`, at position `pos`, through a target of the test's
 -- (`_G.redraws` counts its redraw() calls); `_G.virt(lines)` gives the virtual lines of marker
 -- lines as `{ row, { "<text>|<hl>", … } }`, the chunks of a line joined by `+` (a chunk's
@@ -46,12 +46,12 @@ local PRELUDE = [[
   end
   _G.nth = 900
   _G.markers = function(args, pos)
-    local model = require("duet.review.walkthrough.model")
+    local model = require("duet.review.explain.model")
     local walk = assert(model.parse(args))
     local steps = model.steps(walk)
     _G.redraws = 0
     _G.nth = _G.nth + 1
-    _G.m = require("duet.review.walkthrough.markers").Markers.new(walk, steps, _G.nth, {
+    _G.m = require("duet.review.explain.markers").Markers.new(walk, steps, _G.nth, {
       windows = function()
         return { old = _G.old_win, new = _G.new_win }
       end,
@@ -106,10 +106,10 @@ local T = MiniTest.new_set({
   },
 })
 
--- A walkthrough of a.lua: group 1 (focus, with a reason and a summary) has a step on line 2 and
+-- An explanation of a.lua: group 1 (focus, with a reason and a summary) has a step on line 2 and
 -- one on line 4, group 2 a step on line 4 too.
 ---@param note? string the first step's body (default `One two.`)
----@return table args the walkthrough tool's arguments
+---@return table args the explain tool's arguments
 local function walk(note)
   note = note or "One two."
   return {

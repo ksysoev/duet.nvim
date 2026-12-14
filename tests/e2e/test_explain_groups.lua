@@ -1,8 +1,8 @@
--- Acceptance tests of the walkthrough's group keys (issue #394): the agent calls the MCP tool
--- `walkthrough` through the real bridge (`nvim -l bridge/mcp.lua`), the case being the agent;
+-- Acceptance tests of the explanation's group keys (issue #394): the agent calls the MCP tool
+-- `explain` through the real bridge (`nvim -l bridge/mcp.lua`), the case being the agent;
 -- the user moves between the groups (`]g`, `[g`) and marks a group reviewed (`gR`), on the panel
 -- and on the file's own buffer. The agent's terminal runs the Claude-like fake. The step keys
--- and the rest of the walkthrough are in tests/e2e/test_walkthrough.lua.
+-- and the rest of the explanation are in tests/e2e/test_explain.lua.
 
 local MiniTest = require("mini.test")
 local e = dofile("tests/e2e/helpers.lua")
@@ -103,7 +103,7 @@ local function connect()
   bridge:initialize()
 end
 
----Call the walkthrough tool with WALK, no wait for the answer.
+---Call the explain tool with WALK, no wait for the answer.
 ---@param id integer
 local function call(id)
   bridge:request(id, "tools/call", { name = "explain", arguments = WALK })
@@ -174,7 +174,7 @@ local function wait_outline(want)
   end
 end
 
----Where the walkthrough is: the number of the outline's current entry (`1.2`: the second step of
+---Where the explanation is: the number of the outline's current entry (`1.2`: the second step of
 ---group 1), or `Overview`. A step on code has no description (#545): its entry says where.
 ---@return string|nil
 local function position()
@@ -187,7 +187,7 @@ local function position()
   return nil
 end
 
----Wait until the walkthrough is at `want` (position()); fail with where it is.
+---Wait until the explanation is at `want` (position()); fail with where it is.
 ---@param want string
 local function wait_where(want)
   if not h.wait(function()
@@ -258,7 +258,7 @@ end
 -- The cases type the review's keys right after it opens, from the agent's terminal: without
 -- the key guard.
 local main = new_set({ review = { key_guard_ms = 0 } })
-T["walkthrough groups"] = main
+T["explanation groups"] = main
 
 -- Criteria 1 and 3 ---------------------------------------------------------------------------
 
@@ -509,7 +509,7 @@ local function current_entry()
   return nil
 end
 
----What the walkthrough is at: the current entry, the description's first line, the file shown and
+---What the explanation is at: the current entry, the description's first line, the file shown and
 ---the cursor line of its `window`.
 ---@param window "old"|"new"
 ---@return table
@@ -593,9 +593,9 @@ main["a double click on the overview and a triple click on a step end as <CR> do
   eq(answer(1), { APPROVED, false })
 end
 
--- Issue #565: a walkthrough key that is the panel's click is a key of the review, refused at
+-- Issue #565: an explanation key that is the panel's click is a key of the review, refused at
 -- setup() as any other (the previous keys kept); the click still selects an entry.
-main["a walkthrough key on the panel's click is refused; the click still selects an entry"] = function()
+main["an explanation key on the panel's click is refused; the click still selects an entry"] = function()
   local err = "review.explain.next_step: <LeftRelease> is a key of the review"
   local got = child.lua([[
     local opts = vim.deepcopy(require("duet.config").user_opts())
@@ -649,7 +649,7 @@ local function toplines()
   ]])
 end
 
----Clicks on steps of a long file, in the second group (the walkthrough opens on the first
+---Clicks on steps of a long file, in the second group (the explanation opens on the first
 ---group's file): one at line 250 of 300, which opens the file, then one at line 50 of the file
 ---shown. Each time the new side's cursor lands on the step's line, both sides scrolled there,
 ---and the focus stays in the panel.
@@ -731,7 +731,7 @@ main["a click on a step far down a file scrolls both sides of the diff to it"] =
 
 local keys =
   new_set({ review = { key_guard_ms = 0, explain = { next_group = "gj", prev_group = "gk", mark_group = "gm" } } })
-T["walkthrough group keys"] = keys
+T["explanation group keys"] = keys
 
 keys["the group key options change the keys"] = function()
   connect()
@@ -785,10 +785,10 @@ keys["an invalid group key fails setup() naming it"] = function()
   eq(child.lua_get("require('duet.config').get().review.explain.mark_group"), "gm")
 end
 
--- A walkthrough key with <Leader>, accepted at setup(), that clashes with a review key once
--- mapleader changes: the walkthrough leaves it out, with one warning, and the rest works.
+-- An explanation key with <Leader>, accepted at setup(), that clashes with a review key once
+-- mapleader changes: the explanation leaves it out, with one warning, and the rest works.
 local leader = new_set({ review = { key_guard_ms = 0 } })
-T["walkthrough key and a leader set after setup()"] = leader
+T["explanation key and a leader set after setup()"] = leader
 
 local LEFT_OUT = "review.explain.next_group: <Leader>a (]a) is the review's key ]a, " .. 'with mapleader "]": left out'
 
@@ -812,7 +812,7 @@ leader["a key that clashes with the leader of now is left out with a warning"] =
   wait_note(LEFT_OUT)
   eq(count_notes("review.explain"), 1)
   eq(child.lua_get("vim.fn.maparg(']a', 'n', false, true).desc"), "duet: next annotation")
-  -- The other walkthrough keys work.
+  -- The other explanation keys work.
   e.type(child, "]s")
   wait_at("zeta.lua", "new", 2)
   wait_where("1.1")
@@ -852,8 +852,8 @@ leader["no leader change after setup(): every key is mapped, no warning"] = func
 end
 
 -- A group key's default left out at setup() (a step key set with <Leader> overlaps it then) is
--- decided again when a walkthrough maps its keys: once mapleader changes, nothing overlaps and
--- the next walkthrough maps it, on the file's own buffer too.
+-- decided again when an explanation maps its keys: once mapleader changes, nothing overlaps and
+-- the next explanation maps it, on the file's own buffer too.
 leader["a group key's default left out at setup() is back once the leader changes"] = function()
   -- setup() with <Leader> as `]`: `<Leader>g` is `]g`, the default next group key, left out.
   eq(
@@ -896,7 +896,7 @@ end
 -- A config written before the group keys, with a step key on ]g: setup() works, ]g is the step
 -- key, and the next group has no key.
 local older = new_set({ review = { key_guard_ms = 0, explain = { next_step = "]g" } } })
-T["walkthrough step key on a group key's default"] = older
+T["explanation step key on a group key's default"] = older
 
 older["the group key's default yields to the step key"] = function()
   eq(count_notes("invalid config"), 0)

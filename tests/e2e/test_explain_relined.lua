@@ -1,5 +1,5 @@
--- Acceptance tests of the walkthrough's step markers through edits (issue #490): the agent calls
--- the MCP tool `walkthrough` through the real bridge (`nvim -l bridge/mcp.lua`), the case being
+-- Acceptance tests of the explanation's step markers through edits (issue #490): the agent calls
+-- the MCP tool `explain` through the real bridge (`nvim -l bridge/mcp.lua`), the case being
 -- the agent; the user edits the file's own buffer (the new side of the uncommitted changes) or
 -- changes 'diffopt', so the diff's sides pair other lines, and each marker's blank row in the
 -- other window stays in line with it, with no step in between. The agent's terminal runs the
@@ -39,7 +39,7 @@ local WALK = {
 
 -- The child of the case running: the set's hook sets it.
 local child
--- The bridge of the case running: walkthrough() starts it; nil between cases.
+-- The bridge of the case running: explain() starts it; nil between cases.
 ---@type duet.e2e.Bridge
 local bridge
 
@@ -54,7 +54,7 @@ T, own = e.new_set({
     post_case = function()
       if bridge then
         local b = bridge
-        ---@diagnostic disable-next-line: cast-local-type -- nil only between cases: walkthrough() sets it before a case uses it
+        ---@diagnostic disable-next-line: cast-local-type -- nil only between cases: explain() sets it before a case uses it
         bridge = nil
         b:assert_clean()
       end
@@ -68,7 +68,7 @@ T, own = e.new_set({
 ---follow <LocalLeader>, here `,`. `walk` in place of WALK.
 ---@param old string[]
 ---@param walk? table
-local function walkthrough(old, walk)
+local function explain(old, walk)
   h.git_repo({ { files = { ["names.lua"] = old }, message = "initial" }, { files = { ["names.lua"] = NEW } } }, {
     root = child.project,
   })
@@ -212,7 +212,7 @@ local function range()
     -- of them.
     local marks = {}
     for name, ns in pairs(vim.api.nvim_get_namespaces()) do
-      if vim.startswith(name, "duet.walkthrough.range.") then
+      if vim.startswith(name, "duet.explain.range.") then
         for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, { details = true })) do
           local d = mark[4]
           local last = (d.number_hl_group or d.sign_text) and d.end_row + 1 or d.end_row
@@ -248,7 +248,7 @@ local OLD_EDIT = {
 }
 
 T["an edit inside a hunk: each marker's blank row stays in line with it, on both sides"] = function()
-  walkthrough(OLD_EDIT)
+  explain(OLD_EDIT)
   wait_in_line()
   wait_below("old", 6, { "" })
   -- At step 1.2, DELTA highlighted.
@@ -277,7 +277,7 @@ T["an edit inside a hunk: each marker's blank row stays in line with it, on both
 end
 
 T["an edit inside a hunk: the marker's blank row goes after a note there"] = function()
-  walkthrough(OLD_EDIT)
+  explain(OLD_EDIT)
   wait_in_line()
   -- A note on print(1), then the line typed that pairs with it: the marker's blank row comes
   -- below print(1), after the note (#418).
@@ -310,7 +310,7 @@ end
 -- Issue #506: print(1) faces the new side's filler line; a note on it faces a blank row, not the
 -- filler, and DELTA's marker still faces its own blank row.
 T["a note on a removed line facing filler, a marker above the line after it: each faces a blank row"] = function()
-  walkthrough(OLD_EDIT)
+  explain(OLD_EDIT)
   wait_in_line()
   e.type(child, "<C-w>b", "<C-w>h", "7G", "a", "on print", "<C-s>")
   wait_in_line()
@@ -327,7 +327,7 @@ T["a note on a removed line facing filler, a marker above the line after it: eac
     "local DELTA = 4",
   })
   eq(layer_lines() > 0, true)
-  -- The walkthrough ends: no drawn filler line left.
+  -- The explanation ends: no drawn filler line left.
   e.type(child, ",q")
   eq(answer(1), { "## names.lua:7 (-)\non print\n", false })
   eq(layer_lines(), 0)
@@ -349,7 +349,7 @@ local OLD_DIFFOPT = {
 }
 
 T["another 'diffopt': each marker's blank row stays in line with it"] = function()
-  walkthrough(OLD_DIFFOPT)
+  explain(OLD_DIFFOPT)
   wait_in_line()
   wait_below("old", 7, { "" })
   e.cmd(child, "set diffopt-=linematch:40")
@@ -372,7 +372,7 @@ local function step_at()
     local view = require("duet.review.ui").current()
     local buf = vim.api.nvim_win_get_buf(view:windows().new)
     for name, ns in pairs(vim.api.nvim_get_namespaces()) do
-      if vim.startswith(name, "duet.walkthrough.steps.") then
+      if vim.startswith(name, "duet.explain.steps.") then
         for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, { details = true })) do
           for _, line in ipairs(mark[4].virt_lines or {}) do
             if line[1][1]:find("step 1.2", 1, true) then
@@ -410,7 +410,7 @@ local function no_errors()
 end
 
 T["a line typed above a step in Normal mode: the step's marker, range and line follow it"] = function()
-  walkthrough(OLD_EDIT)
+  explain(OLD_EDIT)
   wait_in_line()
   e.type(child, "]s", "]s")
   wait_step_at(7, "local DELTA = 4")
@@ -431,7 +431,7 @@ T["a line typed above a step in Normal mode: the step's marker, range and line f
 end
 
 T["a line typed above a step in Insert mode: the step follows it"] = function()
-  walkthrough(OLD_EDIT)
+  explain(OLD_EDIT)
   wait_in_line()
   e.type(child, "]s", "]s")
   wait_step_at(7, "local DELTA = 4")
@@ -446,7 +446,7 @@ T["a line typed above a step in Insert mode: the step follows it"] = function()
 end
 
 T["a step's lines deleted: its marker goes to the nearest line, no error"] = function()
-  walkthrough(OLD_EDIT)
+  explain(OLD_EDIT)
   wait_in_line()
   e.type(child, "]s", "]s")
   wait_step_at(7, "local DELTA = 4")
@@ -464,7 +464,7 @@ T["a step's lines deleted: its marker goes to the nearest line, no error"] = fun
 end
 
 T["the file read again from disk (:checktime): the step keeps its line number"] = function()
-  walkthrough(OLD_EDIT)
+  explain(OLD_EDIT)
   wait_in_line()
   e.type(child, "]s", "]s")
   wait_step_at(7, "local DELTA = 4")
@@ -513,7 +513,7 @@ end
 
 T["the last line of a step's range deleted: the range ends a line earlier"] = function()
   -- GAMMA and DELTA.
-  walkthrough(OLD_EDIT, walk_range(6, 7))
+  explain(OLD_EDIT, walk_range(6, 7))
   e.type(child, "]s", "]s")
   wait_range({ 6, 7 })
   e.type(child, "7G", "dd")
@@ -538,7 +538,7 @@ end
 -- current window), as a plugin or format-on-save edits it: no TextChanged comes for it before
 -- the step key redraws the markers.
 T["an edit of the file's own buffer with no relined before the next step: the step follows it"] = function()
-  walkthrough(OLD_EDIT)
+  explain(OLD_EDIT)
   wait_in_line()
   child.lua(
     [[
@@ -559,7 +559,7 @@ end
 
 T["a range past the end of the file read again: a typed edit keeps its length"] = function()
   -- GAMMA to five, the last line.
-  walkthrough(OLD_EDIT, walk_range(6, 8))
+  explain(OLD_EDIT, walk_range(6, 8))
   e.type(child, "]s", "]s")
   wait_range({ 6, 8 })
   -- five dropped on disk: the range ends at the buffer's end (DELTA, line 7).
@@ -591,7 +591,7 @@ end
 
 T["a step on the last line deleted: it goes to the line above and follows edits from there"] = function()
   -- five, the last line.
-  walkthrough(OLD_EDIT, walk_range(8, 8))
+  explain(OLD_EDIT, walk_range(8, 8))
   e.type(child, "]s", "]s")
   wait_step_at(8, "five")
   e.type(child, "G", "dd")
@@ -612,7 +612,7 @@ end
 -- (no relined for either), then the file changed on disk and read again: the step follows the
 -- line put there, which the reading kept.
 T["an edit with no relined, then the file read again: the step follows the edit"] = function()
-  walkthrough(OLD_EDIT)
+  explain(OLD_EDIT)
   wait_in_line()
   e.cmd(child, "set autoread")
   child.lua(
@@ -689,7 +689,7 @@ local TALL_WALK = {
 
 ---Commit tall.lua and other.lua, change both in the project, open the agent and call TALL_WALK
 ---as call 1; wait until the review shows tall.lua.
-local function tall_walkthrough()
+local function tall_explanation()
   h.git_repo({
     { files = { ["tall.lua"] = tall_old(), ["other.lua"] = { "o1", "o2" } }, message = "initial" },
     { files = { ["tall.lua"] = tall_new(), ["other.lua"] = { "O1", "o2" } } },
@@ -760,7 +760,7 @@ end
 ---Then the step keys to step 1.3 from other.lua: what that direct go shows (tall_view()).
 ---@return table
 local function tall_moved()
-  tall_walkthrough()
+  tall_explanation()
   e.type(child, "]s")
   wait_tall(5, "new")
   e.type(child, "10G", "100dd")

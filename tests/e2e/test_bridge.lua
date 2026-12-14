@@ -529,7 +529,7 @@ T["prompts: list them, get one, an unknown prompt and a missing argument"] = fun
   bridge:initialize()
   bridge:request(1, "prompts/list")
   -- The user's review replaces the built-in one; the built-in explain comes before it
-  -- (tests/e2e/test_walkthrough_prompt.lua).
+  -- (tests/e2e/test_explain_prompt.lua).
   local prompts = bridge:wait_response(1).result.prompts
   eq(prompts[2], { name = "review", description = "review a file", arguments = { { name = "file", required = true } } })
   eq(#prompts, 2)

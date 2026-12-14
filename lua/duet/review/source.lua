@@ -33,7 +33,7 @@ local M = {}
 ---@field annotations? string |:Duet-review| only: a revdiff file to add the annotations of; not
 ---part of the scope (cmd_review() takes it out before the spec is resolved)
 ---@field context? string[] repo-relative paths of unchanged files to list after the changes, as
----context files (a walkthrough's context steps): not filtered, and not part of the scope
+---context files (an explanation's context steps): not filtered, and not part of the scope
 
 ---@class duet.review.File
 ---@field path string repo-relative path (the new path of a rename)

@@ -1,4 +1,4 @@
--- Unit tests of duet.review.walkthrough.prompt (issue #343): the explain protocol, its
+-- Unit tests of duet.review.explain.prompt (issue #343): the explain protocol, its
 -- prompt, and that the MCP prompt and :Duet explain both give that one text.
 
 local MiniTest = require("mini.test")
@@ -21,7 +21,7 @@ T["prompt()"] = MiniTest.new_set({
 T["prompt()"]["is the protocol, a blank line and the request"] = function(_, request, what)
   local got = child.lua(
     [[
-    local p = require("duet.review.walkthrough.prompt")
+    local p = require("duet.review.explain.prompt")
     return { p.text(), p.prompt(...) }
   ]],
     { what }
@@ -30,7 +30,7 @@ T["prompt()"]["is the protocol, a blank line and the request"] = function(_, req
 end
 
 T["text() holds every rule of the protocol"] = function()
-  local text = child.lua_get([[require("duet.review.walkthrough.prompt").text()]])
+  local text = child.lua_get([[require("duet.review.explain.prompt").text()]])
   for _, needle in ipairs({
     "Read the diff first",
     "never from memory",
@@ -92,7 +92,7 @@ T["text() holds every rule of the protocol"] = function()
 end
 
 T["text() no longer asks for long notes or diagrams in them"] = function()
-  local text = child.lua_get([[require("duet.review.walkthrough.prompt").text()]])
+  local text = child.lua_get([[require("duet.review.explain.prompt").text()]])
   -- The old rules: long bodies, tests first, a diagram in any body; and no markdown in a note
   -- (#547), which duet now draws (#577); a diagram as any markdown fence (#580: a Mermaid one).
   for _, needle in ipairs({
@@ -111,7 +111,7 @@ end
 
 T["the MCP prompt and :Duet explain send the one protocol text"] = function()
   local got = child.lua([[
-    local p = require("duet.review.walkthrough.prompt")
+    local p = require("duet.review.explain.prompt")
     local broker = require("duet.broker")
     local sent = {}
     _G.h.fake_agent({ name = "mcp", cmd = { "true" }, capabilities = { mcp = true, plan_hook = false, system_prompt = false } })
@@ -149,12 +149,12 @@ T["the protocol is written in one place"] = function()
     "bridge",
     "plugin",
   })
-  eq(hits, { "lua/duet/review/walkthrough/prompt.lua" })
+  eq(hits, { "lua/duet/review/explain/prompt.lua" })
 end
 
 T["complete() offers the usual requests, from the word being completed"] = function()
   local got = child.lua([[
-    local p = require("duet.review.walkthrough.prompt")
+    local p = require("duet.review.explain.prompt")
     return {
       p.complete("th", {}),
       p.complete("this", {}),
@@ -177,7 +177,7 @@ T["complete() offers the usual requests, from the word being completed"] = funct
 end
 
 T["text() has the steps of a pull request, read-only"] = function()
-  local text = child.lua_get([[require("duet.review.walkthrough.prompt").text()]])
+  local text = child.lua_get([[require("duet.review.explain.prompt").text()]])
   for _, needle in ipairs({
     "`gh pr view`",
     "refs/duet/",

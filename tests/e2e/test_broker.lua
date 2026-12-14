@@ -282,7 +282,7 @@ T["the bridge lists the tools and prompts and gets a prompt"] = function()
     },
   })
   -- The user's review replaces the built-in one; the built-in explain comes before it
-  -- (tests/e2e/test_walkthrough_prompt.lua).
+  -- (tests/e2e/test_explain_prompt.lua).
   local prompts = request(bridge, { op = "prompts" }).prompts
   eq(prompts[2], { name = "review", description = "review a file", arguments = { { name = "file", required = true } } })
   eq(#prompts, 2)

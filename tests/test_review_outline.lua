@@ -3,7 +3,7 @@
 -- entries in place of the files, `<CR>` on one shows its file at its line, set_current() and
 -- set_outline() change them, selecting an entry whose file is not shown reads it once (#521),
 -- and set_description() draws a new description in the panel or,
--- without one, in the header, its markdown drawn when asked (a walkthrough's, #576).
+-- without one, in the header, its markdown drawn when asked (an explanation's, #576).
 
 local MiniTest = require("mini.test")
 local h = dofile("tests/helpers.lua")
@@ -204,7 +204,7 @@ end
 -- In the child: `_G.open_counted(opts)` opens the review as `_G.open` does, on a source that
 -- counts its reads per side and file in `_G.reads`; while `_G.hold` is set, a read waits in
 -- `_G.held` until `_G.release()`, and a read of `_G.fail` fails. `_G.step_outline()` has a step
--- on b.lua without a line, whose on_select shows line 3 as a walkthrough's does, recording its
+-- on b.lua without a line, whose on_select shows line 3 as an explanation's does, recording its
 -- `done` in `_G.done`.
 local COUNTED = [[
   _G.reads, _G.held, _G.done = { old = {}, new = {} }, {}, {}
@@ -482,7 +482,7 @@ local DRAWN = [[
   end
 ]]
 
--- A walkthrough's description (#576): bold, code and a list item wider than the panel's 20
+-- An explanation's description (#576): bold, code and a list item wider than the panel's 20
 -- columns (the editor's 80 / 4, at least 20).
 local MD = "See **b** and `c`.\n- one two three four five six"
 
@@ -529,8 +529,8 @@ T["description"]["with description_markdown, the panel draws its markdown; set_d
   )
 end
 
--- No user entry point opens a walkthrough without a panel (its review always has one), so the
--- header's drawing of a walkthrough's description is tested here, at the view.
+-- No user entry point opens an explanation without a panel (its review always has one), so the
+-- header's drawing of an explanation's description is tested here, at the view.
 T["description"]["without a panel, the header draws a markdown description as the panel does"] = function()
   child.lua(DRAWN)
   -- A list item wider than the header's window (the editor's 80 columns).
