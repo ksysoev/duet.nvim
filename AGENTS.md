@@ -101,7 +101,7 @@ scripts/selene_std.lua     -- writes selene's Neovim std (nvim.yml) from the pin
 scripts/release.sh         -- the release workflow's checks: classify a tag, on main, CI succeeded
 scripts/site.lua           -- builds the documentation site from doc/duet.txt and README.md (`mise run site`)
 scripts/site/              -- the site generator's modules (pure, loaded with dofile()) and assets (CONTRIBUTING.md)
-demo/                      -- the README's clips: tapes, scenes, pins, the API mock, the fake gh (CONTRIBUTING.md)
+demo/                      -- the README's clips: tapes, scenes, pins, the API mock (CONTRIBUTING.md)
 tests/                     -- unit, integration and acceptance tests (map and rules: tests/AGENTS.md)
 ```
 

@@ -501,7 +501,7 @@ main[":Duet history makes a wiped document again; a review opens read-only and i
   eq(e.notes(child), {})
 end
 
--- Criterion 3 (a walkthrough with purpose: review keeps its wording: test_walkthrough_purpose.lua)
+-- Criterion 3 (a read_only walkthrough keeps its wording: test_walkthrough_read_only.lua)
 main[":Duet history resend lists only the reviews"] = function()
   save_review()
   show("First", "one")
@@ -514,8 +514,8 @@ main[":Duet history resend lists only the reviews"] = function()
   eq(e.wait_for_prompts(child, 2), { HEADER .. "\n\n" .. TEXT, HEADER .. "\n\n" .. TEXT })
 end
 
--- The kind of a review: its front matter's `kind`, else `walkthrough` for `purpose: review`.
-main[":Duet history labels plan reviews and walkthroughs, also a walkthrough saved before the kind key"] = function()
+-- The kind of a review: its front matter's `kind`, else `walkthrough` for `read_only: true`.
+main[":Duet history labels plan reviews and walkthroughs, also a read_only one"] = function()
   child.lua(
     [[
     local H = require("duet.history")
@@ -528,8 +528,8 @@ main[":Duet history labels plan reviews and walkthroughs, also a walkthrough sav
     end
     record({ scope = "Plan", kind = "plan" }, base)
     record({ scope = "Tour", kind = "walkthrough" }, base + 60)
-    -- As saved before #439: purpose: review and no kind.
-    record({ scope = "PR 12", purpose = "review" }, base + 120)
+    -- A read_only walkthrough, as a hand-written file may have it: read_only: true and no kind.
+    record({ scope = "PR 12", read_only = true }, base + 120)
   ]],
     {}
   )

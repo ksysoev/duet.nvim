@@ -860,7 +860,7 @@ local WAITING_FOR_FIXTURE = {}
 T["landing page: each clip of the README is one CI renders"] = function()
   local readme = table.concat(vim.fn.readfile("README.md"), "\n")
   local srcs = all(readme, '<img [^>]*src="([^"]+)"')
-  eq(#srcs, 4)
+  eq(#srcs, 3)
   for _, src in ipairs(srcs) do
     local key = src:match("^" .. vim.pesc(landing.DEMO_URL) .. "([%w-]+)%.gif$")
     local fixture = key and vim.uv.fs_stat("demo/fixtures/" .. key .. "/fixture.json") ~= nil
@@ -886,7 +886,6 @@ T["the README: its sections"] = function()
     "### Walkthrough",
     "### Review loop",
     "### Plan review",
-    "### PR review",
     "### And more",
     "## Requirements",
     "## Install",
@@ -995,7 +994,6 @@ T["the script builds the real manual"] = function()
     "feature",
     "feature",
     "feature",
-    "feature",
     "more-features",
     "part requirements",
     "part install",
@@ -1006,7 +1004,6 @@ T["the script builds the real manual"] = function()
     "Walkthrough",
     "Review loop",
     "Plan review",
-    "PR review",
     "And more",
     "Requirements",
     "Install",
@@ -1014,8 +1011,8 @@ T["the script builds the real manual"] = function()
     "Read on",
   })
   local clips = all(index_html, '<img src="https://ksysoev%.github%.io/duet%.nvim/demo/([%w-]+)%.gif"')
-  eq(clips, { "walkthrough", "review", "plan", "review-pr" })
-  for _, id in ipairs({ "review-loop", "plan-review", "pr-review" }) do
+  eq(clips, { "walkthrough", "review", "plan" })
+  for _, id in ipairs({ "review-loop", "plan-review" }) do
     eq(
       { id, index_html:find('<section class="feature" id="' .. id .. '">\n<figure><img ', 1, true) ~= nil },
       { id, true }

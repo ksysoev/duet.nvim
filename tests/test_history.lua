@@ -99,22 +99,23 @@ for _, case in ipairs(name_cases) do
   end
 end
 
--- purpose (#408): only "review" is written, after the date; read() gives it back.
-local purpose_cases = {
-  { name = "review is saved", purpose = "review", line = "purpose: review\n", want = "review" },
+-- read_only: only true is written, after the date; read() gives it back.
+local read_only_cases = {
+  { name = "true is saved", read_only = true, line = "read_only: true\n", want = true },
+  { name = "false: no key", read_only = false, line = "", want = vim.NIL },
   { name = "none: no key", line = "", want = vim.NIL },
 }
 
-for _, case in ipairs(purpose_cases) do
-  T["record()"]["purpose: " .. case.name] = function()
+for _, case in ipairs(read_only_cases) do
+  T["record()"]["read_only: " .. case.name] = function()
     local got = lua(
       ([[
       local path = assert(H.record({ root = "/p/proj", scope = "s", agent = "claude", outcome = "discard",
-        text = "x", time = %s, purpose = ... }))
+        text = "x", time = %s, read_only = ... }))
       local entry = H.read(path)
-      return { content(path), entry.purpose == nil and vim.NIL or entry.purpose }
+      return { content(path), entry.read_only == nil and vim.NIL or entry.read_only }
     ]]):format(TIME),
-      case.purpose
+      case.read_only
     )
     eq(got, {
       "---\nscope: s\nagent: claude\noutcome: discard\ndate: 2026-12-03 10:15:00\n" .. case.line .. "---\n\nx",
@@ -123,7 +124,7 @@ for _, case in ipairs(purpose_cases) do
   end
 end
 
--- kind (#439): "plan" and "walkthrough" are written after the date (before a purpose); a review
+-- kind (#439): "plan" and "walkthrough" are written after the date (before read_only); a review
 -- has no key. read() gives the kind back.
 local kind_cases = {
   { name = "plan is saved", kind = "plan", line = "kind: plan\n", want = "plan" },
@@ -131,10 +132,10 @@ local kind_cases = {
   { name = "review: no key", kind = "review", line = "", want = "review" },
   { name = "none: no key", line = "", want = "review" },
   {
-    name = "a walkthrough of changes to review: kind, then purpose",
+    name = "a read_only walkthrough: kind, then read_only",
     kind = "walkthrough",
-    purpose = "review",
-    line = "kind: walkthrough\npurpose: review\n",
+    read_only = true,
+    line = "kind: walkthrough\nread_only: true\n",
     want = "walkthrough",
   },
 }
@@ -143,13 +144,13 @@ for _, case in ipairs(kind_cases) do
   T["record()"]["kind: " .. case.name] = function()
     local got = lua(
       ([[
-      local kind, purpose = ...
+      local kind, read_only = ...
       local path = assert(H.record({ root = "/p/proj", scope = "s", agent = "claude", outcome = "submit",
-        text = "x", time = %s, kind = kind, purpose = purpose }))
+        text = "x", time = %s, kind = kind, read_only = read_only }))
       return { content(path), H.read(path).kind }
     ]]):format(TIME),
       case.kind,
-      case.purpose
+      case.read_only
     )
     eq(got, {
       "---\nscope: s\nagent: claude\noutcome: submit\ndate: 2026-12-03 10:15:00\n" .. case.line .. "---\n\nx",
@@ -227,18 +228,23 @@ local parse_cases = {
     want = { "", "none", "", "", "t" },
   },
   {
-    name = "purpose review",
-    data = FIELDS:gsub("---\n$", "purpose: review\n---\n") .. "\nt",
-    want = { "s", "claude", "discard", "d", "t", "review" },
+    name = "read_only true",
+    data = FIELDS:gsub("---\n$", "read_only: true\n---\n") .. "\nt",
+    want = { "s", "claude", "discard", "d", "t", true },
   },
   {
-    name = "a purpose it does not know is none",
-    data = FIELDS:gsub("---\n$", "purpose: changes\n---\n") .. "\nt",
+    name = "a read_only other than true is none",
+    data = FIELDS:gsub("---\n$", "read_only: false\n---\n") .. "\nt",
     want = { "s", "claude", "discard", "d", "t" },
   },
   {
-    name = "an empty purpose is none",
-    data = FIELDS:gsub("---\n$", "purpose:\n---\n") .. "\nt",
+    name = "an empty read_only is none",
+    data = FIELDS:gsub("---\n$", "read_only:\n---\n") .. "\nt",
+    want = { "s", "claude", "discard", "d", "t" },
+  },
+  {
+    name = "an older purpose review is no flag",
+    data = FIELDS:gsub("---\n$", "purpose: review\n---\n") .. "\nt",
     want = { "s", "claude", "discard", "d", "t" },
   },
   { name = "no front matter", data = "## a.lua:1 (+)\nx\n", err = "no front matter" },
@@ -264,20 +270,21 @@ T["parse()"]["splits the front matter and the text"] = function(case)
     if not entry then
       return { err = err }
     end
-    return { entry.scope, entry.agent, entry.outcome, entry.date, entry.text, entry.purpose }
+    return { entry.scope, entry.agent, entry.outcome, entry.date, entry.text, entry.read_only }
   ]],
     case.data
   )
   eq(got, case.err and { err = case.err } or case.want)
 end
 
--- The kind of an entry read back (#439): the `kind` key's, else from `purpose`, else "review".
+-- The kind of an entry read back (#439): the `kind` key's, else from `read_only`, else "review".
 local parse_kind_cases = {
   { name = "kind plan", lines = "kind: plan\n", want = "plan" },
   { name = "kind walkthrough", lines = "kind: walkthrough\n", want = "walkthrough" },
   { name = "no kind", lines = "", want = "review" },
-  { name = "no kind, purpose review (saved before the key)", lines = "purpose: review\n", want = "walkthrough" },
-  { name = "kind plan wins over purpose review", lines = "kind: plan\npurpose: review\n", want = "plan" },
+  { name = "no kind, read_only true", lines = "read_only: true\n", want = "walkthrough" },
+  { name = "no kind, an older purpose review is a review", lines = "purpose: review\n", want = "review" },
+  { name = "kind plan wins over read_only", lines = "kind: plan\nread_only: true\n", want = "plan" },
   { name = "a kind it does not know is a review", lines = "kind: other\n", want = "review" },
   { name = "kind review is a review", lines = "kind: review\n", want = "review" },
 }
@@ -286,7 +293,7 @@ T["parse() kind"] = MiniTest.new_set({ parametrize = vim.tbl_map(function(c)
   return { c }
 end, parse_kind_cases) })
 
-T["parse() kind"]["comes from kind, else purpose"] = function(case)
+T["parse() kind"]["comes from kind, else read_only"] = function(case)
   local data = FIELDS:gsub("---\n$", case.lines .. "---\n") .. "\nt"
   eq(lua("return H.parse(...).kind", data), case.want)
 end
@@ -568,17 +575,17 @@ for _, case in ipairs(resend_question_cases) do
   end
 end
 
--- purpose (#408): a review walkthrough's entry is resent with that walkthrough's wording.
-local resend_purpose_cases = {
-  { name = "review: the walkthrough's review prompt", purpose = "review" },
+-- read_only: a read-only walkthrough's entry is resent with that walkthrough's wording.
+local resend_read_only_cases = {
+  { name = "true: the read-only walkthrough's prompt", read_only = true },
   { name = "none: review.header and the questions instructions" },
 }
 
-for _, case in ipairs(resend_purpose_cases) do
-  T["resend()"]["purpose " .. case.name] = function()
+for _, case in ipairs(resend_read_only_cases) do
+  T["resend()"]["read_only " .. case.name] = function()
     local got = lua(
       [[
-      local purpose = ...
+      local read_only = ...
       h.fake_agent({ name = "plain", cmd = { "true" }, capabilities = { mcp = true, plan_hook = false, system_prompt = false } })
       require("duet").setup({ agent = "plain" })
       require("duet").send = function(text)
@@ -587,21 +594,21 @@ for _, case in ipairs(resend_purpose_cases) do
       end
       local text = "## a:1 (+)\nwhy??\n"
       H.resend({ path = "/x.md", scope = "s", agent = "plain", outcome = "submit", date = "", text = text,
-        purpose = purpose })
+        read_only = read_only })
       local walkthrough = require("duet.tools.walkthrough")
       local deliver = require("duet.review.deliver")
       local records = require("duet.review.format").parse(text)
       return {
         _G.sent,
-        walkthrough.review_prompt(text),
+        walkthrough.read_only_prompt(text),
         deliver.review_prompt(text, records, deliver.target_agent()),
       }
     ]],
-      case.purpose
+      case.read_only
     )
-    eq(got[1], case.purpose and got[2] or got[3])
+    eq(got[1], case.read_only and got[2] or got[3])
     eq(got[2] ~= got[3], true)
-    if case.purpose then
+    if case.read_only then
       local config = child.lua_get("require('duet.config').get().review")
       eq(got[1]:find(config.header, 1, true), nil)
       eq(got[1]:find("apply the change requests", 1, true), nil)

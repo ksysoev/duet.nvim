@@ -218,7 +218,7 @@ M.tools = {
     title = "Walk the user through changes",
     description = "Walk the user through changes in their Neovim editor, as an ordered tour, and wait "
       .. "for their review. Call it when the user asks you to explain, present or walk them through "
-      .. "changes: yours, or others' they review (see `purpose`). Give a `title`, an `overview` (shown in "
+      .. "changes: yours, or others' that you explain (see `read_only`). Give a `title`, an `overview` (shown in "
       .. "the panel: what the changes are for and why, the route, the risk, what you verified; a few "
       .. "lines) and `groups` of `steps`, in the order to read them: related changes together, what a "
       .. "part depends on before it. A step points at a range of a file of the diff (`file`, `line`, "
@@ -244,14 +244,14 @@ M.tools = {
       .. "then the steps against the diff: each error names every problem it found, each with its "
       .. "step, and nothing opens. The walkthrough opens in a new tab "
       .. "on a review of the changes and the call blocks until the user ends it, which may take many "
-      .. 'minutes. With `purpose` "changes" (the default: your own changes) it returns as '
+      .. "minutes. By default (your own changes) it returns as "
       .. "request_review does: the user's annotations in the revdiff format "
       .. '(apply them), "No annotations. The user approved the changes." or "The user closed the '
-      .. 'review without comments." (stop and ask them how to go on). With `purpose` "review" (changes '
-      .. "that are not yours to edit, e.g. a pull request the user reviews) the annotations come after "
-      .. "instructions to answer the questions and draft review comments, never editing the code; "
-      .. '"The user reviewed the changes and left no annotations." or "The user closed the review '
-      .. 'without comments. Do not edit the code under review." Only one review per session '
+      .. 'review without comments." (stop and ask them how to go on). With `read_only` true (changes '
+      .. "that are not yours to edit: a pull request, a teammate's branch) the annotations come after "
+      .. "instructions to answer them with `show`, never editing the code or posting anything; "
+      .. '"The user went through the changes and left no annotations. …" or "The user closed the '
+      .. 'walkthrough without comments. …" Only one review per session '
       .. "at a time, with request_review and review_document: a second call while you still wait "
       .. "for one is an error.",
     input_schema = {
@@ -356,12 +356,11 @@ M.tools = {
             required = { "title", "steps" },
           },
         },
-        purpose = {
-          type = "string",
-          enum = { "changes", "review" },
-          description = 'Whose changes: "changes" (default) your own, the annotations to apply; "review" '
-            .. "changes the user reviews that are not yours to edit: the annotations to answer and turn "
-            .. "into review comments.",
+        read_only = {
+          type = "boolean",
+          description = "The changes are not yours to edit (a pull request, a teammate's branch): the "
+            .. "annotations are questions and remarks to answer with `show`; never edit the code or post "
+            .. "anything (default false).",
         },
         base = {
           type = "string",
@@ -413,23 +412,6 @@ M.prompts = {
     },
     handler = function(args)
       return require("duet.review.walkthrough.prompt").prompt(args.what)
-    end,
-  },
-  {
-    name = "review-pr",
-    title = "Review a PR",
-    description = "Review a pull request with the user: a walkthrough ordered by risk, concerns verified "
-      .. "first, then a draft PR review posted only once the user approves it.",
-    arguments = {
-      {
-        name = "what",
-        description = 'What to review: "PR 123", a URL or a branch (default: the current branch against the '
-          .. "default one).",
-        required = false,
-      },
-    },
-    handler = function(args)
-      return require("duet.review.review_pr").prompt(args.what)
     end,
   },
 }

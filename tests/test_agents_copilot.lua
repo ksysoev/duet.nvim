@@ -301,7 +301,7 @@ T["launch()"]["gets what duet.launch offers a copilot session"] = function()
     return skill.name
   end, s.skills or {})
   table.sort(names)
-  eq(names, { "review-pr", "walkthrough" })
+  eq(names, { "walkthrough" })
   local plan = copilot():launch(s)
   local by_path = files(plan)
   local mcp = vim.json.decode(by_path[vim.fs.joinpath(s.run_dir, "mcp.json")]).mcpServers.duet

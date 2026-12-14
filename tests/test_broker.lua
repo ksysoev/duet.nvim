@@ -783,7 +783,7 @@ T["prompts"]["list_prompts(session_id) leaves out the session's skills"] = funct
       broker.register_prompt({ name = name, handler = function() return name end })
     end
     local sessions = {
-      skills = { skills = { "walkthrough", "review-pr" } },
+      skills = { skills = { "walkthrough" } },
       none = { skills = {} },
     }
     require("duet.terminal").get = function(id)

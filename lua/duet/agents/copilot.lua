@@ -13,7 +13,7 @@
 --- - Skills and hooks: `--plugin-dir <dir>` (repeatable), a plugin with `plugin.json` (`name`) at
 ---   its root, `hooks.json` (below) and `skills/<skill>/SKILL.md`, YAML frontmatter (`name`,
 ---   `description`, both required) then the instructions. Copilot 1.0.114 lists a skill of a
----   `--plugin-dir` plugin as `/<plugin>:<skill>`: `/duet:walkthrough`, `/duet:review-pr`.
+---   `--plugin-dir` plugin as `/<plugin>:<skill>`: `/duet:walkthrough`.
 --- - System prompt: no flag. `COPILOT_CUSTOM_INSTRUCTIONS_DIRS` (comma-separated) adds directories
 ---   to the custom instructions; of each, Copilot reads `.github/instructions/**/*.instructions.md`
 ---   (1.0.114 reads no `AGENTS.md` nor `copilot-instructions.md` there). duet's prompt is one such

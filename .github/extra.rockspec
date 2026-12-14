@@ -24,8 +24,7 @@ Features:
 - Agent terminal: send files, selections, diagnostics and prompt templates to the agent; file references in its output open with gf or a click.
 - The agent drives the editor: it opens files at lines, shows documents in buffers and reads what you are looking at.
 - Review loop: annotate the agent's diffs and documents line by line, then hand your notes back with q.
-- Walkthrough: the agent walks you through its change step by step, with Mermaid diagrams.
-- PR review: walk through anyone's pull request, ordered by risk; a draft PR review is posted only once you approve it.
+- Walkthrough: the agent walks you through its change, or a pull request it only explains, step by step, with Mermaid diagrams.
 - Plan review: annotate Claude Code's plan before it starts work.
 
 Requirements: Neovim 0.11 or later, git, and Claude Code or Codex CLI. No other plugins.

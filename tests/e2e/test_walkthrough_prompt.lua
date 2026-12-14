@@ -147,6 +147,24 @@ claude_set[":Duet walkthrough the last commit sends one prompt: the protocol and
   eq(child.fn.getcompletion("Duet walkthrough the l", "cmdline"), { "last commit" })
 end
 
+claude_set[":Duet walkthrough PR 123 sends the protocol, its pull-request steps among them, with the request"] = function()
+  e.open_claude(child)
+  e.cmd(child, "Duet walkthrough PR 123")
+  local prompt = e.wait_for_prompts(child, 1)[1]
+  eq(prompt, PROTOCOL .. "\n\nPresent: PR 123")
+  for _, needle in ipairs({ "`gh pr view`", "refs/duet/", "`<base>...<head>`", "`untracked` false", "`read_only` true" }) do
+    eq({ needle, prompt:find(needle, 1, true) ~= nil }, { needle, true })
+  end
+  -- Completion offers a pull request's shape.
+  eq(child.fn.getcompletion("Duet walkthrough P", "cmdline"), { "PR " })
+  -- The command that asked for a PR review is gone.
+  e.cmd(child, "Duet review-pr PR 123")
+  local notes = e.notes(child)
+  eq(notes[#notes].msg:find("[duet] unknown subcommand 'review-pr'. Available: ", 1, true), 1)
+  eq(vim.tbl_contains(child.fn.getcompletion("Duet ", "cmdline"), "review-pr"), false)
+  eq(#e.prompts(child), 1)
+end
+
 claude_set["the system prompt tells the agent to offer a walkthrough, never to open one unasked"] = function()
   e.open_claude(child)
   local info = e.wait_for_info(child)

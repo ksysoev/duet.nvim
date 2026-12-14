@@ -91,11 +91,11 @@ local launch_cases = {
   { name = "a tool timeout without mcp: nothing", spec = { tool_timeout_ms = 1000 }, argv = { "pi" }, files = {} },
   {
     name = "skills: --skill <dir in the run dir> each",
-    spec = { skills = { SKILL, { name = "review-pr", description = "d", content = "c" } } },
-    argv = { "pi", "--skill", SKILLS .. "/walkthrough", "--skill", SKILLS .. "/review-pr" },
+    spec = { skills = { SKILL, { name = "other-skill", description = "d", content = "c" } } },
+    argv = { "pi", "--skill", SKILLS .. "/walkthrough", "--skill", SKILLS .. "/other-skill" },
     files = {
       [SKILLS .. "/walkthrough/SKILL.md"] = SKILL_MD,
-      [SKILLS .. "/review-pr/SKILL.md"] = '---\nname: "review-pr"\ndescription: "d"\n---\n\nc\n',
+      [SKILLS .. "/other-skill/SKILL.md"] = '---\nname: "other-skill"\ndescription: "d"\n---\n\nc\n',
     },
   },
   { name = "no skills: no flag", spec = { skills = {} }, argv = { "pi" }, files = {} },
@@ -221,7 +221,7 @@ T["launch()"]["gets what duet.launch offers a pi session"] = function()
     return skill.name
   end, s.skills or {})
   table.sort(names)
-  eq(names, { "review-pr", "walkthrough" })
+  eq(names, { "walkthrough" })
   local plan = pi():launch(s)
   local by_path = files(plan)
   local config = registered(by_path[vim.fs.joinpath(s.run_dir, "pi/duet.ts")])

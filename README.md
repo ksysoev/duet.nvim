@@ -38,7 +38,9 @@ opencode, GitHub Copilot CLI, pi and Kiro CLI are built in.
 
 Ask the agent to walk you through its change, or run `:Duet walkthrough`: the review tab lists its tour, the overview,
 then groups of steps, each marked in the diff. A Mermaid diagram in the tour shows in a float over the diff (`gm`).
-Step through with `]s` and `[s`, annotate as you go, and `q` hands your notes back.
+Step through with `]s` and `[s`, annotate as you go, and `q` hands your notes back. `:Duet walkthrough PR 123`
+explains a pull request: the agent reads it with `gh`, walks you through it read-only, and answers your annotations
+without touching the code.
 [More in the manual](https://ksysoev.github.io/duet.nvim/commands.html#%3ADuet-walkthrough)
 
 ### Review loop
@@ -63,19 +65,6 @@ sends your notes back as its feedback: the agent stays in plan mode and revises 
 <details><summary>Watch the demo</summary>
 
 <img width="1280" height="720" alt="duet: Claude's plan opens as a review in Neovim, a line of it is annotated, and Claude revises the plan with the note" src="https://ksysoev.github.io/duet.nvim/demo/plan.gif" />
-
-</details>
-
-### PR review
-
-`:Duet review-pr PR 123` has the agent walk you through a pull request, anyone's, ordered by risk: its concerns
-checked first, the low-risk files last with reasons. Your annotations become a draft PR review, posted with `gh` only
-once you approve it.
-[More in the manual](https://ksysoev.github.io/duet.nvim/commands.html#%3ADuet-review-pr)
-
-<details><summary>Watch the demo</summary>
-
-<img width="1280" height="720" alt="duet: :Duet review-pr has Claude walk the user through a pull request ordered by risk; a step is annotated, and Claude drafts the PR review from the note for approval" src="https://ksysoev.github.io/duet.nvim/demo/review-pr.gif" />
 
 </details>
 
@@ -105,9 +94,9 @@ Optional:
   [mermaid-ascii](https://github.com/AlexanderGrooff/mermaid-ascii) (or your own command, `diagrams.cmd`): draws a
   walkthrough's diagrams as text; without one they are shown as Mermaid source.
   [Diagrams](https://ksysoev.github.io/duet.nvim/diagrams.html#duet-diagrams)
-- [`gh`](https://cli.github.com): `:Duet review-pr` reads the pull request and posts the draft review with it; without
-  it the agent falls back to git and cannot post the review.
-  [Reviewing a PR](https://ksysoev.github.io/duet.nvim/agents.html#duet-prompts-review-pr)
+- [`gh`](https://cli.github.com): an agent walking you through a pull request reads it with `gh pr view`; without it
+  the agent reads it with git alone.
+  [Walkthrough](https://ksysoev.github.io/duet.nvim/agents.html#duet-prompts-walkthrough)
 - [mini.icons](https://github.com/nvim-mini/mini.icons) or
   [nvim-web-devicons](https://github.com/nvim-tree/nvim-web-devicons): file icons in the review's file panel; without
   one the panel has no icons. [review.icons](https://ksysoev.github.io/duet.nvim/config.html#duet-config-review-icons)

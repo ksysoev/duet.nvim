@@ -55,12 +55,13 @@ local function check_core()
     vim.health.error("git not found on PATH (needed for reviews)")
   end
 
-  -- Optional: only :Duet review-pr uses gh, and it works without it.
+  -- Optional: an agent walking the user through a pull request reads it with gh (`gh pr view`),
+  -- and works without it.
   local gh = vim.fn.exepath("gh")
   if gh ~= "" then
     vim.health.ok("gh found: " .. gh)
   else
-    vim.health.info("gh not found on PATH: :Duet review-pr falls back to git and cannot post the review")
+    vim.health.info("gh not found on PATH: an agent walking you through a pull request reads it with git alone")
   end
 
   local config = require("duet.config")

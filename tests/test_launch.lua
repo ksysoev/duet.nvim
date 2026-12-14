@@ -950,14 +950,14 @@ T["options()"]["adds registered parts to the built-in prompt, in order, a replac
   end)
   L.register_system_prompt("one", "first part, replaced")
   local parts = vim.split(options().system_prompt, "\n\n", { plain = true })
-  -- The built-in parts (duet's, the review loop's, the walkthrough's, review-pr's), then the
-  -- registered ones.
-  eq(#parts, 6)
+  -- The built-in parts (duet's, the review loop's, the walkthrough's), then the registered ones.
+  eq(#parts, 5)
   eq(parts[1]:find("duet_ping", 1, true) ~= nil, true)
   eq(parts[2]:find("request_review", 1, true) ~= nil, true)
   eq(parts[3]:find("`walkthrough`", 1, true) ~= nil, true)
-  eq(parts[4]:find("`review-pr` protocol", 1, true) ~= nil, true)
-  eq({ parts[5], parts[6] }, { "first part, replaced", "second part" })
+  eq({ parts[4], parts[5] }, { "first part, replaced", "second part" })
+  -- No part on review-pr, which is gone.
+  eq(options().system_prompt:find("review-pr", 1, true), nil)
   -- A string option replaces them all.
   eq(options({ system_prompt = "only this" }).system_prompt, "only this")
 end
@@ -993,24 +993,23 @@ T["options()"]["the walkthrough part asks for the tour and the notes the protoco
   eq({ walkthrough:find("the broad view first", 1, true), walkthrough:find("an explanation in `body`", 1, true) }, {})
 end
 
-T["options()"]["the walkthrough part leaves a review of changes not the agent's to its answer"] = function()
-  -- #413: "apply the annotations" holds for the agent's own changes only; with `purpose`
-  -- "review" the answer's instructions, which open the draft with review_document as the
-  -- review-pr protocol does, decide.
+T["options()"]["the walkthrough part leaves a read-only walkthrough to its answer"] = function()
+  -- "apply the annotations" holds for the agent's own changes only; with `read_only` the
+  -- answer's instructions decide: answer with `show`, never edit or post.
   local parts = vim.split(options().system_prompt, "\n\n", { plain = true })
   local walkthrough = parts[3]
   eq(
-    walkthrough:find('apply the annotations it returns the same way, except with `purpose` "review"', 1, true) ~= nil,
+    walkthrough:find("apply the annotations it returns the same way, except with `read_only` true", 1, true) ~= nil,
     true
   )
-  eq(walkthrough:find("never edit the code under review", 1, true) ~= nil, true)
-  local instructions = require("duet.tools.walkthrough").REVIEW_INSTRUCTIONS
-  eq(instructions:find("never edit the code under review", 1, true) ~= nil, true)
-  eq(instructions:find("open them as a draft with `review_document`", 1, true) ~= nil, true)
-  eq(
-    require("duet.review.review_pr").text():find("Open the draft with the `review_document` tool", 1, true) ~= nil,
-    true
-  )
+  eq(walkthrough:find("never edit the code and never post anything", 1, true) ~= nil, true)
+  eq(walkthrough:find("purpose", 1, true), nil)
+  local instructions = require("duet.tools.walkthrough").READ_ONLY_INSTRUCTIONS
+  eq(instructions:find("never edit the code, and never post anything", 1, true) ~= nil, true)
+  eq(instructions:find("call `show` once", 1, true) ~= nil, true)
+  for _, word in ipairs({ "draft", "concern", "gh api", "review_document" }) do
+    eq(instructions:find(word, 1, true), nil)
+  end
 end
 
 T["options()"]["fails when the RPC server cannot start"] = function()
@@ -1047,19 +1046,14 @@ T["options()"]["give Claude Code the bridge in mcp.json, the plan hook, the skil
   eq(plan.env.MCP_TOOL_TIMEOUT, "7000")
   eq(plan.env.CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT, "7000")
   eq(plan.env.CLAUDECODE, vim.NIL)
-  eq(#plan.files, 5)
-  -- The built-in skills, walkthrough and review-pr, in the plugin duet: their bodies are the
-  -- protocols.
+  eq(#plan.files, 4)
+  -- The built-in skill, walkthrough, in the plugin duet: its body is the protocol.
   eq(plan.files[3].path, plugin .. "/.claude-plugin/plugin.json")
   eq(vim.json.decode(plan.files[3].content).name, "duet")
   eq(plan.files[4].path, plugin .. "/skills/walkthrough/SKILL.md")
   local skill = plan.files[4].content
   eq(vim.startswith(skill, '---\nname: "walkthrough"\ndescription: "Present the changes'), true)
   eq(skill:find(require("duet.review.walkthrough.prompt").text(), 1, true) ~= nil, true)
-  eq(plan.files[5].path, plugin .. "/skills/review-pr/SKILL.md")
-  local review_pr = plan.files[5].content
-  eq(vim.startswith(review_pr, '---\nname: "review-pr"\ndescription: "Review a pull request'), true)
-  eq(review_pr:find(require("duet.review.review_pr").text(), 1, true) ~= nil, true)
   eq(plan.files[2].path, settings)
   local hook = vim.json.decode(plan.files[2].content).hooks.PreToolUse[1]
   eq(hook.matcher, "ExitPlanMode")
@@ -1470,13 +1464,10 @@ T["options()"]["the built-in skill walkthrough: its description and the walkthro
   eq(vim.startswith(skills[1].content, require("duet.review.walkthrough.prompt").text()), true)
 end
 
-T["options()"]["the built-in skill review-pr: its description and the review-pr protocol"] = function()
+T["options()"]["walkthrough is the one built-in skill; it covers a pull request"] = function()
+  eq(skill_names(), { "walkthrough" })
   local skills = assert(options().skills, "no skills")
-  eq(skills[2].name, "review-pr")
-  local when = "Use it when the user asks to review a PR, a branch or a teammate's change."
-  eq(skills[2].description:find(when, 1, true) ~= nil, true)
-  eq(skills[2].content, require("duet.review.review_pr").skill())
-  eq(vim.startswith(skills[2].content, require("duet.review.review_pr").text()), true)
+  eq(skills[1].description:find("a pull request", 1, true) ~= nil, true)
 end
 
 T["options()"]["skills = false gives none"] = function()
@@ -1510,7 +1501,8 @@ T["options()"]["adds registered skills, in order, a replaced one in its place"] 
     { name = "one", description = "first, replaced", content = "first skill, replaced" },
     { name = "two", description = "second", content = "second skill" },
   })
-  eq({ skills[1].name, skills[2].name }, { "walkthrough", "review-pr" })
+  eq(skills[1].name, "walkthrough")
+  eq(#skills, 3)
 end
 
 T["options()"]["warns in the log about a skill that is not a string"] = function()

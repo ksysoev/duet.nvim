@@ -131,7 +131,10 @@ T["gh"]["is reported on PATH or as optional"] = function(_, found)
   local report = checkhealth()
   local gh = vim.fs.joinpath(bin, "gh")
   eq(has(report, "OK gh found: " .. gh), found)
-  eq(has(report, "gh not found on PATH: :Duet review-pr falls back to git and cannot post the review"), not found)
+  eq(
+    has(report, "gh not found on PATH: an agent walking you through a pull request reads it with git alone"),
+    not found
+  )
   eq(report:find("WARNING gh", 1, true), nil)
   eq(report:find("ERROR gh", 1, true), nil)
 end

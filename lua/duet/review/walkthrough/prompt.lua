@@ -62,7 +62,15 @@ local TEXT = table.concat({
     .. 'for the uncommitted changes, `staged` for the staged ones, `base` "HEAD~1" for the last commit, '
     .. '`base` "default" for this branch (against the default one), or another ref. When it returns my '
     .. "annotations, answer the questions among them with `show` and apply the change requests, as after "
-    .. "a review.",
+    .. "a review (with `read_only`: answer them only).",
+  "9. A pull request or a teammate's branch: the changes are not yours. With `gh`, read the PR's title, "
+    .. "description and base (`gh pr view`) and fetch its head, without checking it out, into a ref of its "
+    .. "own (e.g. `git fetch origin pull/123/head:refs/duet/pr-123`), never FETCH_HEAD; else use git alone. "
+    .. "Fetch the base too and use its remote ref (e.g. `origin/main`), never a local branch that may be "
+    .. "behind. Call `walkthrough` with `base` the merge-base range `<base>...<head>`, `untracked` false and "
+    .. "`read_only` true. Set `read_only` for any change that is not yours: then answer my annotations with "
+    .. "`show`, never edit the code and never post anything. When it cannot be resolved, or nothing "
+    .. "differs, stop and tell me why.",
 }, "\n")
 
 -- What the walkthrough presents when the request names nothing.
@@ -82,7 +90,7 @@ function M.skill()
 end
 
 ---The prompt of a walkthrough: text(), a blank line, then the request to walk the user through
----`what` (free text, e.g. "the last commit"; nil or blank: the uncommitted changes).
+---`what` (free text, e.g. "the last commit" or "PR 123"; nil or blank: the uncommitted changes).
 ---@param what? string
 ---@return string
 function M.prompt(what)
@@ -117,6 +125,7 @@ local REQUESTS = {
   "the staged changes",
   "the last commit",
   "this branch",
+  "PR ",
 }
 
 ---Completion of `:Duet walkthrough`: the requests that start with the words typed so far

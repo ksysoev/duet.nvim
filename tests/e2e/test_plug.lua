@@ -28,7 +28,6 @@ local PLUGS = {
   { "review", "n", "review" },
   { "annotate", "n", "annotate" },
   { "walkthrough", "n", "walkthrough" },
-  { "review-pr", "n", "review-pr" },
   { "history", "n", "history" },
 }
 

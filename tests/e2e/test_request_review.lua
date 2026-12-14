@@ -463,7 +463,7 @@ main["the review prompt and the system prompt describe the loop"] = function()
   eq(prompt:find("When a review's annotations include questions", 1, true) ~= nil, true)
   eq(prompt:find("answer the questions with `show`", 1, true) ~= nil, true)
 
-  -- Claude Code has walkthrough and review-pr as skills, so its listing has review only (#441).
+  -- Claude Code has walkthrough as a skill, so its listing has review only (#441).
   bridge:request(1, "prompts/list")
   eq(
     vim.tbl_map(function(p)

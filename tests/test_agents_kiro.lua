@@ -132,17 +132,17 @@ local launch_cases = {
   },
   {
     name = "skills: SKILL.md files in the run dir, each a skill:// resource",
-    spec = { skills = { SKILL, { name = "review-pr", description = "d", content = "c" } } },
+    spec = { skills = { SKILL, { name = "other-skill", description = "d", content = "c" } } },
     argv = ARGV,
     config = config(default_home(), {
       resources = resources(default_home(), {
         "skill://" .. SKILLS .. "/walkthrough/SKILL.md",
-        "skill://" .. SKILLS .. "/review-pr/SKILL.md",
+        "skill://" .. SKILLS .. "/other-skill/SKILL.md",
       }),
     }),
     files = {
       [SKILLS .. "/walkthrough/SKILL.md"] = SKILL_MD,
-      [SKILLS .. "/review-pr/SKILL.md"] = '---\nname: "review-pr"\ndescription: "d"\n---\n\nc\n',
+      [SKILLS .. "/other-skill/SKILL.md"] = '---\nname: "other-skill"\ndescription: "d"\n---\n\nc\n',
     },
   },
   {
@@ -507,7 +507,7 @@ T["launch()"]["gets what duet.launch offers a Kiro session"] = function()
   eq(server.env, s.mcp.env)
   eq(agent.prompt, s.system_prompt)
   eq(vim.tbl_contains(agent.resources, "skill://" .. s.run_dir .. "/skills/walkthrough/SKILL.md"), true)
-  eq(vim.tbl_contains(agent.resources, "skill://" .. s.run_dir .. "/skills/review-pr/SKILL.md"), true)
+  eq(vim.tbl_contains(agent.resources, "skill://" .. s.run_dir .. "/skills/review-pr/SKILL.md"), false)
   eq(by_path[vim.fs.joinpath(s.run_dir, "skills/walkthrough/SKILL.md")] ~= nil, true)
 end
 
