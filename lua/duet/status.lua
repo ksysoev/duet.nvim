@@ -26,7 +26,11 @@
 --- on the next loop turn, and while the screen shows ready and the agent working (an agent may
 --- report a needs you mid-turn before it draws its dialog), the dialog stays pending however long
 --- it takes, the check reading every DIALOG_READ_MS until DIALOG_WAIT_MS after the report, then
---- every `status.screen_check_ms`; a needs you whose read shows ready and no work stays. A needs
+--- every `status.screen_check_ms`; a needs you whose read shows ready and no work stays. Two known
+--- limits, as a read can't tell a dialog from another screen: any not-ready read counts as the
+--- dialog (a picker or a focus change the user brings up before the agent draws it, which then
+--- shows on a busy once two reads show the agent working), and a ready read with no work or
+--- `busy` nil (can't tell) in that window leaves the needs you until the agent's next report. A needs
 --- you whose dialog a read has seen turns busy once two ready reads in a row show the agent working
 --- (the user answered the dialog, and the agent runs the tool), with no notification, in the turn
 --- (one starts if the session is in none); the check goes on as for any busy. The check runs only while the status is busy
@@ -335,15 +339,18 @@ local function read_screen(session)
   end
   if M.get(session) == "needs_you" and state.dialog == "pending" then
     if not screen.ready then
-      -- Its dialog: from now on at the usual interval (sync_check starts the check again).
+      -- Its dialog: from now on at the usual interval (sync_check starts the check again). Any
+      -- not-ready read counts: a picker or a focus change the user brings up before the agent draws
+      -- its dialog is taken for it (a known limit: the screen state doesn't say which it is).
       state.dialog = "seen"
       reset_quiet(state)
       return true
     end
     -- The agent still works (mid-turn: it reported before drawing its dialog): wait for it,
     -- however long it takes (at the usual interval once DIALOG_WAIT_MS is over). A ready read
-    -- that shows no work decides at once, so a menu the user opens later is not taken for the
-    -- dialog.
+    -- that shows no work, or can't tell (`busy` nil), decides at once, so a menu the user opens
+    -- later is not taken for the dialog; the cost, a known limit: such a read before the agent
+    -- draws its dialog leaves the needs you until the agent's next report.
     if screen.busy == true then
       return slow_down(session)
     end

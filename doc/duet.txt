@@ -3674,7 +3674,14 @@ the report wait for while the footer still shows it working; the `needs you`
 ends once its dialog has shown and closed and the footer shows no work, turns
 `busy` once its dialog has shown and closed and two reads show Copilot
 working (the tool you granted runs), else it stays until Copilot's next
-report.
+report. A known limit: duet can't tell the dialog from another screen. A
+read between the report and the dialog that shows the model picker, or the
+sidebar holding focus, counts as the dialog: two reads that then show
+Copilot working turn the `needs you` `busy` before the dialog shows, and
+the status stays `busy` while the dialog waits for you. A read in that
+window that shows the input box with no footer row (duet can't tell
+whether Copilot works) makes duet take the `needs you` for one with no
+dialog: it stays until Copilot's next report.
 
 Kiro CLI reports `busy`, `needs you` and `done` through the hooks of the
 agent duet gives it (|duet-agents-kiro|): `busy` when it takes a prompt
@@ -3711,7 +3718,15 @@ turn's end (`▸ … Time: …`) shows right above the box, so a stale `busy`
 then lasts until you send or clear the text. Kiro reports a `needs you`
 just before it draws the permission dialog, which duet's reads wait for
 while the screen still shows it working; once the dialog has shown and
-closed, two reads that show Kiro working turn the `needs you` `busy`.
+closed, two reads that show Kiro working turn the `needs you` `busy`. A
+known limit: duet can't tell the dialog from another screen. A read
+between the report and the dialog that shows the picker of `/model` or
+`/agent` counts as the dialog: two reads that then show Kiro working turn
+the `needs you` `busy` before the dialog shows, and the status stays
+`busy` while the dialog waits for you. A read in that window with text
+typed in the box (a slash command, a prompt), where Kiro shows nothing of
+its work, makes duet take the `needs you` for one with no dialog: it
+stays until Kiro's next report.
 
 Codex reports only `done`, through its `notify` program, which it runs at
 the end of each turn (|duet-agents-codex|). `busy` comes from duet: a send
