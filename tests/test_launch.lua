@@ -1471,6 +1471,8 @@ T["options()"]["walkthrough is the one built-in skill; it covers a pull request"
   eq(skill_names(), { "walkthrough" })
   local skills = assert(options().skills, "no skills")
   eq(skills[1].description:find("a pull request", 1, true) ~= nil, true)
+  -- A request to review one with the user loads it too.
+  eq(skills[1].description:find("review a pull request", 1, true) ~= nil, true)
 end
 
 T["options()"]["skills = false gives none"] = function()

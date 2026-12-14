@@ -37,7 +37,7 @@ claude_set["the prompt walkthrough and its argument; prompts/get gives the proto
   eq(listed.walkthrough, {
     {
       name = "what",
-      description = 'What to present, e.g. "the last commit" (default: the uncommitted changes).',
+      description = 'What to present, e.g. "the last commit" or "PR 123" (default: the uncommitted changes).',
       required = false,
     },
   })

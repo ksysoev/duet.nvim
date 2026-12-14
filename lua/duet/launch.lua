@@ -938,7 +938,8 @@ M.register_system_prompt(
 M.register_skill("walkthrough", {
   description = "Present the changes to the user as a walkthrough in their editor: an ordered, grouped tour "
     .. "they step through and annotate. Use it when the user asks to explain, walk them through, or "
-    .. "present the changes (yours, the uncommitted ones, a commit, a branch or a pull request).",
+    .. "present the changes (yours, the uncommitted ones, a commit, a branch or a pull request), or to "
+    .. "review a pull request, a branch or a teammate's change with them.",
   content = function()
     return require("duet.review.walkthrough.prompt").skill()
   end,

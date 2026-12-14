@@ -97,11 +97,11 @@ T["the review prompt is listed and asks for the review loop"] = function()
     {
       name = "walkthrough",
       title = "Walkthrough",
-      description = "Walk the user through changes with the walkthrough tool: ordered, grouped steps.",
+      description = "Walk the user through changes with the walkthrough tool: ordered, grouped steps; a pull request read-only.",
       arguments = {
         {
           name = "what",
-          description = 'What to present, e.g. "the last commit" (default: the uncommitted changes).',
+          description = 'What to present, e.g. "the last commit" or "PR 123" (default: the uncommitted changes).',
           required = false,
         },
       },

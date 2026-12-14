@@ -8,12 +8,12 @@
     {
       "arguments": [
         {
-          "description": "What to present, e.g. \"the last commit\" (default: the uncommitted changes).",
+          "description": "What to present, e.g. \"the last commit\" or \"PR 123\" (default: the uncommitted changes).",
           "name": "what",
           "required": false
         }
       ],
-      "description": "Walk the user through changes with the walkthrough tool: ordered, grouped steps.",
+      "description": "Walk the user through changes with the walkthrough tool: ordered, grouped steps; a pull request read-only.",
       "name": "walkthrough",
       "title": "Walkthrough"
     }

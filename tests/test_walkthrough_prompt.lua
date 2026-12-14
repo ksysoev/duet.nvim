@@ -189,6 +189,8 @@ T["text() has the steps of a pull request, read-only"] = function()
     -- The worktree does not hold the PR: ranges and notes come from the head's version.
     "`git show <head>:<path>`",
     "`git worktree add`",
+    -- Not for the user's own changes, whose change requests the agent applies.
+    "never for my own changes",
   }) do
     eq({ needle, text:find(needle, 1, true) ~= nil }, { needle, true })
   end
