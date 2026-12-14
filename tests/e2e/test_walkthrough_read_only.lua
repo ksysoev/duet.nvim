@@ -21,7 +21,7 @@ local QUESTIONS = "Some annotations below are questions, not change requests. Fi
 
 local READ_ONLY_APPROVED = "The user went through the changes and left no annotations. The changes are not yours "
   .. "to edit: leave the code as it is."
-local READ_ONLY_CLOSED = "The user closed the walkthrough without comments. Do not edit the code it showed."
+local READ_ONLY_CLOSED = "The user closed the explanation without comments. Do not edit the code it showed."
 local READ_ONLY_INSTRUCTIONS = "These annotations are the user's questions and remarks on changes that are not "
   .. "yours to change: never edit the code, and never post anything (no PR review, no comment). Answer them: "
   .. "call `show` once with a markdown document, one section per annotation, each headed by the place it "
@@ -109,7 +109,7 @@ end
 ---@param id integer
 ---@param extra? table
 local function call(id, extra)
-  bridge:request(id, "tools/call", { name = "walkthrough", arguments = walk(extra) })
+  bridge:request(id, "tools/call", { name = "explain", arguments = walk(extra) })
 end
 
 ---The answer of call `id`: `{ text, is_error }`.
@@ -235,7 +235,7 @@ set["a read_only that is not a boolean fails the call and opens nothing"] = func
   connect()
   for id, value in ipairs({ "yes", 1 }) do
     call(id, { read_only = value })
-    eq(answer(id), { "walkthrough: read_only must be a boolean", true })
+    eq(answer(id), { "explain: read_only must be a boolean", true })
   end
   eq(#child.api.nvim_list_tabpages(), 1)
   eq(shown(), nil)

@@ -82,9 +82,9 @@ T["pi gets the system prompt, the MCP server's extension and the skills from the
   -- The skills: a directory each in the run dir.
   local skills = after(info.args, "--skill")
   table.sort(skills)
-  eq(skills, { session.run_dir .. "/skills/walkthrough" })
+  eq(skills, { session.run_dir .. "/skills/explain" })
   local skill = vim.fn.readfile(skills[1] .. "/SKILL.md")
-  eq({ skill[1], skill[2] }, { "---", 'name: "walkthrough"' })
+  eq({ skill[1], skill[2] }, { "---", 'name: "explain"' })
   eq(mode(skills[1] .. "/SKILL.md"), tonumber("600", 8))
 
   -- The MCP server: an extension in the run dir registers duet's bridge, run by the editor's

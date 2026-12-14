@@ -630,14 +630,14 @@ local function entry(lines, tag)
   return (table.concat(out, " "):gsub("%s+", " "))
 end
 
--- #580: the entries of the walkthrough tool and of the walkthrough protocol give
+-- #580: the entries of the explain tool and of the explain protocol give
 -- the diagram guidance (Mermaid, flowchart or sequence, small, when the flow changes) and link to
 -- the diagrams chapter.
-T["the walkthrough tool and protocols describe the diagram guidance"] = MiniTest.new_set({
-  parametrize = { { "duet-tools-walkthrough" }, { "duet-prompts-walkthrough" } },
+T["the explain tool and protocols describe the diagram guidance"] = MiniTest.new_set({
+  parametrize = { { "duet-tools-explain" }, { "duet-prompts-explain" } },
 })
 
-T["the walkthrough tool and protocols describe the diagram guidance"]["%s"] = function(tag)
+T["the explain tool and protocols describe the diagram guidance"]["%s"] = function(tag)
   local text = entry(vim.fn.readfile("doc/duet.txt"), tag)
   for _, needle in ipairs({
     "|duet-diagrams|",
@@ -683,7 +683,7 @@ T["getting started shows only commands, mappings and tags that exist"] = functio
   end
   eq(wrong, {})
   -- The steps the chapter walks through, each with its command and its chapter.
-  for _, sub in ipairs({ "send", "ask", "review", "walkthrough", "history" }) do
+  for _, sub in ipairs({ "send", "ask", "review", "explain", "history" }) do
     eq({ sub, vim.tbl_contains(subs, sub) }, { sub, true })
   end
   for _, tag in ipairs({ "duet-plug", "duet-health", "duet-context", "duet-tools", "duet-review", "duet-plan" }) do

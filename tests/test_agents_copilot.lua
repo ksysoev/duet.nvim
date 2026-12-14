@@ -26,7 +26,7 @@ end
 
 local MCP = { name = "duet", command = { "/bin/nvim", "-l", "/p/bridge/mcp.lua" }, env = { NVIM = "/s.sock" } }
 
-local SKILL = { name = "walkthrough", description = 'Walk "them" through', content = "Do it.\n" }
+local SKILL = { name = "explain", description = 'Walk "them" through', content = "Do it.\n" }
 
 local PLUGIN_JSON = { name = "duet", description = "duet.nvim's skills and hooks for this session" }
 local HOOKS_FILE = PLUGIN .. "/hooks.json"
@@ -87,7 +87,7 @@ local launch_cases = {
     argv = { "copilot", "--plugin-dir", PLUGIN },
     files = {
       [PLUGIN .. "/plugin.json"] = PLUGIN_JSON,
-      [PLUGIN .. "/skills/walkthrough/SKILL.md"] = '---\nname: "walkthrough"\ndescription: "Walk \\"them\\" through"\n---\n\nDo it.\n',
+      [PLUGIN .. "/skills/explain/SKILL.md"] = '---\nname: "explain"\ndescription: "Walk \\"them\\" through"\n---\n\nDo it.\n',
     },
   },
   { name = "no skills: no plugin", spec = { skills = {} }, argv = { "copilot" }, files = {} },
@@ -125,7 +125,7 @@ local launch_cases = {
     argv = { "copilot", "--plugin-dir", PLUGIN },
     files = {
       [PLUGIN .. "/plugin.json"] = PLUGIN_JSON,
-      [PLUGIN .. "/skills/walkthrough/SKILL.md"] = '---\nname: "walkthrough"\ndescription: "Walk \\"them\\" through"\n---\n\nDo it.\n',
+      [PLUGIN .. "/skills/explain/SKILL.md"] = '---\nname: "explain"\ndescription: "Walk \\"them\\" through"\n---\n\nDo it.\n',
       [HOOKS_FILE] = {
         version = 1,
         hooks = { SessionStart = { { type = "command", bash = HOOK_BASH, timeoutSec = 30 } } },
@@ -301,7 +301,7 @@ T["launch()"]["gets what duet.launch offers a copilot session"] = function()
     return skill.name
   end, s.skills or {})
   table.sort(names)
-  eq(names, { "walkthrough" })
+  eq(names, { "explain" })
   local plan = copilot():launch(s)
   local by_path = files(plan)
   local mcp = vim.json.decode(by_path[vim.fs.joinpath(s.run_dir, "mcp.json")]).mcpServers.duet
@@ -311,7 +311,7 @@ T["launch()"]["gets what duet.launch offers a copilot session"] = function()
   local prompt = vim.fs.joinpath(s.run_dir, "instructions/.github/instructions/duet.instructions.md")
   eq(by_path[prompt], require("duet.agents.copilot").instructions_file(s.system_prompt))
   eq(plan.env[ENV], vim.fs.joinpath(s.run_dir, "instructions"))
-  eq(by_path[vim.fs.joinpath(s.run_dir, "plugin/skills/walkthrough/SKILL.md")] ~= nil, true)
+  eq(by_path[vim.fs.joinpath(s.run_dir, "plugin/skills/explain/SKILL.md")] ~= nil, true)
   local hooks = vim.json.decode(by_path[vim.fs.joinpath(s.run_dir, "plugin/hooks.json")])
   eq(hooks.version, 1)
   local stop = hooks.hooks.Stop[1]

@@ -38,7 +38,7 @@
 ---   …/skills): `<dir>/.claude-plugin/plugin.json` (`name` is its one required key) and
 ---   `<dir>/skills/<skill>/SKILL.md`, YAML frontmatter (`name`, `description`) then the
 ---   instructions. Claude invokes a skill when a request matches its description, and the user
----   as `/<plugin>:<skill>`: duet's plugin is `duet`, so `/duet:walkthrough`.
+---   as `/<plugin>:<skill>`: duet's plugin is `duet`, so `/duet:explain`.
 --- - Tool timeout: `MCP_TOOL_TIMEOUT` in milliseconds. A stdio server's call is also dropped
 ---   after `CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT` ms without progress (30 min by default, capped at
 ---   `MCP_TOOL_TIMEOUT`; Claude Code >= 2.1.187): duet sets it to the same value, so a review

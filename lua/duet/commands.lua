@@ -235,8 +235,8 @@ M.register("review", {
   end,
 })
 
-M.register("walkthrough", {
-  desc = "Ask the agent to walk you through its changes (the walkthrough tool)",
+M.register("explain", {
+  desc = "Ask the agent to explain changes (the explain tool)",
   impl = function(args, opts)
     return require("duet.review.walkthrough.prompt").cmd(args, opts)
   end,

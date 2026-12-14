@@ -112,8 +112,12 @@ T["initialize, list the tools and call one: every response on stdout, JSON-RPC o
     vim.tbl_map(function(tool)
       return tool.name
     end, tools),
-    { "duet_ping", "echo", "get_context", "open_file", "request_review", "review_document", "show", "walkthrough" }
+    { "duet_ping", "echo", "explain", "get_context", "open_file", "request_review", "review_document", "show" }
   )
+  -- The tool is explain only: no walkthrough (#682).
+  for _, tool in ipairs(tools) do
+    eq(tool.name ~= "walkthrough", true)
+  end
   -- open_file and get_context: tests/e2e/test_tools.lua; show: tests/e2e/test_show.lua;
   -- request_review: tests/e2e/test_request_review.lua.
   eq({ tools[1], tools[2] }, {
@@ -524,12 +528,12 @@ T["prompts: list them, get one, an unknown prompt and a missing argument"] = fun
   local bridge = start()
   bridge:initialize()
   bridge:request(1, "prompts/list")
-  -- The user's review replaces the built-in one; the built-in walkthrough follows it
+  -- The user's review replaces the built-in one; the built-in explain comes before it
   -- (tests/e2e/test_walkthrough_prompt.lua).
   local prompts = bridge:wait_response(1).result.prompts
-  eq(prompts[1], { name = "review", description = "review a file", arguments = { { name = "file", required = true } } })
+  eq(prompts[2], { name = "review", description = "review a file", arguments = { { name = "file", required = true } } })
   eq(#prompts, 2)
-  eq(prompts[2].name, "walkthrough")
+  eq(prompts[1].name, "explain")
   bridge:request(2, "prompts/get", { name = "review", arguments = { file = "a.lua" } })
   eq(bridge:wait_response(2).result.messages, {
     { role = "user", content = { type = "text", text = "Review a.lua" } },

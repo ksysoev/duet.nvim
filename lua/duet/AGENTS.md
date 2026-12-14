@@ -58,7 +58,7 @@ tools/get_context.lua      -- MCP tool get_context
 tools/show.lua             -- MCP tool show
 tools/request_review.lua   -- MCP tool request_review
 tools/review_document.lua  -- MCP tool review_document
-tools/walkthrough.lua      -- MCP tool walkthrough: the tour checked against the diff
+tools/walkthrough.lua      -- MCP tool explain: the tour checked against the diff
 show.lua                   -- documents shown to the user, and the recent ones
 status.lua                 -- agent status for a statusline and notifications
 diagrams.lua               -- Mermaid diagrams rendered as text by an external CLI

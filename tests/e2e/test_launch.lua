@@ -163,7 +163,7 @@ T["tool_timeout_ms and system_prompt from setup()"]["%s"] = function(_, opts, ti
 end
 
 -- #344: the skills, in a plugin of the session's own.
-T[":Duet gives Claude Code the skill walkthrough in a plugin in the run dir"] = function()
+T[":Duet gives Claude Code the skill explain in a plugin in the run dir"] = function()
   local session, info = open()
   local plugin = session.run_dir .. "/plugin"
   local at = vim.fn.index(info.args, "--plugin-dir") + 1
@@ -172,8 +172,8 @@ T[":Duet gives Claude Code the skill walkthrough in a plugin in the run dir"] = 
     ".claude-plugin",
     ".claude-plugin/plugin.json",
     "skills",
-    "skills/walkthrough",
-    "skills/walkthrough/SKILL.md",
+    "skills/explain",
+    "skills/explain/SKILL.md",
   })
   -- The user's alone: 0700 directories, 0600 files.
   for _, path in ipairs(tree(plugin)) do
@@ -183,12 +183,12 @@ T[":Duet gives Claude Code the skill walkthrough in a plugin in the run dir"] = 
   end
   eq(mode(plugin), tonumber("700", 8))
   eq(vim.json.decode(table.concat(vim.fn.readfile(plugin .. "/.claude-plugin/plugin.json"), "\n")).name, "duet")
-  -- The skill: its frontmatter, then the walkthrough protocol (|duet-prompts-walkthrough|).
-  local skill = vim.fn.readfile(plugin .. "/skills/walkthrough/SKILL.md")
-  eq({ skill[1], skill[2], skill[4], skill[5] }, { "---", 'name: "walkthrough"', "---", "" })
-  eq(vim.startswith(skill[3], 'description: "Present the changes to the user as a walkthrough'), true)
+  -- The skill: its frontmatter, then the explain protocol (|duet-prompts-explain|).
+  local skill = vim.fn.readfile(plugin .. "/skills/explain/SKILL.md")
+  eq({ skill[1], skill[2], skill[4], skill[5] }, { "---", 'name: "explain"', "---", "" })
+  eq(vim.startswith(skill[3], 'description: "Explain the changes to the user in their editor'), true)
   local body = table.concat(vim.list_slice(skill, 6), "\n")
-  eq(body:find("Walk me through the changes with the `walkthrough` tool", 1, true), 1)
+  eq(body:find("Explain the changes to me with the `explain` tool", 1, true), 1)
   -- Nothing in the user's or the project's Claude config.
   local home = child.lua_get("vim.env.HOME")
   eq({ (vim.uv.fs_stat(home .. "/.claude")), (vim.uv.fs_stat(child.project .. "/.claude")) }, { nil, nil })
@@ -251,7 +251,7 @@ T[":Duet info shows the session, its command line with the secret hidden, and it
     "  " .. config,
     "  " .. settings,
     "  " .. plugin .. "/.claude-plugin/plugin.json",
-    "  " .. plugin .. "/skills/walkthrough/SKILL.md",
+    "  " .. plugin .. "/skills/explain/SKILL.md",
   })
   local text = table.concat(lines, "\n")
   eq(text:find(SECRET, 1, true), nil)

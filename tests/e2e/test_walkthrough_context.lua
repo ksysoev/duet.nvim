@@ -119,7 +119,7 @@ end
 ---@param args? table
 ---@param tool? string
 local function call(id, args, tool)
-  bridge:request(id, "tools/call", { name = tool or "walkthrough", arguments = args or WALK })
+  bridge:request(id, "tools/call", { name = tool or "explain", arguments = args or WALK })
 end
 
 ---The answer of call `id`: `{ text, is_error }`.
@@ -543,7 +543,7 @@ main["a context step on a missing file, past its end or on its old side fails, n
   bad.groups[2].steps[1] = { title = "Old", body = "", file = "base.lua", side = "old", line = 1 }
   call(1, bad)
   eq(answer(1), {
-    "walkthrough: group 1 step 2: base.lua:2-9 is past the end (5 lines); " .. "group 1 step 3: " .. not_there(
+    "explain: group 1 step 2: base.lua:2-9 is past the end (5 lines); " .. "group 1 step 3: " .. not_there(
       child.project,
       "gone.lua"
     ) .. "; " .. "group 2 step 1: base.lua is not in the diff: a context step shows its new side only",
@@ -573,7 +573,7 @@ main["a context step on a FIFO, a device or a directory fails at once, and the e
       path
     )
   end, { 1, 2, 3 })
-  eq(answer(1), { "walkthrough: " .. table.concat(problems, "; "), true })
+  eq(answer(1), { "explain: " .. table.concat(problems, "; "), true })
   eq(#child.api.nvim_list_tabpages(), 1)
   child.api.nvim_input("<C-\\><C-n>:qa!<CR>")
   eq(e.wait_for_exit(child), true)

@@ -39,8 +39,8 @@ end
 
 local MCP = { name = "duet", command = { "/bin/nvim", "-l", "/p/bridge/mcp.lua" }, env = { NVIM = "/s.sock" } }
 
-local SKILL = { name = "walkthrough", description = 'Walk "them" through', content = "Do it.\n" }
-local SKILL_MD = '---\nname: "walkthrough"\ndescription: "Walk \\"them\\" through"\n---\n\nDo it.\n'
+local SKILL = { name = "explain", description = 'Walk "them" through', content = "Do it.\n" }
+local SKILL_MD = '---\nname: "explain"\ndescription: "Walk \\"them\\" through"\n---\n\nDo it.\n'
 
 local DESCRIPTION = "duet.nvim: the Neovim this Kiro runs in: open files, show documents, ask for reviews"
 
@@ -136,12 +136,12 @@ local launch_cases = {
     argv = ARGV,
     config = config(default_home(), {
       resources = resources(default_home(), {
-        "skill://" .. SKILLS .. "/walkthrough/SKILL.md",
+        "skill://" .. SKILLS .. "/explain/SKILL.md",
         "skill://" .. SKILLS .. "/other-skill/SKILL.md",
       }),
     }),
     files = {
-      [SKILLS .. "/walkthrough/SKILL.md"] = SKILL_MD,
+      [SKILLS .. "/explain/SKILL.md"] = SKILL_MD,
       [SKILLS .. "/other-skill/SKILL.md"] = '---\nname: "other-skill"\ndescription: "d"\n---\n\nc\n',
     },
   },
@@ -156,9 +156,9 @@ local launch_cases = {
       mcpServers = {
         duet = { command = "/bin/nvim", args = { "-l", "/p/bridge/mcp.lua" }, env = { NVIM = "/s.sock" } },
       },
-      resources = resources(default_home(), { "skill://" .. SKILLS .. "/walkthrough/SKILL.md" }),
+      resources = resources(default_home(), { "skill://" .. SKILLS .. "/explain/SKILL.md" }),
     }),
-    files = { [SKILLS .. "/walkthrough/SKILL.md"] = SKILL_MD },
+    files = { [SKILLS .. "/explain/SKILL.md"] = SKILL_MD },
   },
   {
     name = "a wrapper cmd",
@@ -506,9 +506,9 @@ T["launch()"]["gets what duet.launch offers a Kiro session"] = function()
   eq(vim.list_extend({ server.command }, server.args), s.mcp.command)
   eq(server.env, s.mcp.env)
   eq(agent.prompt, s.system_prompt)
-  eq(vim.tbl_contains(agent.resources, "skill://" .. s.run_dir .. "/skills/walkthrough/SKILL.md"), true)
+  eq(vim.tbl_contains(agent.resources, "skill://" .. s.run_dir .. "/skills/explain/SKILL.md"), true)
   eq(vim.tbl_contains(agent.resources, "skill://" .. s.run_dir .. "/skills/review-pr/SKILL.md"), false)
-  eq(by_path[vim.fs.joinpath(s.run_dir, "skills/walkthrough/SKILL.md")] ~= nil, true)
+  eq(by_path[vim.fs.joinpath(s.run_dir, "skills/explain/SKILL.md")] ~= nil, true)
 end
 
 -- The user's agent -----------------------------------------------------------------
@@ -582,7 +582,7 @@ T["launch()"]["bases duet's agent on the user's: theirs kept, duet's added"] = f
     permissions = { rules = { { capability = "fs_write", effect = "ask" } } },
     hooks = { agentSpawn = { { command = "git status" } } },
     mcpServers = { git = { command = "git-mcp" }, duet = DUET_SERVER },
-    resources = { "file://NOTES.md", "skill://" .. SKILLS .. "/walkthrough/SKILL.md" },
+    resources = { "file://NOTES.md", "skill://" .. SKILLS .. "/explain/SKILL.md" },
     includeMcpJson = false,
   })
   -- The user's agent as it was: a copy is changed.
@@ -620,7 +620,7 @@ local based_cases = {
     name = "no resources: duet's skills",
     user = {},
     extra = { skills = { SKILL } },
-    want = { resources = { "skill://" .. SKILLS .. "/walkthrough/SKILL.md" } },
+    want = { resources = { "skill://" .. SKILLS .. "/explain/SKILL.md" } },
   },
   {
     name = "a server of theirs named duet: no skills of duet's (they call duet's tools)",
@@ -1098,7 +1098,7 @@ T["read_config()"]["a Markdown agent comes out as duet's JSON agent"] = function
   eq(agent.tools, { "read", "@duet" })
   eq(agent.prompt, "Be terse.\n\n" .. s.system_prompt)
   eq(agent.mcpServers.duet.env, s.mcp.env)
-  eq(vim.tbl_contains(agent.resources, "skill://" .. s.run_dir .. "/skills/walkthrough/SKILL.md"), true)
+  eq(vim.tbl_contains(agent.resources, "skill://" .. s.run_dir .. "/skills/explain/SKILL.md"), true)
 end
 
 T["format_ref()"] = MiniTest.new_set({

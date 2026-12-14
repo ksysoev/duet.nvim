@@ -1,7 +1,7 @@
 ---@brief The built-in MCP tools, prompts and agent hooks, as specs that duet.broker registers the first time
 --- its registry is used. Each handler `require`s its feature module only when it runs
 --- (open_file #14, get_context #14, show #15, request_review #21, review_document #22, the hook
---- plan_review #24, walkthrough #339, the prompt walkthrough #343, the hook status #446, …), so loading this module loads no feature. It registers nothing itself. See |duet-tools|.
+--- plan_review #24, explain #339, the prompt explain #343, the hook status #446, …), so loading this module loads no feature. It registers nothing itself. See |duet-tools|.
 
 local M = {}
 
@@ -214,7 +214,7 @@ M.tools = {
   },
 
   {
-    name = "walkthrough",
+    name = "explain",
     title = "Walk the user through changes",
     description = "Walk the user through changes in their Neovim editor, as an ordered tour, and wait "
       .. "for their review. Call it when the user asks you to explain, present or walk them through "
@@ -242,7 +242,7 @@ M.tools = {
       .. "the diff (its file in it, or at the reviewed version for a context step; its lines in range on "
       .. "its side). The arguments are checked first, "
       .. "then the steps against the diff: each error names every problem it found, each with its "
-      .. "step, and nothing opens. The walkthrough opens in a new tab "
+      .. "step, and nothing opens. The explanation opens in a new tab "
       .. "on a review of the changes and the call blocks until the user ends it, which may take many "
       .. "minutes. By default (your own changes) it returns as "
       .. "request_review does: the user's annotations in the revdiff format "
@@ -251,13 +251,13 @@ M.tools = {
       .. "that are not yours to edit: a pull request, a teammate's branch) the annotations come after "
       .. "instructions to answer them with `show`, never editing the code or posting anything; "
       .. '"The user went through the changes and left no annotations. …" or "The user closed the '
-      .. 'walkthrough without comments. …" Only one review per session '
+      .. 'explanation without comments. …" Only one review per session '
       .. "at a time, with request_review and review_document: a second call while you still wait "
       .. "for one is an error.",
     input_schema = {
       type = "object",
       properties = {
-        title = { type = "string", description = "The walkthrough's title, one line." },
+        title = { type = "string", description = "The explanation's title, one line." },
         overview = {
           type = "string",
           description = "The big picture, shown first, in the panel, in a few lines (may be empty): what the "
@@ -400,9 +400,9 @@ M.prompts = {
     end,
   },
   {
-    name = "walkthrough",
-    title = "Walkthrough",
-    description = "Walk the user through changes with the walkthrough tool: ordered, grouped steps; a pull request read-only.",
+    name = "explain",
+    title = "Explain",
+    description = "Explain changes to the user with the explain tool: ordered, grouped steps; a pull request read-only.",
     arguments = {
       {
         name = "what",

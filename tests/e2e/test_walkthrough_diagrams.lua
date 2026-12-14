@@ -358,7 +358,7 @@ T["diagrams"] = main
 -- Criterion 1 --------------------------------------------------------------------------------
 
 main["the overview's diagram: a float over the diff, the panel focused, a placeholder in the panel"] = function()
-  call("walkthrough", walk(OVERVIEW))
+  call("explain", walk(OVERVIEW))
   local float = wait_float(OVERVIEW_FLOAT, "Diagram")
   inside(float)
   eq(float.tab, child.lua("return vim.api.nvim_get_current_tabpage()"))
@@ -388,7 +388,7 @@ local FLOWS = {
 local FLOWS_FLOAT = { "R| graph LR", "R| A-->B", ("─"):rep(11), "R| graph TD", "R| C-->D" }
 
 main["a text step's two diagrams in one float; a step on code closes it, back opens it"] = function()
-  call("walkthrough", walk("Plain.", { FLOWS, FIVE }))
+  call("explain", walk("Plain.", { FLOWS, FIVE }))
   wait_panel({ "Nums", "", "Plain." })
   eq(diagram(), nil)
   e.type(child, "]s")
@@ -421,7 +421,7 @@ main["a diagram in a list item: its placeholder under the item, the item and the
     "   which shows the call path",
     "2. Next",
   }, "\n")
-  call("walkthrough", walk(overview))
+  call("explain", walk(overview))
   wait_float({ "R| graph TD" }, "Diagram")
   wait_panel({
     "Nums",
@@ -439,7 +439,7 @@ end
 
 main["gm from the diff moves into the float, zl scrolls a wide diagram, q goes back"] = function()
   local wide = "graph LR; " .. ("A"):rep(200)
-  call("walkthrough", walk(fence({ wide })))
+  call("explain", walk(fence({ wide })))
   -- Wider than the editor: over the panel up to the editor's left edge, its right edge the diff
   -- area's; still cut, the title says it scrolls.
   local float = wait_float({ "R| " .. wide }, "Diagram · gm, zl/zh scroll")
@@ -469,7 +469,7 @@ end
 
 main["a diagram wider than the diff area: widened over the panel as far as it needs, not cut"] = function()
   local line = "R| " .. ("B"):rep(100)
-  call("walkthrough", walk(fence({ ("B"):rep(100) })))
+  call("explain", walk(fence({ ("B"):rep(100) })))
   local float = wait_float({ line }, "Diagram")
   -- Its right edge the diff area's, its left over the panel, as wide as the line.
   eq(float.right, float.area.right)
@@ -485,7 +485,7 @@ end
 
 main["gm in the float hides it and goes back; another diagram step keeps it hidden; gm shows it"] = function()
   local more = { title = "More", body = fence({ "graph TB", "X-->Y" }) }
-  call("walkthrough", walk(OVERVIEW, { more, FIVE }))
+  call("explain", walk(OVERVIEW, { more, FIVE }))
   wait_float(OVERVIEW_FLOAT)
   local old = focus_diff("old")
   e.type(child, "gm")
@@ -508,7 +508,7 @@ end
 -- Criterion 5 --------------------------------------------------------------------------------
 
 main["gm on the file's own buffer as on the review's; on a step with no diagram, a message"] = function()
-  call("walkthrough", walk(OVERVIEW, { FIVE }))
+  call("explain", walk(OVERVIEW, { FIVE }))
   wait_float(OVERVIEW_FLOAT)
   local new = focus_diff("new")
   -- The file's own buffer: nums.lua in the worktree.
@@ -549,7 +549,7 @@ case "$src" in
 esac
 printf '%s\n' "$src" | sed 's/^/R| /']])
   local two = fence({ "graph LR", "FAIL-->B" }) .. "\n" .. fence({ "graph TD", "C-->D" })
-  call("walkthrough", walk(two))
+  call("explain", walk(two))
   local float = wait_float({
     "diagrams: mmdflux exited with code 3: bad diagram",
     "graph LR",
@@ -576,7 +576,7 @@ while [ ! -f "$gate" ]; do sleep 0.02; done
 printf '%s\n' "$src" | sed 's/^/R| /']])
   local s1 = { title = "S1", body = fence({ "graph S1" }) }
   local s2 = { title = "S2", body = fence({ "graph S2" }) }
-  call("walkthrough", walk("Plain.", { s1, s2, FIVE }))
+  call("explain", walk("Plain.", { s1, s2, FIVE }))
   e.type(child, "]s")
   wait_float({ "rendering…" }, "Diagram")
   h.write_file(bin, "go1", "")
@@ -598,7 +598,7 @@ end
 
 main["closes with q; hides in another tab and comes back; fits the diff area after VimResized"] = function()
   local wide = "graph LR; " .. ("A"):rep(200)
-  call("walkthrough", walk(fence({ wide, "B" })))
+  call("explain", walk(fence({ wide, "B" })))
   local float = wait_float({ "R| " .. wide, "R| B" })
   local review_tab = float.tab
   -- Another tab: the float shows only in the review's.
@@ -642,7 +642,7 @@ main["closes with q; hides in another tab and comes back; fits the diff area aft
 end
 
 main["closes with Q"] = function()
-  call("walkthrough", walk(OVERVIEW))
+  call("explain", walk(OVERVIEW))
   wait_float(OVERVIEW_FLOAT)
   e.cmd(child, "wincmd t")
   e.type(child, "Q")
@@ -652,7 +652,7 @@ main["closes with Q"] = function()
 end
 
 main["closes with :tabclose"] = function()
-  call("walkthrough", walk(OVERVIEW))
+  call("explain", walk(OVERVIEW))
   wait_float(OVERVIEW_FLOAT)
   e.cmd(child, "tabclose")
   answer()
@@ -664,7 +664,7 @@ end
 
 main[":q in the float closes it until gm or another position: a resize does not reopen it"] = function()
   local more = { title = "More", body = fence({ "graph TB", "X-->Y" }) }
-  call("walkthrough", walk(OVERVIEW, { more, FIVE }))
+  call("explain", walk(OVERVIEW, { more, FIVE }))
   wait_float(OVERVIEW_FLOAT)
   local old = focus_diff("old")
   e.type(child, "gm")
@@ -697,7 +697,7 @@ main["'winborder' none: no border nor title, laid out again on a resize"] = func
   end
   child.o.winborder = "none"
   local wide = "graph LR; " .. ("A"):rep(200)
-  call("walkthrough", walk(fence({ wide })))
+  call("explain", walk(fence({ wide })))
   local float = wait_float({ "R| " .. wide })
   -- Over the panel, wider than the editor: from its left edge; no title, the cut row marked.
   eq({ float.bordered, float.title, float.right, float.left }, { false, "", float.area.right, 0 })
@@ -725,7 +725,7 @@ local own = new_set({ review = { walkthrough = { diagram = "gD" } } })
 T["a user's key"] = own
 
 own["review.walkthrough.diagram: the user's key in the placeholder, moves into the float and back"] = function()
-  call("walkthrough", walk(OVERVIEW))
+  call("explain", walk(OVERVIEW))
   wait_float(OVERVIEW_FLOAT)
   wait_panel({ "Nums", "", "Flow:", "[diagram: graph LR] gD", "Done." })
   local old = focus_diff("old")
@@ -746,7 +746,7 @@ local off = new_set({ diagrams = { cmd = false } })
 T["no renderer"] = off
 
 off["diagrams.cmd = false: the reason in DuetDiagramError, then the source; no notification"] = function()
-  call("walkthrough", walk(OVERVIEW))
+  call("explain", walk(OVERVIEW))
   local float = wait_float({ "diagrams: rendering is off (diagrams.cmd = false)", "graph LR", "  A --> B" })
   eq(float.errors, { 1 })
   wait_panel(OVERVIEW_PANEL)
@@ -771,7 +771,7 @@ end
 -- Criterion 13: ? lists gm -----------------------------------------------------------------------
 
 main["? lists gm"] = function()
-  call("walkthrough", walk(OVERVIEW))
+  call("explain", walk(OVERVIEW))
   e.type(child, "?")
   local notes = e.notes(child)
   local help = notes[#notes].msg

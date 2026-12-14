@@ -1,11 +1,6 @@
 {
   "prompts": [
     {
-      "description": "Ask for the user's review of the current changes and apply it until they approve.",
-      "name": "review",
-      "title": "Review loop"
-    },
-    {
       "arguments": [
         {
           "description": "What to present, e.g. \"the last commit\" or \"PR 123\" (default: the uncommitted changes).",
@@ -13,9 +8,14 @@
           "required": false
         }
       ],
-      "description": "Walk the user through changes with the walkthrough tool: ordered, grouped steps; a pull request read-only.",
-      "name": "walkthrough",
-      "title": "Walkthrough"
+      "description": "Explain changes to the user with the explain tool: ordered, grouped steps; a pull request read-only.",
+      "name": "explain",
+      "title": "Explain"
+    },
+    {
+      "description": "Ask for the user's review of the current changes and apply it until they approve.",
+      "name": "review",
+      "title": "Review loop"
     }
   ],
   "tools": [
@@ -23,6 +23,141 @@
       "description": "Check that duet's connection to the user's Neovim works. Returns pong and the Neovim version.",
       "name": "duet_ping",
       "title": "Ping duet"
+    },
+    {
+      "description": "Walk the user through changes in their Neovim editor, as an ordered tour, and wait for their review. Call it when the user asks you to explain, present or walk them through changes: yours, or others' that you explain (see `read_only`). Give a `title`, an `overview` (shown in the panel: what the changes are for and why, the route, the risk, what you verified; a few lines) and `groups` of `steps`, in the order to read them: related changes together, what a part depends on before it. A step points at a range of a file of the diff (`file`, `line`, `end_line`; `side` \"old\" for removed lines, old-file numbering), or is text only (no `file`). Every step explains itself in `body`, a note shown under the step's title in the diff (in the panel for a step without `line`): 1 to 3 sentences of prose, what the chunk does and why first, then what to check, only when there is something to say; never a restatement of the diff. Markdown in `overview`, `summary` and `body` is drawn, its markers hidden: use it sparingly, `code` for identifiers, **bold** for the one thing to check (a few words), a short list only for parallel points, no headings or tables, each span on one line. A diagram is a ```mermaid fenced block, preferably a `flowchart` with a direction (e.g. `flowchart LR`) or a `sequenceDiagram`, small (about a dozen nodes or participants at most, short labels: it is drawn as text in a float), one per text, and only when the control or data flow changes, in the overview or a text-only step. A step may also point at unchanged lines, or at a file the changes leave unchanged (a context step: e.g. the caller or the interface a change relies on), right before the change it explains: a context step is shown read-only at the reviewed version, new side only, and covers no change. Mark what deserves care with `attention` \"focus\", and what is routine with \"skim\", each with an optional short `reason` (e.g. \"concurrency\", \"generated\"). The changes are the uncommitted ones by default, untracked files included; `base` (and `against`) or `staged` choose others, as git diff does. Every step must fit the diff (its file in it, or at the reviewed version for a context step; its lines in range on its side). The arguments are checked first, then the steps against the diff: each error names every problem it found, each with its step, and nothing opens. The explanation opens in a new tab on a review of the changes and the call blocks until the user ends it, which may take many minutes. By default (your own changes) it returns as request_review does: the user's annotations in the revdiff format (apply them), \"No annotations. The user approved the changes.\" or \"The user closed the review without comments.\" (stop and ask them how to go on). With `read_only` true (changes that are not yours to edit: a pull request, a teammate's branch) the annotations come after instructions to answer them with `show`, never editing the code or posting anything; \"The user went through the changes and left no annotations. …\" or \"The user closed the explanation without comments. …\" Only one review per session at a time, with request_review and review_document: a second call while you still wait for one is an error.",
+      "input_schema": {
+        "properties": {
+          "against": {
+            "description": "The second ref, with `base` (default: the worktree).",
+            "type": "string"
+          },
+          "base": {
+            "description": "Walk through the changes against this ref instead of the uncommitted ones: a ref, \"A..B\" or \"A...B\"; \"default\" is the default branch.",
+            "type": "string"
+          },
+          "groups": {
+            "description": "The groups of steps, in reading order.",
+            "items": {
+              "properties": {
+                "attention": {
+                  "description": "\"focus\": read it with care; \"skim\": routine.",
+                  "enum": [
+                    "focus",
+                    "skim"
+                  ],
+                  "type": "string"
+                },
+                "reason": {
+                  "description": "Why the attention, a few words (e.g. \"concurrency\", \"generated\"); at most 40 characters. Shown with it: [focus: concurrency].",
+                  "maxLength": 40,
+                  "type": "string"
+                },
+                "steps": {
+                  "description": "The group's steps, in reading order.",
+                  "items": {
+                    "properties": {
+                      "attention": {
+                        "description": "As the group's, for this step.",
+                        "enum": [
+                          "focus",
+                          "skim"
+                        ],
+                        "type": "string"
+                      },
+                      "body": {
+                        "description": "The note, shown under the step's title in the diff (in the panel for a step without `line`): 1 to 3 sentences of prose, what the chunk does and why first, then what to check, only when there is something to say; no code quoted from its lines (naming an identifier is not quoting), no restating of the diff (may be empty). Markdown is drawn, its markers hidden: use it sparingly, `code` for identifiers (a function, a field, an option), **bold** for the one thing the reader must check, a few words (a note with several bold phrases has none), a short list only when the note has parallel points, no headings or tables, each span on one line. A diagram only in a text-only step, when the control or data flow changes: a small ```mermaid fenced block, a `flowchart` (e.g. `flowchart LR`) or a `sequenceDiagram`, one per text; never in a note on code.",
+                        "type": "string"
+                      },
+                      "end_line": {
+                        "description": "The last line of the range (at least `line`; needs `line`).",
+                        "minimum": 1,
+                        "type": "integer"
+                      },
+                      "file": {
+                        "description": "A file of the diff, or an unchanged file at the reviewed version (a context step, new side only), relative to the project root; none: a text step.",
+                        "type": "string"
+                      },
+                      "line": {
+                        "description": "The first line of the range (needs `file`).",
+                        "minimum": 1,
+                        "type": "integer"
+                      },
+                      "reason": {
+                        "description": "As the group's, for this step.",
+                        "maxLength": 40,
+                        "type": "string"
+                      },
+                      "side": {
+                        "description": "The side `line` is on: \"new\" (default) or \"old\" (removed lines; not for a context step).",
+                        "enum": [
+                          "new",
+                          "old"
+                        ],
+                        "type": "string"
+                      },
+                      "title": {
+                        "description": "One line, shown in the panel and above the step's first line: a specific statement of what the chunk does that stands alone (not \"Fix\" or a file name).",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "title",
+                      "body"
+                    ],
+                    "type": "object"
+                  },
+                  "minItems": 1,
+                  "type": "array"
+                },
+                "summary": {
+                  "description": "Shown above the group's first step, in a line or two: what the group is for and the rule its steps are ordered by (e.g. \"the type, then its two callers, then the test\"). Markdown is drawn, its markers hidden: sparingly, as in a step's `body`.",
+                  "type": "string"
+                },
+                "title": {
+                  "description": "The group's title, one line.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "title",
+                "steps"
+              ],
+              "type": "object"
+            },
+            "minItems": 1,
+            "type": "array"
+          },
+          "overview": {
+            "description": "The big picture, shown first, in the panel, in a few lines (may be empty): what the changes are for and why, the route the tour takes, where the risk is, what is mechanical, and what you verified and how. Markdown is drawn, its markers hidden: sparingly, as in `body`. A diagram only when the control or data flow changes: a small ```mermaid fenced block, a `flowchart` (e.g. `flowchart LR`) or a `sequenceDiagram`, one per text.",
+            "type": "string"
+          },
+          "read_only": {
+            "description": "The changes are not yours to edit (a pull request, a teammate's branch): the annotations are questions and remarks to answer with `show`; never edit the code or post anything (default false).",
+            "type": "boolean"
+          },
+          "staged": {
+            "description": "The staged changes (the index) instead.",
+            "type": "boolean"
+          },
+          "title": {
+            "description": "The explanation's title, one line.",
+            "type": "string"
+          },
+          "untracked": {
+            "description": "Include untracked files when the worktree is walked through (default true).",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "title",
+          "overview",
+          "groups"
+        ],
+        "type": "object"
+      },
+      "name": "explain",
+      "title": "Walk the user through changes"
     },
     {
       "description": "Read what the user is looking at in their Neovim editor: the file and cursor line of their code window, their selection and its file's diagnostics. Call it when the user refers to the editor without details (\"this\", \"here\", \"this function\", \"the selection\", \"fix this error\"). The selection is the one shown now, else the last one they made in that file, which may be old: check it fits what they ask. Returns one section per `include` name, e.g. \"this: src/main.lua:L42\", \"selection:\" with a path:L10-L20 line and a code block, \"diagnostics:\" with one line each; \"(none)\" when a section is empty. Paths are relative to the project root.",
@@ -167,141 +302,6 @@
       },
       "name": "show",
       "title": "Show a document in the editor"
-    },
-    {
-      "description": "Walk the user through changes in their Neovim editor, as an ordered tour, and wait for their review. Call it when the user asks you to explain, present or walk them through changes: yours, or others' that you explain (see `read_only`). Give a `title`, an `overview` (shown in the panel: what the changes are for and why, the route, the risk, what you verified; a few lines) and `groups` of `steps`, in the order to read them: related changes together, what a part depends on before it. A step points at a range of a file of the diff (`file`, `line`, `end_line`; `side` \"old\" for removed lines, old-file numbering), or is text only (no `file`). Every step explains itself in `body`, a note shown under the step's title in the diff (in the panel for a step without `line`): 1 to 3 sentences of prose, what the chunk does and why first, then what to check, only when there is something to say; never a restatement of the diff. Markdown in `overview`, `summary` and `body` is drawn, its markers hidden: use it sparingly, `code` for identifiers, **bold** for the one thing to check (a few words), a short list only for parallel points, no headings or tables, each span on one line. A diagram is a ```mermaid fenced block, preferably a `flowchart` with a direction (e.g. `flowchart LR`) or a `sequenceDiagram`, small (about a dozen nodes or participants at most, short labels: it is drawn as text in a float), one per text, and only when the control or data flow changes, in the overview or a text-only step. A step may also point at unchanged lines, or at a file the changes leave unchanged (a context step: e.g. the caller or the interface a change relies on), right before the change it explains: a context step is shown read-only at the reviewed version, new side only, and covers no change. Mark what deserves care with `attention` \"focus\", and what is routine with \"skim\", each with an optional short `reason` (e.g. \"concurrency\", \"generated\"). The changes are the uncommitted ones by default, untracked files included; `base` (and `against`) or `staged` choose others, as git diff does. Every step must fit the diff (its file in it, or at the reviewed version for a context step; its lines in range on its side). The arguments are checked first, then the steps against the diff: each error names every problem it found, each with its step, and nothing opens. The walkthrough opens in a new tab on a review of the changes and the call blocks until the user ends it, which may take many minutes. By default (your own changes) it returns as request_review does: the user's annotations in the revdiff format (apply them), \"No annotations. The user approved the changes.\" or \"The user closed the review without comments.\" (stop and ask them how to go on). With `read_only` true (changes that are not yours to edit: a pull request, a teammate's branch) the annotations come after instructions to answer them with `show`, never editing the code or posting anything; \"The user went through the changes and left no annotations. …\" or \"The user closed the walkthrough without comments. …\" Only one review per session at a time, with request_review and review_document: a second call while you still wait for one is an error.",
-      "input_schema": {
-        "properties": {
-          "against": {
-            "description": "The second ref, with `base` (default: the worktree).",
-            "type": "string"
-          },
-          "base": {
-            "description": "Walk through the changes against this ref instead of the uncommitted ones: a ref, \"A..B\" or \"A...B\"; \"default\" is the default branch.",
-            "type": "string"
-          },
-          "groups": {
-            "description": "The groups of steps, in reading order.",
-            "items": {
-              "properties": {
-                "attention": {
-                  "description": "\"focus\": read it with care; \"skim\": routine.",
-                  "enum": [
-                    "focus",
-                    "skim"
-                  ],
-                  "type": "string"
-                },
-                "reason": {
-                  "description": "Why the attention, a few words (e.g. \"concurrency\", \"generated\"); at most 40 characters. Shown with it: [focus: concurrency].",
-                  "maxLength": 40,
-                  "type": "string"
-                },
-                "steps": {
-                  "description": "The group's steps, in reading order.",
-                  "items": {
-                    "properties": {
-                      "attention": {
-                        "description": "As the group's, for this step.",
-                        "enum": [
-                          "focus",
-                          "skim"
-                        ],
-                        "type": "string"
-                      },
-                      "body": {
-                        "description": "The note, shown under the step's title in the diff (in the panel for a step without `line`): 1 to 3 sentences of prose, what the chunk does and why first, then what to check, only when there is something to say; no code quoted from its lines (naming an identifier is not quoting), no restating of the diff (may be empty). Markdown is drawn, its markers hidden: use it sparingly, `code` for identifiers (a function, a field, an option), **bold** for the one thing the reader must check, a few words (a note with several bold phrases has none), a short list only when the note has parallel points, no headings or tables, each span on one line. A diagram only in a text-only step, when the control or data flow changes: a small ```mermaid fenced block, a `flowchart` (e.g. `flowchart LR`) or a `sequenceDiagram`, one per text; never in a note on code.",
-                        "type": "string"
-                      },
-                      "end_line": {
-                        "description": "The last line of the range (at least `line`; needs `line`).",
-                        "minimum": 1,
-                        "type": "integer"
-                      },
-                      "file": {
-                        "description": "A file of the diff, or an unchanged file at the reviewed version (a context step, new side only), relative to the project root; none: a text step.",
-                        "type": "string"
-                      },
-                      "line": {
-                        "description": "The first line of the range (needs `file`).",
-                        "minimum": 1,
-                        "type": "integer"
-                      },
-                      "reason": {
-                        "description": "As the group's, for this step.",
-                        "maxLength": 40,
-                        "type": "string"
-                      },
-                      "side": {
-                        "description": "The side `line` is on: \"new\" (default) or \"old\" (removed lines; not for a context step).",
-                        "enum": [
-                          "new",
-                          "old"
-                        ],
-                        "type": "string"
-                      },
-                      "title": {
-                        "description": "One line, shown in the panel and above the step's first line: a specific statement of what the chunk does that stands alone (not \"Fix\" or a file name).",
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "title",
-                      "body"
-                    ],
-                    "type": "object"
-                  },
-                  "minItems": 1,
-                  "type": "array"
-                },
-                "summary": {
-                  "description": "Shown above the group's first step, in a line or two: what the group is for and the rule its steps are ordered by (e.g. \"the type, then its two callers, then the test\"). Markdown is drawn, its markers hidden: sparingly, as in a step's `body`.",
-                  "type": "string"
-                },
-                "title": {
-                  "description": "The group's title, one line.",
-                  "type": "string"
-                }
-              },
-              "required": [
-                "title",
-                "steps"
-              ],
-              "type": "object"
-            },
-            "minItems": 1,
-            "type": "array"
-          },
-          "overview": {
-            "description": "The big picture, shown first, in the panel, in a few lines (may be empty): what the changes are for and why, the route the tour takes, where the risk is, what is mechanical, and what you verified and how. Markdown is drawn, its markers hidden: sparingly, as in `body`. A diagram only when the control or data flow changes: a small ```mermaid fenced block, a `flowchart` (e.g. `flowchart LR`) or a `sequenceDiagram`, one per text.",
-            "type": "string"
-          },
-          "read_only": {
-            "description": "The changes are not yours to edit (a pull request, a teammate's branch): the annotations are questions and remarks to answer with `show`; never edit the code or post anything (default false).",
-            "type": "boolean"
-          },
-          "staged": {
-            "description": "The staged changes (the index) instead.",
-            "type": "boolean"
-          },
-          "title": {
-            "description": "The walkthrough's title, one line.",
-            "type": "string"
-          },
-          "untracked": {
-            "description": "Include untracked files when the worktree is walked through (default true).",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "title",
-          "overview",
-          "groups"
-        ],
-        "type": "object"
-      },
-      "name": "walkthrough",
-      "title": "Walk the user through changes"
     }
   ]
 }
