@@ -31,7 +31,7 @@ local M = {}
 ---@field text string their revdiff text
 ---@field time? integer os.time() of the entry (default now)
 ---@field read_only? boolean a walkthrough of changes the agent must not edit
----(|duet-tools-walkthrough| `read_only`), which a resend words as it did: saved as
+---(|duet-tools-explain| `read_only`), which a resend words as it did: saved as
 ---`read_only: true` (nil or false: no key)
 ---@field kind? duet.history.Kind saved as `kind: plan` or `kind: walkthrough` (nil or "review": no key)
 
