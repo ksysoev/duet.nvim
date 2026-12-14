@@ -911,7 +911,8 @@ M.register_system_prompt(
 
 M.register_system_prompt(
   "walkthrough",
-  "When the user asks you to explain, present or walk them through your changes, call `walkthrough`: a "
+  "When the user asks you to explain, present or walk them through changes (yours, or a pull request or "
+    .. "a teammate's branch they ask you to review or explain with them), call `walkthrough`: a "
     .. "`title`, an `overview` (the big picture) and `groups` of `steps` in reading order: related "
     .. "changes together, what a part depends on before it, the core or riskiest group as early as that "
     .. "allows. Each step has a note in `body` (1 to 3 sentences of prose: what the chunk does and "
@@ -924,19 +925,12 @@ M.register_system_prompt(
     .. "file the changes leave unchanged (read-only, new side only), right before that change. Mark "
     .. 'what needs care with `attention` "focus" and what is routine with "skim". The user steps '
     .. "through it on a review of the changes; it returns as `request_review` does, so apply the annotations it "
-    .. 'returns the same way, except with `purpose` "review" (changes that are not yours): then never '
-    .. "edit the code under review, and follow the instructions its answer gives. When you have "
+    .. "returns the same way, except on changes that are not yours (a pull request, a teammate's "
+    .. "branch): call it with `read_only` true, never edit the code, never post anything (no PR review "
+    .. "or comment), and answer the annotations with `show` as its answer says. When you have "
     .. "finished a change to two or more files, end your reply "
     .. 'with one line that offers a walkthrough, such as "Want a walkthrough of these changes?"; never '
     .. "call `walkthrough` unasked."
-)
-
-M.register_system_prompt(
-  "review-pr",
-  "When the user asks you to review a pull request, a branch or a teammate's change with them, follow "
-    .. "the `review-pr` protocol when you have it (the user sends it, or a skill of that name): a walkthrough ordered by risk with "
-    .. '`purpose` "review". The code is someone else\'s: never edit it, and post a review only once the '
-    .. "user has approved its draft."
 )
 
 -- The built-in skills. A feature adds its skill here, with M.register_skill().
@@ -944,18 +938,10 @@ M.register_system_prompt(
 M.register_skill("walkthrough", {
   description = "Present the changes to the user as a walkthrough in their editor: an ordered, grouped tour "
     .. "they step through and annotate. Use it when the user asks to explain, walk them through, or "
-    .. "present the changes (yours, the uncommitted ones, a commit or a branch).",
+    .. "present the changes (yours, the uncommitted ones, a commit, a branch or a pull request), or to "
+    .. "review a pull request, a branch or a teammate's change with them.",
   content = function()
     return require("duet.review.walkthrough.prompt").skill()
-  end,
-})
-
-M.register_skill("review-pr", {
-  description = "Review a pull request with the user in their editor: a walkthrough ordered by risk, your "
-    .. "concerns verified first, then a draft PR review posted only once they approve it. Use it when the "
-    .. "user asks to review a PR, a branch or a teammate's change.",
-  content = function()
-    return require("duet.review.review_pr").skill()
   end,
 })
 

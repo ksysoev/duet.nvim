@@ -4,10 +4,11 @@
 --- changes, shown read-only in one pane) or text only). duet checks the tour against the diff and
 --- shows it on a review of the changes (duet.review.walkthrough): the panel lists the steps, the
 --- description shows the overview or the current step. The call waits as `request_review`'s does (duet.tools.request_review):
---- duet.review.waiting owns the waiting, one review per agent session across the tools. Its
---- `purpose` says whose changes these are: the agent's own ("changes", the default: the answers
---- are request_review's) or changes the user reviews and the agent must not edit ("review": the
---- answers, and the prompt once the agent stops waiting, ask for answers and review comments). See
+--- duet.review.waiting owns the waiting, one review per agent session across the tools. With
+--- `read_only` false (the default) the changes are the agent's own and the answers are
+--- request_review's; with `read_only` true they are not the agent's to edit (a pull request, a
+--- teammate's branch): the answers, and the prompt once the agent stops waiting, ask it to answer
+--- the annotations with `show`, never editing the code or posting anything. See
 --- |duet-tools-walkthrough|.
 
 local M = {}
@@ -17,52 +18,49 @@ M.CLOSED = "The user closed the review without comments."
 -- The answer of a `q` in a review that cannot take annotations (its store failed to open).
 M.NO_STORE = "The review could not take annotations: %s. Ask the user for their review."
 
--- The answers of a walkthrough with `purpose` "review": changes the user reviews, which the
--- agent must not edit (e.g. someone else's pull request).
-M.REVIEW_APPROVED = "The user reviewed the changes and left no annotations."
-M.REVIEW_CLOSED = "The user closed the review without comments. Do not edit the code under review."
--- Before the annotations (the revdiff text) of a walkthrough with `purpose` "review", in its
--- answer and in the prompt `q` sends once the agent no longer waits.
-M.REVIEW_INSTRUCTIONS = "These annotations are the user's review of changes that are not yours to change: "
-  .. "never edit the code under review. First answer every question among them: call `show` once with a "
-  .. "markdown document, one section per question, each headed by the place it refers to (file:line, or the "
-  .. "file). Then turn the other annotations into review comments, each with its file:line and a body, and "
-  .. "open them as a draft with `review_document`, revising it until the user approves it."
--- The first line of the prompt of a walkthrough with `purpose` "review", once the agent no
--- longer waits (in place of the review.header option, which asks to address the comments).
-M.REVIEW_HEADER = "The user's review of the changes you walked them through. Line refs: (+) new file, "
-  .. "(-) old file, ( ) unchanged or document line."
+-- The answers of a `read_only` walkthrough: changes that are not the agent's to edit (a pull
+-- request, a teammate's branch).
+M.READ_ONLY_APPROVED = "The user went through the changes and left no annotations. The changes are not "
+  .. "yours to edit: leave the code as it is."
+M.READ_ONLY_CLOSED = "The user closed the walkthrough without comments. Do not edit the code it showed."
+-- Before the annotations (the revdiff text) of a `read_only` walkthrough, in its answer and in
+-- the prompt `q` sends once the agent no longer waits.
+M.READ_ONLY_INSTRUCTIONS = "These annotations are the user's questions and remarks on changes that are not "
+  .. "yours to change: never edit the code, and never post anything (no PR review, no comment). Answer "
+  .. "them: call `show` once with a markdown document, one section per annotation, each headed by the "
+  .. "place it refers to (file:line, or the file)."
+-- The first line of the prompt of a `read_only` walkthrough, once the agent no longer waits (in
+-- place of the review.header option, which asks to address the comments).
+M.READ_ONLY_HEADER = "The user's annotations on the changes you walked them through, which are not yours "
+  .. "to change. Line refs: (+) new file, (-) old file, ( ) unchanged or document line."
 
----The prompt of a walkthrough with `purpose` "review" once the agent no longer waits, and of
----`:Duet history resend` of its entry: the header, the instructions and the revdiff text. Pure.
+---The prompt of a `read_only` walkthrough once the agent no longer waits, and of `:Duet history
+---resend` of its entry: the header, the instructions and the revdiff text. Pure.
 ---@param text string the annotations' revdiff text
 ---@return string
-function M.review_prompt(text)
-  return M.REVIEW_HEADER .. "\n\n" .. M.REVIEW_INSTRUCTIONS .. "\n\n" .. text
+function M.read_only_prompt(text)
+  return M.READ_ONLY_HEADER .. "\n\n" .. M.READ_ONLY_INSTRUCTIONS .. "\n\n" .. text
 end
 
--- The values of `purpose`.
-local PURPOSES = { changes = true, review = true }
-
 ---What the review of a walkthrough answers, and the prompt it sends once the agent no longer
----waits (nil: the default one), for `purpose`.
----@param purpose "changes"|"review"
+---waits (nil: the default one), for `read_only`.
+---@param read_only boolean
 ---@return duet.review.WaitingAnswers answers
 ---@return duet.review.PromptFn|nil prompt
-local function answers_for(purpose)
+local function answers_for(read_only)
   local no_store = function(store_err)
     return M.NO_STORE:format(store_err)
   end
-  if purpose == "review" then
+  if read_only then
     return {
-      approved = M.REVIEW_APPROVED,
-      closed = M.REVIEW_CLOSED,
+      approved = M.READ_ONLY_APPROVED,
+      closed = M.READ_ONLY_CLOSED,
       no_store = no_store,
       annotated = function(text)
-        return M.REVIEW_INSTRUCTIONS .. "\n\n" .. text
+        return M.READ_ONLY_INSTRUCTIONS .. "\n\n" .. text
       end,
     }, function(text)
-      return M.review_prompt(text)
+      return M.read_only_prompt(text)
     end
   end
   return {
@@ -242,7 +240,7 @@ end
 ---nothing (the request settles later) or `nil, err` for bad arguments or a review already
 ---open for this session; a tour that does not fit the diff rejects the request later, with
 ---every problem, and opens nothing.
----@param args table the tool's arguments: title, overview, groups, purpose, base, against, staged, untracked
+---@param args table the tool's arguments: title, overview, groups, read_only, base, against, staged, untracked
 ---@param req duet.broker.Request
 ---@return nil
 ---@return string|nil err
@@ -258,10 +256,11 @@ function M.call(args, req)
     return nil, root_err
   end
   -- As `base`: an argument of its own, checked before the tour.
-  local purpose = common.arg(args.purpose) or "changes"
-  if not PURPOSES[purpose] then
-    return nil, 'walkthrough: purpose must be "changes" or "review"'
+  local flags, flags_err = common.check("walkthrough", args, { { name = "read_only", kind = "boolean" } })
+  if not flags then
+    return nil, flags_err
   end
+  local read_only = flags.read_only == true
   local spec, spec_err = common.review_spec("walkthrough", args, root)
   if not spec then
     return nil, spec_err
@@ -271,7 +270,7 @@ function M.call(args, req)
   if not walk then
     return nil, err
   end
-  local answers, prompt = answers_for(purpose)
+  local answers, prompt = answers_for(read_only)
   waiting.hold(req)
   require("duet.review.source").resolve(spec, function(source, resolve_err)
     if not req:pending() then
@@ -406,7 +405,7 @@ function M.call(args, req)
                 spec = spec,
                 reopen = "ask the agent to call walkthrough again",
                 -- The history records it, so a resend keeps the wording (none: the default).
-                purpose = purpose == "review" and "review" or nil,
+                read_only = read_only or nil,
                 kind = "walkthrough",
               })
             )

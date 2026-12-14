@@ -36,7 +36,6 @@ local plugs = {
   { "review", "n", "Duet review", "review the changes" },
   { "annotate", "n", "Duet annotate", "annotate the buffer" },
   { "walkthrough", "n", "Duet walkthrough", "ask for a walkthrough of the changes" },
-  { "review-pr", "n", "Duet review-pr", "review a pull request with the agent" },
   { "history", "n", "Duet history", "list shown documents and past reviews" },
 }
 for _, plug in ipairs(plugs) do

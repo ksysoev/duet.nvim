@@ -173,14 +173,14 @@ T["errors"] = MiniTest.new_set({
       "walkthrough: base must be a string",
     },
     {
-      "an unknown purpose",
-      "{ purpose = 'mine', title = 't', overview = '', groups = _G.WALK.groups }",
-      'walkthrough: purpose must be "changes" or "review"',
+      "a read_only that is a string",
+      "{ read_only = 'yes', title = 't', overview = '', groups = _G.WALK.groups }",
+      "walkthrough: read_only must be a boolean",
     },
     {
-      "a purpose that is not a string",
-      "{ purpose = 1, title = 't', overview = '', groups = _G.WALK.groups }",
-      'walkthrough: purpose must be "changes" or "review"',
+      "a read_only that is a number",
+      "{ read_only = 1, title = 't', overview = '', groups = _G.WALK.groups }",
+      "walkthrough: read_only must be a boolean",
     },
     {
       "a file in neither the diff nor the reviewed version",
@@ -370,11 +370,18 @@ T["q answers: annotations with questions, approval; Q and :tabclose answer close
   eq(got.closed, { state = "done", result = "The user closed the review without comments." })
 end
 
-T["purpose: changes answers as without it; review words every answer for a review"] = function()
+T["read_only: false and a stray purpose answer as without it; true words every answer read-only"] = function()
   local got = child.lua([[
     local out = {}
-    for _, purpose in ipairs({ "changes", "review" }) do
-      local args = vim.tbl_extend("force", _G.WALK, { purpose = purpose })
+    -- A `purpose` (no longer an argument) is ignored, as any unknown argument.
+    local cases = {
+      no = {},
+      ["false"] = { read_only = false },
+      purpose = { purpose = "review" },
+      ["true"] = { read_only = true },
+    }
+    for name, extra in pairs(cases) do
+      local args = vim.tbl_extend("force", _G.WALK, extra)
       local id = _G.walk(args)
       local review = require("duet.review.session").current()
       assert(review.view.store:add({ file = "zeta.lua", side = "+", start_line = 2, text = "why Z2??" }))
@@ -386,23 +393,36 @@ T["purpose: changes answers as without it; review words every answer for a revie
       local approved = _G.poll_of(id)
       id = _G.walk(args)
       vim.cmd.tabclose()
-      out[purpose] = { annotated, approved, _G.poll_of(id) }
+      out[name] = { annotated, approved, _G.poll_of(id) }
     end
     return out
   ]])
   local questions = child.lua_get("require('duet.config').get().review.questions.instructions")
   local text = "## zeta.lua:2 (+)\nwhy Z2??\n\n## zeta.lua:3 (+)\nZ3 is wrong\n"
-  eq(got.changes, {
+  local default = {
     { state = "done", result = questions .. "\n\n" .. text },
     { state = "done", result = "No annotations. The user approved the changes." },
     { state = "done", result = "The user closed the review without comments." },
-  })
-  local instructions = child.lua_get("require('duet.tools.walkthrough').REVIEW_INSTRUCTIONS")
-  eq(got.review, {
+  }
+  eq(got.no, default)
+  eq(got["false"], default)
+  eq(got.purpose, default)
+  local instructions = child.lua_get("require('duet.tools.walkthrough').READ_ONLY_INSTRUCTIONS")
+  eq(got["true"], {
     { state = "done", result = instructions .. "\n\n" .. text },
-    { state = "done", result = "The user reviewed the changes and left no annotations." },
-    { state = "done", result = "The user closed the review without comments. Do not edit the code under review." },
+    {
+      state = "done",
+      result = "The user went through the changes and left no annotations. The changes are not yours to edit: "
+        .. "leave the code as it is.",
+    },
+    { state = "done", result = "The user closed the walkthrough without comments. Do not edit the code it showed." },
   })
+  -- Nothing of a PR review in any read_only answer.
+  for _, answer in ipairs(got["true"]) do
+    for _, word in ipairs({ "draft", "concern", "gh api" }) do
+      eq(answer.result:find(word, 1, true), nil)
+    end
+  end
 end
 
 T["one review per session, with request_review"] = function()

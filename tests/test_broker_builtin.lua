@@ -65,10 +65,22 @@ T["open_file, get_context, show, request_review, review_document and walkthrough
     walkthrough = {
       described = true,
       type = "object",
-      properties = { "against", "base", "groups", "overview", "purpose", "staged", "title", "untracked" },
+      properties = { "against", "base", "groups", "overview", "read_only", "staged", "title", "untracked" },
       required = { "title", "overview", "groups" },
     },
   })
+end
+
+T["walkthrough's read_only is a boolean, and the tool has no purpose"] = function()
+  local got = child.lua([[
+    for _, tool in ipairs(require("duet.broker").list_tools()) do
+      if tool.name == "walkthrough" then
+        local props = tool.input_schema.properties
+        return { props.read_only.type, props.purpose == nil, tool.description:find("purpose", 1, true) == nil }
+      end
+    end
+  ]])
+  eq(got, { "boolean", true, true })
 end
 
 T["the review prompt is listed and asks for the review loop"] = function()
@@ -83,27 +95,13 @@ T["the review prompt is listed and asks for the review loop"] = function()
       description = "Ask for the user's review of the current changes and apply it until they approve.",
     },
     {
-      name = "review-pr",
-      title = "Review a PR",
-      description = "Review a pull request with the user: a walkthrough ordered by risk, concerns verified "
-        .. "first, then a draft PR review posted only once the user approves it.",
-      arguments = {
-        {
-          name = "what",
-          description = 'What to review: "PR 123", a URL or a branch (default: the current branch against the '
-            .. "default one).",
-          required = false,
-        },
-      },
-    },
-    {
       name = "walkthrough",
       title = "Walkthrough",
-      description = "Walk the user through changes with the walkthrough tool: ordered, grouped steps.",
+      description = "Walk the user through changes with the walkthrough tool: ordered, grouped steps; a pull request read-only.",
       arguments = {
         {
           name = "what",
-          description = 'What to present, e.g. "the last commit" (default: the uncommitted changes).',
+          description = 'What to present, e.g. "the last commit" or "PR 123" (default: the uncommitted changes).',
           required = false,
         },
       },

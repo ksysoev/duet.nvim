@@ -1,10 +1,12 @@
--- Acceptance tests of a walkthrough's purpose (issue #396): the agent calls the MCP tool
--- `walkthrough` through the real bridge (`nvim -l bridge/mcp.lua`), the case being the agent,
--- with an optional `purpose`. "review" (changes the user reviews, not the agent's to edit) words
--- the answers, and the prompt `q` sends once the agent stopped waiting, for a review; "changes"
--- (the default) answers as without it. The history records "review" (#408), so `:Duet history
--- resend` keeps its wording. The agent's terminal runs the Claude-like fake. The rest
--- of the walkthrough is in tests/e2e/test_walkthrough.lua and its siblings.
+-- Acceptance tests of a read-only walkthrough: the agent calls the MCP tool `walkthrough` through
+-- the real bridge (`nvim -l bridge/mcp.lua`), the case being the agent, with an optional
+-- `read_only`. True (changes that are not the agent's to edit: a pull request, a teammate's
+-- branch) words the answers, and the prompt `q` sends once the agent stopped waiting, so the
+-- agent answers the annotations and never edits the code or posts anything; false (the default)
+-- answers as without it, and so does a `purpose` (no longer an argument: ignored as any unknown
+-- one). The history records the flag, so `:Duet history resend` keeps its wording. The agent's
+-- terminal runs the Claude-like fake. The rest of the walkthrough is in
+-- tests/e2e/test_walkthrough.lua and its siblings.
 
 local MiniTest = require("mini.test")
 local e = dofile("tests/e2e/helpers.lua")
@@ -17,18 +19,26 @@ local QUESTIONS = "Some annotations below are questions, not change requests. Fi
   .. "`show` once with a markdown document, one section per question, each headed by the place it refers to "
   .. "(file:line, or the file). Then apply the change requests."
 
-local REVIEW_APPROVED = "The user reviewed the changes and left no annotations."
-local REVIEW_CLOSED = "The user closed the review without comments. Do not edit the code under review."
-local REVIEW_INSTRUCTIONS = "These annotations are the user's review of changes that are not yours to change: "
-  .. "never edit the code under review. First answer every question among them: call `show` once with a "
-  .. "markdown document, one section per question, each headed by the place it refers to (file:line, or the "
-  .. "file). Then turn the other annotations into review comments, each with its file:line and a body, and "
-  .. "open them as a draft with `review_document`, revising it until the user approves it."
-local REVIEW_HEADER = "The user's review of the changes you walked them through. Line refs: (+) new file, "
-  .. "(-) old file, ( ) unchanged or document line."
+local READ_ONLY_APPROVED = "The user went through the changes and left no annotations. The changes are not yours "
+  .. "to edit: leave the code as it is."
+local READ_ONLY_CLOSED = "The user closed the walkthrough without comments. Do not edit the code it showed."
+local READ_ONLY_INSTRUCTIONS = "These annotations are the user's questions and remarks on changes that are not "
+  .. "yours to change: never edit the code, and never post anything (no PR review, no comment). Answer them: "
+  .. "call `show` once with a markdown document, one section per annotation, each headed by the place it "
+  .. "refers to (file:line, or the file)."
+local READ_ONLY_HEADER = "The user's annotations on the changes you walked them through, which are not yours to "
+  .. "change. Line refs: (+) new file, (-) old file, ( ) unchanged or document line."
 
 -- The revdiff text of the two annotations annotate() adds.
 local TEXT = "## zeta.lua:2 (+)\nwhy upper??\n\n## zeta.lua:3 (+)\nfine\n"
+
+---Fail when `text` has a word of a PR review in it: a read-only walkthrough never asks for one.
+---@param text string
+local function no_pr_review(text)
+  for _, word in ipairs({ "draft", "concern", "gh api" }) do
+    eq(text:find(word, 1, true), nil)
+  end
+end
 
 -- The project, on main: zeta.lua (z1 z2 z3 z4) is committed; the worktree changes z2 z3 to Z2 Z3.
 local function project(child)
@@ -38,21 +48,20 @@ local function project(child)
   }, { root = child.project })
 end
 
----The walkthrough's arguments, with `purpose` when given.
----@param purpose? any
+---The walkthrough's arguments, with `extra` over them.
+---@param extra? table
 ---@return table
-local function walk(purpose)
-  return {
+local function walk(extra)
+  return vim.tbl_extend("force", {
     title = "Upper-case",
     overview = "Upper-cased some lines.",
-    purpose = purpose,
     groups = {
       {
         title = "Core",
         steps = { { title = "The change", body = "Z2 and Z3.", file = "zeta.lua", line = 2, end_line = 3 } },
       },
     },
-  }
+  }, extra or {})
 end
 
 -- The child of the case running: the set's hook sets it.
@@ -83,7 +92,7 @@ set, own = e.new_set({
     end,
   },
 })
-T["walkthrough purpose"] = set
+T["walkthrough read_only"] = set
 
 ---Run `:Duet`, wait for the agent's input box, then start the bridge for its session. The new
 ---side of the uncommitted changes is the file's own buffer, where the review's annotation keys
@@ -96,11 +105,11 @@ local function connect()
   bridge:initialize()
 end
 
----Call walkthrough with walk(purpose), no wait for the answer.
+---Call walkthrough with walk(extra), no wait for the answer.
 ---@param id integer
----@param purpose? any
-local function call(id, purpose)
-  bridge:request(id, "tools/call", { name = "walkthrough", arguments = walk(purpose) })
+---@param extra? table
+local function call(id, extra)
+  bridge:request(id, "tools/call", { name = "walkthrough", arguments = walk(extra) })
 end
 
 ---The answer of call `id`: `{ text, is_error }`.
@@ -171,44 +180,50 @@ local function annotate()
   e.type(child, "3G", ",a", "fine", "<C-s>")
 end
 
-set["review: the annotations after the review instructions; approved and closed worded for a review"] = function()
+local READ_ONLY = { read_only = true }
+
+set["read_only: the annotations after the instructions to answer them; approved and closed say so"] = function()
   connect()
-  call(1, "review")
+  call(1, READ_ONLY)
   wait_review()
   annotate()
   e.type(child, ",q")
-  eq(answer(1), { REVIEW_INSTRUCTIONS .. "\n\n" .. TEXT, false })
+  local annotated = answer(1)
+  eq(annotated, { READ_ONLY_INSTRUCTIONS .. "\n\n" .. TEXT, false })
 
-  call(2, "review")
+  call(2, READ_ONLY)
   wait_review()
   e.type(child, "q")
-  eq(answer(2), { REVIEW_APPROVED, false })
+  local approved = answer(2)
+  eq(approved, { READ_ONLY_APPROVED, false })
 
-  call(3, "review")
+  call(3, READ_ONLY)
   wait_review()
   e.cmd(child, "tabclose")
-  eq(answer(3), { REVIEW_CLOSED, false })
+  local closed = answer(3)
+  eq(closed, { READ_ONLY_CLOSED, false })
   eq(e.prompts(child), {})
+  for _, got in ipairs({ annotated, approved, closed }) do
+    no_pr_review(got[1])
+  end
 end
 
-set["changes, and no purpose: the answers of a walkthrough of the agent's own changes"] = function()
+set["read_only false, none, or a purpose: the answers of a walkthrough of the agent's own changes"] = function()
   connect()
-  -- "none": no purpose argument.
-  for i, given in ipairs({ "changes", "none" }) do
-    local purpose = given ~= "none" and given or nil
+  for i, extra in ipairs({ { read_only = false }, {}, { purpose = "review" } }) do
     local id = 3 * (i - 1)
-    call(id + 1, purpose)
+    call(id + 1, extra)
     wait_review()
     annotate()
     e.type(child, ",q")
     eq(answer(id + 1), { QUESTIONS .. "\n\n" .. TEXT, false })
 
-    call(id + 2, purpose)
+    call(id + 2, extra)
     wait_review()
     e.type(child, "q")
     eq(answer(id + 2), { APPROVED, false })
 
-    call(id + 3, purpose)
+    call(id + 3, extra)
     wait_review()
     e.cmd(child, "tabclose")
     eq(answer(id + 3), { CLOSED, false })
@@ -216,23 +231,23 @@ set["changes, and no purpose: the answers of a walkthrough of the agent's own ch
   eq(e.prompts(child), {})
 end
 
-set["an unknown purpose fails the call and opens nothing"] = function()
+set["a read_only that is not a boolean fails the call and opens nothing"] = function()
   connect()
-  for id, purpose in ipairs({ "mine", 1 }) do
-    call(id, purpose)
-    eq(answer(id), { 'walkthrough: purpose must be "changes" or "review"', true })
+  for id, value in ipairs({ "yes", 1 }) do
+    call(id, { read_only = value })
+    eq(answer(id), { "walkthrough: read_only must be a boolean", true })
   end
   eq(#child.api.nvim_list_tabpages(), 1)
   eq(shown(), nil)
   -- Not refused as a second review.
-  call(3, "review")
+  call(3, READ_ONLY)
   wait_review()
   e.type(child, "q")
-  eq(answer(3), { REVIEW_APPROVED, false })
+  eq(answer(3), { READ_ONLY_APPROVED, false })
 end
 
----The project's one history entry, once saved: its file's text and its purpose (nil: none).
----@return { content: string, purpose?: string }
+---The project's one history entry, once saved: its file's text and its flag (nil: none).
+---@return { content: string, read_only?: boolean, kind: string }
 local function history_entry()
   local got
   if
@@ -245,7 +260,7 @@ local function history_entry()
       local fd = assert(vim.uv.fs_open(entries[1].path, "r", 0))
       local data = vim.uv.fs_read(fd, vim.uv.fs_fstat(fd).size, 0)
       vim.uv.fs_close(fd)
-      return { content = data, purpose = entries[1].purpose }
+      return { content = data, read_only = entries[1].read_only, kind = entries[1].kind }
     ]])
       return got ~= vim.NIL
     end, e.TIMEOUT)
@@ -265,41 +280,41 @@ local function resend()
   e.type(child, "1<CR>")
 end
 
--- #408: the history records a review walkthrough's purpose, and a resend words it as a review.
-set["review: q saves purpose review in the history, and :Duet history resend sends the review wording"] = function()
+set["read_only: q saves the flag in the history, and :Duet history resend keeps the wording"] = function()
   connect()
-  call(1, "review")
+  call(1, READ_ONLY)
   wait_review()
   annotate()
   e.type(child, ",q")
-  eq(answer(1), { REVIEW_INSTRUCTIONS .. "\n\n" .. TEXT, false })
+  eq(answer(1), { READ_ONLY_INSTRUCTIONS .. "\n\n" .. TEXT, false })
   local entry = history_entry()
-  eq(entry.purpose, "review")
+  eq(entry.read_only, true)
+  eq(entry.kind, "walkthrough")
   eq(
-    entry.content:match("^%-%-%-\n.-\noutcome: submit\ndate: [^\n]*\nkind: walkthrough\npurpose: review\n%-%-%-\n\n")
+    entry.content:match("^%-%-%-\n.-\noutcome: submit\ndate: [^\n]*\nkind: walkthrough\nread_only: true\n%-%-%-\n\n")
       ~= nil,
     true
   )
   resend()
   local prompt = e.wait_for_prompts(child, 1)[1]
-  eq(prompt, REVIEW_HEADER .. "\n\n" .. REVIEW_INSTRUCTIONS .. "\n\n" .. TEXT)
+  eq(prompt, READ_ONLY_HEADER .. "\n\n" .. READ_ONLY_INSTRUCTIONS .. "\n\n" .. TEXT)
   eq(prompt:find(child.lua_get("require('duet.config').get().review.header"), 1, true), nil)
   eq(prompt:find("apply the change requests", 1, true), nil)
+  no_pr_review(prompt)
 end
 
-set["changes, and no purpose: no purpose in the history, and a resend as a review's"] = function()
+set["read_only false, or none: no flag in the history, and a resend as a review's"] = function()
   local header = child.lua_get("require('duet.config').get().review.header")
   connect()
-  -- "none": no purpose argument.
-  for i, given in ipairs({ "changes", "none" }) do
-    call(i, given ~= "none" and given or nil)
+  for i, extra in ipairs({ { read_only = false }, {} }) do
+    call(i, extra)
     wait_review()
     annotate()
     e.type(child, ",q")
     eq(answer(i), { QUESTIONS .. "\n\n" .. TEXT, false })
     local entry = history_entry()
-    eq(entry.purpose, nil)
-    eq(entry.content:find("purpose", 1, true), nil)
+    eq(entry.read_only, nil)
+    eq(entry.content:find("read_only", 1, true), nil)
     resend()
     eq(e.wait_for_prompts(child, i)[i], header .. "\n\n" .. QUESTIONS .. "\n\n" .. TEXT)
     -- The next round's entry is the only one.
@@ -307,33 +322,33 @@ set["changes, and no purpose: no purpose in the history, and a resend as a revie
   end
 end
 
-set["review: once the agent stopped waiting, q sends the annotations with the review wording"] = function()
+set["read_only: once the agent stopped waiting, q sends the annotations with the read-only wording"] = function()
   connect()
-  call(1, "review")
+  call(1, READ_ONLY)
   wait_review()
   bridge:notify("notifications/cancelled", { requestId = 1, reason = "user interrupted" })
   wait_note("the agent stopped waiting")
   annotate()
   e.type(child, ",q")
-  eq(e.wait_for_prompts(child, 1), { REVIEW_HEADER .. "\n\n" .. REVIEW_INSTRUCTIONS .. "\n\n" .. TEXT })
+  eq(e.wait_for_prompts(child, 1), { READ_ONLY_HEADER .. "\n\n" .. READ_ONLY_INSTRUCTIONS .. "\n\n" .. TEXT })
   wait_closed()
   -- A cancelled call gets no response.
   eq(bridge:response(1), nil)
 end
 
-set["review: after an O that answered, q sends further annotations with the review wording"] = function()
+set["read_only: after an O that answered, q sends further annotations with the read-only wording"] = function()
   connect()
-  call(1, "review")
+  call(1, READ_ONLY)
   wait_review()
   annotate()
   e.type(child, ",O")
-  eq(answer(1), { REVIEW_INSTRUCTIONS .. "\n\n" .. TEXT, false })
+  eq(answer(1), { READ_ONLY_INSTRUCTIONS .. "\n\n" .. TEXT, false })
   wait_note("q now sends further annotations as a prompt")
   e.type(child, "4G", ",a", "and z4", "<C-s>")
   e.type(child, ",q")
   eq(
     e.wait_for_prompts(child, 1),
-    { REVIEW_HEADER .. "\n\n" .. REVIEW_INSTRUCTIONS .. "\n\n## zeta.lua:4 ( )\nand z4\n" }
+    { READ_ONLY_HEADER .. "\n\n" .. READ_ONLY_INSTRUCTIONS .. "\n\n## zeta.lua:4 ( )\nand z4\n" }
   )
   wait_closed()
 end

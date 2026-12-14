@@ -161,6 +161,8 @@ T["complete() offers the usual requests, from the word being completed"] = funct
       p.complete("l", { "the" }),
       p.complete("", { "the" }),
       p.complete("x", { "the" }),
+      p.complete("P", {}),
+      p.complete("", {}),
     }
   ]])
   eq(got, {
@@ -169,7 +171,32 @@ T["complete() offers the usual requests, from the word being completed"] = funct
     { "last commit" },
     { "uncommitted changes", "staged changes", "last commit" },
     {},
+    { "PR " },
+    { "the uncommitted changes", "the staged changes", "the last commit", "this branch", "PR " },
   })
+end
+
+T["text() has the steps of a pull request, read-only"] = function()
+  local text = child.lua_get([[require("duet.review.walkthrough.prompt").text()]])
+  for _, needle in ipairs({
+    "`gh pr view`",
+    "refs/duet/",
+    "never FETCH_HEAD",
+    "`<base>...<head>`",
+    "`untracked` false",
+    "`read_only` true",
+    "never edit the code and never post anything",
+    -- The worktree does not hold the PR: ranges and notes come from the head's version.
+    "`git show <head>:<path>`",
+    "`git worktree add`",
+    -- Not for the user's own changes, whose change requests the agent applies.
+    "never for my own changes",
+  }) do
+    eq({ needle, text:find(needle, 1, true) ~= nil }, { needle, true })
+  end
+  for _, word in ipairs({ "purpose", "review_document", "draft" }) do
+    eq({ word, text:find(word, 1, true) }, { word, nil })
+  end
 end
 
 return T

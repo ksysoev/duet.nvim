@@ -40,9 +40,6 @@ return {
     walkthrough = {
       case = "tests/e2e/test_walkthrough_prompt.lua: :Duet walkthrough the last commit sends one prompt: the protocol and the request",
     },
-    ["review-pr"] = {
-      case = "tests/e2e/test_review_pr.lua: :Duet review-pr PR 42 sends one prompt: the protocol and the request",
-    },
   },
 
   -- require("duet.config").schema
@@ -295,7 +292,6 @@ return {
     ["<Plug>(duet-review)"] = { case = "tests/e2e/test_plug.lua: runs its command" },
     ["<Plug>(duet-annotate)"] = { case = "tests/e2e/test_plug.lua: runs its command" },
     ["<Plug>(duet-walkthrough)"] = { case = "tests/e2e/test_plug.lua: runs its command" },
-    ["<Plug>(duet-review-pr)"] = { case = "tests/e2e/test_plug.lua: runs its command" },
     ["<Plug>(duet-history)"] = { case = "tests/e2e/test_plug.lua: runs its command" },
   },
 }

@@ -1,7 +1,7 @@
 -- Acceptance tests of #441: the MCP bridge lists, for a session whose agent was given skills,
 -- only the prompts that have no skill of the same name (Claude Code would list both, as
 -- `/duet:<name>` and `/duet:<name> (MCP)`); `prompts/get` of a hidden one still works. Codex
--- (no skills) and a Claude Code session with `skills = false` list all three.
+-- (no skills) and a Claude Code session with `skills = false` list both.
 --
 -- Criterion 1 (what the real Claude Code's slash menu lists) needs the real CLI: see "Manual
 -- E2E" in the PR.
@@ -43,20 +43,22 @@ claude["prompts/list leaves out the prompts it has as skills; prompts/get still 
   bridge:initialize()
   eq(listed(bridge), { "review" })
   eq(walkthrough(bridge), WALKTHROUGH .. "\n\nPresent: the last commit")
+  -- No review-pr prompt any more, nor a skill of that name in the session's plugin.
   bridge:request(3, "prompts/get", { name = "review-pr", arguments = { what = "PR 7" } })
-  eq(bridge:wait_response(3).result.messages[1].content.text:find("PR 7", 1, true) ~= nil, true)
+  eq(bridge:wait_response(3).error.message, "broker: unknown prompt: review-pr")
+  eq(vim.fn.isdirectory(e.session(child).run_dir .. "/plugin/skills/review-pr"), 0)
   bridge:assert_clean()
 end
 
 local no_skills, no_skills_child = e.new_set({ claude = true, config = { skills = false } })
 T["an agent with skills, skills = false"] = no_skills
 
-no_skills["prompts/list lists all three prompts"] = function()
+no_skills["prompts/list lists both prompts"] = function()
   local child = no_skills_child
   e.open_claude(child)
   local bridge = e.start_bridge(child, { session = e.session(child).id })
   bridge:initialize()
-  eq(listed(bridge), { "review", "review-pr", "walkthrough" })
+  eq(listed(bridge), { "review", "walkthrough" })
   eq(walkthrough(bridge), WALKTHROUGH .. "\n\nPresent: the last commit")
   bridge:assert_clean()
 end
@@ -64,12 +66,12 @@ end
 local codex, codex_child = e.new_set({ codex = true })
 T["an agent without skills"] = codex
 
-codex["prompts/list lists all three prompts"] = function()
+codex["prompts/list lists both prompts"] = function()
   local child = codex_child
   e.open_codex(child)
   local bridge = e.start_bridge(child, { session = e.session(child).id })
   bridge:initialize()
-  eq(listed(bridge), { "review", "review-pr", "walkthrough" })
+  eq(listed(bridge), { "review", "walkthrough" })
   -- The listing is the broker's whole one, arguments included.
   eq(bridge:response(1).result.prompts, child.lua_get("require('duet.broker').list_prompts()"))
   eq(walkthrough(bridge), WALKTHROUGH .. "\n\nPresent: the last commit")

@@ -159,8 +159,9 @@ Ask the agent to walk you through its change, or run `:Duet walkthrough`.
 The review tab then lists its tour: an overview, then groups of steps, each
 marked in the diff. `]s` and `[s` go to the next and previous step;
 annotate as you go, and `q` hands your notes back
-(|duet-tools-walkthrough|). `:Duet review-pr PR 123` walks you through a
-pull request the same way (|:Duet-review-pr|).
+(|duet-tools-walkthrough|). `:Duet walkthrough PR 123` walks you through a
+pull request the same way, read-only: the agent answers your notes and
+never touches the code (|:Duet-walkthrough|).
 
 Plan review ~
 With Claude Code, switch it to plan mode (shift+tab in its input, until it
@@ -249,9 +250,9 @@ Optional:
 - A Mermaid renderer, mmdflux or mermaid-ascii on your PATH (or your own
   command, |duet-config-diagrams-cmd|): draws a walkthrough's diagrams as
   text; without one they are shown as Mermaid source (|duet-diagrams|).
-- `gh` on your PATH: |:Duet-review-pr| reads the pull request and posts the
-  draft review with it; without it the agent falls back to git and cannot
-  post the review (|duet-prompts-review-pr|).
+- `gh` on your PATH: an agent walking you through a pull request
+  (`:Duet walkthrough PR 123`) reads it with `gh pr view`; without it the
+  agent reads it with git alone (|duet-prompts-walkthrough|).
 - mini.icons or nvim-web-devicons: file icons in the review's file panel;
   without one the panel has no icons (|duet-config-review-icons|).
 
@@ -570,10 +571,10 @@ skills ~
     Give the agent duet's skills (|duet-skills|), for an adapter that
     supports them: instructions the agent loads on its own when a request
     matches, such as `walkthrough` when you ask it to walk you through its
-    changes, or `review-pr` when you ask it to review a pull request. For
-    Claude Code, a plugin named `duet` in the session's run dir, loaded
-    with `--plugin-dir` (its skills are `/duet:<skill>`); nothing is
-    written to `~/.claude` or the project's `.claude/`. For Copilot, the
+    changes or a pull request. For Claude Code, a plugin named `duet` in
+    the session's run dir, loaded with `--plugin-dir` (its skills are
+    `/duet:<skill>`); nothing is written to `~/.claude` or the project's
+    `.claude/`. For Copilot, the
     same (|duet-agents-copilot|). For pi, `skills/<name>/SKILL.md` in the
     run dir, each loaded with `--skill` (its skills are `/skill:<name>`);
     nothing is written to `~/.pi` (|duet-agents-pi|). For Kiro CLI, the
@@ -962,10 +963,10 @@ review ~
             |:Duet-annotate| (after |duet-config-review-header| and a blank
             line; also |:Duet-history| `resend` and the prompt a waiting
             review sends once the agent stops waiting, except a
-            walkthrough's with `purpose` "review", which has its own
+            walkthrough's with `read_only`, which has its own
             instructions), and in the answer of
             |duet-tools-request_review|, |duet-tools-review_document| and
-            |duet-tools-walkthrough| (not with `purpose` "review"),
+            |duet-tools-walkthrough| (not with `read_only`),
             each followed by a blank line. A prompt to an agent without MCP
             (no `show` tool) has none. The annotations' text is unchanged.
             `""`: none.
@@ -1353,8 +1354,9 @@ diagrams ~
     |:Duet-review| sends them: |duet-config-review-header|, a blank line,
     then the annotations (after |duet-config-review-questions-instructions|
     and a blank line when one is a question). An entry with
-    `purpose: review` (a walkthrough of changes the agent must not edit) is sent with
-    that walkthrough's wording instead (|duet-review-history|). It goes to
+    `read_only: true` (a walkthrough of changes the agent must not edit)
+    is sent with that walkthrough's wording instead
+    (|duet-review-history|). It goes to
     the current tab's agent, as |:Duet-send| does, not to the `agent` the
     entry names. Without saved reviews, a message says so.
 
@@ -1418,7 +1420,7 @@ diagrams ~
     dropped and the annotations after it read as a revdiff file. When the
     front matter's `scope` is not the title of the review that opens (what
     the history would record for it), a warning names both, and the
-    annotations are added anyway. Its `purpose` is not carried over:
+    annotations are added anyway. Its `read_only` is not carried over:
     the review that opens is an ordinary one, and `q` sends with
     |duet-config-review-header|. The file is read before the review
     opens: a missing file, one that does not parse, or one that starts
@@ -1459,37 +1461,21 @@ diagrams ~
 :Duet[!] walkthrough [{what}]
     Ask the agent to walk you through its changes: send the walkthrough
     prompt (|duet-prompts-walkthrough|, the protocol of a good walkthrough)
-    with the request to present {what} (free text, e.g. `the last commit`;
-    without it, the uncommitted changes) to the current project's agent, as
-    |:Duet-send| does (started when it does not run); `:Duet! walkthrough`
-    only pastes it, so you can edit it first. The agent then calls the
-    `walkthrough` tool (|duet-tools-walkthrough|). An agent without MCP tools
+    with the request to present {what} (free text, e.g. `the last commit`
+    or `PR 123`; without it, the uncommitted changes) to the current
+    project's agent, as |:Duet-send| does (started when it does not run);
+    `:Duet! walkthrough` only pastes it, so you can edit it first. The agent
+    then calls the `walkthrough` tool (|duet-tools-walkthrough|). A pull
+    request, anyone's, or a teammate's branch is not the agent's to change:
+    it reads the PR (with `gh` when it is installed, else git), walks you
+    through it with `read_only`, and answers your annotations with `show`,
+    never editing the code or posting anything. An agent without MCP tools
     (an adapter without `capabilities.mcp`; Claude Code and Codex CLI have
     them) cannot show one: an error, and nothing is sent. <Tab> completes a
-    few requests, such as `the last commit`. >vim
+    few requests, such as `the last commit` and `PR `. >vim
         :Duet walkthrough
         :Duet walkthrough the last commit
-<
-                                                             *:Duet-review-pr*
-:Duet[!] review-pr [{what}]
-    Ask the agent to review a pull request with you: send the review-pr
-    prompt (|duet-prompts-review-pr|) with the request to review {what}
-    (free text: `PR 123`, a PR's URL or `branch feat/x`; without it, the
-    current branch against the default one) to the current project's
-    agent, as |:Duet-walkthrough| does (started when it does not run);
-    `:Duet! review-pr` only pastes it. The PR may be anyone's. The agent
-    resolves it (with `gh` when it is installed, else git), checks its
-    concerns, walks you through the changes ordered by risk
-    (|duet-tools-walkthrough| with `purpose` "review"), then drafts a PR
-    review from your annotations and opens it with `review_document`; it
-    posts the review with `gh`, as comments only, once you approve the
-    draft, and never edits the PR's code. An agent without MCP tools (an
-    adapter without `capabilities.mcp`) cannot show the tour: an error, and
-    nothing is sent. <Tab> completes
-    `the current branch against the default one`, `PR ` and `branch `. >vim
-        :Duet review-pr
-        :Duet review-pr PR 42
-        :Duet review-pr branch feat/login
+        :Duet walkthrough PR 123
 <
 ==============================================================================
 6. KEYMAPS                                                      *duet-keymaps*
@@ -1521,7 +1507,6 @@ in a mode it is defined in: n is Normal mode, x Visual mode, t
   n     *<Plug>(duet-review)*          `:Duet review`
   n     *<Plug>(duet-annotate)*        `:Duet annotate`
   n     *<Plug>(duet-walkthrough)*     `:Duet walkthrough`
-  n     *<Plug>(duet-review-pr)*       `:Duet review-pr`
   n     *<Plug>(duet-history)*         `:Duet history`
 Each runs its command with <Cmd>, so in Visual mode the command sees the
 exact selection (|duet-context|), not whole lines. They are defined when
@@ -1609,8 +1594,8 @@ Run `:checkhealth duet` to check:
 - the Neovim version (>= 0.11 is required),
 - that `git` is on your PATH (needed for reviews),
 - that `gh` is on your PATH, with its path; when it is not, only
-  information: |:Duet-review-pr| then falls back to git and cannot post
-  the review,
+  information: an agent walking you through a pull request then reads it
+  with git alone,
 - your configuration (invalid values and unknown options),
 - the location of the log file,
 - duet's version (|duet-version|),
@@ -2119,7 +2104,7 @@ environment, from files in the session's run dir, and writes nothing to
   servers of the same name; `/mcp` in Copilot lists `duet`.
 - `--plugin-dir <run dir>/plugin`: a plugin named `duet` with duet's
   skills (|duet-skills|), while |duet-config-skills| is on. Copilot shows
-  them as the slash commands `/duet:walkthrough` and `/duet:review-pr`.
+  them as slash commands, e.g. `/duet:walkthrough`.
   Its `hooks.json` runs duet's hook `status` (|duet-status|) on Copilot's
   `UserPromptSubmit`, `Stop`, `Notification`, `SessionStart`,
   `PostToolUse` and `PostToolUseFailure` events, each hook with the
@@ -2229,8 +2214,8 @@ nothing to `~/.pi` or the project:
   (|duet-config-system_prompt|), which pi adds to its own and to your
   `AGENTS.md`.
 - `--skill <run dir>/skills/<name>`: each of duet's skills (|duet-skills|),
-  while |duet-config-skills| is on. pi lists them as `/skill:walkthrough`
-  and `/skill:review-pr`. When a skill of yours has the same name, pi
+  while |duet-config-skills| is on. pi lists them as `/skill:<name>`, e.g.
+  `/skill:walkthrough`. When a skill of yours has the same name, pi
   keeps the one it finds first, and warns.
 The rest of your pi configuration stays as it is and applies.
 
@@ -2943,9 +2928,9 @@ The tools ~
 
                                                    *duet-tools-walkthrough*
   `walkthrough` Walk you through changes as an ordered tour, the agent's
-               own or changes you review (`purpose`), and wait for your
-               review: a review of the changes opens in a new tab, as for
-               `request_review`, with the tour in it.
+               own or changes it only explains (`read_only`), and wait for
+               your review: a review of the changes opens in a new tab, as
+               for `request_review`, with the tour in it.
                Arguments:
                - `title`: the walkthrough's title, one line (required).
                - `overview`: the big picture, shown in the panel
@@ -2987,10 +2972,10 @@ The tools ~
                  the new side, so an annotation on it is `## path:N (+)`
                  in new-file numbering. Its new side only: `side` "old"
                  is an error. It covers no change.
-               - `purpose`: whose changes these are: `"changes"` (the
-                 default) the agent's own, `"review"` changes you review
-                 that the agent must not edit (e.g. someone else's pull
-                 request). It words the answers (below).
+               - `read_only`: a boolean, default false (the agent's own
+                 changes). True: changes the agent must not edit (a pull
+                 request, a teammate's branch), whose annotations it
+                 answers with `show`. It words the answers (below).
                - `base`, `against`, `staged`, `untracked`: the changes, as
                  for `request_review` (default: the uncommitted changes,
                  untracked files included).
@@ -3016,8 +3001,8 @@ The tools ~
                duet neither requires, checks nor strips any of it.
                duet checks the tour before anything opens: the arguments
                first (a missing title, an empty group, a bad `attention`
-               or `reason`, `end_line` before `line`, a `purpose` other
-               than `"changes"` or `"review"`), then the steps
+               or `reason`, `end_line` before `line`, a `read_only` that
+               is not a boolean), then the steps
                against the diff
                (a file in neither the diff nor the reviewed version,
                with why it could not be read: in the worktree, a
@@ -3256,37 +3241,35 @@ The tools ~
                (one review per agent session across `request_review`,
                `review_document` and `walkthrough`; a cancel or
                |duet-config-tool_timeout_ms| leaves the review open, and
-               `q` then sends a prompt). With `purpose` `"changes"`, or
-               none: `q` returns the annotations (with
+               `q` then sends a prompt). Without `read_only`: `q` returns
+               the annotations (with
                |duet-config-review-questions-instructions| first when one
                is a question), or "No annotations. The user approved the
                changes."; `Q`, or closing the tab, "The user closed the
                review without comments."; the prompt `q` sends once the
-               agent no longer waits is |:Duet-review|'s. With `purpose`
-               `"review"`: `q` returns the annotations after these
+               agent no longer waits is |:Duet-review|'s. With
+               `read_only` true: `q` returns the annotations after these
                instructions and a blank line, whether or not one is a
                question (in place of
                |duet-config-review-questions-instructions|):
-               "These annotations are the user's review of changes that
-               are not yours to change: never edit the code under
-               review. First answer every question among them: call
-               `show` once with a markdown document, one section per
-               question, each headed by the place it refers to
-               (file:line, or the file). Then turn the other annotations
-               into review comments, each with its file:line and a body,
-               and open them as a draft with `review_document`, revising it
-               until the user approves it.", or "The user
-               reviewed the changes and left no annotations."; `Q`, or
-               closing the tab, "The user closed the review without
-               comments. Do not edit the code under review."; the prompt
-               `q` sends once the agent no longer waits is "The user's
-               review of the changes you walked them through. Line refs:
-               (+) new file, (-) old file, ( ) unchanged or document
-               line.", a blank line, the same instructions, a blank line
-               and the annotations (in place of
+               "These annotations are the user's questions and remarks on
+               changes that are not yours to change: never edit the code,
+               and never post anything (no PR review, no comment). Answer
+               them: call `show` once with a markdown document, one
+               section per annotation, each headed by the place it refers
+               to (file:line, or the file).", or "The user went through
+               the changes and left no annotations. The changes are not
+               yours to edit: leave the code as it is."; `Q`, or closing
+               the tab, "The user closed the walkthrough without comments.
+               Do not edit the code it showed."; the prompt `q` sends once
+               the agent no longer waits is "The user's annotations on the
+               changes you walked them through, which are not yours to
+               change. Line refs: (+) new file, (-) old file, ( )
+               unchanged or document line.", a blank line, the same
+               instructions, a blank line and the annotations (in place of
                |duet-config-review-header|). The revdiff text is the same
-               for both purposes. With `"review"`, the review history
-               saves `purpose: review` with the annotations, so
+               either way. With `read_only`, the review history
+               saves `read_only: true` with the annotations, so
                `:Duet history resend` sends them with this prompt
                (|duet-review-history|).
 
@@ -3294,10 +3277,10 @@ The tools ~
 The prompts ~
 Which agents list which: an agent given duet's skills (|duet-skills|:
 Claude Code, Copilot, pi and Kiro CLI, while |duet-config-skills| is on)
-has `walkthrough` and `review-pr` as skills, so the MCP server lists only
-`review` to it: otherwise its slash menu would show each of the other two
-twice, as a skill and as a prompt. `prompts/get` still runs them. Any other
-agent (Codex CLI, opencode), or one with `skills = false`, lists all three.
+has `walkthrough` as a skill, so the MCP server lists only `review` to it:
+otherwise its slash menu would show `walkthrough` twice, as a skill and as
+a prompt. `prompts/get` still runs it. Any other agent (Codex CLI,
+opencode), or one with `skills = false`, lists both.
 The rule is the name: a prompt is left out when a skill of the same name
 was given to the session's agent when it started.
                                                         *duet-prompts-review*
@@ -3339,56 +3322,23 @@ was given to the session's agent when it started.
                (about a dozen nodes or participants at most), one per
                text, drawn as text in a float (|duet-diagrams|,
                |duet-walkthrough-diagrams|); then answer the questions
-               among the annotations with `show` and apply the rest. Its
-               argument
+               among the annotations with `show` and apply the rest. A
+               pull request or a teammate's branch is not the agent's:
+               it reads the PR with `gh` when present (`gh pr view`) and
+               fetches its head without a checkout into a ref of its own
+               (`refs/duet/…`, never FETCH_HEAD), else uses git alone,
+               fetches the base and calls `walkthrough` on the merge-base
+               range `<base>...<head>` with `untracked` false and
+               `read_only` true; it then answers your annotations with
+               `show`, never edits the code and never posts anything; it
+               stops when the PR cannot be resolved or nothing differs.
+               Its argument
                `what` (optional) is what to present, e.g. "the last
-               commit"; the prompt ends with "Present: <what>" ("the
-               uncommitted changes" without it). |:Duet-walkthrough| sends the
-               same text. Not listed to an agent given the skill of the
-               same name (|duet-skills|): in Claude Code the slash command
-               `/duet:walkthrough` is the skill's.
-                                                     *duet-prompts-review-pr*
-  `review-pr`  The review-pr protocol: how to review a pull request,
-               anyone's, with you, as a checklist the agent works through.
-               1. Resolve the PR ("PR 123", a URL, a branch, or nothing:
-               the current branch against the default one), with `gh` when
-               present (the description, the head fetched without a
-               checkout), else git, to a merge-base range `<base>...<head>`;
-               stop when it cannot. 2. State what the PR claims to do,
-               triage with cheap signals first, and scale the effort. 3.
-               Candidate concerns in the high-risk areas (security,
-               concurrency, error paths, public API, wire formats,
-               migrations, untested behavior changes), not pre-existing
-               issues, lint or style. 4. Verify each with a subagent (or
-               inline) given a neutral question, never the claim, that
-               must return evidence; drop what is not confirmed. 5. Call
-               `walkthrough` (|duet-tools-walkthrough|) with `purpose`
-               "review" on the range: an overview with the tally "N
-               concerns checked, M kept", groups ordered by risk, steps
-               written as the walkthrough protocol's (a title that
-               stands alone, a note of 1 to 3 sentences of prose,
-               markdown used sparingly as that protocol says, steps on
-               unchanged code where a change needs it, and a diagram as
-               that protocol asks for one: a small Mermaid `flowchart` or
-               `sequenceDiagram`, only when the control or data flow
-               changes, in the overview or a text-only step
-               (|duet-diagrams|)), each
-               kept concern a "focus" step whose note gives what to
-               check, the evidence and how sure (an uncertain one as a
-               question), and a last
-               "skim" group of the low-risk files, each with why it is
-               probably safe (mark the group reviewed to skip it). 6.
-               Answer questions with `show`, verify what an annotation
-               asks to, draft the PR review and open it with
-               `review_document` until you approve it, then post it with
-               `gh` as comments only (never an approval or a request for
-               changes), or stop at the approved draft. It never edits the
-               PR's code. Its argument `what` (optional) is what to
-               review; the prompt ends with "Review: <what>" ("the current
-               branch against the default one" without it).
-               |:Duet-review-pr| sends the same text. Not listed to an agent
-               given the skill of the same name (|duet-skills|): in Claude
-               Code the slash command `/duet:review-pr` is the skill's.
+               commit" or "PR 123"; the prompt ends with "Present: <what>"
+               ("the uncommitted changes" without it). |:Duet-walkthrough|
+               sends the same text. Not listed to an agent given the skill
+               of the same name (|duet-skills|): in Claude Code the slash
+               command `/duet:walkthrough` is the skill's.
 
 They are described in duet's built-in system prompt, so the agent calls
 them when it points you at code, when you say "this" or "the
@@ -3401,8 +3351,9 @@ a walkthrough's notes may carry markdown, sparingly: `code` for
 identifiers, bold for the one thing to check; and that a diagram there is
 a small Mermaid one (|duet-diagrams|), only in the overview or a text-only
 step, when the control or data flow changes. It also
-knows that `review-pr` reviews someone else's pull request: it never
-edits its code, and posts a review only once you approve its draft.
+knows that a walkthrough with `read_only` (a pull request, a teammate's
+branch) shows changes that are not its own: it never edits that code,
+never posts anything, and answers your annotations with `show`.
 More tools come with upcoming features. Add your own with
 |duet.broker.register_tool()|.
 
@@ -3431,26 +3382,21 @@ and `capabilities.mcp` (Claude Code, Copilot, pi and Kiro CLI: the skills
 call duet's tools), while
 |duet-config-skills| is on. duet's built-in skills:
 - `walkthrough`: the protocol of |duet-prompts-walkthrough|, used when you
-  ask the agent to explain, walk you through or present the changes. In
-  Claude Code it is also the slash command `/duet:walkthrough`, listed
-  with `(duet)`; the MCP prompt of the same name is not listed to it
-  (|duet-prompts|).
-- `review-pr`: the protocol of |duet-prompts-review-pr|, used when you
-  ask the agent to review a pull request, a branch or a teammate's change.
-  In Claude Code it is also the slash command `/duet:review-pr`, listed
-  with `(duet)`; the MCP prompt of the same name is not listed to it
-  (|duet-prompts|).
+  ask the agent to explain, walk you through or present the changes, a
+  pull request among them. In Claude Code it is also the slash command
+  `/duet:walkthrough`, listed with `(duet)`; the MCP prompt of the same
+  name is not listed to it (|duet-prompts|).
 For Claude Code, duet writes a plugin named `duet` into the session's run
 dir (`plugin/.claude-plugin/plugin.json` and
 `plugin/skills/<name>/SKILL.md`, mode 0600) and passes `--plugin-dir`, so
 it lasts this session only: nothing is written to `~/.claude` or the
 project's `.claude/`. A Claude Code without `--plugin-dir` cannot start
 with it: `:checkhealth duet` warns; set |duet-config-skills| to `false`.
-For Copilot, the same plugin with `plugin/plugin.json`, its skills the
-slash commands `/duet:walkthrough` and `/duet:review-pr`
-(|duet-agents-copilot|). For pi, `skills/<name>/SKILL.md` in the run dir,
-each directory passed with `--skill`; pi lists them as `/skill:walkthrough`
-and `/skill:review-pr` (|duet-agents-pi|). For Kiro CLI, the same files,
+For Copilot, the same plugin with `plugin/plugin.json`, its skills slash
+commands such as `/duet:walkthrough` (|duet-agents-copilot|). For pi,
+`skills/<name>/SKILL.md` in the run dir, each directory passed with
+`--skill`; pi lists them as `/skill:<name>`, e.g. `/skill:walkthrough`
+(|duet-agents-pi|). For Kiro CLI, the same files,
 each a `skill://` resource of duet's agent (|duet-agents-kiro|).
 See the plugin dir with |:Duet-info|.
 
@@ -5309,20 +5255,19 @@ over:
 `kind` is there only for a plan review (`kind: plan`, |duet-plan|)
 and a walkthrough (`kind: walkthrough`, |duet-tools-walkthrough|), and
 |:Duet-history| labels the entry with it; without it, an entry is a
-`review`, or a `walkthrough` when it has `purpose: review` (a file saved
-before duet knew the key). A `kind` value duet does not know counts as none.
-`purpose` is there only for a walkthrough with `purpose` `"review"`
-(|duet-tools-walkthrough|: changes you review and the agent must not edit,
-such as someone else's pull request), whatever the outcome.
+`review`, or a `walkthrough` when it has `read_only: true`. A `kind` value
+duet does not know counts as none.
+`read_only: true` is there only for a walkthrough with `read_only`
+(|duet-tools-walkthrough|: changes the agent must not edit, such as
+someone else's pull request), whatever the outcome.
 `:Duet history resend` of such an entry sends that walkthrough's prompt (its
-review header, the instructions never to edit the code under review, to answer
-the questions with `show` and to draft review comments, then the annotations)
-in place of |duet-config-review-header| and
+header, the instructions never to edit the code or post anything and to
+answer the annotations with `show`, then the annotations) in place of
+|duet-config-review-header| and
 |duet-config-review-questions-instructions|, whatever the agent it goes to
-(its instructions name the `show` and `review_document` tools). An entry
-without the key (any other review, or a file saved before duet knew it) is
-resent with those; a `purpose` value duet does not know counts as none, and so
-do keys it does not know.
+(its instructions name the `show` tool). An entry without the key (any
+other review) is resent with those; a `read_only` value other than `true`
+counts as none, and so do keys duet does not know (an older `purpose` too).
 The outcome is saved when the key is pressed. A send that fails after that
 (the agent exits before it takes the prompt) puts the annotations back in
 the review, to resume, and the entry keeps `submit` or `flush`.
@@ -5333,9 +5278,10 @@ ones), and shows the one picked; `:Duet history resend` sends
 one to the agent again; a resend left in the agent's input box (it is asking
 something) says so: Enter there sends it. `:Duet review --annotations={file}`
 opens a review with a saved review's annotations (|:Duet-review|), e.g. those
-of a `discard` or `failed` entry, as an ordinary review: the entry's `purpose`
-is not carried over. Files older than |duet-config-history-keep_days| days are
-removed; |duet-config-history-enabled| `false` saves none.
+of a `discard` or `failed` entry, as an ordinary review: the entry's
+`read_only` is not carried over. Files older than
+|duet-config-history-keep_days| days are removed;
+|duet-config-history-enabled| `false` saves none.
 
 Documents ~
                                                         *duet-review-document*

@@ -36,7 +36,6 @@ walkthrough/model.lua      -- a walkthrough's model: parse, check against the di
 walkthrough/markers.lua    -- a walkthrough's step markers: signs and notes as virtual lines, padded, scrolled
 walkthrough/diagram.lua    -- a walkthrough's Mermaid diagrams in a float over the diff
 walkthrough/prompt.lua     -- the walkthrough protocol: MCP prompt, :Duet walkthrough, the skill (pure)
-review_pr.lua              -- the review-pr protocol: MCP prompt, :Duet review-pr, the skill (pure)
 ```
 
 ## Rules
@@ -140,8 +139,9 @@ it); check revdiff's source when unsure.
 - An annotation is a question when `format.is_question(text, config.review.questions)` (revdiff's rule).
 - A hand-over with a question gets `review.questions.instructions` and a blank line before the revdiff text, once;
   the revdiff text stays byte-identical. Prompts get it through `deliver.review_prompt()` (only for an agent with
-  `capabilities.mcp`), the tools' answers through `deliver.with_questions()`. A walkthrough with `purpose = "review"`
-  has its own instructions instead; the plan hook's deny reason never has them.
+  `capabilities.mcp`), the tools' answers through `deliver.with_questions()`. A `read_only` walkthrough has its own
+  instructions instead (answer every annotation with `show`, never edit the code or post anything); the plan hook's
+  deny reason never has them.
 
 ### Walkthrough
 
@@ -149,6 +149,9 @@ it); check revdiff's source when unsure.
   methods only, and its markers reach it only through the target they are given.
 - Its keys (`review.walkthrough`) are read when it opens, through `config.walkthrough_keys()`, which leaves out a
   key that clashes.
+- **One protocol** (`walkthrough/prompt.lua`) covers the agent's own changes and changes that are not its own (a
+  pull request, a teammate's branch): those it walks through with the tool's `read_only`, whose answers ask it to
+  answer the annotations, never to edit or post. The history saves the flag, so a resend words them the same way.
 
 Details: `walkthrough.lua` (header), `walkthrough/markers.lua`, `walkthrough/model.lua`.
 

@@ -82,8 +82,8 @@ T["pi gets the system prompt, the MCP server's extension and the skills from the
   -- The skills: a directory each in the run dir.
   local skills = after(info.args, "--skill")
   table.sort(skills)
-  eq(skills, { session.run_dir .. "/skills/review-pr", session.run_dir .. "/skills/walkthrough" })
-  local skill = vim.fn.readfile(skills[2] .. "/SKILL.md")
+  eq(skills, { session.run_dir .. "/skills/walkthrough" })
+  local skill = vim.fn.readfile(skills[1] .. "/SKILL.md")
   eq({ skill[1], skill[2] }, { "---", 'name: "walkthrough"' })
   eq(mode(skills[1] .. "/SKILL.md"), tonumber("600", 8))
 
