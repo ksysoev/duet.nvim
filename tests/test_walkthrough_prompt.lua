@@ -191,6 +191,11 @@ T["text() has the steps of a pull request, read-only"] = function()
     "`git worktree add`",
     -- Not for the user's own changes, whose change requests the agent applies.
     "never for my own changes",
+    -- What it created for the PR goes at the end (also after a stop), and nothing else.
+    "When you are done (my annotations answered, or you stopped)",
+    "remove what you created for the pull request, and only that",
+    "`git worktree remove --force <dir>`",
+    "`git update-ref -d refs/duet/pr-123`",
   }) do
     eq({ needle, text:find(needle, 1, true) ~= nil }, { needle, true })
   end

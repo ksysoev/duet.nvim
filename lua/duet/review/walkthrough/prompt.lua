@@ -73,7 +73,9 @@ local TEXT = table.concat({
     .. "`read_only` true. Set `read_only` for any change that is neither yours nor mine to edit (a pull "
     .. "request, a teammate's branch), never for my own changes: then answer my annotations with "
     .. "`show`, never edit the code and never post anything. When it cannot be resolved, or nothing "
-    .. "differs, stop and tell me why.",
+    .. "differs, stop and tell me why. When you are done (my annotations answered, or you stopped), "
+    .. "remove what you created for the pull request, and only that: the worktree you added (`git "
+    .. "worktree remove --force <dir>`) and the ref you fetched (`git update-ref -d refs/duet/pr-123`).",
 }, "\n")
 
 -- What the explanation presents when the request names nothing.

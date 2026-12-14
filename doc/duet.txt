@@ -3332,6 +3332,10 @@ was given to the session's agent when it started.
                `read_only` true; it then answers your annotations with
                `show`, never edits the code and never posts anything; it
                stops when the PR cannot be resolved or nothing differs.
+               When it is done (your annotations answered, or it
+               stopped), it removes what it created for the PR, and only
+               that: a worktree it added (`git worktree remove`) and the
+               ref it fetched (`git update-ref -d`).
                Its argument
                `what` (optional) is what to present, e.g. "the last
                commit" or "PR 123"; the prompt ends with "Present: <what>"
