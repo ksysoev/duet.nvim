@@ -13,12 +13,12 @@ local eq = MiniTest.expect.equality
 
 local APPROVED = "No annotations. The user approved the changes."
 
-local STEP = "DuetWalkthroughStep"
-local CURRENT = "DuetWalkthroughStepCurrent"
+local STEP = "DuetExplainStep"
+local CURRENT = "DuetExplainStepCurrent"
 -- The current step's note (its body), under its title (#545).
-local NOTE = "DuetWalkthroughNote"
+local NOTE = "DuetExplainNote"
 -- The group's name line, above the title of its first step on a line (#546).
-local GROUP = "DuetWalkthroughGroup"
+local GROUP = "DuetExplainGroup"
 local HEADING = "Group 1/1: Core"
 
 -- nums.lua as committed, and in the worktree: its first line upper-cased, the one change.

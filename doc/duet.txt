@@ -240,7 +240,7 @@ Requirements ~
   (`copilot`, |duet-agents-copilot|), pi (`pi`, |duet-agents-pi|) or Kiro
   CLI (`kiro-cli`, |duet-agents-kiro|).
 - A Nerd Font (v3, https://www.nerdfonts.com) as your terminal's font, for
-  duet's icons: the signs of a review and a walkthrough, the reviewed mark,
+  duet's icons: the signs of a review and an explanation, the reviewed mark,
   the statusline's icon (|duet.status()|) and the terminal title's
   (|duet-config-title-icons|).
 |duet-health| checks them, but the font: Neovim cannot see which font the
@@ -248,7 +248,7 @@ terminal draws with, so `:checkhealth duet` only says it is needed.
 
 Optional:
 - A Mermaid renderer, mmdflux or mermaid-ascii on your PATH (or your own
-  command, |duet-config-diagrams-cmd|): draws a walkthrough's diagrams as
+  command, |duet-config-diagrams-cmd|): draws an explanation's diagrams as
   text; without one they are shown as Mermaid source (|duet-diagrams|).
 - `gh` on your PATH: an agent walking you through a pull request
   (`:Duet explain PR 123`) reads it with `gh pr view`; without it the
@@ -261,7 +261,7 @@ Without a Nerd Font, set each icon to a plain character: >lua
       review = {
         annotation_sign = "»",
         questions = { sign = "?" },
-        walkthrough = { sign = "▶" },
+        explain = { sign = "▶" },
       },
     })
 <
@@ -459,7 +459,7 @@ Defaults: >lua
           sign = "",
           instructions = "Some annotations below are questions, not change requests. First answer every question: call `show` once with a markdown document, one section per question, each headed by the place it refers to (file:line, or the file). Then apply the change requests.",
         },
-        walkthrough = {
+        explain = {
           next_step = "]s",
           prev_step = "[s",
           next_group = "]g",
@@ -963,23 +963,23 @@ review ~
             |:Duet-annotate| (after |duet-config-review-header| and a blank
             line; also |:Duet-history| `resend` and the prompt a waiting
             review sends once the agent stops waiting, except a
-            walkthrough's with `read_only`, which has its own
+            explanation's with `read_only`, which has its own
             instructions), and in the answer of
             |duet-tools-request_review|, |duet-tools-review_document| and
             |duet-tools-explain| (not with `read_only`),
             each followed by a blank line. A prompt to an agent without MCP
             (no `show` tool) has none. The annotations' text is unchanged.
             `""`: none.
-                                              *duet-config-review-walkthrough*
-    walkthrough ~
+                                                  *duet-config-review-explain*
+    explain ~
         `table`
-        A walkthrough's (|duet-tools-explain|) step and group keys and
+        An explanation's (|duet-tools-explain|) step and group keys and
         the sign of its step markers, and the markdown of its notes. The
         keys work in Normal
         mode on its panel and diff buffers, and as typed (no
         <LocalLeader>) on the file's own buffer it shows; there, outside a
-        walkthrough, they are what they were (e.g. `]s`, the next misspelled
-        word). Read when a walkthrough opens: a later |duet.setup()| does
+        explanation, they are what they were (e.g. `]s`, the next misspelled
+        word). Read when an explanation opens: a later |duet.setup()| does
         not reach an open one's keys, and the file's own buffer gets the
         keys read when a review first shows it. The six keys must all
         differ, and none may be a key of the review's own (`q`, `Q`, `O`, `r`,
@@ -996,62 +996,62 @@ review ~
         key would make the longer one unreachable (and a key that starts
         with diff mode's `]c` would make `]c` wait for 'timeoutlen').
         |duet.setup()| fails otherwise. The keys are checked at
-        |duet.setup()| and again when a walkthrough opens, each time with
+        |duet.setup()| and again when an explanation opens, each time with
         the |mapleader| and |maplocalleader| of that moment: a key that
         clashes only with leaders set after |duet.setup()| (e.g.
         `<Leader>a` with `mapleader` set to `]` later: `]a`) is left out of
-        that walkthrough, with one warning naming the key, the key it
+        that explanation, with one warning naming the key, the key it
         clashes with and the leader. Its action has no key there; the
-        other keys work. Of two walkthrough keys that clash, the later one
+        other keys work. Of two explanation keys that clash, the later one
         (in the order below) is left out. On the file's own buffer a key
         left out is what it was. A group key you did not set whose
         default is the key you set as a step key, its start or a key that
         starts with it (e.g. `next_step = "]g"`, `prev_step = "g"`), is
         left out instead, with no warning: that action has no key until you
         give it one. This too is decided at |duet.setup()| and again each
-        time a walkthrough maps its keys, with the leaders of that moment:
+        time an explanation maps its keys, with the leaders of that moment:
         with `next_step = "<Leader>g"`, the default `]g` of `next_group` is
         left out while |mapleader| is `]`, and is mapped again by the next
-        walkthrough once |mapleader| is another key. The `diagram` key's
+        explanation once |mapleader| is another key. The `diagram` key's
         default yields the same way to a step or group key you set (e.g.
         `mark_group = "gm"`).
-                                    *duet-config-review-walkthrough-next_step*
+                                        *duet-config-review-explain-next_step*
         next_step ~
             `string` (default: `"]s"`)
             Go to the next step. At the last step, a message says so.
-                                    *duet-config-review-walkthrough-prev_step*
+                                        *duet-config-review-explain-prev_step*
         prev_step ~
             `string` (default: `"[s"`)
             Go to the previous step; from the first step, to the overview.
-                                   *duet-config-review-walkthrough-next_group*
+                                       *duet-config-review-explain-next_group*
         next_group ~
             `string` (default: `"]g"`)
             Go to the first step of the next group (from the overview, of
             the first group). At the last group, a message says so.
-                                   *duet-config-review-walkthrough-prev_group*
+                                       *duet-config-review-explain-prev_group*
         prev_group ~
             `string` (default: `"[g"`)
             Go to the first step of the previous group. At the first
             group, or the overview, a message says where you are.
-                                   *duet-config-review-walkthrough-mark_group*
+                                       *duet-config-review-explain-mark_group*
         mark_group ~
             `string` (default: `"gR"`)
             Mark every step of a group reviewed, or, when they all are,
             not (see |duet-tools-explain|). On the file's own buffer it
             replaces Neovim's `gR` (Virtual Replace mode) while a
-            walkthrough shows it.
-                                      *duet-config-review-walkthrough-diagram*
+            explanation shows it.
+                                          *duet-config-review-explain-diagram*
         diagram ~
             `string` (default: `"gm"`)
-            Show, move into or hide the float of the walkthrough's
-            diagrams (|duet-walkthrough-diagrams|): with the float shown,
+            Show, move into or hide the float of the explanation's
+            diagrams (|duet-explain-diagrams|): with the float shown,
             move the focus into it; in it, hide it and go back to the
             window you came from; hidden, show it again. Where the
             current position has no diagram, a message says so. Its key
             is in the placeholder line of each diagram. On the file's own
             buffer it replaces Neovim's `gm` (to the middle of the screen
-            line) while a walkthrough shows it.
-                                    *duet-config-review-walkthrough-sign*
+            line) while an explanation shows it.
+                                        *duet-config-review-explain-sign*
         sign ~
             `string` (default: `""`, `nf-cod-triangle_right`, U+EB70)
             The sign of each step's marker in the diff (1 or 2 cells),
@@ -1059,11 +1059,11 @@ review ~
             see |duet-tools-explain|). The default is a Nerd Font glyph
             (|duet-requirements|): without one, set a plain character,
             e.g. `"▶"`.
-                                     *duet-config-review-walkthrough-markdown*
+                                         *duet-config-review-explain-markdown*
         markdown ~
             `boolean` (default: `true`)
             Draw the inline markdown of the current step's note and a
-            group's summary in the diff, and of the walkthrough's
+            group's summary in the diff, and of the explanation's
             description in the panel (or the header without one: the
             overview, a text step's) (see |duet-tools-explain|):
             bold, italic, `code`, strikethrough and a link's label in
@@ -1331,7 +1331,7 @@ diagrams ~
         document     2026-12-06 10:12:40  Design (docs/design.md)
         review       2026-12-06 10:05:11  main...HEAD (2 commits)  submit, claude
         plan         2026-12-05 17:30:00  Plan  submit, claude
-        walkthrough  2026-12-05 16:02:09  Walkthrough: PR #12  flush, claude
+        explain      2026-12-05 16:02:09  PR #12  flush, claude
 <
     A document is shown again with the cursor in it; one whose buffer you
     wiped is made again from its content (a file: from the file). A
@@ -1339,7 +1339,7 @@ diagrams ~
     `Report (2)`. duet keeps the last 20 documents, in memory, until
     Neovim exits; the buffer of one that drops off the list is wiped, at
     once when no window shows it, else once it is hidden. A review (`review`,
-    `plan` for a plan review, `walkthrough`) is shown as its saved file,
+    `plan` for a plan review, `explain`) is shown as its saved file,
     read-only, as |duet.show()| does, without adding a document to the list.
     Reviews are ordered by the file's modification time. Without documents
     or saved reviews, a message says so.
@@ -1354,8 +1354,8 @@ diagrams ~
     |:Duet-review| sends them: |duet-config-review-header|, a blank line,
     then the annotations (after |duet-config-review-questions-instructions|
     and a blank line when one is a question). An entry with
-    `read_only: true` (a walkthrough of changes the agent must not edit)
-    is sent with that walkthrough's wording instead
+    `read_only: true` (an explanation of changes the agent must not edit)
+    is sent with that explanation's wording instead
     (|duet-review-history|). It goes to
     the current tab's agent, as |:Duet-send| does, not to the `agent` the
     entry names. Without saved reviews, a message says so.
@@ -2441,7 +2441,7 @@ prompt, and can't tell when the agent shows a dialog, so text sent then
 goes to the dialog. Nor does the next send wait until the agent has taken
 that <Enter> in, so two quick sends can end up in one message. The rest
 works: the context, links in its output, the MCP tools, reviews and
-walkthroughs. |duet-config-send-on_ready_timeout| applies only to an
+explanations. |duet-config-send-on_ready_timeout| applies only to an
 adapter that reads the screen.
 
 Then add what the agent supports, one field at a time (all below):
@@ -2984,7 +2984,7 @@ The tools ~
                (|duet-prompts-explain|): duet checks neither, and
                shows a longer note whole. The overview, a `summary` and a
                `body` are markdown, which duet draws with its markers
-               hidden (|duet-config-review-walkthrough-markdown|), and the
+               hidden (|duet-config-review-explain-markdown|), and the
                descriptions ask the agent to use it sparingly: `code` for
                identifiers, bold for the one thing to check, a few words
                (a note with several bold phrases has none), a short list
@@ -2994,7 +2994,7 @@ The tools ~
                `flowchart LR`) or a `sequenceDiagram`, the kinds both
                renderers draw (|duet-diagrams|); small (about a dozen
                nodes or participants at most, short labels), since it is
-               drawn as text in a float (|duet-walkthrough-diagrams|); one
+               drawn as text in a float (|duet-explain-diagrams|); one
                per text, and only when the control or data flow changes,
                in the overview or a text-only step. The guidance is the
                same without a renderer, which shows the Mermaid source.
@@ -3017,7 +3017,7 @@ The tools ~
                (`1.1 <title>`) in the order given, with `[focus]` or
                `[skim]` (each with its own reason: `[focus: <reason>]`),
                and `[context]` after a context step
-               (|hl-DuetWalkthroughContext|); the description under the
+               (|hl-DuetExplainContext|); the description under the
                label shows the title and the overview, or the current
                step when it has no `line` (a text step, or one on a
                whole file): "Group i/n · Step j/m" (" · context" after
@@ -3031,7 +3031,7 @@ The tools ~
                diff, under its marker (below), and the panel's current
                row says where the tour is. The description's inline
                markdown is drawn as a note's is (below; the same syntax,
-               |duet-config-review-walkthrough-markdown|), each span's
+               |duet-config-review-explain-markdown|), each span's
                group over |hl-DuetReviewDescription|, a list item's rows
                after the first under its text, wrapped to the panel's
                width (in the header across the top without a panel, to
@@ -3052,7 +3052,7 @@ The tools ~
                new side does not cover removed lines; a step on a file
                without `line` covers all of it), and the files no step
                names that have no hunks (a binary file). If there are
-               any, a last group "Not covered by the walkthrough" lists
+               any, a last group "Not covered by the explanation" lists
                them, in the review's file order, one text-less step each
                titled by its range (`a.lua:4-9`; removed lines:
                `a.lua:4-9 (old side)`; a file without hunks: its path),
@@ -3061,12 +3061,12 @@ The tools ~
                covered"). A tour that covers every change has neither.
                Keys, besides the review's
                (|duet-review-session|):
-               - `]s` / `[s` (|duet-config-review-walkthrough|): the next
+               - `]s` / `[s` (|duet-config-review-explain|): the next
                  and the previous step, across the groups; `[s` from the
                  first step goes to the overview. A step on a file shows
                  it with the cursor on `line` of its side, the range
                  marked by the line numbers of its lines
-                 (|hl-DuetWalkthroughRangeNr|), on changed lines too,
+                 (|hl-DuetExplainRangeNr|), on changed lines too,
                  where the diff's window has 'number' or 'relativenumber'
                  on (duet does not set them). Without them each line of
                  the range has a bar `▎` in the sign column instead, in
@@ -3077,7 +3077,7 @@ The tools ~
                  way to a step marker's or an annotation's sign on its
                  line when the sign column has room for one sign. No
                  background is put on the text, which keeps the diff's
-                 colours (|hl-DuetWalkthroughRangeLine| is empty unless you
+                 colours (|hl-DuetExplainRangeLine| is empty unless you
                  set it, e.g. to an underline). A text step
                  leaves the diff as it is. On the file's own buffer they
                  work as typed. The range is marked while the review
@@ -3087,19 +3087,19 @@ The tools ~
                Each step on the file shown has a marker at its first line,
                in the diff window of its side (on the file's own buffer
                when the review shows it): a sign
-               (|duet-config-review-walkthrough-sign|) and a virtual line
-               above, ` step 1.2: <title>` (|hl-DuetWalkthroughStep|; the
-               current step's |hl-DuetWalkthroughStepCurrent|). The
+               (|duet-config-review-explain-sign|) and a virtual line
+               above, ` step 1.2: <title>` (|hl-DuetExplainStep|; the
+               current step's |hl-DuetExplainStepCurrent|). The
                current step's marker also has its attention and reason
                after its title (`[focus: <reason>]`, the step's, else
                its group's, as above; under the title, wrapped as the
                note is, when the title's line has no room for them
                in the window) and, under the title, its note
-               (|hl-DuetWalkthroughNote|): the line "Not in the diff,
+               (|hl-DuetExplainNote|): the line "Not in the diff,
                shown for context." for a context step, then the step's
                `body`, its line breaks kept (not the blank lines at its
                end), with its inline markdown drawn
-               (|duet-config-review-walkthrough-markdown|): `**bold**`,
+               (|duet-config-review-explain-markdown|): `**bold**`,
                `*italic*`, code in backticks, `~~strikethrough~~` and a link's
                label (`[label](url)`, the URL not shown) in their
                |hl-DuetMarkdownStrong|, |hl-DuetMarkdownItalic|,
@@ -3128,15 +3128,15 @@ The tools ~
                `file` and a `line`; a group's text steps and steps on a
                whole file have no marker, so its first step that has
                one), the group's heading: its name line,
-               `Group 2/4: <title>` (|hl-DuetWalkthroughGroup|) with the group's
+               `Group 2/4: <title>` (|hl-DuetExplainGroup|) with the group's
                attention and reason after it (under it, wrapped, when
                the line has no room for them), whichever step is
                current, and, while that step is the current one, the
                group's `summary` under it, its inline markdown drawn,
                indented and wrapped as the note's body is
-               (|hl-DuetWalkthroughSummary|). A
+               (|hl-DuetExplainSummary|). A
                group with no step on code has no heading in the diff;
-               the group "Not covered by the walkthrough" has one like
+               the group "Not covered by the explanation" has one like
                any other. Steps
                on one line share its sign (the current step's while it
                is one of them), their virtual lines in step order, the
@@ -3159,7 +3159,7 @@ The tools ~
                another modifier, nor a wheel key mapped to other
                keys: then the current window is followed). Markers
                are not annotations: they are never counted, handed over
-               or visited by `]a` / `[a`, and they go when the walkthrough
+               or visited by `]a` / `[a`, and they go when the explanation
                ends.
                A step follows the edits made in the review to the file's
                own buffer (typed in Normal or Insert mode): its marker
@@ -3178,14 +3178,14 @@ The tools ~
                  current one, reviewed (a  in the panel), or not; once
                  the current step is reviewed, go to the next one. On
                  another step, the panel's cursor stays there.
-               - `]g` / `[g` (|duet-config-review-walkthrough-next_group|,
-                 |duet-config-review-walkthrough-prev_group|): the first
+               - `]g` / `[g` (|duet-config-review-explain-next_group|,
+                 |duet-config-review-explain-prev_group|): the first
                  step of the next and the previous group, the "Not
-                 covered by the walkthrough" group included; from the
+                 covered by the explanation" group included; from the
                  overview `]g` goes to the first group. At the last
                  (first) group a message says so, and nothing moves. On
                  the file's own buffer they work as typed.
-               - `gR` (|duet-config-review-walkthrough-mark_group|; on
+               - `gR` (|duet-config-review-explain-mark_group|; on
                  the file's own buffer as typed): mark every step of the
                  group under the panel's cursor (on a group or one of its
                  steps; on the overview: none, a warning), else of the
@@ -3197,11 +3197,11 @@ The tools ~
                  step not reviewed (none: stay), so a skim group is
                  skipped on purpose. On another group, the panel's cursor
                  stays there.
-               - `gm` (|duet-config-review-walkthrough-diagram|; on the
+               - `gm` (|duet-config-review-explain-diagram|; on the
                  file's own buffer as typed): the float of the diagrams
                  (below): move into it, back out of it (hiding it), or
                  show it again.
-                                                *duet-walkthrough-diagrams*
+                                                    *duet-explain-diagrams*
                Diagrams: a Mermaid diagram in the overview or in a text
                step's body (a step without `file`), a fenced block whose
                info string is `mermaid` (|duet-diagrams|), is shown in
@@ -3233,7 +3233,7 @@ The tools ~
                editor or the review's windows are resized. `gm` with the
                float shown moves the focus into it; in it, `q` goes back
                to the window you came from, and `gm` does too and hides
-               the float for the rest of the walkthrough, until `gm`
+               the float for the rest of the explanation, until `gm`
                shows it again. Where the current position has no diagram,
                `gm` says so. A step on a whole file shows its fences as
                written, as a description of another review does.
@@ -3321,7 +3321,7 @@ was given to the session's agent when it started.
                `flowchart` with a direction or a `sequenceDiagram`, small
                (about a dozen nodes or participants at most), one per
                text, drawn as text in a float (|duet-diagrams|,
-               |duet-walkthrough-diagrams|); then answer the questions
+               |duet-explain-diagrams|); then answer the questions
                among the annotations with `show` and apply the rest. A
                pull request or a teammate's branch is not the agent's:
                it reads the PR with `gh` when present (`gh pr view`) and
@@ -4793,7 +4793,7 @@ change. A second review of the same diff names its buffers with
 ` (2)`.
 
 While the two windows show a file, they have a sign column of the same
-width, so a sign on one side only (an annotation, a walkthrough's step
+width, so a sign on one side only (an annotation, an explanation's step
 marker) does not move its text sideways against the other side's. An `auto`
 'signcolumn' becomes the widest it allows: `auto` becomes `yes:1`, `auto:N`
 becomes `yes:N` and `auto:N-M` becomes `yes:M`. A `number` 'signcolumn'
@@ -4836,7 +4836,7 @@ file name is in |hl-DuetReviewWinbarName|, the rest in
 window and its new path in the right one; a context file, shown alone,
 reads `<path> · context`. A path too long for the window is cut at its
 start, so the file name and the side stay. The winbar follows the file
-shown (the panel, <Tab>, `]a`, a walkthrough's step, …) and replaces a
+shown (the panel, <Tab>, `]a`, an explanation's step, …) and replaces a
 winbar of your own in the diff windows only; each window gets its own
 value back when the file leaves it, and the file's own buffer shown in
 another window has none of the review's. It is always on. A document or
@@ -4848,7 +4848,7 @@ line with a background, |hl-DuetReviewFileAdded| for an added file (in the
 right window: its lines are `+` lines, in new-file numbering)
 and |hl-DuetReviewFileDeleted| for a deleted one (in the left window: `-`
 lines, in old-file numbering). Annotations, `]a` and `[a`, and a
-walkthrough's step markers and ranges work in it as in two windows. An
+explanation's step markers and ranges work in it as in two windows. An
 added file of the worktree is its own buffer, which you can edit: the lines
 you type get the background too, which goes once the buffer leaves the
 review. The next file with two sides opens the other window again.
@@ -4871,7 +4871,7 @@ In the panel and the scratch diff buffers:
                   default does).
   double-click    in the panel: a double click on an entry opens it as <CR>
                   does, the focus moving to the diff (on a heading, such as
-                  a walkthrough's overview, the focus stays). A triple or
+                  an explanation's overview, the focus stays). A triple or
                   quadruple click ends the same way, and none selects text
                   (Visual mode). A double click where a click opens nothing
                   opens nothing. It is <2-LeftMouse> (and <3-LeftMouse>,
@@ -4910,7 +4910,7 @@ others: <LocalLeader>a (also in Visual mode), <LocalLeader>A, <LocalLeader>e,
 <LocalLeader>F, <LocalLeader>r and <LocalLeader>? (see |maplocalleader|,
 which must be set before the review shows the buffer), and the session's
 <LocalLeader>q, Q and O. The panel's keys, <LocalLeader>f, F and r, act
-only in a review with a file panel (a walkthrough's <LocalLeader>r marks
+only in a review with a file panel (an explanation's <LocalLeader>r marks
 the step). They are mapped only while a review
 shows the buffer. In the tab of a review that shows it, they act on that
 review; elsewhere they do what they did before: your buffer-local mapping of
@@ -4960,17 +4960,17 @@ DuetAnnotation      The sign and the text of an annotation. Linked to
 DuetAnnotationQuestion  The sign and the text of an annotation that asks a
                     question (|duet-review-questions|). Linked to
                     |hl-DiagnosticHint|.
-                                                  *hl-DuetWalkthroughRangeLine*
-DuetWalkthroughRangeLine  The text of every line of the current step's
+                                                      *hl-DuetExplainRangeLine*
+DuetExplainRangeLine  The text of every line of the current step's
                     range, also on changed lines, where it combines with
                     the diff's colours. Empty by default: set it to get,
                     for instance, an underline: >lua
-                      vim.api.nvim_set_hl(0, "DuetWalkthroughRangeLine",
+                      vim.api.nvim_set_hl(0, "DuetExplainRangeLine",
                         { underline = true })
 <
-                                                    *hl-DuetWalkthroughRangeNr*
-DuetWalkthroughRangeNr  The line numbers of every line of the current
-                    step's range of a walkthrough (|duet-tools-explain|),
+                                                        *hl-DuetExplainRangeNr*
+DuetExplainRangeNr  The line numbers of every line of the current
+                    step's range of an explanation (|duet-tools-explain|),
                     changed lines too, where the diff's window shows line
                     numbers ('number' or 'relativenumber'); without them,
                     the bar `▎` in the sign column of every line of the
@@ -4982,38 +4982,38 @@ DuetWalkthroughRangeNr  The line numbers of every line of the current
                     numbers). Taken from them when duet first defines it,
                     and again after each |:colorscheme| that clears the
                     highlights (`:hi clear`, as colorschemes do).
-                                                      *hl-DuetWalkthroughGroup*
-DuetWalkthroughGroup  A walkthrough's overview and group rows in the panel,
+                                                          *hl-DuetExplainGroup*
+DuetExplainGroup  An explanation's overview and group rows in the panel,
                     and a group's name line in the diff. Linked to
                     |hl-Title|.
-                                                      *hl-DuetWalkthroughFocus*
-DuetWalkthroughFocus  `[focus]` (or `[focus: <reason>]`) after a group or
+                                                          *hl-DuetExplainFocus*
+DuetExplainFocus  `[focus]` (or `[focus: <reason>]`) after a group or
                     step to read with care.
                     Linked to |hl-WarningMsg|.
-                                                       *hl-DuetWalkthroughSkim*
-DuetWalkthroughSkim   `[skim]` (or `[skim: <reason>]`) after a routine group
+                                                           *hl-DuetExplainSkim*
+DuetExplainSkim   `[skim]` (or `[skim: <reason>]`) after a routine group
                     or step. Linked to `Comment`. A reason without an
                     attention, `[<reason>]`, has no highlight.
-                                                    *hl-DuetWalkthroughContext*
-DuetWalkthroughContext  `[context]` after a walkthrough's context step in
+                                                        *hl-DuetExplainContext*
+DuetExplainContext  `[context]` after an explanation's context step in
                     the panel. Linked to `Comment`.
-                                                       *hl-DuetWalkthroughStep*
-DuetWalkthroughStep   The sign and the virtual line of a walkthrough step's
+                                                           *hl-DuetExplainStep*
+DuetExplainStep   The sign and the virtual line of an explanation step's
                     marker in the diff. Linked to `Comment`.
-                                                *hl-DuetWalkthroughStepCurrent*
-DuetWalkthroughStepCurrent  The marker of the current step. Linked to
+                                                    *hl-DuetExplainStepCurrent*
+DuetExplainStepCurrent  The marker of the current step. Linked to
                     |hl-Title|.
-                                                       *hl-DuetWalkthroughNote*
-DuetWalkthroughNote   The note of a walkthrough's current step in the diff:
+                                                           *hl-DuetExplainNote*
+DuetExplainNote   The note of an explanation's current step in the diff:
                     its body, under its marker's title
                     (|duet-tools-explain|). Linked to `Comment`.
-                                                    *hl-DuetWalkthroughSummary*
-DuetWalkthroughSummary  A group's summary in the diff, under its name line
+                                                        *hl-DuetExplainSummary*
+DuetExplainSummary  A group's summary in the diff, under its name line
                     while the group's first step on code is the current
                     one (|duet-tools-explain|). Linked to `Comment`.
 
-The inline markdown of a walkthrough's note and summary, and of its
-description in the panel (|duet-config-review-walkthrough-markdown|): each
+The inline markdown of an explanation's note and summary, and of its
+description in the panel (|duet-config-review-explain-markdown|): each
 span's group is drawn over the note's, the summary's or
 |hl-DuetReviewDescription|, so a group that sets only some attributes (e.g.
 `bold`) keeps the others of the text's.
@@ -5031,7 +5031,7 @@ DuetMarkdownLink      A link's label, `[label](url)` (the URL not shown).
 DuetMarkdownStrike    `~~strikethrough~~` text. Linked to
                     `@markup.strikethrough`.
 
-A walkthrough's diagrams (|duet-walkthrough-diagrams|):
+An explanation's diagrams (|duet-explain-diagrams|):
                                                           *hl-DuetDiagramHint*
 DuetDiagramHint       The placeholder line of a diagram in the description,
                     `[diagram: <first line>] gm`, and in the diagrams'
@@ -5221,13 +5221,13 @@ annotations as they are.
 
                                                    *duet-review-unlisted*
 A review's store can hold annotations on files the review does not
-otherwise show: a walkthrough's context file (the store is the one of the
+otherwise show: an explanation's context file (the store is the one of the
 same changes, see |duet-tools-explain|) whose annotations were not
 handed over, or a file annotated and then reverted. Each time a review
 lists its files (on open and on `R`), it lists those files after the
 changes as context files, when the reviewed version has them (in the
 panel, with no status nor counts and `[context]` after the path): shown
-new side only, read-only, every line `+`, as a walkthrough's context step.
+new side only, read-only, every line `+`, as an explanation's context step.
 `]a`, `[a` and `@` reach their annotations, and `q` hands them over with
 the others. An annotation that cannot be shown, on the old side `(-)` of
 such a file or on a file the reviewed version does not have (a file gone,
@@ -5272,14 +5272,14 @@ over:
   `discard`  `Q` with annotations, or "Start fresh" (|duet-review-session|)
            over saved ones
 `kind` is there only for a plan review (`kind: plan`, |duet-plan|)
-and a walkthrough (`kind: walkthrough`, |duet-tools-explain|), and
+and an explanation (`kind: explain`, |duet-tools-explain|), and
 |:Duet-history| labels the entry with it; without it, an entry is a
-`review`, or a `walkthrough` when it has `read_only: true`. A `kind` value
+`review`, or an `explain` when it has `read_only: true`. A `kind` value
 duet does not know counts as none.
-`read_only: true` is there only for a walkthrough with `read_only`
+`read_only: true` is there only for an explanation with `read_only`
 (|duet-tools-explain|: changes the agent must not edit, such as
 someone else's pull request), whatever the outcome.
-`:Duet history resend` of such an entry sends that walkthrough's prompt (its
+`:Duet history resend` of such an entry sends that explanation's prompt (its
 header, the instructions never to edit the code or post anything and to
 answer the annotations with `show`, then the annotations) in place of
 |duet-config-review-header| and
@@ -5396,7 +5396,7 @@ same source with the same command is not rendered again; one that failed
 is tried again the next time.
 
 The parts of duet that show markdown use it where they say so: a
-walkthrough's diagrams (|duet-walkthrough-diagrams|). Without a
+explanation's diagrams (|duet-explain-diagrams|). Without a
 renderer, when rendering is off, or when a render fails (an exit code other
 than 0, killed by a signal, no output, or longer than
 |duet-config-diagrams-timeout_ms|), the diagram is shown as its Mermaid

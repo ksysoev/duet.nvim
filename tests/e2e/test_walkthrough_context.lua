@@ -185,7 +185,7 @@ local NO_DESCRIPTION = { "uncommitted changes", "? help" }
 
 ---The range marked in the current review's `which` window: `{ first, last }` lines, nil without
 ---one. The range has two marks on the same lines, the text's group and either the line numbers'
----or the sign-column bar `▎` (DuetWalkthroughRangeNr both); any other set of marks is given as it
+---or the sign-column bar `▎` (DuetExplainRangeNr both); any other set of marks is given as it
 ---is, `{ { first, last, group }, … }`, so a check fails.
 ---@param which "old"|"new"
 ---@return table|nil
@@ -218,8 +218,8 @@ local function highlighted(which)
       return a[3] < b[3]
     end)
     local first, last = marks[1][1], marks[1][2]
-    local ok = #marks == 2 and marks[1][3] == "DuetWalkthroughRangeLine"
-    ok = ok and (marks[2][3] == "DuetWalkthroughRangeNr" or marks[2][3] == "▎ DuetWalkthroughRangeNr")
+    local ok = #marks == 2 and marks[1][3] == "DuetExplainRangeLine"
+    ok = ok and (marks[2][3] == "DuetExplainRangeNr" or marks[2][3] == "▎ DuetExplainRangeNr")
     for _, mark in ipairs(marks) do
       ok = ok and mark[1] == first and mark[2] == last
     end
@@ -317,8 +317,8 @@ local function wait_markers(which, want)
   end
 end
 
-local STEP = "DuetWalkthroughStep"
-local CURRENT = "DuetWalkthroughStepCurrent"
+local STEP = "DuetExplainStep"
+local CURRENT = "DuetExplainStepCurrent"
 
 ---The cursor line of the current review's `which` window, and whether it is scrolled up to the
 ---virtual lines above its first line.
@@ -591,7 +591,7 @@ main["a tracked file replaced by a FIFO: the walkthrough opens, the FIFO not cov
   call(1)
   wait_review()
   local lines = panel()
-  eq(vim.list_slice(lines, #lines - 1), { "  3. Not covered by the walkthrough", "    3.1 pipe.txt" })
+  eq(vim.list_slice(lines, #lines - 1), { "  3. Not covered by the explanation", "    3.1 pipe.txt" })
   e.type(child, ",q")
   eq(answer(1), { APPROVED, false })
 end
@@ -633,7 +633,7 @@ main["a context step covers no change: the changes it is next to stay not covere
   wait_review()
   local lines = panel()
   eq(lines[3], "1 change not covered")
-  eq(vim.list_slice(lines, #lines - 1), { "  3. Not covered by the walkthrough", "    3.1 zeta.lua:2-3" })
+  eq(vim.list_slice(lines, #lines - 1), { "  3. Not covered by the explanation", "    3.1 zeta.lua:2-3" })
   e.type(child, "q")
   eq(answer(1), { APPROVED, false })
 end

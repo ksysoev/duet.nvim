@@ -66,7 +66,7 @@ for count = 2, 4 do
   }
 end
 
----The walkthrough's step keys (|duet-config-review-walkthrough|), by their config names.
+---The walkthrough's step keys (|duet-config-review-explain|), by their config names.
 M.walkthrough_steps = { "next_step", "prev_step" }
 
 ---The walkthrough's group keys, added after its step keys.

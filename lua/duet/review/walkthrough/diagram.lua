@@ -1,4 +1,4 @@
----@brief A walkthrough's Mermaid diagrams (|duet-walkthrough-diagrams|): while the overview, or a
+---@brief A walkthrough's Mermaid diagrams (|duet-explain-diagrams|): while the overview, or a
 --- text step (no file) whose text holds ```mermaid fences, is current, a float over the review
 --- tab's diff area (the region of its diff windows, not the panel) shows them, rendered by
 --- duet.diagrams, stacked in the order written with a rule between them; `rendering…` while a
@@ -10,7 +10,7 @@
 --- the view (scrolled) `←` in its first, drawn again when it scrolls (WinScrolled). It closes
 --- when a position without diagrams becomes current and when the walkthrough ends, shows only in
 --- the review's tab, and is laid out again on a resize. The
---- walkthrough's diagram key (|duet-config-review-walkthrough-diagram|, `gm`) moves the focus
+--- walkthrough's diagram key (|duet-config-review-explain-diagram|, `gm`) moves the focus
 --- into it, and from it (or `q`) back to the window it came from; in it, the key hides it for the
 --- rest of the walkthrough until the key shows it again. placeholders() (pure) puts a line
 --- `[diagram: <first line>] gm` in the description in place of each fence. content(), title(),
@@ -33,7 +33,7 @@ local marks_ns = vim.api.nvim_create_namespace("duet.walkthrough.diagram.marks")
 ---keeps its block (a list item the fence is indented under, the rest of the list). The other parts
 ---are given as they are. Also the fences' sources, in order.
 ---@param parts duet.markdown.Part[]
----@param key string|nil the diagram key (review.walkthrough.diagram), nil: left out
+---@param key string|nil the diagram key (review.explain.diagram), nil: left out
 ---@return duet.markdown.Part[] parts
 ---@return string[] sources
 function M.placeholders(parts, key)
@@ -122,7 +122,7 @@ end
 ---(` · zl/zh scroll` without a key).
 ---@param count integer
 ---@param cut? boolean a line is wider than the float
----@param key? string the diagram key (review.walkthrough.diagram)
+---@param key? string the diagram key (review.explain.diagram)
 ---@return string
 function M.title(count, cut, key)
   local title = count > 1 and ("Diagrams (%d)"):format(count) or "Diagram"
@@ -343,7 +343,7 @@ function Diagram:buffer()
   end)
   local key = self.target.key()
   if key then
-    map(key, "hide the walkthrough's diagrams", function()
+    map(key, "hide the explanation's diagrams", function()
       self:key()
     end)
   end
@@ -377,7 +377,7 @@ function Diagram:place()
       self.placing = true
       require("duet.terminal.windows").when_cmdwin_closed(
         self.group,
-        "duet: place the walkthrough's diagrams",
+        "duet: place the explanation's diagrams",
         function()
           self.placing = false
           self:place()
@@ -551,7 +551,7 @@ function Diagram:refresh_later()
     return
   end
   self.retrying = true
-  require("duet.terminal.windows").when_cmdwin_closed(self.group, "duet: draw the walkthrough's diagrams", function()
+  require("duet.terminal.windows").when_cmdwin_closed(self.group, "duet: draw the explanation's diagrams", function()
     self.retrying = false
     self:refresh_later()
   end)
@@ -580,7 +580,7 @@ end
 ---it; shown, focus it; else (closed by the user: `:q`, <C-w>c) open it.
 function Diagram:key()
   if self.ended or #self.sources == 0 then
-    require("duet.util").notify("walkthrough: no diagram here")
+    require("duet.util").notify("explanation: no diagram here")
     return
   end
   local win = self:window()
@@ -613,14 +613,14 @@ function Diagram:watch()
   self.group = group
   vim.api.nvim_create_autocmd({ "VimResized", "TabEnter" }, {
     group = group,
-    desc = "duet: lay the walkthrough's diagrams out again",
+    desc = "duet: lay the explanation's diagrams out again",
     callback = function()
       self:place()
     end,
   })
   vim.api.nvim_create_autocmd("WinResized", {
     group = group,
-    desc = "duet: lay the walkthrough's diagrams out again",
+    desc = "duet: lay the explanation's diagrams out again",
     callback = function()
       local win = self.win
       for _, resized in ipairs(vim.v.event.windows or {}) do
@@ -633,7 +633,7 @@ function Diagram:watch()
   })
   vim.api.nvim_create_autocmd("WinScrolled", {
     group = group,
-    desc = "duet: mark the walkthrough's cut diagram rows again",
+    desc = "duet: mark the explanation's cut diagram rows again",
     callback = function()
       local win = self.win
       if win and vim.v.event[tostring(win)] then
@@ -643,7 +643,7 @@ function Diagram:watch()
   })
   vim.api.nvim_create_autocmd("WinLeave", {
     group = group,
-    desc = "duet: the walkthrough's diagrams left",
+    desc = "duet: the explanation's diagrams left",
     callback = function()
       -- Left by another way than q or the key (which go back first): no window to go back to.
       if self.win and vim.api.nvim_get_current_win() == self.win then
@@ -653,7 +653,7 @@ function Diagram:watch()
   })
   vim.api.nvim_create_autocmd("WinClosed", {
     group = group,
-    desc = "duet: the walkthrough's diagrams closed",
+    desc = "duet: the explanation's diagrams closed",
     callback = function(args)
       -- duet forgets its window before it closes it: this is a close of another's. The user's
       -- own (`:q`, <C-w>c in it) dismisses it; another (`:only`, a plugin) does not.

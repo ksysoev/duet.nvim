@@ -71,7 +71,7 @@ local merge_cases = {
         header = HEADER,
         key_guard_ms = 1000,
         questions = QUESTIONS,
-        walkthrough = {
+        explain = {
           next_step = "]s",
           prev_step = "[s",
           next_group = "]g",
@@ -159,7 +159,7 @@ local merge_cases = {
         header = HEADER,
         key_guard_ms = 1000,
         questions = QUESTIONS,
-        walkthrough = {
+        explain = {
           next_step = "]s",
           prev_step = "[s",
           next_group = "]g",
@@ -299,118 +299,118 @@ T["validation error"] = MiniTest.new_set({
     },
     {
       "the same key for the next and the previous step",
-      { review = { walkthrough = { prev_step = "]s" } } },
-      "^review.walkthrough: next_step and prev_step are the same key %(%]s, %]s%)",
+      { review = { explain = { prev_step = "]s" } } },
+      "^review.explain: next_step and prev_step are the same key %(%]s, %]s%)",
     },
     {
       "a step key of the review's own",
-      { review = { walkthrough = { next_step = "<tab>" } } },
-      "^review.walkthrough.next_step: <tab> is a key of the review",
+      { review = { explain = { next_step = "<tab>" } } },
+      "^review.explain.next_step: <tab> is a key of the review",
     },
     {
       "the walkthrough's r as a step key",
-      { review = { walkthrough = { prev_step = "r" } } },
-      "^review.walkthrough.prev_step: r is a key of the review",
+      { review = { explain = { prev_step = "r" } } },
+      "^review.explain.prev_step: r is a key of the review",
     },
     {
       "a group key of the review's own",
-      { review = { walkthrough = { mark_group = "R" } } },
-      "^review.walkthrough.mark_group: R is a key of the review",
+      { review = { explain = { mark_group = "R" } } },
+      "^review.explain.mark_group: R is a key of the review",
     },
     {
       "the review's q as the next group key",
-      { review = { walkthrough = { next_group = "q" } } },
-      "^review.walkthrough.next_group: q is a key of the review",
+      { review = { explain = { next_group = "q" } } },
+      "^review.explain.next_group: q is a key of the review",
     },
     {
       "a group key the same as a step key",
-      { review = { walkthrough = { next_group = "]s" } } },
-      "^review.walkthrough: next_step and next_group are the same key %(%]s, %]s%)",
+      { review = { explain = { next_group = "]s" } } },
+      "^review.explain: next_step and next_group are the same key %(%]s, %]s%)",
     },
     {
       "two group keys the same",
-      { review = { walkthrough = { mark_group = "[g" } } },
-      "^review.walkthrough: prev_group and mark_group are the same key %(%[g, %[g%)",
+      { review = { explain = { mark_group = "[g" } } },
+      "^review.explain: prev_group and mark_group are the same key %(%[g, %[g%)",
     },
     {
       "group keys the same as typed",
-      { review = { walkthrough = { next_group = "<C-g>", prev_group = "<c-G>" } } },
-      "^review.walkthrough: next_group and prev_group are the same key %(<C%-g>, <c%-G>%)",
+      { review = { explain = { next_group = "<C-g>", prev_group = "<c-G>" } } },
+      "^review.explain: next_group and prev_group are the same key %(<C%-g>, <c%-G>%)",
     },
     {
       "a step key that is the start of the review's keys",
-      { review = { walkthrough = { next_step = "]" } } },
-      "^review.walkthrough.next_step: %] is the start of the review's key %]a",
+      { review = { explain = { next_step = "]" } } },
+      "^review.explain.next_step: %] is the start of the review's key %]a",
     },
     {
       "a group key that is the start of the review's keys",
-      { review = { walkthrough = { prev_group = "[" } } },
-      "^review.walkthrough.prev_group: %[ is the start of the review's key %[a",
+      { review = { explain = { prev_group = "[" } } },
+      "^review.explain.prev_group: %[ is the start of the review's key %[a",
     },
     {
       "a step key that starts with a review key",
-      { review = { walkthrough = { prev_step = "]cx" } } },
-      "^review.walkthrough.prev_step: %]cx starts with the review's key %]c",
+      { review = { explain = { prev_step = "]cx" } } },
+      "^review.explain.prev_step: %]cx starts with the review's key %]c",
     },
     {
       "a step key that is the start of a group key",
-      { review = { walkthrough = { prev_step = "g", mark_group = "gR" } } },
-      "^review.walkthrough: prev_step %(g%) is the start of mark_group %(gR%)",
+      { review = { explain = { prev_step = "g", mark_group = "gR" } } },
+      "^review.explain: prev_step %(g%) is the start of mark_group %(gR%)",
     },
     {
       "a group key that starts with a step key",
-      { review = { walkthrough = { next_group = "]sg" } } },
-      "^review.walkthrough: next_step %(%]s%) is the start of next_group %(%]sg%)",
+      { review = { explain = { next_group = "]sg" } } },
+      "^review.explain: next_step %(%]s%) is the start of next_group %(%]sg%)",
     },
     {
       "group keys, one the start of the other as typed",
-      { review = { walkthrough = { next_group = "<C-g>", prev_group = "<c-G>x" } } },
-      "^review.walkthrough: next_group %(<C%-g>%) is the start of prev_group %(<c%-G>x%)",
+      { review = { explain = { next_group = "<C-g>", prev_group = "<c-G>x" } } },
+      "^review.explain: next_group %(<C%-g>%) is the start of prev_group %(<c%-G>x%)",
     },
     {
       "a step key that is the start of the file's own buffer keys (the default local leader)",
-      { review = { walkthrough = { next_step = "\\" } } },
-      "^review.walkthrough.next_step: \\ is the start of the review's key <LocalLeader>q %(\\q%)$",
+      { review = { explain = { next_step = "\\" } } },
+      "^review.explain.next_step: \\ is the start of the review's key <LocalLeader>q %(\\q%)$",
     },
     {
       "a group key of the file's own buffer",
-      { review = { walkthrough = { mark_group = "<LocalLeader>@" } } },
-      "^review.walkthrough.mark_group: <LocalLeader>@ is the review's key <LocalLeader>@ %(\\@%)$",
+      { review = { explain = { mark_group = "<LocalLeader>@" } } },
+      "^review.explain.mark_group: <LocalLeader>@ is the review's key <LocalLeader>@ %(\\@%)$",
     },
     {
       "a group key that is a key of the file's own buffer as typed",
-      { review = { walkthrough = { next_group = "\\a" } } },
-      "^review.walkthrough.next_group: \\a is the review's key <LocalLeader>a %(\\a%)$",
+      { review = { explain = { next_group = "\\a" } } },
+      "^review.explain.next_group: \\a is the review's key <LocalLeader>a %(\\a%)$",
     },
     {
       "a group key that starts with a key of the file's own buffer",
-      { review = { walkthrough = { prev_group = "\\rx" } } },
-      "^review.walkthrough.prev_group: \\rx starts with the review's key <LocalLeader>r %(\\r%)$",
+      { review = { explain = { prev_group = "\\rx" } } },
+      "^review.explain.prev_group: \\rx starts with the review's key <LocalLeader>r %(\\r%)$",
     },
     {
       "a group key that is the file's own buffer's help key",
-      { review = { walkthrough = { next_group = "<LocalLeader>?" } } },
-      "^review.walkthrough.next_group: <LocalLeader>%? is the review's key <LocalLeader>%? %(\\%?%)$",
+      { review = { explain = { next_group = "<LocalLeader>?" } } },
+      "^review.explain.next_group: <LocalLeader>%? is the review's key <LocalLeader>%? %(\\%?%)$",
     },
     {
       "a group key that is the file's own buffer's reload key as typed",
-      { review = { walkthrough = { prev_group = "\\R" } } },
-      "^review.walkthrough.prev_group: \\R is the review's key <LocalLeader>R %(\\R%)$",
+      { review = { explain = { prev_group = "\\R" } } },
+      "^review.explain.prev_group: \\R is the review's key <LocalLeader>R %(\\R%)$",
     },
     {
       "a group key that is the file's own buffer's panel key",
-      { review = { walkthrough = { mark_group = "<LocalLeader>f" } } },
-      "^review.walkthrough.mark_group: <LocalLeader>f is the review's key <LocalLeader>f %(\\f%)$",
+      { review = { explain = { mark_group = "<LocalLeader>f" } } },
+      "^review.explain.mark_group: <LocalLeader>f is the review's key <LocalLeader>f %(\\f%)$",
     },
     {
       "a diagram key that is the file's own buffer's filter key",
-      { review = { walkthrough = { diagram = "<LocalLeader>F" } } },
-      "^review.walkthrough.diagram: <LocalLeader>F is the review's key <LocalLeader>F %(\\F%)$",
+      { review = { explain = { diagram = "<LocalLeader>F" } } },
+      "^review.explain.diagram: <LocalLeader>F is the review's key <LocalLeader>F %(\\F%)$",
     },
     {
       "a group key that is not a key",
-      { review = { walkthrough = { prev_group = "a b" } } },
-      "^review.walkthrough.prev_group: expected",
+      { review = { explain = { prev_group = "a b" } } },
+      "^review.explain.prev_group: expected",
     },
     { "diagrams.cmd as a string", { diagrams = { cmd = "mmdflux" } }, "^diagrams.cmd: expected" },
     { "diagrams.cmd empty", { diagrams = { cmd = {} } }, "^diagrams.cmd: expected" },
@@ -436,11 +436,8 @@ end
 
 T["the walkthrough's keys: a valid custom set"] = function()
   local walkthrough = { next_step = "gn", prev_step = "gp", next_group = "gj", prev_group = "gk", mark_group = "gm" }
-  eq(config().setup({ review = { walkthrough = walkthrough } }), true)
-  eq(
-    config().get().review.walkthrough,
-    vim.tbl_extend("force", walkthrough, { sign = h.glyph(0xEB70), markdown = true })
-  )
+  eq(config().setup({ review = { explain = walkthrough } }), true)
+  eq(config().get().review.explain, vim.tbl_extend("force", walkthrough, { sign = h.glyph(0xEB70), markdown = true }))
 end
 
 -- A config written before the group keys sets a step key to a group key's default: that default
@@ -481,18 +478,38 @@ T["the walkthrough's keys: a group key's default yields to a step key set"] = Mi
 })
 
 T["the walkthrough's keys: a group key's default yields to a step key set"]["%s"] = function(_, user, expected)
-  eq(config().setup({ review = { walkthrough = user } }), true)
+  eq(config().setup({ review = { explain = user } }), true)
   eq(capture.messages, {})
-  eq(config().get().review.walkthrough, vim.tbl_extend("force", expected, { sign = h.glyph(0xEB70), markdown = true }))
+  eq(config().get().review.explain, vim.tbl_extend("force", expected, { sign = h.glyph(0xEB70), markdown = true }))
 end
 
 T["the walkthrough's keys: a group key set never yields"] = function()
-  local ok, err = config().setup({ review = { walkthrough = { next_step = "]g", next_group = "]g" } } })
+  local ok, err = config().setup({ review = { explain = { next_step = "]g", next_group = "]g" } } })
   eq(ok, nil)
-  eq(err, "review.walkthrough: next_step and next_group are the same key (]g, ]g)")
-  ok, err = config().setup({ review = { walkthrough = { prev_step = "g", mark_group = "gR" } } })
+  eq(err, "review.explain: next_step and next_group are the same key (]g, ]g)")
+  ok, err = config().setup({ review = { explain = { prev_step = "g", mark_group = "gR" } } })
   eq(ok, nil)
-  eq(err, "review.walkthrough: prev_step (g) is the start of mark_group (gR)")
+  eq(err, "review.explain: prev_step (g) is the start of mark_group (gR)")
+end
+
+-- The explanation's keys are review.explain; review.walkthrough is gone (no alias): an unknown
+-- option, warned about, and the rest of the config applies.
+T["the explanation's keys: review.explain sets them, review.walkthrough is unknown"] = function()
+  eq(config().setup({ review = { explain = { next_step = "]e" } } }), true)
+  eq(capture.messages, {})
+  eq(config().get().review.explain.next_step, "]e")
+  eq(config().walkthrough_keys().next_step, "]e")
+  eq(config().get().review.walkthrough, nil)
+
+  eq(config().setup({ review = { walkthrough = { next_step = "]w" } }, terminal = { layout = "float" } }), true)
+  eq(capture.messages, {
+    { msg = "[duet] unknown option(s): review.walkthrough", level = vim.log.levels.WARN },
+  })
+  eq(config().get().terminal.layout, "float")
+  eq(config().get().review.explain.next_step, "]s")
+  eq(config().walkthrough_keys().next_step, "]s")
+  eq(config().schema["review.walkthrough"], nil)
+  eq(config().defaults.review.walkthrough, nil)
 end
 
 -- The walkthrough's keys as a walkthrough maps them (walkthrough_keys()): setup()'s check again
@@ -527,7 +544,7 @@ T["the walkthrough's keys at map time"] = MiniTest.new_set({
       { next_group = "<Leader>a" },
       { leader = "]" },
       { next_step = "]s", prev_step = "[s", prev_group = "[g", mark_group = "gR", diagram = "gm" },
-      { 'review.walkthrough.next_group: <Leader>a (]a) is the review\'s key ]a, with mapleader "]": left out' },
+      { 'review.explain.next_group: <Leader>a (]a) is the review\'s key ]a, with mapleader "]": left out' },
     },
     {
       "a mapleader set later makes a key the start of a review key",
@@ -536,7 +553,7 @@ T["the walkthrough's keys at map time"] = MiniTest.new_set({
       { leader = "[" },
       { next_step = "]s", next_group = "]g", prev_group = "[g", mark_group = "gR", diagram = "gm" },
       {
-        'review.walkthrough.prev_step: <Leader> ([) is the start of the review\'s key [a, with mapleader "[": left out',
+        'review.explain.prev_step: <Leader> ([) is the start of the review\'s key [a, with mapleader "[": left out',
       },
     },
     {
@@ -546,7 +563,7 @@ T["the walkthrough's keys at map time"] = MiniTest.new_set({
       { localleader = "\\" },
       { next_step = "]s", prev_step = "[s", next_group = "]g", prev_group = "[g", diagram = "gm" },
       {
-        "review.walkthrough.mark_group: \\qx starts with the review's key <LocalLeader>q (\\q), "
+        "review.explain.mark_group: \\qx starts with the review's key <LocalLeader>q (\\q), "
           .. 'with maplocalleader "\\": left out',
       },
     },
@@ -556,7 +573,7 @@ T["the walkthrough's keys at map time"] = MiniTest.new_set({
       { next_step = "<Leader>s", prev_group = "gs" },
       { leader = "g" },
       { next_step = "<Leader>s", prev_step = "[s", next_group = "]g", mark_group = "gR", diagram = "gm" },
-      { 'review.walkthrough.prev_group: gs is the same key as next_step <Leader>s (gs), with mapleader "g": left out' },
+      { 'review.explain.prev_group: gs is the same key as next_step <Leader>s (gs), with mapleader "g": left out' },
     },
     {
       "a walkthrough key the start of an earlier one",
@@ -564,7 +581,7 @@ T["the walkthrough's keys at map time"] = MiniTest.new_set({
       { next_step = "<Leader>sx", mark_group = "zs" },
       { leader = "z" },
       { next_step = "<Leader>sx", prev_step = "[s", next_group = "]g", prev_group = "[g", diagram = "gm" },
-      { 'review.walkthrough.mark_group: zs is the start of next_step <Leader>sx (zsx), with mapleader "z": left out' },
+      { 'review.explain.mark_group: zs is the start of next_step <Leader>sx (zsx), with mapleader "z": left out' },
     },
   },
 })
@@ -578,14 +595,14 @@ end
 
 T["the walkthrough's keys at map time"]["%s"] = function(_, before, user, after, keys, problems)
   set_leaders(before)
-  eq(config().setup({ review = { walkthrough = user } }), true)
+  eq(config().setup({ review = { explain = user } }), true)
   set_leaders(after)
   local got, why = config().walkthrough_keys()
   eq(got, vim.tbl_extend("force", keys, { sign = h.glyph(0xEB70), markdown = true }))
   eq(why, problems)
   -- The config itself is not changed.
   eq(
-    config().get().review.walkthrough,
+    config().get().review.explain,
     vim.tbl_extend("force", {
       next_step = "]s",
       prev_step = "[s",
@@ -653,7 +670,7 @@ T["the walkthrough's keys at map time: a group key's default yields with the lea
       { leader = "]" },
       { next_step = "<Leader>g", prev_step = "[s", prev_group = "[g", mark_group = "gR", diagram = "gm" },
       {
-        'review.walkthrough.next_group: ]g is the same key as next_step <Leader>g (]g), with mapleader "]": left out',
+        'review.explain.next_group: ]g is the same key as next_step <Leader>g (]g), with mapleader "]": left out',
       },
     },
   },
@@ -668,7 +685,7 @@ T["the walkthrough's keys at map time: a group key's default yields with the lea
   problems
 )
   set_leaders(before)
-  eq(config().setup({ review = { walkthrough = user } }), true)
+  eq(config().setup({ review = { explain = user } }), true)
   set_leaders(after)
   local got, why = config().walkthrough_keys()
   eq(got, vim.tbl_extend("force", keys, { sign = h.glyph(0xEB70), markdown = true }))
@@ -676,14 +693,14 @@ T["the walkthrough's keys at map time: a group key's default yields with the lea
   eq(capture.messages, {})
   -- The leaders back as they were at setup(): the keys setup() kept.
   set_leaders(before)
-  eq(config().walkthrough_keys(), config().get().review.walkthrough)
+  eq(config().walkthrough_keys(), config().get().review.explain)
 end
 
 T["the walkthrough's keys at map time: the keys of the last setup() that worked"] = function()
   vim.g.mapleader = "]"
-  eq(config().setup({ review = { walkthrough = { next_step = "<Leader>g" } } }), true)
+  eq(config().setup({ review = { explain = { next_step = "<Leader>g" } } }), true)
   -- An invalid setup() keeps the previous config, and the keys the user set in it.
-  eq(config().setup({ review = { walkthrough = { next_step = 1 } } }), nil)
+  eq(config().setup({ review = { explain = { next_step = 1 } } }), nil)
   vim.g.mapleader = " "
   eq(config().walkthrough_keys().next_group, "]g")
   vim.g.mapleader = "]"
@@ -691,39 +708,39 @@ T["the walkthrough's keys at map time: the keys of the last setup() that worked"
   vim.g.mapleader = nil
 end
 
-T["review.walkthrough.markdown: a boolean, not a key"] = function()
-  eq(config().setup({ review = { walkthrough = { markdown = false } } }), true)
-  eq(config().get().review.walkthrough.markdown, false)
+T["review.explain.markdown: a boolean, not a key"] = function()
+  eq(config().setup({ review = { explain = { markdown = false } } }), true)
+  eq(config().get().review.explain.markdown, false)
   local keys, problems = config().walkthrough_keys()
   eq(keys.markdown, false)
   eq(problems, {})
   eq(capture.messages, {})
-  eq(config().setup({ review = { walkthrough = { markdown = "yes" } } }), nil)
-  eq(capture.messages[1].msg:find("review.walkthrough.markdown", 1, true) ~= nil, true)
+  eq(config().setup({ review = { explain = { markdown = "yes" } } }), nil)
+  eq(capture.messages[1].msg:find("review.explain.markdown", 1, true) ~= nil, true)
 end
 
--- review.walkthrough.diagram (#579): a key, checked like the other walkthrough keys; its default
+-- review.explain.diagram (#579): a key, checked like the other walkthrough keys; its default
 -- yields to a step or group key the user set that overlaps it, so a config written before it
 -- keeps working.
-T["review.walkthrough.diagram"] = MiniTest.new_set({
+T["review.explain.diagram"] = MiniTest.new_set({
   parametrize = {
     { "the default", {}, { ok = true, diagram = "gm" } },
     { "a user's own key", { diagram = "gD" }, { ok = true, diagram = "gD" } },
-    { "a review key", { diagram = "a" }, { err = "review.walkthrough.diagram: a is a key of the review" } },
+    { "a review key", { diagram = "a" }, { err = "review.explain.diagram: a is a key of the review" } },
     {
       "the start of a review key",
       { diagram = "]" },
-      { err = "review.walkthrough.diagram: ] is the start of the review's key ]a" },
+      { err = "review.explain.diagram: ] is the start of the review's key ]a" },
     },
     {
       "a step key set with it",
       { next_step = "gm", diagram = "gm" },
-      { err = "review.walkthrough: next_step and diagram are the same key (gm, gm)" },
+      { err = "review.explain: next_step and diagram are the same key (gm, gm)" },
     },
     {
       "a group key set with it",
       { mark_group = "gx", diagram = "g" },
-      { err = "review.walkthrough: diagram (g) is the start of mark_group (gx)" },
+      { err = "review.explain: diagram (g) is the start of mark_group (gx)" },
     },
     { "its default yields to a step key set", { next_step = "gm" }, { ok = true, diagram = nil } },
     { "its default yields to a group key set", { mark_group = "g" }, { ok = true, diagram = nil } },
@@ -731,15 +748,15 @@ T["review.walkthrough.diagram"] = MiniTest.new_set({
   },
 })
 
-T["review.walkthrough.diagram"]["%s"] = function(_, user, want)
-  local ok, err = config().setup({ review = { walkthrough = user } })
+T["review.explain.diagram"]["%s"] = function(_, user, want)
+  local ok, err = config().setup({ review = { explain = user } })
   if want.err then
     eq({ ok, err }, { nil, want.err })
     return
   end
   eq(ok, true)
   eq(capture.messages, {})
-  eq(config().get().review.walkthrough.diagram, want.diagram)
+  eq(config().get().review.explain.diagram, want.diagram)
   local keys, problems = config().walkthrough_keys()
   eq({ keys.diagram, problems }, { want.diagram, {} })
 end

@@ -12,13 +12,13 @@ local eq = MiniTest.expect.equality
 
 local APPROVED = "No annotations. The user approved the changes."
 
-local STEP = "DuetWalkthroughStep"
-local CURRENT = "DuetWalkthroughStepCurrent"
-local NOTE = "DuetWalkthroughNote"
+local STEP = "DuetExplainStep"
+local CURRENT = "DuetExplainStepCurrent"
+local NOTE = "DuetExplainNote"
 -- The group's name line above the title of its first step on code, and its summary under it
 -- while that step is current (#546).
-local GROUP = "DuetWalkthroughGroup"
-local SUMMARY = "DuetWalkthroughSummary"
+local GROUP = "DuetExplainGroup"
+local SUMMARY = "DuetExplainSummary"
 local HEADING = "Group 1/1: Core"
 
 -- nums.lua as committed, and in the worktree: its first and last lines upper-cased, so every
@@ -579,7 +579,7 @@ T["a step on the old side: its note in the old window; the windows in line below
 end
 
 T["a context step's note starts with the context line; the attention and reason on the current title"] = function()
-  local focus = "DuetWalkthroughFocus"
+  local focus = "DuetExplainFocus"
   -- The group's attention and reason, on its name line above its first step.
   local concurrency = { " [focus: concurrency]", focus }
   walkthrough(walk({
@@ -1086,7 +1086,7 @@ T["lines joined at the top in Insert mode: no error from a scroll, the markers a
 end
 
 T["a long attention and reason: under the title, wrapped; a short one on the title's line"] = function()
-  local focus = "DuetWalkthroughFocus"
+  local focus = "DuetExplainFocus"
   local reason = "alpha beta gamma delta epsilon zeta eta"
   walkthrough(walk({
     { title = "Long reason", body = "Mine.", file = "nums.lua", line = 4, attention = "focus", reason = reason },
@@ -1161,11 +1161,11 @@ T["'foldcolumn', 'signcolumn' and 'statuscolumn' set in the note's window: wrapp
   approve()
 end
 
-T["DuetWalkthroughNote: Comment by default; a user's definition wins, before and after :colorscheme"] = function()
+T["DuetExplainNote: Comment by default; a user's definition wins, before and after :colorscheme"] = function()
   -- The user's own, set again after each :colorscheme (which clears it), as a config does.
   child.lua([[
     local function own()
-      vim.api.nvim_set_hl(0, "DuetWalkthroughNote", { fg = "#ff0000" })
+      vim.api.nvim_set_hl(0, "DuetExplainNote", { fg = "#ff0000" })
     end
     own()
     vim.api.nvim_create_autocmd("ColorScheme", { callback = own })
@@ -1175,7 +1175,7 @@ T["DuetWalkthroughNote: Comment by default; a user's definition wins, before and
   -- The note is drawn with the group.
   wait_marks({ { 5, { heading(), title("1.1: Five", CURRENT), note("About five.") } } })
   local function group()
-    return child.lua_get("vim.api.nvim_get_hl(0, { name = 'DuetWalkthroughNote' })")
+    return child.lua_get("vim.api.nvim_get_hl(0, { name = 'DuetExplainNote' })")
   end
   local mine = { fg = 0xff0000 }
   eq(group(), mine)
@@ -1186,12 +1186,12 @@ T["DuetWalkthroughNote: Comment by default; a user's definition wins, before and
   approve()
 end
 
-T["DuetWalkthroughNote links to Comment by default, again after :colorscheme"] = function()
+T["DuetExplainNote links to Comment by default, again after :colorscheme"] = function()
   walkthrough(walk({ { title = "Five", body = "About five.", file = "nums.lua", line = 5 } }))
   e.type(child, "]s")
   wait_marks({ { 5, { heading(), title("1.1: Five", CURRENT), note("About five.") } } })
   local function link()
-    return child.lua_get("vim.api.nvim_get_hl(0, { name = 'DuetWalkthroughNote' }).link")
+    return child.lua_get("vim.api.nvim_get_hl(0, { name = 'DuetExplainNote' }).link")
   end
   eq(link(), "Comment")
   e.cmd(child, "colorscheme habamax")

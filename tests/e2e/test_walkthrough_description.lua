@@ -56,14 +56,14 @@ local child
 ---@type duet.e2e.Bridge
 local bridge
 
----A set of cases with the Claude-like fake, `walkthrough` over the review.walkthrough options.
+---A set of cases with the Claude-like fake, `walkthrough` over the review.explain options.
 ---@param walkthrough? table
 ---@return table
 local function new_set(walkthrough)
   local set, own
   set, own = e.new_set({
     claude = true,
-    config = { review = { key_guard_ms = 0, walkthrough = walkthrough } },
+    config = { review = { key_guard_ms = 0, explain = walkthrough } },
     hooks = {
       pre_case = function()
         child = own
@@ -340,7 +340,7 @@ end
 local off = new_set({ markdown = false })
 T["markdown off"] = off
 
-off["review.walkthrough.markdown = false: the overview as written, in DuetReviewDescription only"] = function()
+off["review.explain.markdown = false: the overview as written, in DuetReviewDescription only"] = function()
   call("explain", walk("A **b**, `c` and [d](u)."))
   wait_panel({ "Nums", "", "A **b**, `c` and [d](u)." }, {})
   no_errors()

@@ -147,7 +147,7 @@ it); check revdiff's source when unsure.
 
 - **A walkthrough is an owner like any other**: it reaches the review through the session's events and the view's
   methods only, and its markers reach it only through the target they are given.
-- Its keys (`review.walkthrough`) are read when it opens, through `config.walkthrough_keys()`, which leaves out a
+- Its keys (`review.explain`) are read when it opens, through `config.walkthrough_keys()`, which leaves out a
   key that clashes.
 - **One protocol** (`walkthrough/prompt.lua`) covers the agent's own changes and changes that are not its own (a
   pull request, a teammate's branch): those it walks through with the tool's `read_only`, whose answers ask it to

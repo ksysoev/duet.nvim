@@ -125,7 +125,7 @@ end
 -- #439: the owner's kind is saved with the history entry, so `:Duet history` labels it.
 local kind_cases = {
   { name = "plan", kind = "plan", want = "plan" },
-  { name = "walkthrough", kind = "walkthrough", want = "walkthrough" },
+  { name = "explain", kind = "explain", want = "explain" },
   { name = "none: a review", want = "review" },
 }
 

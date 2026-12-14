@@ -25,9 +25,9 @@ vim.o.termguicolors = true
 require("tokyonight").setup({
   style = "night",
   -- duet's groups that link to Comment are too dim on Tokyo Night for the text they carry in a
-  -- clip: a walkthrough's notes and summaries, and the review's description.
+  -- clip: an explanation's notes and summaries, and the review's description.
   on_highlights = function(hl, c)
-    for _, group in ipairs({ "DuetWalkthroughNote", "DuetWalkthroughSummary", "DuetReviewDescription" }) do
+    for _, group in ipairs({ "DuetExplainNote", "DuetExplainSummary", "DuetReviewDescription" }) do
       hl[group] = { fg = c.fg_dark }
     end
   end,

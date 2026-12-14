@@ -4,7 +4,7 @@
 --- (the current step's: its attention and reason after its title, then its note, wrapped to its
 --- window's text width), the steps on one line in one mark; above the title of a group's first
 --- step on code, the group's heading. The note and a group's summary have their inline markdown
---- drawn (duet.review.markdown, review.walkthrough.markdown): its markers hidden, each span's
+--- drawn (duet.review.markdown, review.explain.markdown): its markers hidden, each span's
 --- DuetMarkdown* group over the note's or the summary's. The other window gets blank lines in
 --- line with them, through a Pad of the walkthrough's own (duet.review.pad), and, above the first
 --- lines, where the pad draws none, blank lines of its own and a scroll sync that keeps both
@@ -147,7 +147,7 @@ end
 ---@param width integer
 ---@return duet.markdown.Row[]|nil
 local function markdown_rows(lines, width)
-  if require("duet.config").get().review.walkthrough.markdown ~= true then
+  if require("duet.config").get().review.explain.markdown ~= true then
     return nil
   end
   return require("duet.review.markdown").render_logged(lines, width)
@@ -557,7 +557,7 @@ end
 ---@return duet.walkthrough.MarkerLine[]
 function Markers:marker_lines(wins)
   local model = require("duet.review.walkthrough.model")
-  local sign = require("duet.config").get().review.walkthrough.sign
+  local sign = require("duet.config").get().review.explain.sign
   local pos, path = self.target.current()
   local note = model.note(self.walk, pos)
   local lines = {} ---@type duet.walkthrough.MarkerLine[]
@@ -574,14 +574,14 @@ function Markers:marker_lines(wins)
         line_of[key] = #lines
       end
       local entry = lines[line_of[key]]
-      local hl = k == pos and "DuetWalkthroughStepCurrent" or "DuetWalkthroughStep"
+      local hl = k == pos and "DuetExplainStepCurrent" or "DuetExplainStep"
       local width = math.max(NOTE_MIN_WIDTH, text_width(win) - #NOTE_INDENT)
       -- The group's heading, above the title of its first step on code: its name, and its
       -- summary while that step is the current one.
       local heading = model.heading(self.walk, k, pos)
       if heading then
-        add_line(entry, win, width, heading.name, "DuetWalkthroughGroup", heading.suffix, heading.suffix_hl)
-        add_wrapped(entry, heading.summary, width, "DuetWalkthroughSummary", true)
+        add_line(entry, win, width, heading.name, "DuetExplainGroup", heading.suffix, heading.suffix_hl)
+        add_wrapped(entry, heading.summary, width, "DuetExplainSummary", true)
       end
       local title = ("%s step %d.%d: %s"):format(sign, step.group, step.index, step.title)
       if k == pos and note then
@@ -589,10 +589,10 @@ function Markers:marker_lines(wins)
         -- A context step's note starts with the context line: duet's own text, not parsed.
         local body = note.lines
         if step.context and body[1] == model.CONTEXT_NOTE then
-          add_wrapped(entry, { body[1] }, width, "DuetWalkthroughNote")
+          add_wrapped(entry, { body[1] }, width, "DuetExplainNote")
           body = vim.list_slice(body, 2)
         end
-        add_wrapped(entry, body, width, "DuetWalkthroughNote", true)
+        add_wrapped(entry, body, width, "DuetExplainNote", true)
       else
         entry.virt[#entry.virt + 1] = { { title, hl } }
       end
@@ -621,7 +621,7 @@ function Markers:draw()
       self.widths[win] = text_width(win)
     end
   end
-  local sign = require("duet.config").get().review.walkthrough.sign
+  local sign = require("duet.config").get().review.explain.sign
   local drawn_in = {} ---@type table<integer, true>
   -- The windows with a marker above their first line.
   local at_top = {} ---@type table<integer, true>
@@ -629,7 +629,7 @@ function Markers:draw()
   for _, entry in ipairs(lines) do
     vim.api.nvim_buf_set_extmark(entry.buf, self.ns, entry.row, 0, {
       sign_text = sign,
-      sign_hl_group = entry.current and "DuetWalkthroughStepCurrent" or "DuetWalkthroughStep",
+      sign_hl_group = entry.current and "DuetExplainStepCurrent" or "DuetExplainStep",
       virt_lines = entry.virt,
       virt_lines_above = true,
       priority = MARKER_PRIORITY,

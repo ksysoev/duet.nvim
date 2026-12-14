@@ -81,10 +81,10 @@ M.defaults = {
         .. "`show` once with a markdown document, one section per question, each headed by the place it refers to "
         .. "(file:line, or the file). Then apply the change requests.",
     },
-    -- A walkthrough (the walkthrough tool): the keys to the next and the previous step, to the
+    -- An explanation (the explain tool): the keys to the next and the previous step, to the
     -- next and the previous group and to mark a group reviewed, and the sign of each step's
     -- marker in the diff.
-    walkthrough = {
+    explain = {
       next_step = "]s",
       prev_step = "[s",
       next_group = "]g",
@@ -328,15 +328,15 @@ M.schema = {
   ["review.questions.starts_with"] = { type = is_string_list, desc = "list of strings" },
   ["review.questions.sign"] = { type = validate_sign, desc = "a string of 1 or 2 cells" },
   ["review.questions.instructions"] = { type = "string" },
-  ["review.walkthrough"] = { type = "table" },
-  ["review.walkthrough.next_step"] = { type = validate_key, desc = "a key: a non-empty string without blanks" },
-  ["review.walkthrough.prev_step"] = { type = validate_key, desc = "a key: a non-empty string without blanks" },
-  ["review.walkthrough.next_group"] = { type = validate_key, desc = "a key: a non-empty string without blanks" },
-  ["review.walkthrough.prev_group"] = { type = validate_key, desc = "a key: a non-empty string without blanks" },
-  ["review.walkthrough.mark_group"] = { type = validate_key, desc = "a key: a non-empty string without blanks" },
-  ["review.walkthrough.diagram"] = { type = validate_key, desc = "a key: a non-empty string without blanks" },
-  ["review.walkthrough.sign"] = { type = validate_sign, desc = "a string of 1 or 2 cells" },
-  ["review.walkthrough.markdown"] = { type = "boolean" },
+  ["review.explain"] = { type = "table" },
+  ["review.explain.next_step"] = { type = validate_key, desc = "a key: a non-empty string without blanks" },
+  ["review.explain.prev_step"] = { type = validate_key, desc = "a key: a non-empty string without blanks" },
+  ["review.explain.next_group"] = { type = validate_key, desc = "a key: a non-empty string without blanks" },
+  ["review.explain.prev_group"] = { type = validate_key, desc = "a key: a non-empty string without blanks" },
+  ["review.explain.mark_group"] = { type = validate_key, desc = "a key: a non-empty string without blanks" },
+  ["review.explain.diagram"] = { type = validate_key, desc = "a key: a non-empty string without blanks" },
+  ["review.explain.sign"] = { type = validate_sign, desc = "a string of 1 or 2 cells" },
+  ["review.explain.markdown"] = { type = "boolean" },
   plan = { type = "table" },
   ["plan.enabled"] = { type = "boolean" },
   ["plan.approve"] = { type = one_of({ "prompt", "allow" }), desc = '"prompt" or "allow"' },
@@ -393,8 +393,8 @@ M.schema = {
 local current
 ---@type table|nil
 local last_user_opts
--- The user's review.walkthrough of the config in use (the last setup() that worked), or nil: which
--- walkthrough keys the user set, which the merged config cannot tell (walkthrough_keys()).
+-- The user's review.explain of the config in use (the last setup() that worked), or nil: which
+-- explanation keys the user set, which the merged config cannot tell (walkthrough_keys()).
 ---@type table|nil
 local user_walkthrough
 
@@ -553,7 +553,7 @@ do
   end
 end
 
--- The walkthrough's keys (|duet-config-review-walkthrough|), which must all differ, none the start
+-- The walkthrough's keys (|duet-config-review-explain|), which must all differ, none the start
 -- of another.
 local WALKTHROUGH_KEYS = require("duet.review.keys").walkthrough
 
@@ -595,7 +595,7 @@ do
   end
 end
 
----review.walkthrough: the walkthrough's keys (nil: left out, no key), its markers' sign and
+---review.explain: the walkthrough's keys (nil: left out, no key), its markers' sign and
 ---whether its notes draw markdown.
 ---@class duet.config.Walkthrough
 ---@field next_step? string
@@ -610,8 +610,8 @@ end
 ---Leave out of the merged walkthrough keys `keys` each key with a default that yields (YIELDS_TO)
 ---the user did not set whose default overlaps (overlap()) a key it yields to the user set: that
 ---action has no key.
----@param keys duet.config.Walkthrough merged review.walkthrough (its keys, sign and markdown), changed in place
----@param user table|nil the user's review.walkthrough
+---@param keys duet.config.Walkthrough merged review.explain (its keys, sign and markdown), changed in place
+---@param user table|nil the user's review.explain
 local function yield_group_defaults(keys, user)
   if type(user) ~= "table" then
     return
@@ -682,13 +682,13 @@ function M.check_walkthrough_keys(keys)
       if how == "same" then
         -- A key of the review that names a leader is named, with what it is as typed now.
         if leaders_of({ own }) ~= "" then
-          return ("review.walkthrough.%s: %s is the review's key %s"):format(name, keys[name], typed(own))
+          return ("review.explain.%s: %s is the review's key %s"):format(name, keys[name], typed(own))
         end
-        return ("review.walkthrough.%s: %s is a key of the review"):format(name, keys[name])
+        return ("review.explain.%s: %s is a key of the review"):format(name, keys[name])
       elseif how == "prefix" then
-        return ("review.walkthrough.%s: %s is the start of the review's key %s"):format(name, keys[name], typed(own))
+        return ("review.explain.%s: %s is the start of the review's key %s"):format(name, keys[name], typed(own))
       elseif how == "extends" then
-        return ("review.walkthrough.%s: %s starts with the review's key %s"):format(name, keys[name], typed(own))
+        return ("review.explain.%s: %s starts with the review's key %s"):format(name, keys[name], typed(own))
       end
     end
   end
@@ -697,11 +697,11 @@ function M.check_walkthrough_keys(keys)
       local b = WALKTHROUGH_KEYS[j]
       local how = keys[a] and keys[b] and overlap(keys[a], keys[b])
       if how == "same" then
-        return ("review.walkthrough: %s and %s are the same key (%s, %s)"):format(a, b, keys[a], keys[b])
+        return ("review.explain: %s and %s are the same key (%s, %s)"):format(a, b, keys[a], keys[b])
       elseif how == "prefix" then
-        return ("review.walkthrough: %s (%s) is the start of %s (%s)"):format(a, keys[a], b, keys[b])
+        return ("review.explain: %s (%s) is the start of %s (%s)"):format(a, keys[a], b, keys[b])
       elseif how == "extends" then
-        return ("review.walkthrough: %s (%s) is the start of %s (%s)"):format(b, keys[b], a, keys[a])
+        return ("review.explain: %s (%s) is the start of %s (%s)"):format(b, keys[b], a, keys[a])
       end
     end
   end
@@ -715,7 +715,7 @@ local HOW = { same = "is", prefix = "is the start of", extends = "starts with" }
 ---it (overlap()) as typed now.
 ---@param name string
 ---@param keys duet.config.Walkthrough
----@param user table the user's review.walkthrough
+---@param user table the user's review.explain
 ---@param kept string[] the keys kept so far, in WALKTHROUGH_KEYS order
 ---@return boolean
 local function yields(name, keys, user, kept)
@@ -730,7 +730,7 @@ local function yields(name, keys, user, kept)
   return false
 end
 
----The walkthrough's keys (review.walkthrough) as a walkthrough maps them now: setup()'s yield
+---The walkthrough's keys (review.explain) as a walkthrough maps them now: setup()'s yield
 ---(yield_group_defaults()) and check (check_walkthrough_keys()) again, with <Leader> and
 ---<LocalLeader> as they are now, since a leader set after setup() can make a key clash, or end
 ---an overlap. A group key (or the diagram key) the user did not set is its default again, left
@@ -739,15 +739,15 @@ end
 ---clashes is left out (nil: its action has no key), with why: it is one of the review's own keys
 ---(REVIEW_KEYS) or a walkthrough key before it in WALKTHROUGH_KEYS (the later one is left out),
 ---the start of one, or starts with one (overlap()).
----@return duet.config.Walkthrough keys a copy of review.walkthrough (its keys, sign and markdown), the keys left out nil
+---@return duet.config.Walkthrough keys a copy of review.explain (its keys, sign and markdown), the keys left out nil
 ---@return string[] problems one line per key that clashes: the key, what it clashes with, the leaders
 function M.walkthrough_keys()
-  local keys = vim.deepcopy(M.get().review.walkthrough)
+  local keys = vim.deepcopy(M.get().review.explain)
   local user = user_walkthrough or {}
   -- A default setup() left out is decided again here.
   for name in pairs(YIELDS_TO) do
     if user[name] == nil then
-      keys[name] = M.defaults.review.walkthrough[name]
+      keys[name] = M.defaults.review.explain[name]
     end
   end
   local problems = {} ---@type string[]
@@ -781,7 +781,7 @@ function M.walkthrough_keys()
       if how then
         keys[name] = nil
         local leaders = leaders_of({ lhs, other })
-        problems[#problems + 1] = ("review.walkthrough.%s: %s %s %s%s: left out"):format(
+        problems[#problems + 1] = ("review.explain.%s: %s %s %s%s: left out"):format(
           name,
           typed(lhs),
           HOW[how],
@@ -815,9 +815,9 @@ function M.setup(opts)
   end
   local merged = merge(vim.deepcopy(M.defaults), opts)
   local user_review = type(opts.review) == "table" and opts.review or {}
-  yield_group_defaults(merged.review.walkthrough, user_review.walkthrough)
+  yield_group_defaults(merged.review.explain, user_review.explain)
   -- Checks across options, on the merged config.
-  err = M.check_walkthrough_keys(merged.review.walkthrough)
+  err = M.check_walkthrough_keys(merged.review.explain)
   if err then
     util.notify("invalid config: " .. err, vim.log.levels.ERROR)
     return nil, err
@@ -826,7 +826,7 @@ function M.setup(opts)
     util.notify("unknown option(s): " .. table.concat(unknown, ", "), vim.log.levels.WARN)
   end
   current = merged
-  user_walkthrough = type(user_review.walkthrough) == "table" and vim.deepcopy(user_review.walkthrough) or nil
+  user_walkthrough = type(user_review.explain) == "table" and vim.deepcopy(user_review.explain) or nil
   replace_same_keys(current.terminal.keys, type(opts.terminal) == "table" and opts.terminal.keys or nil)
   return true
 end

@@ -122,7 +122,7 @@ function ReviewSession.new(opts)
   end
   vim.validate("opts.kind", opts.kind, function(k)
     return k == nil or require("duet.history").is_kind(k)
-  end, 'nil, "review", "plan" or "walkthrough"')
+  end, 'nil, "review", "plan" or "explain"')
   local self = setmetatable({
     closed = false,
     on_submit = opts.on_submit,

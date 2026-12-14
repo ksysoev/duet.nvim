@@ -406,7 +406,7 @@ function M.call(args, req)
                 reopen = "ask the agent to call explain again",
                 -- The history records it, so a resend keeps the wording (none: the default).
                 read_only = read_only or nil,
-                kind = "walkthrough",
+                kind = "explain",
               })
             )
           end,

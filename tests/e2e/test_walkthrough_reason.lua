@@ -156,7 +156,7 @@ local function wait_description(want)
   end
 end
 
----The title line of the current step's marker in the diff (the line in DuetWalkthroughStepCurrent,
+---The title line of the current step's marker in the diff (the line in DuetExplainStepCurrent,
 ---with what follows it on that line, or in the lines under it when the window is too narrow for
 ---both: its attention and reason), nil without one.
 ---@return string|nil
@@ -173,7 +173,7 @@ local function current_title()
           for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, { details = true })) do
             local virt = mark[4].virt_lines or {}
             for i, line in ipairs(virt) do
-              if line[1][2] == "DuetWalkthroughStepCurrent" then
+              if line[1][2] == "DuetExplainStepCurrent" then
                 local text = {}
                 for _, chunk in ipairs(line) do
                   text[#text + 1] = chunk[1]
@@ -181,7 +181,7 @@ local function current_title()
                 -- Under the title where its line has no room for them: its indent as one space.
                 for j = i + 1, #virt do
                   local hl = virt[j][1][2]
-                  if hl ~= "DuetWalkthroughFocus" and hl ~= "DuetWalkthroughSkim" then
+                  if hl ~= "DuetExplainFocus" and hl ~= "DuetExplainSkim" then
                     break
                   end
                   text[#text + 1] = " " .. vim.trim(virt[j][1][1])

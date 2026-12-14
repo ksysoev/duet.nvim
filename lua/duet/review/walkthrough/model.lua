@@ -418,7 +418,7 @@ end
 M.CONTEXT_NOTE = "Not in the diff, shown for context."
 
 -- The title of the group duet adds for the changes no step covers.
-M.UNCOVERED_TITLE = "Not covered by the walkthrough"
+M.UNCOVERED_TITLE = "Not covered by the explanation"
 
 ---A file of the diff for uncovered(): its path and its hunks (diff.hunks(); none for a binary
 ---file, a submodule or a file renamed without changes).
@@ -514,7 +514,7 @@ function M.uncovered(walk, files)
   return out
 end
 
----Add the group "Not covered by the walkthrough" with `steps` (from uncovered()) as the last
+---Add the group "Not covered by the explanation" with `steps` (from uncovered()) as the last
 ---group of `walk`, and their count (walk.uncovered), which the overview shows; no steps: nothing.
 ---@param walk duet.walkthrough.Walkthrough
 ---@param steps duet.walkthrough.Step[]
@@ -531,7 +531,7 @@ function M.add_uncovered(walk, steps)
 end
 
 -- The highlight group of each attention's mark.
-local ATTENTION_HL = { focus = "DuetWalkthroughFocus", skim = "DuetWalkthroughSkim" }
+local ATTENTION_HL = { focus = "DuetExplainFocus", skim = "DuetExplainSkim" }
 
 ---The mark of an attention and its reason (` [focus]`, ` [focus: <reason>]`, or ` [<reason>]`
 ---alone), and its highlight group (the attention's; none for a reason alone).
@@ -557,7 +557,7 @@ local CONTEXT_SUFFIX = " [context]"
 ---given (never sorted). A group's and a step's label end with its own attention and reason, if
 ---any (` [focus: <reason>]`). A step targets its file, with no line: the walkthrough's on_select
 ---puts the cursor on the step's line as its edits moved it (#517); the overview, a group and a text
----step target no file. A context step's label ends with ` [context]` (DuetWalkthroughContext).
+---step target no file. A context step's label ends with ` [context]` (DuetExplainContext).
 ---A step marked reviewed, and a group whose steps all are, has the reviewed mark
 ---(duet.review.panel's REVIEWED, DuetReviewReviewed).
 ---`kinds` says what each entry is, by the entry's index.
@@ -567,13 +567,13 @@ local CONTEXT_SUFFIX = " [context]"
 ---@return duet.walkthrough.EntryKind[] kinds
 function M.outline(walk, reviewed)
   local reviewed_mark = require("duet.review.panel").REVIEWED
-  local entries = { { label = "Overview", highlights = { { 0, #"Overview", "DuetWalkthroughGroup" } } } }
+  local entries = { { label = "Overview", highlights = { { 0, #"Overview", "DuetExplainGroup" } } } }
   local kinds = { { kind = "overview" } } ---@type duet.walkthrough.EntryKind[]
   local flat = 0
   for i, group in ipairs(walk.groups) do
     local head = ("%d. %s"):format(i, group.title)
     local suffix, hl = attention_suffix(group.attention, group.reason)
-    local highlights = { { 0, #head, "DuetWalkthroughGroup" } }
+    local highlights = { { 0, #head, "DuetExplainGroup" } }
     if hl then
       highlights[#highlights + 1] = { #head + 1, #head + #suffix, hl }
     end
@@ -599,7 +599,7 @@ function M.outline(walk, reviewed)
       end
       label = label .. step_suffix
       if step.context then
-        step_highlights[#step_highlights + 1] = { #label + 1, #label + #CONTEXT_SUFFIX, "DuetWalkthroughContext" }
+        step_highlights[#step_highlights + 1] = { #label + 1, #label + #CONTEXT_SUFFIX, "DuetExplainContext" }
         label = label .. CONTEXT_SUFFIX
       end
       entries[#entries + 1] = {

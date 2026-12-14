@@ -12,9 +12,9 @@ local eq = MiniTest.expect.equality
 
 local APPROVED = "No annotations. The user approved the changes."
 
-local NOTE = "DuetWalkthroughNote"
-local GROUP = "DuetWalkthroughGroup"
-local SUMMARY = "DuetWalkthroughSummary"
+local NOTE = "DuetExplainNote"
+local GROUP = "DuetExplainGroup"
+local SUMMARY = "DuetExplainSummary"
 local HEADING = "Group 1/1: Core"
 local STRONG = "DuetMarkdownStrong"
 local CODE = "DuetMarkdownCode"
@@ -61,14 +61,14 @@ local child
 ---@type duet.e2e.Bridge
 local bridge
 
----A set of cases with the Claude-like fake, `walkthrough` over the review.walkthrough options.
+---A set of cases with the Claude-like fake, `walkthrough` over the review.explain options.
 ---@param walkthrough? table
 ---@return table
 local function new_set(walkthrough)
   local set, own
   set, own = e.new_set({
     claude = true,
-    config = { review = { key_guard_ms = 0, walkthrough = walkthrough } },
+    config = { review = { key_guard_ms = 0, explain = walkthrough } },
     hooks = {
       pre_case = function()
         child = own
@@ -267,7 +267,7 @@ on["italic, strikethrough and a link: their groups, the URL not shown"] = functi
   approve()
 end
 
-on["a group's summary: its markdown drawn over DuetWalkthroughSummary"] = function()
+on["a group's summary: its markdown drawn over DuetExplainSummary"] = function()
   walkthrough(one("About five.", { summary = "Renames **b** in `x.lua`." }))
   wait_lines({
     {
@@ -453,7 +453,7 @@ end
 local off = new_set({ markdown = false })
 T["markdown off"] = off
 
-off["review.walkthrough.markdown = false: the note as written, in DuetWalkthroughNote only"] = function()
+off["review.explain.markdown = false: the note as written, in DuetExplainNote only"] = function()
   walkthrough(one("Calls `parse()` and **checks**.", { summary = "Renames **b**." }))
   wait_lines({ { { "  Calls `parse()` and **checks**.", NOTE } } })
   eq(lines_in(SUMMARY), { { { "  Renames **b**.", SUMMARY } } })

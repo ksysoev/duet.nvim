@@ -29,7 +29,7 @@ local function project(child)
   }, { root = child.project })
 end
 
--- Three groups, which cover every change: no group "Not covered by the walkthrough".
+-- Three groups, which cover every change: no group "Not covered by the explanation".
 local WALK = {
   title = "Upper-case",
   overview = "Upper-cased some lines.",
@@ -269,7 +269,7 @@ main["]g and [g go to the first step of each group in order and stop at the ends
   eq(where()[2], "panel")
   -- From the overview there is no previous group: [g says where it is, as [s does.
   e.type(child, "[g")
-  wait_note("walkthrough: this is the overview")
+  wait_note("explanation: this is the overview")
   eq(panel()[2], "Upper-case")
   e.type(child, "]g")
   wait_at("zeta.lua", "new", 2)
@@ -285,7 +285,7 @@ main["]g and [g go to the first step of each group in order and stop at the ends
   wait_where("3.1")
   -- At the last group: a message, and nothing moves.
   e.type(child, "]g")
-  wait_note("walkthrough: this is the last group")
+  wait_note("explanation: this is the last group")
   eq({ position(), where() }, { "3.1", { "alpha.lua", "old", 1 } })
   e.type(child, "[g")
   wait_at("mid.lua", "new", 1)
@@ -301,7 +301,7 @@ main["]g and [g go to the first step of each group in order and stop at the ends
   wait_at("mid.lua", "new", 1)
   wait_where("2.1")
   e.type(child, "[g", "[g")
-  wait_note("walkthrough: this is the first group")
+  wait_note("explanation: this is the first group")
   eq(position(), "1.1")
   -- On the file's own buffer, where the review's q follows <LocalLeader>.
   e.type(child, ",q")
@@ -316,7 +316,7 @@ main["gR marks a group's steps reviewed and goes to the next group not reviewed;
   wait_review()
   -- At the overview, on the panel's Overview line: no group to mark.
   e.type(child, "gR")
-  wait_note("walkthrough: no group here to mark reviewed")
+  wait_note("explanation: no group here to mark reviewed")
   eq(
     vim.tbl_filter(function(note)
       return note.msg:find("no group here", 1, true) ~= nil
@@ -461,8 +461,8 @@ main["? lists the group keys"] = function()
     return false
   end
   eq({
-    has("  ]g             next group of the walkthrough"),
-    has("  [g             previous group of the walkthrough"),
+    has("  ]g             next group of the explanation"),
+    has("  [g             previous group of the explanation"),
     has("  gR             mark the group's steps reviewed (or not)"),
     has("  and ]s [s ]g [g gR"),
   }, { true, true, true, true })
@@ -596,17 +596,17 @@ end
 -- Issue #565: a walkthrough key that is the panel's click is a key of the review, refused at
 -- setup() as any other (the previous keys kept); the click still selects an entry.
 main["a walkthrough key on the panel's click is refused; the click still selects an entry"] = function()
-  local err = "review.walkthrough.next_step: <LeftRelease> is a key of the review"
+  local err = "review.explain.next_step: <LeftRelease> is a key of the review"
   local got = child.lua([[
     local opts = vim.deepcopy(require("duet.config").user_opts())
-    opts.review.walkthrough = { next_step = "<LeftRelease>" }
+    opts.review.explain = { next_step = "<LeftRelease>" }
     local ok, err = require("duet").setup(opts)
     return { ok or vim.NIL, err or vim.NIL }
   ]])
   eq(got, { vim.NIL, err })
   local notes = e.notes(child)
   eq({ notes[#notes].msg, notes[#notes].level }, { "[duet] invalid config: " .. err, vim.log.levels.ERROR })
-  eq(child.lua_get("require('duet.config').get().review.walkthrough.next_step"), "]s")
+  eq(child.lua_get("require('duet.config').get().review.explain.next_step"), "]s")
   connect()
   call(1)
   wait_review()
@@ -730,7 +730,7 @@ main["a click on a step far down a file scrolls both sides of the diff to it"] =
 -- Criterion 4 --------------------------------------------------------------------------------
 
 local keys =
-  new_set({ review = { key_guard_ms = 0, walkthrough = { next_group = "gj", prev_group = "gk", mark_group = "gm" } } })
+  new_set({ review = { key_guard_ms = 0, explain = { next_group = "gj", prev_group = "gk", mark_group = "gm" } } })
 T["walkthrough group keys"] = keys
 
 keys["the group key options change the keys"] = function()
@@ -740,7 +740,7 @@ keys["the group key options change the keys"] = function()
   -- ]g is no longer a group key: not mapped on the panel.
   eq(child.lua_get("{ vim.fn.maparg(']g', 'n'), vim.fn.maparg('gj', 'n', false, true).desc }"), {
     "",
-    "duet: next group of the walkthrough",
+    "duet: next group of the explanation",
   })
   e.type(child, "gj")
   wait_at("zeta.lua", "new", 2)
@@ -762,16 +762,16 @@ end
 
 keys["an invalid group key fails setup() naming it"] = function()
   for _, case in ipairs({
-    { { mark_group = "R" }, "review.walkthrough.mark_group: R is a key of the review" },
+    { { mark_group = "R" }, "review.explain.mark_group: R is a key of the review" },
     {
       { next_group = "]s" },
-      "review.walkthrough: next_step and next_group are the same key (]s, ]s)",
+      "review.explain: next_step and next_group are the same key (]s, ]s)",
     },
-    { { prev_group = "[" }, "review.walkthrough.prev_group: [ is the start of the review's key [a" },
+    { { prev_group = "[" }, "review.explain.prev_group: [ is the start of the review's key [a" },
   }) do
     local got = child.lua(
       [[
-      local ok, err = require("duet").setup({ review = { walkthrough = ... } })
+      local ok, err = require("duet").setup({ review = { explain = ... } })
       return { ok or vim.NIL, err or vim.NIL }
     ]],
       { case[1] }
@@ -782,7 +782,7 @@ keys["an invalid group key fails setup() naming it"] = function()
     eq(notes[#notes].level, vim.log.levels.ERROR)
   end
   -- The previous config is kept.
-  eq(child.lua_get("require('duet.config').get().review.walkthrough.mark_group"), "gm")
+  eq(child.lua_get("require('duet.config').get().review.explain.mark_group"), "gm")
 end
 
 -- A walkthrough key with <Leader>, accepted at setup(), that clashes with a review key once
@@ -790,8 +790,7 @@ end
 local leader = new_set({ review = { key_guard_ms = 0 } })
 T["walkthrough key and a leader set after setup()"] = leader
 
-local LEFT_OUT = "review.walkthrough.next_group: <Leader>a (]a) is the review's key ]a, "
-  .. 'with mapleader "]": left out'
+local LEFT_OUT = "review.explain.next_group: <Leader>a (]a) is the review's key ]a, " .. 'with mapleader "]": left out'
 
 leader["a key that clashes with the leader of now is left out with a warning"] = function()
   -- setup() with <Leader> as <Space>: `<Leader>a` is ` a`, no clash.
@@ -799,7 +798,7 @@ leader["a key that clashes with the leader of now is left out with a warning"] =
     child.lua([[
       vim.g.mapleader = " "
       local opts = vim.deepcopy(require("duet.config").user_opts())
-      opts.review.walkthrough = { next_group = "<Leader>a" }
+      opts.review.explain = { next_group = "<Leader>a" }
       return require("duet").setup(opts)
     ]]),
     true
@@ -811,21 +810,21 @@ leader["a key that clashes with the leader of now is left out with a warning"] =
   call(1)
   wait_review()
   wait_note(LEFT_OUT)
-  eq(count_notes("review.walkthrough"), 1)
+  eq(count_notes("review.explain"), 1)
   eq(child.lua_get("vim.fn.maparg(']a', 'n', false, true).desc"), "duet: next annotation")
   -- The other walkthrough keys work.
   e.type(child, "]s")
   wait_at("zeta.lua", "new", 2)
   wait_where("1.1")
   e.type(child, "[g")
-  wait_note("walkthrough: this is the first group")
+  wait_note("explanation: this is the first group")
   e.type(child, "gR")
   wait_at("mid.lua", "new", 1)
   wait_where("2.1")
   -- On the file's own buffer, `]a` is the review's too.
   eq(on_own_buffer("mid.lua"), true)
   eq(child.lua_get("vim.fn.maparg(']a', 'n', false, true).desc"), "duet: next annotation, in the review's tab")
-  eq(count_notes("review.walkthrough"), 1)
+  eq(count_notes("review.explain"), 1)
   e.type(child, ",q")
   eq(answer(1), { APPROVED, false })
 end
@@ -835,7 +834,7 @@ leader["no leader change after setup(): every key is mapped, no warning"] = func
     child.lua([[
       vim.g.mapleader = " "
       local opts = vim.deepcopy(require("duet.config").user_opts())
-      opts.review.walkthrough = { next_group = "<Leader>a" }
+      opts.review.explain = { next_group = "<Leader>a" }
       return require("duet").setup(opts)
     ]]),
     true
@@ -843,11 +842,11 @@ leader["no leader change after setup(): every key is mapped, no warning"] = func
   connect()
   call(1)
   wait_review()
-  eq(child.lua_get("vim.fn.maparg('<Space>a', 'n', false, true).desc"), "duet: next group of the walkthrough")
+  eq(child.lua_get("vim.fn.maparg('<Space>a', 'n', false, true).desc"), "duet: next group of the explanation")
   e.type(child, " a")
   wait_at("zeta.lua", "new", 2)
   wait_where("1.1")
-  eq(count_notes("review.walkthrough"), 0)
+  eq(count_notes("review.explain"), 0)
   e.type(child, ",q")
   eq(answer(1), { APPROVED, false })
 end
@@ -861,19 +860,19 @@ leader["a group key's default left out at setup() is back once the leader change
     child.lua([[
       vim.g.mapleader = "]"
       local opts = vim.deepcopy(require("duet.config").user_opts())
-      opts.review.walkthrough = { next_step = "<Leader>g" }
+      opts.review.explain = { next_step = "<Leader>g" }
       return require("duet").setup(opts)
     ]]),
     true
   )
-  eq(child.lua_get("require('duet.config').get().review.walkthrough.next_group"), vim.NIL)
+  eq(child.lua_get("require('duet.config').get().review.explain.next_group"), vim.NIL)
   -- Then mapleader <Space>: `<Leader>g` is ` g`, and `]g` is the next group's again.
   e.cmd(child, 'let mapleader = " "')
   connect()
   call(1)
   wait_review()
-  eq(child.lua_get("vim.fn.maparg(']g', 'n', false, true).desc"), "duet: next group of the walkthrough")
-  eq(child.lua_get("vim.fn.maparg('<Space>g', 'n', false, true).desc"), "duet: next step of the walkthrough")
+  eq(child.lua_get("vim.fn.maparg(']g', 'n', false, true).desc"), "duet: next group of the explanation")
+  eq(child.lua_get("vim.fn.maparg('<Space>g', 'n', false, true).desc"), "duet: next step of the explanation")
   e.type(child, "]g")
   wait_at("zeta.lua", "new", 2)
   wait_where("1.1")
@@ -889,14 +888,14 @@ leader["a group key's default left out at setup() is back once the leader change
   e.type(child, "]g")
   wait_where("2.1")
   -- The yield is silent.
-  eq(count_notes("review.walkthrough"), 0)
+  eq(count_notes("review.explain"), 0)
   e.type(child, ",q")
   eq(answer(1), { APPROVED, false })
 end
 
 -- A config written before the group keys, with a step key on ]g: setup() works, ]g is the step
 -- key, and the next group has no key.
-local older = new_set({ review = { key_guard_ms = 0, walkthrough = { next_step = "]g" } } })
+local older = new_set({ review = { key_guard_ms = 0, explain = { next_step = "]g" } } })
 T["walkthrough step key on a group key's default"] = older
 
 older["the group key's default yields to the step key"] = function()
@@ -904,7 +903,7 @@ older["the group key's default yields to the step key"] = function()
   connect()
   call(1)
   wait_review()
-  eq(child.lua_get("vim.fn.maparg(']g', 'n', false, true).desc"), "duet: next step of the walkthrough")
+  eq(child.lua_get("vim.fn.maparg(']g', 'n', false, true).desc"), "duet: next step of the explanation")
   e.type(child, "]g")
   wait_at("zeta.lua", "new", 2)
   wait_where("1.1")
@@ -912,7 +911,7 @@ older["the group key's default yields to the step key"] = function()
   wait_where("1.2")
   -- The other group keys are there.
   e.type(child, "[g")
-  wait_note("walkthrough: this is the first group")
+  wait_note("explanation: this is the first group")
   e.type(child, ",q")
   eq(answer(1), { APPROVED, false })
 end
