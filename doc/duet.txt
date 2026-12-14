@@ -4288,7 +4288,10 @@ when that is a file: a `file://` URI or a path, with `#L10` for a line. Once
 the agent writes over a hyperlink's text, for example when its screen
 redraws or the window is resized, duet falls back to the text under the
 cursor. If the agent redraws the same text without the hyperlink, duet can't
-tell, and `gf` there still opens the old target.
+tell, and `gf` there still opens the old target. Likewise, a hyperlink whose
+row the agent rewrites right after printing it (within a few tens of
+milliseconds) may keep the new text as its text, so `gf` on that text can
+still open the old target; this happens more often under heavy CPU load.
 
 Claude Code detects hyperlink support from the environment, which the agent's
 terminal inherits from Neovim's (e.g. `$TERM_PROGRAM` of the terminal Neovim
