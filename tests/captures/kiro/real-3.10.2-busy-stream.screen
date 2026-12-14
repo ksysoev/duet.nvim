@@ -1,0 +1,50 @@
+name: real 3.10.2 busy stream
+version: 3.10.2
+source: capture
+size: 80x48
+note: Taken from Kiro CLI 3.10.2 (`kiro-cli chat --v3`, signed in) running in duet (Neovim's terminal in tmux), its screen as duet.terminal.screen.snapshot reads it, in a scratch git repo.
+note: A reply streaming: no spinner row, the reply runs to the box; the busy sign is the placeholder `›  Kiro is working · 6s · Type to steer · Ctrl+S to queue`.
+ready: true
+input: 40
+busy: true
+screen:
+|       ⣾⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿         
+|      ⢰⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿        kiro-cli --v2   Launch the previous experience
+|      ⢿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⠃                        instead
+|        ⠸⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡿⠁       
+|         ⠙⠛⠛⠛⠋⠁⠙⠛⠛⠉         
+|                            
+|
+|▸ What's new
+|  Approve for me, cloud sessions, memory updates, local sandbox and specs.
+|────────────────────────────────────────────────────────────────────────────────
+|  model                                                                         
+| 
+|• Ready. What would you like to work on?
+| 
+|▸ Credits: turn 0.03 • session 0.03 | Time: 3s
+|────────────────────────────────────────────────────────────────────────────────
+|  Write a 40-line poem about the sea. Do not use any tools.                     
+| 
+|• The Sea
+|  
+|  The sea wakes slow beneath a paling sky, A sheet of pewter folding into light,
+|  And gulls like scattered thoughts go wheeling by Above the hush of the
+|  retreating night.
+|  
+|  The tide draws in its breath along the shore, Then lets it go in lace across
+|  the sand, And every shell it leaves, and nothing more, Is a small letter in an
+|  ancient hand.
+|  
+|  Far out the swells roll on without a name, Each one a muscle in a body wide,
+|  They carry no complaint and no claim, Just weight and rhythm, pulling with the
+|  tide.
+|  
+|  The fishermen push off with salted hands, Their wooden hulls a whisper on the
+|  deep, And trust the stars, the
+|
+|────────────────────────────────────────────────────────────────────────────────
+|duet-nvim · auto · ◔ 1%
+|/Users/tester/dev/scratch/duet-e2e-projects/tests/kiro-e2e/repo · (main)
+|
+|›  Kiro is working · 6s · Type to steer · Ctrl+S to queue

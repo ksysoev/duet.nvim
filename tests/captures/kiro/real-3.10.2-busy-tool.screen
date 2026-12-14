@@ -1,0 +1,51 @@
+name: real 3.10.2 busy tool
+version: 3.10.2
+source: capture
+size: 80x48
+note: Taken from Kiro CLI 3.10.2 (`kiro-cli chat --v3`, signed in) running in duet (Neovim's terminal in tmux), its screen as duet.terminal.screen.snapshot reads it, in a scratch git repo.
+note: A shell tool running (`sleep 20`, allowed once): `◦ ran 1 command  8.7s` / `└ running Pause for twenty seconds  ctrl+b to background` above the box, and the `Kiro is working` placeholder.
+ready: true
+input: 41
+busy: true
+screen:
+|  
+|  The snow holds fast to every upper stair, A quiet crown of silver in the air,
+|  And rivers, born of ice and mountain prayer, Go tumbling down to meet the
+|  valleys there.
+|  
+|  The pine trees climb in dark and patient lines, Their roots wound deep in
+|  stone and tangled vines, And through their bo
+| 
+|▸ Time: 5s
+|────────────────────────────────────────────────────────────────────────────────
+|  Write a 40-line poem about the forest. Do not use any tools.                  
+| 
+|• The Forest
+|  
+|  The forest holds its breath before the dawn, Each trunk a pillar in a dim
+|  green hall, And mist lies tangled in the ferns, withdrawn, Till light comes
+|  down in slats and covers all.
+|  
+|  The moss keeps time on every fallen log
+| 
+|▸ Time: 3s
+|────────────────────────────────────────────────────────────────────────────────
+|  Run the shell command exactly: touch made-by-kiro.txt                         
+| 
+|▸ ran 1 command                                                            21.5s
+|
+|• I ran touch made-by-kiro.txt in the workspace root. It exited with code 0, so
+|  the file now exists.
+| 
+|▸ Credits: turn 0.12 • session 0.24 | Time: 24s
+|────────────────────────────────────────────────────────────────────────────────
+|  Run the shell command exactly: sleep 20                                       
+| 
+|◦ ran 1 command                                                             8.7s
+|  └ running Pause for twenty seconds                        ctrl+b to background
+|
+|────────────────────────────────────────────────────────────────────────────────
+|duet-nvim · auto · ◔ 1%
+|/Users/tester/dev/scratch/duet-e2e-projects/tests/kiro-e2e/repo · (main)
+|
+|›  Kiro is working · 7s · Type to steer · Ctrl+S to queue

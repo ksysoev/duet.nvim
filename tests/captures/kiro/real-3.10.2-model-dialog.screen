@@ -1,0 +1,56 @@
+name: real 3.10.2 model dialog
+version: 3.10.2
+source: capture
+size: 80x48
+note: Taken from Kiro CLI 3.10.2 (`kiro-cli chat --v3`, signed in) running in duet (Neovim's terminal in tmux), its screen as duet.terminal.screen.snapshot reads it, in a scratch git repo.
+note: The model picker (`/model`): drawn below the prompt row `› /model` (still on screen), `Select model:   type to search`, a settings panel and the hint `←→ to switch controls · ↑↓ to navigate · ↵ to select · esc to close`.
+ready: false
+reason: a picker is open
+screen:
+|       ⣾⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿         
+|      ⢰⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿        kiro-cli --v2   Launch the previous experience
+|      ⢿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⠃                        instead
+|        ⠸⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡿⠁       
+|         ⠙⠛⠛⠛⠋⠁⠙⠛⠛⠉         
+|                            
+|
+|▸ What's new
+|  Approve for me, cloud sessions, memory updates, local sandbox and specs.
+|────────────────────────────────────────────────────────────────────────────────
+|  model                                                                         
+| 
+|• Ready. What would you like to work on?
+| 
+|▸ Credits: turn 0.03 • session 0.03 | Time: 3s
+|
+|────────────────────────────────────────────────────────────────────────────────
+|duet-nvim · auto · ◔ 1%
+|/Users/tester/dev/scratch/duet-e2e-projects/tests/kiro-e2e/repo · (main)
+|
+|› /model
+|search   sort   edit
+|Select model:   type to search                                   sort: last used
+|
+|  Model                Credit usage     Description
+|❯ auto                 1.00x credits    [active] Models chosen by task for ...
+|  amazon-ergo          1.20x credits    Experimental preview of Amazon Ergo...
+|  claude-opus-5.5      2.00x credits    Claude Opus 5.5 model with 1M conte...
+|  claude-sonnet-5.5    1.30x credits    Claude Sonnet 5.5 model with 1M con...
+|  claude-haiku-5.5     0.06x credits    Claude Haiku 5.5 model with 1M cont...
+|  gpt-5.6-sol          4.40x credits    OpenAI GPT 5.6 Sol with 1M context ...
+|  gpt-5.6-terra        2.20x credits    OpenAI GPT 5.6 Terra with 1M contex...
+|  gpt-5.6-luna         0.60x credits    OpenAI GPT 5.6 Luna with 1M context...
+|  grok-4.7             2.70x credits    Experimental preview of xAI Grok 4.7
+|  kimi-k3              2.40x credits    Kimi K3 is a Kiro Excluded Model. F...
+|  claude-opus-5        2.20x credits    Claude Opus 5 model with 1M context...
+|  claude-sonnet-5      1.30x credits    Claude Sonnet 5 model with 1M conte...
+|  ↓ 12 more
+|Showing 1–12 of 24 models
+|────────────────────────────────────────────────────────────────────────────────
+| Settings for selected model: auto                         tab to switch panels
+|
+|  thinking  n/a   Not available for this model.
+|  effort    n/a   Not available for this model.
+|  fallback  none  Answers for this model when it refuses or is unavailable.
+|────────────────────────────────────────────────────────────────────────────────
+| ←→ to switch controls · ↑↓ to navigate · ↵ to select · esc to close

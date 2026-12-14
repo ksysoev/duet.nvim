@@ -1,0 +1,56 @@
+name: real 3.10.2 permission hook
+version: 3.10.2
+source: capture
+size: 80x48
+note: Taken from Kiro CLI 3.10.2 (`kiro-cli chat --v3`, signed in) running in duet (Neovim's terminal in tmux), its screen as duet.terminal.screen.snapshot reads it, in a scratch git repo.
+note: Taken in a `User DuetStatus` autocmd at the needs-you the PermissionRequest hook reported: the dialog is not drawn yet; the tool row `◦ ran 1 command  0.0s` / `└ running Create an empty file`, and the box with `Kiro is working`.
+ready: true
+input: 46
+busy: true
+screen:
+|  
+|  O sea, you keep the memory of the moon, You hum the songs the earth forgot to
+|  say, And when I'm gone, you'll still be singing soon The same low psalm at the
+|  edge of every day.
+| 
+|▸ Credits: turn 0.08 • session 0.12 | Time: 10s
+|────────────────────────────────────────────────────────────────────────────────
+|  Write a 40-line poem about mountains. Do not use any tools.                   
+| 
+|• The Mountains
+|  
+|  The mountains rise before the break of day, Their shoulders draped in violet
+|  and grey, And watch the pale light slowly find its way Across the ridges where
+|  the shadows lay.
+|  
+|  The snow holds fast to every upper stair, A quiet crown of silver in the air,
+|  And rivers, born of ice and mountain prayer, Go tumbling down to meet the
+|  valleys there.
+|  
+|  The pine trees climb in dark and patient lines, Their roots wound deep in
+|  stone and tangled vines, And through their bo
+| 
+|▸ Time: 5s
+|────────────────────────────────────────────────────────────────────────────────
+|  Write a 40-line poem about the forest. Do not use any tools.                  
+| 
+|• The Forest
+|  
+|  The forest holds its breath before the dawn, Each trunk a pillar in a dim
+|  green hall, And mist lies tangled in the ferns, withdrawn, Till light comes
+|  down in slats and covers all.
+|  
+|  The moss keeps time on every fallen log
+| 
+|▸ Time: 3s
+|────────────────────────────────────────────────────────────────────────────────
+|  Run the shell command exactly: touch made-by-kiro.txt                         
+| 
+|◦ ran 1 command                                                             0.0s
+|  └ running Create an empty file                            ctrl+b to background
+|
+|────────────────────────────────────────────────────────────────────────────────
+|duet-nvim · auto · ◔ 1%
+|/Users/tester/dev/scratch/duet-e2e-projects/tests/kiro-e2e/repo · (main)
+|
+|›  Kiro is working · 3s · Type to steer · Ctrl+S to queue

@@ -1,0 +1,41 @@
+name: real 3.10.2 trust
+version: 3.10.2
+source: capture
+size: 80x48
+note: Taken from Kiro CLI 3.10.2 (`kiro-cli chat --v3`, signed in) running in duet (Neovim's terminal in tmux), its screen as duet.terminal.screen.snapshot reads it, in a scratch git repo.
+note: The folder-trust prompt in a new folder (`Trust this workspace?`), before the box: `❯ Trust, continue` / `Don't trust, exit`, hint `esc to exit · ↑↓ to navigate · ↵ to select`.
+ready: false
+reason: the folder trust dialog is open
+screen:
+|                            
+|          ⣀⣤⣤⣶⣶⣤⣤⣄⡀         
+|        ⢠⣾⣿⣿⣿⣿⣿⣿⣿⣿⣿⣶⣄       
+|        ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡄      
+|       ⢸⣿⣿⣿⣿⣿⣿⠁⢹⣿⠁⢹⣿⣿⣧        Welcome to Kiro CLI V3
+|       ⢸⣿⣿⣿⣿⣿⣿⣄⣼⣿⣄⣼⣿⣿⣿        Learn more: https://kiro.dev/docs/cli/v3/
+|       ⣾⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿         
+|      ⢰⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿        kiro-cli --v2   Launch the previous experience
+|      ⢿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⠃                        instead
+|        ⠸⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡿⠁       
+|         ⠙⠛⠛⠛⠋⠁⠙⠛⠛⠉         
+|                            
+|
+| ──────────────────────────────────────────────────────────────────────────────
+| Trust this workspace?
+| ──────────────────────────────────────────────────────────────────────────────
+| /Users/tester/dev/scratch/duet-e2e-projects/tests/kiro-e2e/repo
+| 
+| This folder can contain hooks, agents, MCP servers and workflows that run
+| commands on your machine. Only trust folders you know.
+| 
+| Trusting lets Kiro use this workspace's configuration. Kiro will be able to
+| read, edit, and execute files here.
+| 
+| ❯ Trust, continue  
+|   Don't trust, exit
+| ──────────────────────────────────────────────────────────────────────────────
+| esc to exit · ↑↓ to navigate · ↵ to select
+| 
+| Revoke later by removing workspaceTrusted from
+| /var/folders/xx/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/T/nvim.tester/2eVRq0/duet/48124
+| -1797201803-1/kiro-home/workspace-roots/0a05c11ea30a8e54/permissions.yaml

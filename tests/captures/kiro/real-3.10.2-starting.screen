@@ -1,0 +1,27 @@
+name: real 3.10.2 starting
+version: 3.10.2
+source: capture
+size: 80x48
+note: Taken from Kiro CLI 3.10.2 (`kiro-cli chat --v3`, signed in) running in duet (Neovim's terminal in tmux), its screen as duet.terminal.screen.snapshot reads it, in a scratch git repo.
+note: The screen 3 s after start: the logo, `• Initializing...` above the box, the box's prompt row `›  Initializing · type to queue a message` (MCP servers still loading). Lasts a few seconds.
+ready: false
+reason: Kiro is starting
+screen:
+|                            
+|          ⣀⣤⣤⣶⣶⣤⣤⣄⡀         
+|        ⢠⣾⣿⣿⣿⣿⣿⣿⣿⣿⣿⣶⣄       
+|        ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡄      
+|       ⢸⣿⣿⣿⣿⣿⣿⠁⢹⣿⠁⢹⣿⣿⣧        Welcome to Kiro CLI V3
+|       ⢸⣿⣿⣿⣿⣿⣿⣄⣼⣿⣄⣼⣿⣿⣿        Learn more: https://kiro.dev/docs/cli/v3/
+|       ⣾⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿         
+|      ⢰⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿        kiro-cli --v2   Launch the previous experience
+|      ⢿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⠃                        instead
+|        ⠸⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡿⠁       
+|         ⠙⠛⠛⠛⠋⠁⠙⠛⠛⠉         
+|                            
+|• Initializing...
+|────────────────────────────────────────────────────────────────────────────────
+|duet-nvim · auto · ◔ 1%
+|/Users/tester/dev/scratch/duet-e2e-projects/tests/kiro-e2e/repo · (main)
+|
+|›  Initializing · type to queue a message

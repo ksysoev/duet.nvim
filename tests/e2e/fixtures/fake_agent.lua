@@ -116,7 +116,8 @@
 --                                     whats-new)
 --   FAKE_AGENT_ASK=<text>             ask a permission question after the prompt <text>
 --   FAKE_AGENT_WORK=<text>            work after the prompt <text>, until an Esc (see above; in
---                                     the Codex-like mode too; Copilot-like: until a Ctrl+C)
+--                                     the Codex-like mode too; Copilot-like: until a Ctrl+C;
+--                                     Kiro-like: until an Esc or a Ctrl+C)
 --   FAKE_AGENT_TITLE=<task>           the task in the terminal title a prompt sets (see above)
 --   FAKE_AGENT_TEACH=<text>           show the teach-auto-mode dialog above the box after the
 --                                     prompt <text>
@@ -207,6 +208,21 @@
 -- runs: the test runs them. `/exit` and the file commands act as in the other modes, and
 -- warnings are events.
 --
+-- Kiro-like mode (FAKE_AGENT_MODE=kiro): the Copilot-like mode's behaviour (the events, knobs and
+-- keys above) on a screen like Kiro CLI 3.10.2's (see lua/duet/agents/kiro/screen.lua and
+-- tests/captures/kiro), so the real Kiro adapter can read it: each prompt's first line under a
+-- rule (`  <line>`), then `• echo: <line>` and `▸ Credits: … | Time: 1s`; the box (a rule, the
+-- status row `duet-nvim · auto · ◔ 1%`, the cwd's row, a blank row, the prompt row `›  ask a
+-- question or describe a task ↵`, or the input `› <row>` and `  <row>`s). Until it is ready
+-- (FAKE_AGENT_READY_DELAY_MS, FAKE_AGENT_READY_FILE) the box shows at once with `•
+-- Initializing...` above it and `›  Initializing · type to queue a message`, and bytes are
+-- dropped (event `input before ready`). The folder trust (FAKE_AGENT_DIALOG=trust: `Trust this
+-- workspace?`, `❯ Trust, continue`; Enter accepts, a lone Esc exits with 1) and the permission
+-- request (FAKE_AGENT_ASK: `Run a command requires approval`, `❯ Allow once`, …) replace the
+-- box. While FAKE_AGENT_WORK's turn runs, or FAKE_AGENT_ASK's before its request is drawn, the
+-- prompt row is `›  Kiro is working · 1s · …`; a lone Esc or Ctrl+C cancels it (event
+-- `interrupted`), its reply `▸ Time: 1s`, as an Esc on the permission request does.
+--
 -- stdout belongs to the terminal: diagnostics go to stderr.
 
 local uv = vim.uv
@@ -259,9 +275,11 @@ local codex = env.FAKE_AGENT_MODE == "codex"
 local opencode = env.FAKE_AGENT_MODE == "opencode"
 ---Whether the Copilot-like mode is on (see the header).
 local copilot = env.FAKE_AGENT_MODE == "copilot"
----Whether the mode draws a whole screen (Claude-like, Codex-like, opencode-like or
----Copilot-like), not a `fake> ` line.
-local full_screen = claude or codex or opencode or copilot
+---Whether the Kiro-like mode is on (see the header).
+local kiro = env.FAKE_AGENT_MODE == "kiro"
+---Whether the mode draws a whole screen (Claude-like, Codex-like, opencode-like, Copilot-like
+---or Kiro-like), not a `fake> ` line.
+local full_screen = claude or codex or opencode or copilot or kiro
 
 -- `--version` as its first argument, in the Claude-like mode: say the version, as Claude Code
 -- does, and exit (duet asks it before the first session: duet.launch's agent_version()).
@@ -1602,9 +1620,9 @@ if opencode then
   end
 end
 
--- The Copilot-like mode (see the header). ------------------------------------
+-- The Copilot-like and Kiro-like modes (see the header): one state machine, each its rows. --
 
-if copilot then
+if copilot or kiro then
   local TOP = "\226\149\187" -- `╻`, then a run of `▄`
   local LOWER = "\226\150\132"
   local BAR = "\226\148\131" -- `┃`
@@ -1654,6 +1672,31 @@ if copilot then
   }
   local DIALOG_DELAY_MS = tonumber(env.FAKE_AGENT_DIALOG_DELAY_MS) or 0
 
+  -- Kiro CLI 3.10.2's rows (see lua/duet/agents/kiro/screen.lua and tests/captures/kiro).
+  local K_RULE = "\226\148\128" -- `─`
+  local K_PROMPT = "\226\128\186" -- `›`
+  local K_DOT = " \194\183 " -- ` · `
+  local K_STATUS = "duet-nvim" .. K_DOT .. "auto" .. K_DOT .. "\226\151\148 1%"
+  local K_IDLE = K_PROMPT .. "  ask a question or describe a task \226\134\181"
+  local K_WORKING = K_PROMPT
+    .. "  Kiro is working"
+    .. K_DOT
+    .. "1s"
+    .. K_DOT
+    .. "Type to steer"
+    .. K_DOT
+    .. "Ctrl+S to queue"
+  local K_STARTING = K_PROMPT .. "  Initializing" .. K_DOT .. "type to queue a message"
+  local K_KEYS = "\226\134\145\226\134\147 to navigate" .. K_DOT .. "\226\134\181 to select" -- `↑↓ …`, `↵ …`
+  local K_TRUST = {
+    " Trust this workspace?",
+    "",
+    " \226\157\175 Trust, continue",
+    "   Don't trust, exit",
+    "",
+    " esc to exit" .. K_DOT .. K_KEYS,
+  }
+
   local shown = false -- the box has shown: `ready` came
   local text = "" -- the box's input
   local transcript = {} ---@type string[] prompts taken in, oldest first
@@ -1671,31 +1714,102 @@ if copilot then
     announced[#announced + 1] = name
   end
 
+  ---The Copilot-like screen's rows, top to bottom.
+  ---@return string[]
+  local function copilot_rows()
+    local rows = {}
+    for n, prompt in ipairs(transcript) do
+      local first = carets(vim.split(prompt, "\n", { plain = true })[1])
+      rows[#rows + 1] = PROMPT_ROW .. wrap(first, math.max(1, width - 6))[1]
+      if cancelled[n] then
+        rows[#rows + 1] = CANCELLED
+      elseif n ~= working then
+        rows[#rows + 1] = " " .. wrap("echo: " .. first, math.max(1, width - 2))[1]
+      end
+      rows[#rows + 1] = ""
+    end
+    if dialog then
+      vim.list_extend(rows, dialog_box(dialog == "trust" and TRUST or PERMISSION, math.max(6, width - 1)))
+    else
+      rows[#rows + 1] = TOP .. LOWER:rep(math.max(1, width - 2))
+      for _, line in ipairs(vim.split(carets(text):gsub("\t", " "), "\n", { plain = true })) do
+        for _, part in ipairs(wrap(line, math.max(1, width - 3))) do
+          rows[#rows + 1] = part == "" and BAR or (BAR .. " " .. part)
+        end
+      end
+      rows[#rows + 1] = CORNER .. HALF:rep(math.max(1, width - 2))
+      rows[#rows + 1] = (working or asking) and WORKING or IDLE
+    end
+    return rows
+  end
+
+  ---The Kiro-like screen's rows, top to bottom: each prompt under a rule, then its reply (`•
+  ---echo: <line>` and the turn's end; `▸ Time: 1s` when cancelled; none while it runs); then
+  ---the folder trust or the permission request instead of the box, or the box: a rule, the
+  ---status and folder rows, a blank row, the prompt row (a placeholder, or the input: `› ` on
+  ---its first row, two spaces on the others). Before the box shows, `• Initializing...` and
+  ---the start-up placeholder.
+  ---@return string[]
+  local function kiro_rows()
+    local rule = K_RULE:rep(math.max(20, width))
+    local rows = {}
+    for n, prompt in ipairs(transcript) do
+      local first = carets(vim.split(prompt, "\n", { plain = true })[1])
+      vim.list_extend(rows, { rule, "  " .. wrap(first, math.max(1, width - 2))[1], "" })
+      local runs = n == working or (n == #transcript and (asking or dialog == "permission"))
+      if cancelled[n] then
+        vim.list_extend(rows, { "\226\150\184 Time: 1s", "" }) -- `▸ Time: 1s`
+      elseif not runs then
+        local echo = wrap("\226\128\162 echo: " .. first, math.max(1, width))[1] -- `• echo: …`
+        local summary = "\226\150\184 Credits: turn 0.01 \226\128\162 session 0.01 | Time: 1s"
+        vim.list_extend(rows, { echo, "", summary, "" })
+      end
+    end
+    if dialog == "trust" then
+      return vim.list_extend(rows, K_TRUST)
+    elseif dialog then
+      local ask = carets(transcript[#transcript] or "")
+      return vim.list_extend(rows, {
+        "\226\134\147 Shell " .. ask, -- `↓ Shell …`
+        "    \226\148\148 waiting for your approval", -- `└ …`
+        "",
+        rule,
+        " Run a command requires approval",
+        " shell \226\134\146 " .. ask, -- `shell → …`
+        "",
+        " \226\157\175 Allow once", -- `❯ Allow once`
+        "   Deny once",
+        rule,
+        " esc to close" .. K_DOT .. K_KEYS .. K_DOT .. "Tab to edit",
+      })
+    end
+    if not shown then
+      vim.list_extend(rows, { "\226\128\162 Initializing...", "" }) -- `• Initializing...`
+    end
+    rows[#rows + 1] = rule
+    rows[#rows + 1] = K_STATUS
+    vim.list_extend(rows, wrap(uv.cwd() .. K_DOT .. "(main)", math.max(1, width)))
+    rows[#rows + 1] = ""
+    if not shown then
+      rows[#rows + 1] = K_STARTING
+    elseif text == "" then
+      rows[#rows + 1] = (working or asking) and K_WORKING or K_IDLE
+    else
+      local prefix = K_PROMPT .. " "
+      for _, line in ipairs(vim.split(carets(text):gsub("\t", " "), "\n", { plain = true })) do
+        for _, part in ipairs(wrap(line, math.max(1, width - 2))) do
+          rows[#rows + 1] = prefix .. part
+          prefix = "  "
+        end
+      end
+    end
+    return rows
+  end
+
   local function draw()
-    if (shown or dialog) and exit_code == nil then
-      local rows = {}
-      for n, prompt in ipairs(transcript) do
-        local first = carets(vim.split(prompt, "\n", { plain = true })[1])
-        rows[#rows + 1] = PROMPT_ROW .. wrap(first, math.max(1, width - 6))[1]
-        if cancelled[n] then
-          rows[#rows + 1] = CANCELLED
-        elseif n ~= working then
-          rows[#rows + 1] = " " .. wrap("echo: " .. first, math.max(1, width - 2))[1]
-        end
-        rows[#rows + 1] = ""
-      end
-      if dialog then
-        vim.list_extend(rows, dialog_box(dialog == "trust" and TRUST or PERMISSION, math.max(6, width - 1)))
-      else
-        rows[#rows + 1] = TOP .. LOWER:rep(math.max(1, width - 2))
-        for _, line in ipairs(vim.split(carets(text):gsub("\t", " "), "\n", { plain = true })) do
-          for _, part in ipairs(wrap(line, math.max(1, width - 3))) do
-            rows[#rows + 1] = part == "" and BAR or (BAR .. " " .. part)
-          end
-        end
-        rows[#rows + 1] = CORNER .. HALF:rep(math.max(1, width - 2))
-        rows[#rows + 1] = (working or asking) and WORKING or IDLE
-      end
+    -- Kiro draws its box at once, with the start-up placeholder; Copilot nothing before it.
+    if (kiro or shown or dialog) and exit_code == nil then
+      local rows = kiro and kiro_rows() or copilot_rows()
       -- The bottom of it, as a TUI shows it.
       local top = math.max(1, #rows - height + 1)
       local frame = {}
@@ -1769,11 +1883,24 @@ if copilot then
     end
   end
 
+  ---Ctrl+C: cancels the turn being worked on.
+  local function interrupt()
+    if dialog or not working then
+      return
+    end
+    cancelled[working] = true
+    working = nil
+    keys.announce("interrupted")
+  end
+
   ---The Escape key: declines the folder trust (exits), or closes the permission request and
-  ---cancels its turn.
+  ---cancels its turn; Kiro-like, it also cancels the turn being worked on, as Ctrl+C does.
   ---@return boolean acted
   keys.lone_escape = function()
-    if not dialog then
+    if kiro and not dialog and working then
+      interrupt()
+      return true
+    elseif not dialog then
       return false
     elseif dialog == "trust" then
       event("trust declined")
@@ -1784,15 +1911,7 @@ if copilot then
     return true
   end
 
-  ---Ctrl+C: cancels the turn being worked on.
-  keys.interrupt = function()
-    if dialog or not working then
-      return
-    end
-    cancelled[working] = true
-    working = nil
-    keys.announce("interrupted")
-  end
+  keys.interrupt = interrupt
 
   keys.delete = function()
     if not dialog then
@@ -1967,8 +2086,8 @@ local function start()
     keys.redraw()
   end)
   read_width()
-  if claude then
-    keys.redraw() -- the logo, at once
+  if claude or kiro then
+    keys.redraw() -- the logo (Kiro-like: the start-up box), at once
   end
   local opened, open_err = stdin:open(0)
   if not opened then

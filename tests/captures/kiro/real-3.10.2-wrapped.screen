@@ -1,0 +1,33 @@
+name: real 3.10.2 wrapped
+version: 3.10.2
+source: capture
+size: 80x48
+note: Taken from Kiro CLI 3.10.2 (`kiro-cli chat --v3`, signed in) running in duet (Neovim's terminal in tmux), its screen as duet.terminal.screen.snapshot reads it, in a scratch git repo.
+note: Idle, a long line typed: it wraps onto a second row indented by two spaces.
+note: busy: unknown, not false: typed text in the box and no turn's end (`▸ … Time: …`) right above it, so the screen cannot tell an idle Kiro from a reply streaming behind the text (as busy-typed).
+ready: true
+input: 21-22
+busy: unknown
+screen:
+|                            
+|          ⣀⣤⣤⣶⣶⣤⣤⣄⡀         
+|        ⢠⣾⣿⣿⣿⣿⣿⣿⣿⣿⣿⣶⣄       
+|        ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡄      
+|       ⢸⣿⣿⣿⣿⣿⣿⠁⢹⣿⠁⢹⣿⣿⣧        Welcome to Kiro CLI V3
+|       ⢸⣿⣿⣿⣿⣿⣿⣄⣼⣿⣄⣼⣿⣿⣿        Learn more: https://kiro.dev/docs/cli/v3/
+|       ⣾⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿         
+|      ⢰⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿        kiro-cli --v2   Launch the previous experience
+|      ⢿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⠃                        instead
+|        ⠸⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡿⠁       
+|         ⠙⠛⠛⠛⠋⠁⠙⠛⠛⠉         
+|                            
+|
+|▸ What's new   ctrl+o to expand
+|  Approve for me, cloud sessions, memory updates, local sandbox and specs.
+|
+|────────────────────────────────────────────────────────────────────────────────
+|duet-nvim · auto · ◔ 1%
+|/Users/tester/dev/scratch/duet-e2e-projects/tests/kiro-e2e/repo · (main)
+|
+|› please read the file a.lua and then explain in great detail what the add 
+|  function does and why it returns 

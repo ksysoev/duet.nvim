@@ -1,0 +1,52 @@
+name: real 3.10.2 perm cancelled
+version: 3.10.2
+source: capture
+size: 80x48
+note: Taken from Kiro CLI 3.10.2 (`kiro-cli chat --v3`, signed in) running in duet (Neovim's terminal in tmux), its screen as duet.terminal.screen.snapshot reads it, in a scratch git repo.
+note: Esc on a permission request: `• Cancelled touch second.txt`, the turn summary and `• Cancelled streaming` above the idle box. The hooks ran PostToolUse (busy) and no Stop.
+ready: true
+input: 42
+busy: false
+screen:
+|▸ Time: 5s
+|────────────────────────────────────────────────────────────────────────────────
+|  Write a 40-line poem about the forest. Do not use any tools.                  
+| 
+|• The Forest
+|  
+|  The forest holds its breath before the dawn, Each trunk a pillar in a dim
+|  green hall, And mist lies tangled in the ferns, withdrawn, Till light comes
+|  down in slats and covers all.
+|  
+|  The moss keeps time on every fallen log
+| 
+|▸ Time: 3s
+|────────────────────────────────────────────────────────────────────────────────
+|  Run the shell command exactly: touch made-by-kiro.txt                         
+| 
+|▸ ran 1 command                                                            21.5s
+|
+|• I ran touch made-by-kiro.txt in the workspace root. It exited with code 0, so
+|  the file now exists.
+| 
+|▸ Credits: turn 0.12 • session 0.24 | Time: 24s
+|────────────────────────────────────────────────────────────────────────────────
+|  Run the shell command exactly: sleep 20                                       
+| 
+|▸ ran 1 command                                                            28.4s
+|
+|• sleep 20 finished with exit code 0.
+| 
+|▸ Credits: turn 0.06 • session 0.30 | Time: 31s
+|────────────────────────────────────────────────────────────────────────────────
+|  Run the shell command exactly: touch second.txt                               
+| 
+|• Cancelled touch second.txt
+| 
+|▸ Credits: turn 0.02 • session 0.33 | Time: 8s
+|• Cancelled streaming
+|────────────────────────────────────────────────────────────────────────────────
+|duet-nvim · auto · ◔ 1%
+|/Users/tester/dev/scratch/duet-e2e-projects/tests/kiro-e2e/repo · (main)
+|
+|›  ask a question or describe a task ↵

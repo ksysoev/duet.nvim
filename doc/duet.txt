@@ -1142,9 +1142,9 @@ status ~
         `integer` (default: `2000`)
         How often duet reads the agent's screen while its status is `busy`
         or `needs you`, in ms, for an agent whose screen says whether it
-        works (Claude Code, Codex, opencode, Copilot): two reads in a row
-        that show no work end the status (an <Esc>). Read each time such a
-        check starts: a check that runs keeps its interval. Right after a
+        works (Claude Code, Codex, opencode, Copilot, Kiro): two reads in a
+        row that show no work end the status (an <Esc>). Read each time such
+        a check starts: a check that runs keeps its interval. Right after a
         `needs you`, while the screen shows the agent working and until a
         read sees its dialog, duet reads every 100 ms instead for up to 1
         second, then at this interval.
@@ -2371,11 +2371,14 @@ by `kiro-cli --version`) and `PostToolUse`, for the agent status
 agent whose hooks are in the older V2 format (an object of events, such
 as `agentSpawn`) keeps them, and duet adds none: its status then shows
 only `starting`, `running` and `exited`. File references (|duet-context|)
-are plain paths, `path (line 10)` or `path (lines 10-20)`. duet does not
-read Kiro's screen: a send that starts the session waits for Kiro to start
-up (its output going quiet), but no send waits for a dialog (what that
-means: |duet-agents-example|). Sign in to Kiro (`kiro-cli login`) before
-you use it from duet.
+are plain paths, `path (line 10)` or `path (lines 10-20)`. duet reads
+Kiro's screen (checked with Kiro CLI 3.10.2). A send waits until Kiro's
+input box shows, past its start-up (`Initializing`), and is not typed into
+a dialog (the folder trust at start, a permission request) nor sent while
+a picker is open below the box (`/model`, `/agent`): it waits until you
+close or answer it, for up to |duet-config-send-ready_timeout_ms| (raise
+it if your agent's MCP servers make Kiro's start-up slower). Sign in to
+Kiro (`kiro-cli login`) before you use it from duet.
 
 Plan review (|duet-plan|) is not supported: Kiro gives no hook a plan.
 Its plan mode (`/plan` or <S-Tab>) is a built-in agent of its own, Plan,
@@ -2483,7 +2486,8 @@ Fields:
                   says that `read_screen` gives `busy` (below), so duet
                   ends a `busy` or `needs you` the screen no longer shows
                   (|duet-status|); it needs `read_screen`. The adapters
-                  of Claude Code, Codex, opencode and Copilot have it.
+                  of Claude Code, Codex, opencode, Copilot and Kiro have
+                  it.
 - `hook_events`   (required with `plan_hook` or `status`)
                   `table<string, event[]>`:
                   for each duet hook the agent can run, the agent's events
@@ -3735,11 +3739,22 @@ show `busy`, its permission requests `needs you`, and its session id may
 show until the main agent's next report. A `Stop` while a subagent still
 runs is not `done`: Kiro goes on with the main agent's turn once the
 subagent ends, and its next `Stop` is. Each hook is a short call to the
-editor, which Kiro lets run 30 s at most. duet does not read Kiro's screen
-yet, so an interrupt leaves the status until Kiro's next report, such as
-the `busy` of your next prompt: <Esc> on a permission prompt runs
-`PostToolUse` (the tool call cancelled) and no `Stop`, so `busy` stays;
-<Esc> while a command you allowed runs runs no hook, so `needs you` stays.
+editor, which Kiro lets run 30 s at most. An interrupt runs no `Stop`
+(Kiro CLI 3.10.2: <Esc> or <C-c> while it works; <Esc> on a permission
+prompt runs `PostToolUse`, the tool call cancelled; <Esc> while a command
+you allowed runs runs no hook), so duet reads Kiro's screen as it does
+Copilot's: while it works, Kiro's prompt row says `Kiro is working` (when
+you have typed nothing), or the turn above its input box shows
+`Thinking...` or a running tool (`◦` and `└ running`). Two reads in a row
+without any of them turn `busy` or `needs you` into `idle` and end the
+turn, with no notification; the idle prompt row (`ask a question …`) or
+the turn's end right above the box counts as idle even when rows above
+still show earlier work. With text typed in the box while a reply
+streams, Kiro shows nothing of its work: such a read counts only once the
+turn's end (`▸ … Time: …`) shows right above the box, so a stale `busy`
+then lasts until you send or clear the text. Kiro reports a `needs you`
+just before it draws the permission dialog, which duet's reads wait for
+while the screen still shows it working.
 
 Codex reports only `done`, through its `notify` program, which it runs at
 the end of each turn (|duet-agents-codex|). `busy` comes from duet: a send

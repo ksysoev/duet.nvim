@@ -1,0 +1,34 @@
+name: real 3.10.2 long paste
+version: 3.10.2
+source: capture
+size: 80x48
+note: Taken from Kiro CLI 3.10.2 (`kiro-cli chat --v3`, signed in) running in duet (Neovim's terminal in tmux), its screen as duet.terminal.screen.snapshot reads it, in a scratch git repo.
+note: Idle, a 30-line bracketed paste added after the multi-line input: it collapses into a chip `30 lines ▸` at the end of the input, with the hint `Press Tab to expand` on the first row.
+note: busy: unknown, not false: typed text in the box and no turn's end (`▸ … Time: …`) right above it, so the screen cannot tell an idle Kiro from a reply streaming behind the text (as busy-typed).
+ready: true
+input: 21-23
+busy: unknown
+screen:
+|                            
+|          ⣀⣤⣤⣶⣶⣤⣤⣄⡀         
+|        ⢠⣾⣿⣿⣿⣿⣿⣿⣿⣿⣿⣶⣄       
+|        ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡄      
+|       ⢸⣿⣿⣿⣿⣿⣿⠁⢹⣿⠁⢹⣿⣿⣧        Welcome to Kiro CLI V3
+|       ⢸⣿⣿⣿⣿⣿⣿⣄⣼⣿⣄⣼⣿⣿⣿        Learn more: https://kiro.dev/docs/cli/v3/
+|       ⣾⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿         
+|      ⢰⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿        kiro-cli --v2   Launch the previous experience
+|      ⢿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⠃                        instead
+|        ⠸⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡿⠁       
+|         ⠙⠛⠛⠛⠋⠁⠙⠛⠛⠉         
+|                            
+|
+|▸ What's new   ctrl+o to expand
+|  Approve for me, cloud sessions, memory updates, local sandbox and specs.
+|
+|────────────────────────────────────────────────────────────────────────────────
+|duet-nvim · auto · ◔ 1%
+|/Users/tester/dev/scratch/duet-e2e-projects/tests/kiro-e2e/repo · (main)
+|
+|› hello there           Press Tab to expand
+|  line one
+|  line two 30 lines ▸  

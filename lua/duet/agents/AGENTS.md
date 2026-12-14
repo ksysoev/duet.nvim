@@ -31,8 +31,9 @@ opencode.lua               -- opencode: MCP server and system prompt file in `OP
 opencode/screen.lua        -- opencode's screen: the input box, its input rows, dialogs, busy (pure)
 kiro.lua                   -- Kiro CLI: duet's agent file (MCP server, prompt, skills, status hooks), based
                            --   on the user's agent (`read_config`), in a session `KIRO_HOME` that mirrors the
-                           --   user's Kiro home (`mirrors`); PermissionRequest gated on spec.version; no
-                           --   read_screen; health (version, sign-in, agent)
+                           --   user's Kiro home (`mirrors`); PermissionRequest gated on spec.version;
+                           --   health (version, sign-in, agent)
+kiro/screen.lua            -- Kiro CLI's screen: the input box, its input rows, dialogs, pickers, busy (pure)
 kiro/agent.lua             -- Kiro: the user's agent, from the Kiro home only: which one, its file
 kiro/front_matter.lua      -- Kiro: a Markdown agent's YAML front matter, a strict subset (pure)
 pi.lua                     -- pi: system prompt, skills and an extension that registers the MCP server
@@ -119,11 +120,10 @@ pi.lua                     -- pi: system prompt, skills and an extension that re
 - **Screen parsing lives in `<agent>/screen.lua`**, with no I/O and no other duet modules, so the adapter tests
   can load it on its own.
 - **Tested against captures.** `tests/captures/<agent>/*.screen` hold real screens (and hand-built variants) with
-  what the adapter must read; `tests/test_agents_claude.lua`, `tests/test_agents_codex.lua`,
-  `tests/test_agents_opencode.lua` and `tests/test_agents_copilot.lua` run every one of their agent. A change to
-  how the CLI draws a screen comes with a capture of it (`tests/AGENTS.md`, "Capture files"), and a change to the
-  Claude, opencode or Copilot reading with the fake's mode updated to match (Claude-like:
-  `tests/e2e/fixtures/claude_screen.lua`; opencode-like and Copilot-like: their modes in
+  what the adapter must read; `tests/test_agents_<agent>.lua` (Claude, Codex, opencode, Copilot, Kiro) runs every
+  one of its agent. A change to how the CLI draws a screen comes with a capture of it (`tests/AGENTS.md`, "Capture
+  files"), and a change to the Claude, opencode, Copilot or Kiro reading with the fake's mode updated to match
+  (Claude-like: `tests/e2e/fixtures/claude_screen.lua`; the others: their modes in
   `tests/e2e/fixtures/fake_agent.lua`).
 
 ### External facts
