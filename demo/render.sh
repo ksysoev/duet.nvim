@@ -12,7 +12,7 @@
 #                                          rendered too. Needs ANTHROPIC_API_KEY, or
 #                                          CLAUDE_CODE_OAUTH_TOKEN (`claude setup-token`), and curl.
 #
-# The clips: walkthrough (Claude walks the user through its change: the tour's overview with a
+# The clips: explain (Claude explains its change to the user: the tour's overview with a
 # Mermaid diagram in a float, its steps marked in the diff; the user adds a note on a step and hands
 # it back, Claude answers), review (the review loop: Claude asks for a review of its change, the
 # user annotates one line and hands it back, Claude fixes the line) and plan (plan review: Claude in
@@ -22,7 +22,7 @@
 # and publishes the GIFs with the site, at https://ksysoev.github.io/duet.nvim/demo/<clip>.gif. A take
 # that fails fails the workflow, naming the clip (on GitHub Actions also as an error annotation).
 # Needs vhs (brew install vhs: brings ttyd and ffmpeg), nvim, git, npm (once, to install Claude
-# Code), curl and tar (once, to download mmdflux for the walkthrough) and the demo's font (mise run
+# Code), curl and tar (once, to download mmdflux for the explain clip) and the demo's font (mise run
 # demo:font, once). Each take runs in a scratch project at
 # /tmp/duet-demo (demo/project.sh) with a Claude Code home of its own, seeded so no first-run
 # screen shows. The editor's plugins (Tokyo Night, nvim-web-devicons, lualine) are fetched at
@@ -33,7 +33,7 @@ set -eu
 
 cd "$(dirname "$0")/.."
 repo=$(pwd)
-CLIPS="walkthrough review plan"
+CLIPS="explain review plan"
 
 die() {
   echo "demo: $*" >&2
@@ -83,11 +83,11 @@ done
 
 claude_version=$(sh demo/deps.sh claude-version)
 claude=$(sh demo/deps.sh claude "$repo/.tests/demo/claude")
-# The walkthrough's diagram float renders with it (demo/init.lua's diagrams.cmd): installed only for
+# The explain clip's diagram float renders with it (demo/init.lua's diagrams.cmd): installed only for
 # a take of that clip (it has no Linux arm64 build).
 mmdflux=""
 case " $clips " in
-*" walkthrough "*) mmdflux=$(sh demo/deps.sh mmdflux "$repo/.tests/demo/mmdflux") ;;
+*" explain "*) mmdflux=$(sh demo/deps.sh mmdflux "$repo/.tests/demo/mmdflux") ;;
 esac
 
 # Neovim's own state (duet's review store, history, log; Claude's home and plugin directory, the

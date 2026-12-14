@@ -4,7 +4,7 @@
 -- demo's own 'packpath' (NVIM_APPNAME=duet-demo). duet itself depends on none of them.
 -- Claude Code is the pinned one ($DUET_DEMO_CLAUDE), with a home of its own
 -- ($DUET_DEMO_CLAUDE_HOME), talking to the demo's mock of the Messages API ($DUET_DEMO_BASE_URL),
--- all three set by demo/render.sh, which also installs the walkthrough's diagram renderer, mmdflux
+-- all three set by demo/render.sh, which also installs the explain clip's diagram renderer, mmdflux
 -- ($DUET_DEMO_MMDFLUX, set for a take of that clip), at the release demo/deps.sh pins.
 
 local root = vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p:h:h")
@@ -74,7 +74,7 @@ local opts = {
         (vim.env.DUET_DEMO_PERMISSION_MODE or "") ~= "" and vim.env.DUET_DEMO_PERMISSION_MODE or "acceptEdits",
         "--allowedTools",
         "mcp__duet__open_file,mcp__duet__show,mcp__duet__request_review,mcp__duet__review_document,"
-          .. "mcp__duet__walkthrough,mcp__duet__get_context,Bash(git *)",
+          .. "mcp__duet__explain,mcp__duet__get_context,Bash(git *)",
         -- Nothing of the user's own Claude Code setup on screen: no user settings (status
         -- line, plugins, hooks) and no MCP servers but duet's.
         "--setting-sources",

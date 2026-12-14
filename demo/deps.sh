@@ -13,7 +13,7 @@
 #   sh demo/deps.sh claude <dir>    -- install Claude Code at its version into <dir> (npm), unless it
 #                                      is there; prints the path of its `claude`
 #   sh demo/deps.sh claude-version  -- print the pinned Claude Code version
-#   sh demo/deps.sh mmdflux <dir>   -- install mmdflux (the walkthrough's diagrams, rendered as text)
+#   sh demo/deps.sh mmdflux <dir>   -- install mmdflux (the explain clip's diagrams, as text)
 #                                      at its release into <dir>, unless it is there; prints the path
 #                                      of its binary
 set -eu
@@ -37,7 +37,7 @@ FONT_FILES="JetBrainsMonoNerdFontMono-Regular.ttf JetBrainsMonoNerdFontMono-Bold
 # recorded with: bump this with the fixtures recorded again (mise run demo:record <clip>) when
 # replay breaks.
 CLAUDE_VERSION=2.1.346
-# mmdflux, the Mermaid-to-text renderer of the walkthrough's diagram float (duet's diagrams.cmd in
+# mmdflux, the Mermaid-to-text renderer of the explain clip's diagram float (duet's diagrams.cmd in
 # demo/init.lua): <platform> <sha256> of each release archive (the release's checksums.txt). No
 # Linux arm64 build.
 MMDFLUX_VERSION=v2.6.1
