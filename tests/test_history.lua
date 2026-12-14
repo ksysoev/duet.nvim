@@ -124,19 +124,19 @@ for _, case in ipairs(read_only_cases) do
   end
 end
 
--- kind (#439): "plan" and "walkthrough" are written after the date (before read_only); a review
+-- kind (#439): "plan" and "explain" are written after the date (before read_only); a review
 -- has no key. read() gives the kind back.
 local kind_cases = {
   { name = "plan is saved", kind = "plan", line = "kind: plan\n", want = "plan" },
-  { name = "walkthrough is saved", kind = "walkthrough", line = "kind: walkthrough\n", want = "walkthrough" },
+  { name = "explain is saved", kind = "explain", line = "kind: explain\n", want = "explain" },
   { name = "review: no key", kind = "review", line = "", want = "review" },
   { name = "none: no key", line = "", want = "review" },
   {
-    name = "a read_only walkthrough: kind, then read_only",
-    kind = "walkthrough",
+    name = "a read_only explanation: kind, then read_only",
+    kind = "explain",
     read_only = true,
-    line = "kind: walkthrough\nread_only: true\n",
-    want = "walkthrough",
+    line = "kind: explain\nread_only: true\n",
+    want = "explain",
   },
 }
 
@@ -280,9 +280,15 @@ end
 -- The kind of an entry read back (#439): the `kind` key's, else from `read_only`, else "review".
 local parse_kind_cases = {
   { name = "kind plan", lines = "kind: plan\n", want = "plan" },
-  { name = "kind walkthrough", lines = "kind: walkthrough\n", want = "walkthrough" },
+  { name = "kind explain", lines = "kind: explain\n", want = "explain" },
+  { name = "an older kind walkthrough is a kind it does not know", lines = "kind: walkthrough\n", want = "review" },
+  {
+    name = "an older kind walkthrough, read_only true",
+    lines = "kind: walkthrough\nread_only: true\n",
+    want = "explain",
+  },
   { name = "no kind", lines = "", want = "review" },
-  { name = "no kind, read_only true", lines = "read_only: true\n", want = "walkthrough" },
+  { name = "no kind, read_only true", lines = "read_only: true\n", want = "explain" },
   { name = "no kind, an older purpose review is a review", lines = "purpose: review\n", want = "review" },
   { name = "kind plan wins over read_only", lines = "kind: plan\nread_only: true\n", want = "plan" },
   { name = "a kind it does not know is a review", lines = "kind: other\n", want = "review" },

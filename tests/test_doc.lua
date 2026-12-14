@@ -441,6 +441,33 @@ T["AGENTS.md budget"]["%s"] = function(_, path, size, want)
   eq(agents_budget(path, size), want)
 end
 
+-- The user-facing name is explain: the manual and the README never say walkthrough.
+T["the manual and the README never say walkthrough"] = function()
+  for _, path in ipairs({ "doc/duet.txt", "README.md" }) do
+    for n, line in ipairs(vim.fn.readfile(path)) do
+      eq({ path, n, line:lower():find("walkthrough", 1, true) }, { path, n, nil })
+    end
+  end
+end
+
+T["every explanation highlight group has its help tag"] = function()
+  local tags = help_tags()
+  for _, group in ipairs({
+    "DuetExplainRangeLine",
+    "DuetExplainRangeNr",
+    "DuetExplainGroup",
+    "DuetExplainFocus",
+    "DuetExplainSkim",
+    "DuetExplainContext",
+    "DuetExplainStep",
+    "DuetExplainStepCurrent",
+    "DuetExplainNote",
+    "DuetExplainSummary",
+  }) do
+    eq({ group, tags["hl-" .. group] == true }, { group, true })
+  end
+end
+
 T["other help tags exist"] = function()
   local tags = help_tags()
   -- Sections and Lua API entries, which no schema or registry lists.
@@ -715,7 +742,7 @@ T["getting started shows only commands, mappings and tags that exist"] = functio
 
   -- The keys it names are the defaults.
   local defaults = require("duet.config").defaults
-  local walkthrough = defaults.review.walkthrough
+  local walkthrough = defaults.review.explain
   for _, key in ipairs({ walkthrough.next_step, walkthrough.prev_step }) do
     eq({ key, body:find("`" .. key .. "`", 1, true) ~= nil }, { key, true })
   end

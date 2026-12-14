@@ -142,8 +142,8 @@ local T = MiniTest.new_set({
 ---@return table[]
 local function range(first, last, numbers)
   return {
-    { first, last, "DuetWalkthroughRangeLine" },
-    { first, last, numbers and "DuetWalkthroughRangeNr" or "▎ DuetWalkthroughRangeNr" },
+    { first, last, "DuetExplainRangeLine" },
+    { first, last, numbers and "DuetExplainRangeNr" or "▎ DuetExplainRangeNr" },
   }
 end
 
@@ -302,7 +302,7 @@ T["a context step: its file listed after the changes, also after R; it covers no
     "    1.2 Why",
     "  2. Alpha",
     "    2.1 Old a1",
-    "  3. Not covered by the walkthrough",
+    "  3. Not covered by the explanation",
     "    3.1 zeta.lua:2-3",
   })
 end
@@ -339,7 +339,7 @@ T["a file no step has a line on that cannot be read is not covered; one a step h
     -- _G.WALK has a step on alpha.lua:1: the call fails, naming it.
     return { vim.list_slice(lines, #lines - 1), _G.call("explain", _G.WALK) }
   ]])
-  eq(got[1], { "  3. Not covered by the walkthrough", "    3.1 alpha.lua" })
+  eq(got[1], { "  3. Not covered by the explanation", "    3.1 alpha.lua" })
   eq(got[2], { state = "error", result = "explain: alpha.lua: gone" })
 end
 
@@ -572,7 +572,7 @@ local HIGHLIGHT_CASES = {
   },
   {
     "a user's definition of the text's group wins: an underline",
-    { DuetWalkthroughRangeLine = { underline = true } },
+    { DuetExplainRangeLine = { underline = true } },
     {
       line = { underline = true },
       nr = "Visual",
@@ -581,7 +581,7 @@ local HIGHLIGHT_CASES = {
   },
   {
     "a user's definition of the line numbers' group wins",
-    { DuetWalkthroughRangeNr = { bold = true } },
+    { DuetExplainRangeNr = { bold = true } },
     {
       line = { default = true },
       nr = { bold = true },
@@ -614,10 +614,10 @@ for _, case in ipairs(HIGHLIGHT_CASES) do
         child.lua([[
           local out = {}
           for key, group in pairs({
-            line = "DuetWalkthroughRangeLine",
-            nr = "DuetWalkthroughRangeNr",
+            line = "DuetExplainRangeLine",
+            nr = "DuetExplainRangeNr",
             -- Gone (#533): no group of duet's puts a background on the range's text.
-            background = "DuetWalkthroughRange",
+            background = "DuetExplainRange",
           }) do
             out[key] = vim.api.nvim_get_hl(0, { name = group })
             -- The terminal attributes follow the GUI ones.
@@ -682,7 +682,7 @@ end
 T["with 'number' on, the range's line numbers, changed lines too, and no others are highlighted"] = function()
   -- A colour of its own, so the numbers differ from any other.
   child.lua([[
-    vim.api.nvim_set_hl(0, "DuetWalkthroughRangeNr", { fg = "#ff0000", bg = "#00ff00" })
+    vim.api.nvim_set_hl(0, "DuetExplainRangeNr", { fg = "#ff0000", bg = "#00ff00" })
     vim.o.number = true
   ]])
   child.lua("_G.walk()")
@@ -854,7 +854,7 @@ T["the bar's sign is below a step marker's: line 2 shows the marker in a sign co
   first_step()
   local win = child.lua_get("require('duet.review.ui').current():windows().new")
   eq(child.lua_get("vim.wo[...].signcolumn", { win }), "yes:1")
-  local marker = child.lua_get("require('duet.config').get().review.walkthrough.sign")
+  local marker = child.lua_get("require('duet.config').get().review.explain.sign")
   eq(sign_cells(win), { "  ", marker .. " ", "▎ " })
 end
 
@@ -1295,7 +1295,7 @@ T["r on the overview's or a group's row in the panel marks nothing"] = function(
   eq(vim.tbl_contains(panel, " " .. h.glyph(0xEAB2) .. "   1.1 The change"), false)
   eq(child.lua_get("_G.current()"), "1.1 The change")
   local notes = child.lua_get("_G.notes")
-  eq(notes[#notes].msg, "[duet] walkthrough: no step here to mark reviewed")
+  eq(notes[#notes].msg, "[duet] explanation: no step here to mark reviewed")
   eq(notes[#notes].level, vim.log.levels.WARN)
 end
 
@@ -1479,8 +1479,8 @@ T["the help lists the step keys and r in place of the file's"] = function()
     return false
   end
   eq({
-    has("  ]s             next step of the walkthrough"),
-    has("  [s             previous step of the walkthrough"),
+    has("  ]s             next step of the explanation"),
+    has("  [s             previous step of the explanation"),
     has("  r              mark the step reviewed"),
     has("  r              mark the file reviewed"),
     has("  and ]s [s"),

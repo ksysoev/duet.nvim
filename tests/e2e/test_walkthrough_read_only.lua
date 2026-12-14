@@ -289,10 +289,9 @@ set["read_only: q saves the flag in the history, and :Duet history resend keeps 
   eq(answer(1), { READ_ONLY_INSTRUCTIONS .. "\n\n" .. TEXT, false })
   local entry = history_entry()
   eq(entry.read_only, true)
-  eq(entry.kind, "walkthrough")
+  eq(entry.kind, "explain")
   eq(
-    entry.content:match("^%-%-%-\n.-\noutcome: submit\ndate: [^\n]*\nkind: walkthrough\nread_only: true\n%-%-%-\n\n")
-      ~= nil,
+    entry.content:match("^%-%-%-\n.-\noutcome: submit\ndate: [^\n]*\nkind: explain\nread_only: true\n%-%-%-\n\n") ~= nil,
     true
   )
   resend()

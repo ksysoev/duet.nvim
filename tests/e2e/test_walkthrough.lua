@@ -205,7 +205,7 @@ end
 
 ---The range marked in the current review's `which` window: `{ first, last }` lines, nil without
 ---one. The range has two marks on the same lines, the text's group and either the line numbers'
----or the sign-column bar `▎` (DuetWalkthroughRangeNr both); any other set of marks is given as it
+---or the sign-column bar `▎` (DuetExplainRangeNr both); any other set of marks is given as it
 ---is, `{ { first, last, group }, … }`, so a check fails.
 ---@param which "old"|"new"
 ---@return table|nil
@@ -238,8 +238,8 @@ local function highlighted(which)
       return a[3] < b[3]
     end)
     local first, last = marks[1][1], marks[1][2]
-    local ok = #marks == 2 and marks[1][3] == "DuetWalkthroughRangeLine"
-    ok = ok and (marks[2][3] == "DuetWalkthroughRangeNr" or marks[2][3] == "▎ DuetWalkthroughRangeNr")
+    local ok = #marks == 2 and marks[1][3] == "DuetExplainRangeLine"
+    ok = ok and (marks[2][3] == "DuetExplainRangeNr" or marks[2][3] == "▎ DuetExplainRangeNr")
     for _, mark in ipairs(marks) do
       ok = ok and mark[1] == first and mark[2] == last
     end
@@ -349,7 +349,7 @@ main["]s and [s step through the groups, each step at its range, highlighted; <C
   wait_step("alpha.lua", "old", 1, { 1, 1 })
   eq(position(), "2.2")
   e.type(child, "]s")
-  wait_note("walkthrough: this is the last step")
+  wait_note("explanation: this is the last step")
   e.type(child, "[s")
   wait_step("mid.lua", "new", 1, { 1, 2 })
 
@@ -427,7 +427,7 @@ main["changes no step covers: a last group lists them, ]s visits them, the overv
     "  1. Core",
     "    1.1 The top",
     "    1.2 Why",
-    "  2. Not covered by the walkthrough",
+    "  2. Not covered by the explanation",
     "    2.1 alpha.lua:3",
     "    2.2 zeta.lua:4",
   })
@@ -450,7 +450,7 @@ main["changes no step covers: a last group lists them, ]s visits them, the overv
   wait_step("zeta.lua", "new", 4, { 4, 4 })
   eq(position(), "2.2")
   e.type(child, "]s")
-  wait_note("walkthrough: this is the last step")
+  wait_note("explanation: this is the last step")
   e.type(child, ",q")
   eq(answer(1), { APPROVED, false })
 end
@@ -466,6 +466,117 @@ main["a walkthrough that covers every change has no such group and no count"] = 
     eq(line:lower():find("not covered", 1, true), nil)
   end
   e.type(child, "q")
+  eq(answer(1), { APPROVED, false })
+end
+
+---Every text the review draws in the current tab, each with where it is: the lines of each
+---window's buffer, its winbar, and the text of every extmark in it (virtual text and lines,
+---signs).
+---@return string[]
+local function drawn_texts()
+  return child.lua([[
+    local out = {}
+    local function add(where, text)
+      if type(text) == "string" and text ~= "" then
+        out[#out + 1] = where .. ": " .. text
+      end
+    end
+    local function add_chunks(where, chunks)
+      for _, chunk in ipairs(chunks or {}) do
+        add(where, chunk[1])
+      end
+    end
+    for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+      local buf = vim.api.nvim_win_get_buf(win)
+      local name = vim.api.nvim_buf_get_name(buf)
+      for _, line in ipairs(vim.api.nvim_buf_get_lines(buf, 0, -1, false)) do
+        add(name, line)
+      end
+      add(name .. " winbar", vim.wo[win].winbar)
+      for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(buf, -1, 0, -1, { details = true })) do
+        local d = mark[4]
+        add_chunks(name .. " virt_text", d.virt_text)
+        for _, line in ipairs(d.virt_lines or {}) do
+          add_chunks(name .. " virt_lines", line)
+        end
+        add(name .. " sign", d.sign_text)
+      end
+    end
+    return out
+  ]])
+end
+
+---Fail when a drawn text names the walkthrough.
+local function expect_no_walkthrough()
+  for _, text in ipairs(drawn_texts()) do
+    eq({ text, text:lower():find("walkthrough", 1, true) }, { text, nil })
+  end
+end
+
+-- What the user sees of an explanation says explanation, never walkthrough: the panel, the
+-- group headings, the steps' notes, the uncovered group, the help, the messages, the highlight
+-- groups.
+main["an open explanation draws no 'walkthrough': panel, markers, notes, help, messages, groups"] = function()
+  h.commit(child.project, "upper-case")
+  h.write_file(child.project, "zeta.lua", { "Y1", "Z2", "Z3", "Y4" })
+  connect()
+  call(1, {
+    title = "Upper-case",
+    overview = "Upper-cased some lines.",
+    groups = {
+      {
+        title = "Core",
+        summary = "The top line.",
+        steps = { { title = "The top", body = "Y1.", file = "zeta.lua", line = 1 } },
+      },
+    },
+  })
+  wait_review()
+  expect_no_walkthrough()
+  eq(panel()[#panel() - 1], "  2. Not covered by the explanation")
+  e.type(child, "]s")
+  wait_step("zeta.lua", "new", 1, { 1, 1 })
+  expect_no_walkthrough()
+  e.type(child, "]s")
+  wait_step("zeta.lua", "new", 4, { 4, 4 })
+  expect_no_walkthrough()
+  e.type(child, "]s")
+  wait_note("explanation: this is the last step")
+  e.type(child, ",?")
+  for _, note in ipairs(e.notes(child)) do
+    eq({ note.msg, note.msg:lower():find("walkthrough", 1, true) }, { note.msg, nil })
+  end
+  local help = e.notes(child)[#e.notes(child)].msg
+  eq(help:find("\n  ]s             next step of the explanation", 1, true) ~= nil, true)
+
+  -- The groups: each DuetExplain* is defined, as a default, and no DuetWalkthrough* is.
+  local groups = child.lua([[
+    local out = { explain = {}, walkthrough = {} }
+    for name, hl in pairs(vim.api.nvim_get_hl(0, {})) do
+      if vim.startswith(name, "DuetExplain") then
+        out.explain[name] = hl.default == true and (hl.link or "own") or "not a default"
+      elseif vim.startswith(name, "DuetWalkthrough") then
+        out.walkthrough[#out.walkthrough + 1] = name
+      end
+    end
+    return out
+  ]])
+  eq(groups, {
+    explain = {
+      DuetExplainContext = "Comment",
+      DuetExplainFocus = "WarningMsg",
+      DuetExplainGroup = "Title",
+      DuetExplainNote = "Comment",
+      DuetExplainRangeLine = "own",
+      DuetExplainRangeNr = "own",
+      DuetExplainSkim = "Comment",
+      DuetExplainStep = "Comment",
+      DuetExplainStepCurrent = "Title",
+      DuetExplainSummary = "Comment",
+    },
+    walkthrough = {},
+  })
+  e.type(child, ",q")
   eq(answer(1), { APPROVED, false })
 end
 
@@ -544,7 +655,7 @@ end
 
 -- Criterion 6 --------------------------------------------------------------------------------
 
-local keys = new_set({ review = { key_guard_ms = 0, walkthrough = { next_step = "gn", prev_step = "gp" } } })
+local keys = new_set({ review = { key_guard_ms = 0, explain = { next_step = "gn", prev_step = "gp" } } })
 T["walkthrough keys"] = keys
 
 keys["the step key options change the keys"] = function()
@@ -555,7 +666,7 @@ keys["the step key options change the keys"] = function()
   -- misspelled word).
   eq(child.lua_get("{ vim.fn.maparg(']s', 'n'), vim.fn.maparg('gn', 'n', false, true).desc }"), {
     "",
-    "duet: next step of the walkthrough",
+    "duet: next step of the explanation",
   })
   eq({ panel()[2], where()[2] }, { "Upper-case", "panel" })
   e.type(child, "gn")
@@ -654,8 +765,8 @@ local function walkthrough_marks()
   ]])
 end
 
-local STEP = "DuetWalkthroughStep"
-local CURRENT = "DuetWalkthroughStepCurrent"
+local STEP = "DuetExplainStep"
+local CURRENT = "DuetExplainStepCurrent"
 
 main["each step on the file shown has its marker on its side; the current one moves with ]s / [s"] = function()
   connect()
@@ -1047,8 +1158,8 @@ main[":colorscheme while a step is shown keeps its range and markers highlighted
   local function groups()
     return child.lua([[
       local out = {}
-      for _, name in ipairs({ "DuetWalkthroughRangeLine", "DuetWalkthroughRangeNr", "DuetWalkthroughStep",
-        "DuetWalkthroughStepCurrent", "DuetWalkthroughNote" }) do
+      for _, name in ipairs({ "DuetExplainRangeLine", "DuetExplainRangeNr", "DuetExplainStep",
+        "DuetExplainStepCurrent", "DuetExplainNote" }) do
         local hl = vim.api.nvim_get_hl(0, { name = name })
         local visual = vim.api.nvim_get_hl(0, { name = "Visual", link = false })
         local normal = vim.api.nvim_get_hl(0, { name = "Normal", link = false })
@@ -1088,13 +1199,13 @@ main[":colorscheme while a step is shown keeps its range and markers highlighted
       table.sort(kinds)
       return kinds
     ]]),
-    { "DuetWalkthroughRangeLine", "DuetWalkthroughRangeNr" }
+    { "DuetExplainRangeLine", "DuetExplainRangeNr" }
   )
   local numbers = line_cells()
   eq(numbers.sign, { "  ", h.glyph(0xEB70) .. " ", "  ", "  " })
   eq({ numbers.number[2] == numbers.number[3], numbers.number[3] ~= numbers.number[4] }, { true, true })
   -- duet defines no group for a background on the range's text (#533).
-  eq(child.lua_get("vim.fn.hlexists('DuetWalkthroughRange')"), 0)
+  eq(child.lua_get("vim.fn.hlexists('DuetExplainRange')"), 0)
   e.type(child, ",q")
   eq(answer(1), { APPROVED, false })
 end
@@ -1202,7 +1313,7 @@ end
 
 ---Step to zeta.lua's changed line 2 (Z2, where z2 was) alone, with 'number' on in the diff's
 ---windows, and check it on the screen against line 3 (Z3, changed the same way, outside the
----range): the line number of line 2 looks otherwise (DuetWalkthroughRangeNr), line 3's not; no
+---range): the line number of line 2 looks otherwise (DuetExplainRangeNr), line 3's not; no
 ---text cell is underlined. Once the step is left, both numbers look
 ---the same. No background on the text: line 2's text cells look as line 3's.
 local function check_changed_line()
@@ -1302,10 +1413,10 @@ main["the range: a bar in the sign column without line numbers, the numbers with
   eq(ranges(), 0)
 end
 
-local sign = new_set({ review = { key_guard_ms = 0, walkthrough = { sign = "→" } } })
+local sign = new_set({ review = { key_guard_ms = 0, explain = { sign = "→" } } })
 T["walkthrough sign"] = sign
 
-sign["review.walkthrough.sign sets the markers' sign"] = function()
+sign["review.explain.sign sets the markers' sign"] = function()
   connect()
   call(1)
   wait_review()

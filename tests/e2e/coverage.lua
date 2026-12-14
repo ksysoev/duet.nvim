@@ -150,30 +150,30 @@ return {
     ["review.questions.instructions"] = {
       case = "tests/e2e/test_review_session.lua: '' sends questions as the other annotations",
     },
-    ["review.walkthrough"] = { reason = "a table of the review.walkthrough.* options, each listed here" },
-    ["review.walkthrough.next_step"] = {
+    ["review.explain"] = { reason = "a table of the review.explain.* options, each listed here" },
+    ["review.explain.next_step"] = {
       case = "tests/e2e/test_walkthrough.lua: the step key options change the keys",
     },
-    ["review.walkthrough.sign"] = {
-      case = "tests/e2e/test_walkthrough.lua: review.walkthrough.sign sets the markers' sign",
+    ["review.explain.sign"] = {
+      case = "tests/e2e/test_walkthrough.lua: review.explain.sign sets the markers' sign",
     },
-    ["review.walkthrough.markdown"] = {
-      case = "tests/e2e/test_walkthrough_markdown.lua: review.walkthrough.markdown = false: the note as written, in DuetWalkthroughNote only",
+    ["review.explain.markdown"] = {
+      case = "tests/e2e/test_walkthrough_markdown.lua: review.explain.markdown = false: the note as written, in DuetExplainNote only",
     },
-    ["review.walkthrough.prev_step"] = {
+    ["review.explain.prev_step"] = {
       case = "tests/e2e/test_walkthrough.lua: the step key options change the keys",
     },
-    ["review.walkthrough.next_group"] = {
+    ["review.explain.next_group"] = {
       case = "tests/e2e/test_walkthrough_groups.lua: the group key options change the keys",
     },
-    ["review.walkthrough.prev_group"] = {
+    ["review.explain.prev_group"] = {
       case = "tests/e2e/test_walkthrough_groups.lua: the group key options change the keys",
     },
-    ["review.walkthrough.mark_group"] = {
+    ["review.explain.mark_group"] = {
       case = "tests/e2e/test_walkthrough_groups.lua: the group key options change the keys",
     },
-    ["review.walkthrough.diagram"] = {
-      case = "tests/e2e/test_walkthrough_diagrams.lua: review.walkthrough.diagram: the user's key in the placeholder, moves into the float and back",
+    ["review.explain.diagram"] = {
+      case = "tests/e2e/test_walkthrough_diagrams.lua: review.explain.diagram: the user's key in the placeholder, moves into the float and back",
     },
     plan = { reason = "a table of the plan.* options, each listed here" },
     ["plan.enabled"] = {

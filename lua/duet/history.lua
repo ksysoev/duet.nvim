@@ -1,7 +1,7 @@
 ---@brief Review history (|duet-review-history|): each review handed over (`q`, `O`, and `Q` with
 --- annotations) is saved as a markdown file under
 --- `stdpath("state")/duet/history/<repo>/`: a small front matter (scope, agent, outcome, date,
---- `kind: plan` or `kind: walkthrough` for a plan review or a walkthrough, and `read_only: true`
+--- `kind: plan` or `kind: explain` for a plan review or an explanation, and `read_only: true`
 --- for a walkthrough of changes the agent must not edit) and, after a blank line, the revdiff text
 --- of its annotations, byte for byte. Files older than `history.keep_days` days are removed after
 --- each write and when |:Duet-history| lists them. `:Duet history` is one picker of the documents
@@ -19,9 +19,9 @@ local M = {}
 ---prompt) puts them back in the review, and its entry keeps `submit` or `flush`.
 ---@alias duet.history.Outcome "submit"|"flush"|"discard"|"failed"
 
----What kind of review an entry was, as `:Duet history` labels it: a plan review, a walkthrough,
+---What kind of review an entry was, as `:Duet history` labels it: a plan review, an explanation,
 ---or any other review. Saved as the front matter's `kind` ("review": no key).
----@alias duet.history.Kind "review"|"plan"|"walkthrough"
+---@alias duet.history.Kind "review"|"plan"|"explain"
 
 ---@class duet.history.Record what record() saves
 ---@field root string the project's root: the entries of one root share a directory
@@ -33,7 +33,7 @@ local M = {}
 ---@field read_only? boolean a walkthrough of changes the agent must not edit
 ---(|duet-tools-explain| `read_only`), which a resend words as it did: saved as
 ---`read_only: true` (nil or false: no key)
----@field kind? duet.history.Kind saved as `kind: plan` or `kind: walkthrough` (nil or "review": no key)
+---@field kind? duet.history.Kind saved as `kind: plan` or `kind: explain` (nil or "review": no key)
 
 ---@class duet.history.Entry an entry read back (read(), list())
 ---@field path string the file
@@ -44,7 +44,7 @@ local M = {}
 ---@field text string the revdiff text, as record() was given it
 ---@field read_only? boolean the front matter's `read_only: true` (any other value: nil)
 ---@field kind duet.history.Kind the front matter's `kind`; without one (or one it does not know),
----"walkthrough" when `read_only` is true, else "review"
+---"explain" when `read_only` is true, else "review"
 ---@field time number the file's modification time, in seconds (fractional; list() sets it, else 0)
 
 local SECONDS_PER_DAY = 86400
@@ -103,7 +103,7 @@ local function render(entry, time)
     "outcome: " .. one_line(entry.outcome),
     "date: " .. os.date("%Y-%m-%d %H:%M:%S", time),
   }
-  if entry.kind == "plan" or entry.kind == "walkthrough" then
+  if entry.kind == "plan" or entry.kind == "explain" then
     lines[#lines + 1] = "kind: " .. entry.kind
   end
   -- Only the flag a resend words differently: an entry without the key is resent as before.
@@ -137,11 +137,11 @@ local function create(path, content)
   return true
 end
 
----Whether `kind` is a duet.history.Kind: "review", "plan" or "walkthrough".
+---Whether `kind` is a duet.history.Kind: "review", "plan" or "explain".
 ---@param kind any
 ---@return boolean
 function M.is_kind(kind)
-  return kind == "review" or kind == "plan" or kind == "walkthrough"
+  return kind == "review" or kind == "plan" or kind == "explain"
 end
 
 ---Save a review handed over, then prune the history (prune()). The file is named after the
@@ -161,7 +161,7 @@ function M.record(entry)
   vim.validate("entry.read_only", entry.read_only, "boolean", true)
   vim.validate("entry.kind", entry.kind, function(k)
     return k == nil or M.is_kind(k)
-  end, 'nil, "review", "plan" or "walkthrough"')
+  end, 'nil, "review", "plan" or "explain"')
   local time = entry.time or os.time()
   local dir = M.repo_dir(entry.root)
   local made, mkdir_err = util.mkdir_private(dir)
@@ -194,7 +194,7 @@ end
 ---before an empty text: an editor may drop it) and the text. Any other line before the first
 ---`---` after the opening one means the front matter is not closed, e.g. a rule in the text.
 ---Keys it does not know are ignored (an older `purpose` too), and so is a `read_only` other than
----"true". The kind is the `kind` key's when it is "plan" or "walkthrough", else "walkthrough" for
+---"true". The kind is the `kind` key's when it is "plan" or "explain", else "explain" for
 ---`read_only: true`, else "review". Pure.
 ---@param data string the file's text
 ---@return { scope: string, agent: string, outcome: string, date: string, text: string, read_only?: boolean, kind: duet.history.Kind }|nil fields
@@ -215,10 +215,10 @@ function M.parse(data)
   local read_only = fields.read_only == "true" or nil
   ---@type duet.history.Kind
   local kind = "review"
-  if fields.kind == "plan" or fields.kind == "walkthrough" then
+  if fields.kind == "plan" or fields.kind == "explain" then
     kind = fields.kind
   elseif read_only then
-    kind = "walkthrough"
+    kind = "explain"
   end
   return {
     scope = fields.scope or "",

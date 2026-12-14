@@ -527,7 +527,7 @@ main["gm on the file's own buffer as on the review's; on a step with no diagram,
   if
     not h.wait(function()
       for _, n in ipairs(e.notes(child)) do
-        if n.msg:find("walkthrough: no diagram here", 1, true) then
+        if n.msg:find("explanation: no diagram here", 1, true) then
           return true
         end
       end
@@ -715,16 +715,16 @@ end
 
 -- Criterion 11: the key's check is in tests/test_config.lua --------------------------------------
 
-main["a clash of review.walkthrough.diagram is reported by setup()"] = function()
-  child.lua("require('duet').setup({ agent = 'claude', review = { walkthrough = { diagram = 'a' } } })")
+main["a clash of review.explain.diagram is reported by setup()"] = function()
+  child.lua("require('duet').setup({ agent = 'claude', review = { explain = { diagram = 'a' } } })")
   local notes = e.notes(child)
-  eq(notes[#notes].msg, "[duet] invalid config: review.walkthrough.diagram: a is a key of the review")
+  eq(notes[#notes].msg, "[duet] invalid config: review.explain.diagram: a is a key of the review")
 end
 
-local own = new_set({ review = { walkthrough = { diagram = "gD" } } })
+local own = new_set({ review = { explain = { diagram = "gD" } } })
 T["a user's key"] = own
 
-own["review.walkthrough.diagram: the user's key in the placeholder, moves into the float and back"] = function()
+own["review.explain.diagram: the user's key in the placeholder, moves into the float and back"] = function()
   call("explain", walk(OVERVIEW))
   wait_float(OVERVIEW_FLOAT)
   wait_panel({ "Nums", "", "Flow:", "[diagram: graph LR] gD", "Done." })
@@ -775,7 +775,7 @@ main["? lists gm"] = function()
   e.type(child, "?")
   local notes = e.notes(child)
   local help = notes[#notes].msg
-  eq(help:find("\n  gm             the walkthrough's diagrams", 1, true) ~= nil, true)
+  eq(help:find("\n  gm             the explanation's diagrams", 1, true) ~= nil, true)
   e.type(child, "q")
   eq(answer(), APPROVED)
 end

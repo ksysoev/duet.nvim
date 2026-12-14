@@ -19,7 +19,7 @@ local child = h.new_child()
 -- lines as `{ row, { "<text>|<hl>", … } }`, the chunks of a line joined by `+` (a chunk's
 -- highlight groups joined by `,`).
 local PRELUDE = [[
-  require("duet").setup({ review = { walkthrough = { sign = ">" } } })
+  require("duet").setup({ review = { explain = { sign = ">" } } })
   _G.open = function(old, new, width)
     vim.cmd("silent! %bwipeout!")
     vim.o.columns = 120
@@ -145,16 +145,16 @@ T["marker_lines"] = MiniTest.new_set({
         {
           1,
           {
-            "Group 1/2: Core|DuetWalkthroughGroup+ [focus: the rename]|DuetWalkthroughFocus",
-            "> step 1.1: First|DuetWalkthroughStep",
+            "Group 1/2: Core|DuetExplainGroup+ [focus: the rename]|DuetExplainFocus",
+            "> step 1.1: First|DuetExplainStep",
           },
         },
         {
           3,
           {
-            "> step 1.2: Second|DuetWalkthroughStep",
-            "Group 2/2: Rest|DuetWalkthroughGroup",
-            "> step 2.1: Third|DuetWalkthroughStep",
+            "> step 1.2: Second|DuetExplainStep",
+            "Group 2/2: Rest|DuetExplainGroup",
+            "> step 2.1: Third|DuetExplainStep",
           },
         },
       },
@@ -168,18 +168,18 @@ T["marker_lines"] = MiniTest.new_set({
         {
           1,
           {
-            "Group 1/2: Core|DuetWalkthroughGroup+ [focus: the rename]|DuetWalkthroughFocus",
-            "  Renames b.|DuetWalkthroughSummary",
-            "> step 1.1: First|DuetWalkthroughStepCurrent+ [focus: the rename]|DuetWalkthroughFocus",
-            "  One two.|DuetWalkthroughNote",
+            "Group 1/2: Core|DuetExplainGroup+ [focus: the rename]|DuetExplainFocus",
+            "  Renames b.|DuetExplainSummary",
+            "> step 1.1: First|DuetExplainStepCurrent+ [focus: the rename]|DuetExplainFocus",
+            "  One two.|DuetExplainNote",
           },
         },
         {
           3,
           {
-            "> step 1.2: Second|DuetWalkthroughStep",
-            "Group 2/2: Rest|DuetWalkthroughGroup",
-            "> step 2.1: Third|DuetWalkthroughStep",
+            "> step 1.2: Second|DuetExplainStep",
+            "Group 2/2: Rest|DuetExplainGroup",
+            "> step 2.1: Third|DuetExplainStep",
           },
         },
       },
@@ -193,22 +193,22 @@ T["marker_lines"] = MiniTest.new_set({
         {
           1,
           {
-            "Group 1/2: Core|DuetWalkthroughGroup",
-            "  [focus: the rename]|DuetWalkthroughFocus",
-            "  Renames b.|DuetWalkthroughSummary",
-            "> step 1.1: First|DuetWalkthroughStepCurrent",
-            "  [focus: the rename]|DuetWalkthroughFocus",
-            "  alpha beta gamma delta|DuetWalkthroughNote",
-            "  epsilon zeta eta theta|DuetWalkthroughNote",
-            "  iota kappa lambda mu|DuetWalkthroughNote",
+            "Group 1/2: Core|DuetExplainGroup",
+            "  [focus: the rename]|DuetExplainFocus",
+            "  Renames b.|DuetExplainSummary",
+            "> step 1.1: First|DuetExplainStepCurrent",
+            "  [focus: the rename]|DuetExplainFocus",
+            "  alpha beta gamma delta|DuetExplainNote",
+            "  epsilon zeta eta theta|DuetExplainNote",
+            "  iota kappa lambda mu|DuetExplainNote",
           },
         },
         {
           3,
           {
-            "> step 1.2: Second|DuetWalkthroughStep",
-            "Group 2/2: Rest|DuetWalkthroughGroup",
-            "> step 2.1: Third|DuetWalkthroughStep",
+            "> step 1.2: Second|DuetExplainStep",
+            "Group 2/2: Rest|DuetExplainGroup",
+            "> step 2.1: Third|DuetExplainStep",
           },
         },
       },
@@ -222,16 +222,16 @@ T["marker_lines"] = MiniTest.new_set({
         {
           1,
           {
-            "Group 1/2: Core|DuetWalkthroughGroup+ [focus: the rename]|DuetWalkthroughFocus",
-            "> step 1.1: First|DuetWalkthroughStep",
+            "Group 1/2: Core|DuetExplainGroup+ [focus: the rename]|DuetExplainFocus",
+            "> step 1.1: First|DuetExplainStep",
           },
         },
         {
           3,
           {
-            "> step 1.2: Second|DuetWalkthroughStepCurrent+ [focus: the rename]|DuetWalkthroughFocus",
-            "Group 2/2: Rest|DuetWalkthroughGroup",
-            "> step 2.1: Third|DuetWalkthroughStep",
+            "> step 1.2: Second|DuetExplainStepCurrent+ [focus: the rename]|DuetExplainFocus",
+            "Group 2/2: Rest|DuetExplainGroup",
+            "> step 2.1: Third|DuetExplainStep",
           },
         },
       },
@@ -245,19 +245,19 @@ T["marker_lines"] = MiniTest.new_set({
         {
           1,
           {
-            "Group 1/2: Core|DuetWalkthroughGroup+ [focus: the rename]|DuetWalkthroughFocus",
-            "  Renames b.|DuetWalkthroughSummary",
-            "> step 1.1: First|DuetWalkthroughStepCurrent+ [focus: the rename]|DuetWalkthroughFocus",
-            "  Calls |DuetWalkthroughNote+parse()|DuetWalkthroughNote,DuetMarkdownCode+ and |DuetWalkthroughNote"
-              .. "+checks|DuetWalkthroughNote,DuetMarkdownStrong+.|DuetWalkthroughNote",
+            "Group 1/2: Core|DuetExplainGroup+ [focus: the rename]|DuetExplainFocus",
+            "  Renames b.|DuetExplainSummary",
+            "> step 1.1: First|DuetExplainStepCurrent+ [focus: the rename]|DuetExplainFocus",
+            "  Calls |DuetExplainNote+parse()|DuetExplainNote,DuetMarkdownCode+ and |DuetExplainNote"
+              .. "+checks|DuetExplainNote,DuetMarkdownStrong+.|DuetExplainNote",
           },
         },
         {
           3,
           {
-            "> step 1.2: Second|DuetWalkthroughStep",
-            "Group 2/2: Rest|DuetWalkthroughGroup",
-            "> step 2.1: Third|DuetWalkthroughStep",
+            "> step 1.2: Second|DuetExplainStep",
+            "Group 2/2: Rest|DuetExplainGroup",
+            "> step 2.1: Third|DuetExplainStep",
           },
         },
       },
@@ -271,18 +271,18 @@ T["marker_lines"] = MiniTest.new_set({
         {
           1,
           {
-            "Group 1/2: Core|DuetWalkthroughGroup+ [focus: the rename]|DuetWalkthroughFocus",
-            "  Renames b.|DuetWalkthroughSummary",
-            "> step 1.1: First|DuetWalkthroughStepCurrent+ [focus: the rename]|DuetWalkthroughFocus",
-            "  |DuetWalkthroughNote+Bold|DuetWalkthroughNote,DuetMarkdownStrong+ start.|DuetWalkthroughNote",
+            "Group 1/2: Core|DuetExplainGroup+ [focus: the rename]|DuetExplainFocus",
+            "  Renames b.|DuetExplainSummary",
+            "> step 1.1: First|DuetExplainStepCurrent+ [focus: the rename]|DuetExplainFocus",
+            "  |DuetExplainNote+Bold|DuetExplainNote,DuetMarkdownStrong+ start.|DuetExplainNote",
           },
         },
         {
           3,
           {
-            "> step 1.2: Second|DuetWalkthroughStep",
-            "Group 2/2: Rest|DuetWalkthroughGroup",
-            "> step 2.1: Third|DuetWalkthroughStep",
+            "> step 1.2: Second|DuetExplainStep",
+            "Group 2/2: Rest|DuetExplainGroup",
+            "> step 2.1: Third|DuetExplainStep",
           },
         },
       },

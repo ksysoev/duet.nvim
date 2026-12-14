@@ -13,12 +13,12 @@ local eq = MiniTest.expect.equality
 
 local APPROVED = "No annotations. The user approved the changes."
 
-local STEP = "DuetWalkthroughStep"
-local CURRENT = "DuetWalkthroughStepCurrent"
-local NOTE = "DuetWalkthroughNote"
-local GROUP = "DuetWalkthroughGroup"
-local SUMMARY = "DuetWalkthroughSummary"
-local FOCUS = "DuetWalkthroughFocus"
+local STEP = "DuetExplainStep"
+local CURRENT = "DuetExplainStepCurrent"
+local NOTE = "DuetExplainNote"
+local GROUP = "DuetExplainGroup"
+local SUMMARY = "DuetExplainSummary"
+local FOCUS = "DuetExplainFocus"
 
 -- nums.lua as committed, and in the worktree: its first and last lines upper-cased, so every
 -- line between them is context of a change (none folded).
@@ -584,13 +584,13 @@ T["the panel shows no group summary for a step on code"] = function()
 end
 
 T["the group duet adds for uncovered changes: its name line above its first step's title"] = function()
-  -- Line 1's change covered, line 12's not: duet adds the group "Not covered by the walkthrough".
+  -- Line 1's change covered, line 12's not: duet adds the group "Not covered by the explanation".
   walkthrough({
     title = "Nums",
     overview = "Upper-cased lines 1 and 12.",
     groups = { { title = "Core", steps = { { title = "One", body = "About one.", file = "nums.lua", line = 1 } } } },
   })
-  local uncovered = "Group 2/2: Not covered by the walkthrough"
+  local uncovered = "Group 2/2: Not covered by the explanation"
   -- The panel hidden: the name line fits the wider window.
   e.cmd(child, "wincmd l")
   e.type(child, "f")
@@ -696,11 +696,11 @@ T["a group's first step on the line of another group's step: after that step's t
   approve()
 end
 
-T["DuetWalkthroughSummary: Comment by default; a user's definition wins, before and after :colorscheme"] = function()
+T["DuetExplainSummary: Comment by default; a user's definition wins, before and after :colorscheme"] = function()
   -- The user's own, set again after each :colorscheme (which clears it), as a config does.
   child.lua([[
     local function own()
-      vim.api.nvim_set_hl(0, "DuetWalkthroughSummary", { fg = "#ff0000" })
+      vim.api.nvim_set_hl(0, "DuetExplainSummary", { fg = "#ff0000" })
     end
     own()
     vim.api.nvim_create_autocmd("ColorScheme", { callback = own })
@@ -714,7 +714,7 @@ T["DuetWalkthroughSummary: Comment by default; a user's definition wins, before 
   -- The summary is drawn with the group.
   wait_marks(want)
   local function group()
-    return child.lua_get("vim.api.nvim_get_hl(0, { name = 'DuetWalkthroughSummary' })")
+    return child.lua_get("vim.api.nvim_get_hl(0, { name = 'DuetExplainSummary' })")
   end
   local mine = { fg = 0xff0000 }
   eq(group(), mine)
@@ -725,7 +725,7 @@ T["DuetWalkthroughSummary: Comment by default; a user's definition wins, before 
   approve()
 end
 
-T["DuetWalkthroughSummary links to Comment by default, again after :colorscheme"] = function()
+T["DuetExplainSummary links to Comment by default, again after :colorscheme"] = function()
   walkthrough(walk({ EIGHT }, { summary = "The edges." }))
   e.type(child, "]g", "]g")
   wait_marks({
@@ -733,7 +733,7 @@ T["DuetWalkthroughSummary links to Comment by default, again after :colorscheme"
     { 8, { heading(EDGES), summary("The edges."), title("2.1: Eight", CURRENT), note("About eight.") } },
   })
   local function link()
-    return child.lua_get("vim.api.nvim_get_hl(0, { name = 'DuetWalkthroughSummary' }).link")
+    return child.lua_get("vim.api.nvim_get_hl(0, { name = 'DuetExplainSummary' }).link")
   end
   eq(link(), "Comment")
   e.cmd(child, "colorscheme habamax")

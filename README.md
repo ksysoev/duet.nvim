@@ -91,8 +91,8 @@ sends your notes back as its feedback: the agent stays in plan mode and revises 
 Optional:
 
 - A Mermaid renderer, [mmdflux](https://github.com/kevinswiber/mmdflux) or
-  [mermaid-ascii](https://github.com/AlexanderGrooff/mermaid-ascii) (or your own command, `diagrams.cmd`): draws a
-  walkthrough's diagrams as text; without one they are shown as Mermaid source.
+  [mermaid-ascii](https://github.com/AlexanderGrooff/mermaid-ascii) (or your own command, `diagrams.cmd`): draws an
+  explanation's diagrams as text; without one they are shown as Mermaid source.
   [Diagrams](https://ksysoev.github.io/duet.nvim/diagrams.html#duet-diagrams)
 - [`gh`](https://cli.github.com): an agent walking you through a pull request reads it with `gh pr view`; without it
   the agent reads it with git alone.

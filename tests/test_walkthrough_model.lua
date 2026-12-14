@@ -411,7 +411,7 @@ T["uncovered"]["the group: last, in the outline and the steps, the count in the 
       return { entry.label, entry.file or "", entry.line or 0 }
     end, vim.list_slice(entries, 7)),
     {
-      { "3. Not covered by the walkthrough", "", 0 },
+      { "3. Not covered by the explanation", "", 0 },
       { "3.1 zeta.lua:6-7", "zeta.lua", 0 },
       { "3.2 img.png", "img.png", 0 },
     }
@@ -423,7 +423,7 @@ T["uncovered"]["the group: last, in the outline and the steps, the count in the 
   -- description.
   eq(model.description(walk, 4), "")
   eq(model.note(walk, 4), { suffix = "", lines = {} })
-  eq(model.description(walk, 5), "Group 3/3 · Step 2/2\nNot covered by the walkthrough › img.png")
+  eq(model.description(walk, 5), "Group 3/3 · Step 2/2\nNot covered by the explanation › img.png")
   eq(model.note(walk, 5), nil)
 
   local one = assert(model.parse(args()))
@@ -458,7 +458,7 @@ T["outline"]["the overview, the groups and the steps in the order given, with re
     { kind = "step", step = 3, group = 2 },
   })
   -- The attention's highlight is on its suffix.
-  eq(entries[2].highlights, { { 0, 7, "DuetWalkthroughGroup" }, { 8, 15, "DuetWalkthroughFocus" } })
+  eq(entries[2].highlights, { { 0, 7, "DuetExplainGroup" }, { 8, 15, "DuetExplainFocus" } })
   eq(entries[6].line_hl, "DuetReviewReviewed")
   -- Group 2's only step is reviewed: so is the group.
   eq(entries[5].line_hl, "DuetReviewReviewed")
@@ -489,10 +489,10 @@ T["outline"]["reasons: in the attention's mark, or alone, highlighted as the att
       "2.1 A caller [skim: generated]",
     }
   )
-  eq(entries[2].highlights, { { 0, 7, "DuetWalkthroughGroup" }, { 8, 28, "DuetWalkthroughFocus" } })
+  eq(entries[2].highlights, { { 0, 7, "DuetExplainGroup" }, { 8, 28, "DuetExplainFocus" } })
   -- A reason alone has no attention to be highlighted as.
   eq(entries[3].highlights, nil)
-  eq(entries[6].highlights, { { 13, 30, "DuetWalkthroughSkim" } })
+  eq(entries[6].highlights, { { 13, 30, "DuetExplainSkim" } })
 end
 
 T["outline"]["a group's reviewed mark"] = MiniTest.new_set({
@@ -596,55 +596,55 @@ T["note"]["of each position"] = MiniTest.new_set({
       "a step on code: its group's attention, its body",
       {},
       1,
-      { suffix = " [focus]", suffix_hl = "DuetWalkthroughFocus", lines = { "B now." } },
+      { suffix = " [focus]", suffix_hl = "DuetExplainFocus", lines = { "B now." } },
     },
     {
       "a step's own attention",
       {},
       3,
-      { suffix = " [skim]", suffix_hl = "DuetWalkthroughSkim", lines = { "Uses B." } },
+      { suffix = " [skim]", suffix_hl = "DuetExplainSkim", lines = { "Uses B." } },
     },
     {
       "an empty body: no lines",
       { body = "" },
       1,
-      { suffix = " [focus]", suffix_hl = "DuetWalkthroughFocus", lines = {} },
+      { suffix = " [focus]", suffix_hl = "DuetExplainFocus", lines = {} },
     },
     {
       "a body of several lines: its line breaks kept, an empty line too, none after the last",
       { body = "One.\n\nTwo words.\n" },
       1,
-      { suffix = " [focus]", suffix_hl = "DuetWalkthroughFocus", lines = { "One.", "", "Two words." } },
+      { suffix = " [focus]", suffix_hl = "DuetExplainFocus", lines = { "One.", "", "Two words." } },
     },
     {
       "blank lines at the end (of white space only): dropped, those inside kept",
       { body = "One.\n \t\nTwo.\n\n  \n\t\n" },
       1,
-      { suffix = " [focus]", suffix_hl = "DuetWalkthroughFocus", lines = { "One.", " \t", "Two." } },
+      { suffix = " [focus]", suffix_hl = "DuetExplainFocus", lines = { "One.", " \t", "Two." } },
     },
     {
       "a body of white space only: no lines",
       { body = "  \n\t\n " },
       1,
-      { suffix = " [focus]", suffix_hl = "DuetWalkthroughFocus", lines = {} },
+      { suffix = " [focus]", suffix_hl = "DuetExplainFocus", lines = {} },
     },
     {
       "a body of one blank line: no lines",
       { body = " " },
       1,
-      { suffix = " [focus]", suffix_hl = "DuetWalkthroughFocus", lines = {} },
+      { suffix = " [focus]", suffix_hl = "DuetExplainFocus", lines = {} },
     },
     {
       "white space at the start of the body and of its lines: kept",
       { body = "\n  One.\n    Two." },
       1,
-      { suffix = " [focus]", suffix_hl = "DuetWalkthroughFocus", lines = { "", "  One.", "    Two." } },
+      { suffix = " [focus]", suffix_hl = "DuetExplainFocus", lines = { "", "  One.", "    Two." } },
     },
     {
       "a long line: not wrapped",
       { body = ("word "):rep(40) .. "end" },
       1,
-      { suffix = " [focus]", suffix_hl = "DuetWalkthroughFocus", lines = { ("word "):rep(40) .. "end" } },
+      { suffix = " [focus]", suffix_hl = "DuetExplainFocus", lines = { ("word "):rep(40) .. "end" } },
     },
   },
 })
@@ -666,7 +666,7 @@ T["heading"] = MiniTest.new_set()
 ---@param summary string[]
 ---@return table
 local function core(summary)
-  return { name = "Group 1/2: Core", suffix = " [focus]", suffix_hl = "DuetWalkthroughFocus", summary = summary }
+  return { name = "Group 1/2: Core", suffix = " [focus]", suffix_hl = "DuetExplainFocus", summary = summary }
 end
 
 local CODE = { title = "Also", body = "", file = "zeta.lua", line = 3 }
@@ -749,7 +749,7 @@ T["heading"]["of each step"] = MiniTest.new_set({
         {
           name = "Group 1/2: Core",
           suffix = " [focus: concurrency]",
-          suffix_hl = "DuetWalkthroughFocus",
+          suffix_hl = "DuetExplainFocus",
           summary = {},
         },
       },
@@ -784,8 +784,8 @@ T["description reasons"] = MiniTest.new_set()
 
 T["description reasons"]["each the step's, else its group's"] = MiniTest.new_set({
   parametrize = {
-    { "the step's own reason, its group's attention", 1, " [focus: public API]", "DuetWalkthroughFocus" },
-    { "its own of both", 3, " [skim: generated]", "DuetWalkthroughSkim" },
+    { "the step's own reason, its group's attention", 1, " [focus: public API]", "DuetExplainFocus" },
+    { "its own of both", 3, " [skim: generated]", "DuetExplainSkim" },
   },
 })
 
@@ -811,17 +811,17 @@ T["description reasons"]["a step on code: the group's reason only with the group
       vim.NIL,
       vim.NIL,
       " [focus: concurrency]",
-      "DuetWalkthroughFocus",
+      "DuetExplainFocus",
     },
-    { "the step's other attention: no reason", "skim", vim.NIL, " [skim]", "DuetWalkthroughSkim" },
+    { "the step's other attention: no reason", "skim", vim.NIL, " [skim]", "DuetExplainSkim" },
     {
       "the step's same attention: the group's reason",
       "focus",
       vim.NIL,
       " [focus: concurrency]",
-      "DuetWalkthroughFocus",
+      "DuetExplainFocus",
     },
-    { "the step's own reason wins", "focus", "public API", " [focus: public API]", "DuetWalkthroughFocus" },
+    { "the step's own reason wins", "focus", "public API", " [focus: public API]", "DuetExplainFocus" },
   },
 })
 
@@ -954,11 +954,11 @@ T["context"]["outline: [context] after the attention, highlighted"] = function()
   })
   -- No line: the walkthrough's on_select puts the cursor on the step's line (#517).
   eq(entries[3].line, nil)
-  eq(entries[3].highlights, { { 17, 23, "DuetWalkthroughSkim" }, { 24, 33, "DuetWalkthroughContext" } })
+  eq(entries[3].highlights, { { 17, 23, "DuetExplainSkim" }, { 24, 33, "DuetExplainContext" } })
   entries = model.outline(context_walk(), {})
   eq({ entries[3].label, entries[3].highlights }, {
     "1.1 The new name [context]",
-    { { 17, 26, "DuetWalkthroughContext" } },
+    { { 17, 26, "DuetExplainContext" } },
   })
   -- Other steps are not marked.
   eq(entries[6].label, "2.1 A caller [skim]")
@@ -967,7 +967,7 @@ end
 T["context"]["note: a line that says so first, then the body; nothing in the description"] = function()
   eq(model.note(context_walk(), 1), {
     suffix = " [focus]",
-    suffix_hl = "DuetWalkthroughFocus",
+    suffix_hl = "DuetExplainFocus",
     lines = { "Not in the diff, shown for context.", "B now." },
   })
   eq(model.description(context_walk(), 1), "")

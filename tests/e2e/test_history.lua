@@ -514,8 +514,9 @@ main[":Duet history resend lists only the reviews"] = function()
   eq(e.wait_for_prompts(child, 2), { HEADER .. "\n\n" .. TEXT, HEADER .. "\n\n" .. TEXT })
 end
 
--- The kind of a review: its front matter's `kind`, else `walkthrough` for `read_only: true`.
-main[":Duet history labels plan reviews and walkthroughs, also a read_only one"] = function()
+-- The kind of a review: its front matter's `kind`, else `explain` for `read_only: true`. An older
+-- file's `kind: walkthrough` is a kind history does not know, read as such: a review.
+main[":Duet history labels plan reviews and explanations, also a read_only one, and resends one"] = function()
   child.lua(
     [[
     local H = require("duet.history")
@@ -525,19 +526,39 @@ main[":Duet history labels plan reviews and walkthroughs, also a read_only one"]
       local path = assert(H.record(vim.tbl_extend("force", { root = root, agent = "claude", outcome = "submit",
         text = "## a.md (file-level)\nx\n", time = t }, entry)))
       assert(vim.uv.fs_utime(path, t, t))
+      return path
     end
     record({ scope = "Plan", kind = "plan" }, base)
-    record({ scope = "Tour", kind = "walkthrough" }, base + 60)
-    -- A read_only walkthrough, as a hand-written file may have it: read_only: true and no kind.
+    record({ scope = "Tour", kind = "explain" }, base + 60)
+    -- A read_only explanation, as a hand-written file may have it: read_only: true and no kind.
     record({ scope = "PR 12", read_only = true }, base + 120)
+    -- An older file, saved with kind: walkthrough.
+    local old = record({ scope = "Old tour", kind = "plan" }, base + 180)
+    local f = assert(io.open(old, "rb"))
+    local data = f:read("*a"):gsub("\nkind: plan\n", "\nkind: walkthrough\n", 1)
+    f:close()
+    f = assert(io.open(old, "wb"))
+    f:write(data)
+    f:close()
+    assert(vim.uv.fs_utime(old, base + 180, base + 180))
   ]],
     {}
   )
   local labels = picker().labels
-  eq(#labels, 3)
-  expect_label(labels[1], "walkthrough", "PR 12  submit, claude")
-  expect_label(labels[2], "walkthrough", "Tour  submit, claude")
-  expect_label(labels[3], "plan", "Plan  submit, claude")
+  eq(#labels, 4)
+  expect_label(labels[1], "review", "Old tour  submit, claude")
+  expect_label(labels[2], "explain", "PR 12  submit, claude")
+  expect_label(labels[3], "explain", "Tour  submit, claude")
+  expect_label(labels[4], "plan", "Plan  submit, claude")
+
+  -- An explanation is resent like any review.
+  stub_select(3)
+  e.cmd(child, "Duet history resend")
+  local got = child.lua_get("_G.picked")
+  eq(#got.labels, 4)
+  expect_label(got.labels[3], "explain", "Tour  submit, claude")
+  local prompts = e.wait_for_prompts(child, 1)
+  eq(prompts[1]:find("## a.md (file-level)\nx\n", 1, true) ~= nil, true)
 end
 
 -- Criterion 5

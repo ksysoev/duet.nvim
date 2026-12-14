@@ -4,12 +4,12 @@
 --- description shows the overview, or the current step when it has no line (a text step, one on
 --- a whole file), and nothing for a step on code, whose note is in the diff. It opens at the overview on the first
 --- step's file (of the first step that names one), the panel focused. The step keys
---- (|duet-config-review-walkthrough|, `]s` and `[s` by default) move through the steps, each
+--- (|duet-config-review-explain|, `]s` and `[s` by default) move through the steps, each
 --- showing its file at its range, marked by the line number of every line of it
---- (DuetWalkthroughRangeNr) where 'number' or 'relativenumber' is on in the review's window, else
---- by a sign-column bar `▎` in DuetWalkthroughRangeNr's colours on every line of it, read again
+--- (DuetExplainRangeNr) where 'number' or 'relativenumber' is on in the review's window, else
+--- by a sign-column bar `▎` in DuetExplainRangeNr's colours on every line of it, read again
 --- on an OptionSet of either; no background on its text, which the diff's colours keep
---- (DuetWalkthroughRangeLine, empty by default, on the text of every line: an underline a user
+--- (DuetExplainRangeLine, empty by default, on the text of every line: an underline a user
 --- opts into); a context step's file, not in
 --- the diff, read-only in one pane, its label marked ` [context]`); `<CR>` on a panel entry
 --- goes to it (a click too, the focus staying in the panel), and `r` marks a step reviewed. The
@@ -19,19 +19,19 @@
 --- any key, it goes; back on that file, it comes back), in the review's window only. Each step
 --- on the file shown has a marker at its first
 --- line, in the diff window of its side: a sign and a virtual line above, `<sign> step 1.2: <title>`
---- (|duet-config-review-walkthrough-sign|; DuetWalkthroughStep, the current step's
---- DuetWalkthroughStepCurrent), in an extmark namespace of the walkthrough's own, so the markers
+--- (|duet-config-review-explain-sign|; DuetExplainStep, the current step's
+--- DuetExplainStepCurrent), in an extmark namespace of the walkthrough's own, so the markers
 --- are never annotations. The current step's marker is its title, with its attention and reason
 --- after it (` [focus: <reason>]`, the step's, else its group's; under the title, wrapped as the
 --- note is, when the title's line has no room for them), then its note
---- (DuetWalkthroughNote): `Not in the diff, shown for context.` for a context step and its body,
+--- (DuetExplainNote): `Not in the diff, shown for context.` for a context step and its body,
 --- line breaks kept, indented and wrapped at spaces to the width of the window's text area, and
 --- again when that width changes (WinResized, the number, fold, sign and status columns'
 --- options); the other steps keep their title line. Above the title of a group's first step on
 --- code (a file and a line), whichever step is current, the group's name line, `Group 2/4:
---- <title>` with the group's attention and reason (DuetWalkthroughGroup), and under it, while
+--- <title>` with the group's attention and reason (DuetExplainGroup), and under it, while
 --- that step is the current one, the group's summary, wrapped as the note is
---- (DuetWalkthroughSummary).
+--- (DuetExplainSummary).
 --- Blank lines in the other window keep the sides in line with them
 --- (duet.review.pad), drawn again when the sides may pair other lines (the session's `relined`:
 --- an edit of the file's own buffer, another 'diffopt'). Above the first line, and among the
@@ -62,7 +62,7 @@ local opened = 0
 local RANGE_BAR = "▎"
 local RANGE_PRIORITY = 10
 
----DuetWalkthroughRangeNr's default: Visual's attributes, with Normal's foreground where Visual
+---DuetExplainRangeNr's default: Visual's attributes, with Normal's foreground where Visual
 ---has a background but no foreground. A number highlight is drawn over LineNr, and the default
 ---colorschemes' Visual background is LineNr's foreground: a link to Visual hides the numbers.
 ---@return vim.api.keyset.highlight
@@ -82,34 +82,34 @@ end
 
 local function define_highlights()
   for group, link in pairs({
-    DuetWalkthroughGroup = "Title",
-    DuetWalkthroughFocus = "WarningMsg",
-    DuetWalkthroughSkim = "Comment",
-    DuetWalkthroughContext = "Comment",
-    DuetWalkthroughStep = "Comment",
-    DuetWalkthroughStepCurrent = "Title",
-    DuetWalkthroughNote = "Comment",
-    DuetWalkthroughSummary = "Comment",
+    DuetExplainGroup = "Title",
+    DuetExplainFocus = "WarningMsg",
+    DuetExplainSkim = "Comment",
+    DuetExplainContext = "Comment",
+    DuetExplainStep = "Comment",
+    DuetExplainStepCurrent = "Title",
+    DuetExplainNote = "Comment",
+    DuetExplainSummary = "Comment",
     -- The diagrams' placeholder in the description, and a failed render's reason in their float.
     DuetDiagramHint = "Special",
     DuetDiagramError = "Comment",
   }) do
     vim.api.nvim_set_hl(0, group, { link = link, default = true })
   end
-  -- The range shows by its line numbers, or a bar (DuetWalkthroughRangeNr): a background on its
+  -- The range shows by its line numbers, or a bar (DuetExplainRangeNr): a background on its
   -- text would mix with the diff's colours. Nothing on the text by default, which an underline
   -- would make hard to read; a user may set one (it combines with the diff's).
-  vim.api.nvim_set_hl(0, "DuetWalkthroughRangeLine", { default = true })
-  vim.api.nvim_set_hl(0, "DuetWalkthroughRangeNr", range_nr())
+  vim.api.nvim_set_hl(0, "DuetExplainRangeLine", { default = true })
+  vim.api.nvim_set_hl(0, "DuetExplainRangeNr", range_nr())
   -- The spans of the notes' and summaries' inline markdown.
   require("duet.review.markdown").define_highlights()
 end
 
----Whether a walkthrough's text draws its markdown (review.walkthrough.markdown): the notes and
+---Whether a walkthrough's text draws its markdown (review.explain.markdown): the notes and
 ---summaries in the diff, and the description in the panel or header.
 ---@return boolean
 local function markdown_on()
-  return require("duet.config").get().review.walkthrough.markdown == true
+  return require("duet.config").get().review.explain.markdown == true
 end
 
 -- The ColorScheme autocmd that defines the highlights again: `:colorscheme` clears them (`:hi
@@ -356,7 +356,7 @@ function Walkthrough:mark(k, scroll)
   local count = vim.api.nvim_buf_line_count(buf)
   local first = math.min(line, count)
   local last = math.min(self.at[k].end_line or line, count)
-  -- DuetWalkthroughRangeLine on every line (empty by default), up to the window's edge.
+  -- DuetExplainRangeLine on every line (empty by default), up to the window's edge.
   -- Recorded as they are made, so clear_range() removes the first should a later one fail.
   local numbers = require("duet.util").has_numbers(win)
   local shown = { buf = buf, win = win, ids = {}, numbers = numbers }
@@ -364,7 +364,7 @@ function Walkthrough:mark(k, scroll)
   shown.ids[#shown.ids + 1] = vim.api.nvim_buf_set_extmark(buf, self.range_ns, first - 1, 0, {
     end_row = last,
     end_col = 0,
-    hl_group = "DuetWalkthroughRangeLine",
+    hl_group = "DuetExplainRangeLine",
     hl_eol = true,
     -- Above the review's own extmarks (a file shown alone is colored).
     priority = 200,
@@ -375,11 +375,11 @@ function Walkthrough:mark(k, scroll)
   local last_text = vim.api.nvim_buf_get_lines(buf, last - 1, last, true)[1]
   local extent = { end_row = last - 1, end_col = #last_text } ---@type vim.api.keyset.set_extmark
   if numbers then
-    extent.number_hl_group = "DuetWalkthroughRangeNr"
+    extent.number_hl_group = "DuetExplainRangeNr"
     extent.priority = 200
   else
     extent.sign_text = RANGE_BAR
-    extent.sign_hl_group = "DuetWalkthroughRangeNr"
+    extent.sign_hl_group = "DuetExplainRangeNr"
     extent.priority = RANGE_PRIORITY
   end
   shown.ids[#shown.ids + 1] = vim.api.nvim_buf_set_extmark(buf, self.range_ns, first - 1, 0, extent)
@@ -464,9 +464,9 @@ function Walkthrough:move(delta)
   local util = require("duet.util")
   local p = self.pos + delta
   if p > #self.steps then
-    util.notify("walkthrough: this is the last step")
+    util.notify("explanation: this is the last step")
   elseif p < 0 then
-    util.notify("walkthrough: this is the overview")
+    util.notify("explanation: this is the overview")
   else
     self:go(p)
   end
@@ -485,11 +485,11 @@ function Walkthrough:move_group(delta)
   local util = require("duet.util")
   local g = self:current_group() + delta
   if g > #self.walk.groups then
-    util.notify("walkthrough: this is the last group")
+    util.notify("explanation: this is the last group")
   elseif g < 1 and self.pos == 0 then
-    util.notify("walkthrough: this is the overview")
+    util.notify("explanation: this is the overview")
   elseif g < 1 then
-    util.notify("walkthrough: this is the first group")
+    util.notify("explanation: this is the first group")
   else
     self:go((require("duet.review.walkthrough.model").group_steps(self.walk, g)))
   end
@@ -558,7 +558,7 @@ function Walkthrough:toggle()
     target = self.pos
   end
   if not target then
-    require("duet.util").notify("walkthrough: no step here to mark reviewed", vim.log.levels.WARN)
+    require("duet.util").notify("explanation: no step here to mark reviewed", vim.log.levels.WARN)
     return
   end
   local reviewed = self.reviewed
@@ -601,7 +601,7 @@ function Walkthrough:toggle_group()
     target = self:current_group()
   end
   if not target then
-    require("duet.util").notify("walkthrough: no group here to mark reviewed", vim.log.levels.WARN)
+    require("duet.util").notify("explanation: no group here to mark reviewed", vim.log.levels.WARN)
     return
   end
   local first, last = require("duet.review.walkthrough.model").group_steps(self.walk, target)
@@ -637,14 +637,14 @@ function Walkthrough:keys(owner_keys, keys)
     end, {
       {
         lhs = keys.next_step,
-        desc = "next step of the walkthrough",
+        desc = "next step of the explanation",
         run = function()
           self:move(1)
         end,
       },
       {
         lhs = keys.prev_step,
-        desc = "previous step of the walkthrough (before the first: the overview)",
+        desc = "previous step of the explanation (before the first: the overview)",
         run = function()
           self:move(-1)
         end,
@@ -658,14 +658,14 @@ function Walkthrough:keys(owner_keys, keys)
       },
       {
         lhs = keys.next_group,
-        desc = "next group of the walkthrough",
+        desc = "next group of the explanation",
         run = function()
           self:move_group(1)
         end,
       },
       {
         lhs = keys.prev_group,
-        desc = "previous group of the walkthrough",
+        desc = "previous group of the explanation",
         run = function()
           self:move_group(-1)
         end,
@@ -679,7 +679,7 @@ function Walkthrough:keys(owner_keys, keys)
       },
       {
         lhs = keys.diagram,
-        desc = "the walkthrough's diagrams: show them, move into them, or (in them) hide them",
+        desc = "the explanation's diagrams: show them, move into them, or (in them) hide them",
         run = function()
           if self.diagram then
             self.diagram:key()
@@ -832,7 +832,7 @@ function Walkthrough:start(opts)
   self:describe(0)
   if #left_out > 0 then
     require("duet.util").notify(
-      ("walkthrough: %s left out, with no key here:\n%s"):format(
+      ("explanation: %s left out, with no key here:\n%s"):format(
         #left_out == 1 and "a key" or (#left_out .. " keys"),
         table.concat(left_out, "\n")
       ),
