@@ -1,0 +1,15 @@
+{
+  "clip": "explain",
+  "claude_version": "2.1.346",
+  "commit": "117559ac6d4d497730e08cf4d84cdd7b2945f9a6",
+  "duet": "fdaac589e6b7c75df4277de81f38d115bde952a3",
+  "replies": [
+    { "file": "001.sse", "model": "claude-sonnet-5-5", "tools": [], "messages": 1, "status": 200, "content_type": "text/event-stream; charset=utf-8" },
+    { "file": "002.sse", "model": "claude-sonnet-5-5", "tools": ["Agent","AskUserQuestion","Bash","Edit","ListAgents","Read","ReportFindings","ScheduleWakeup","Skill","ToolSearch","Workflow","DeferredToolPlaceholder","Write"], "messages": 2, "status": 200, "content_type": "text/event-stream; charset=utf-8" },
+    { "file": "003.sse", "model": "claude-sonnet-5-5", "tools": ["Agent","AskUserQuestion","Bash","Edit","ListAgents","Read","ReportFindings","ScheduleWakeup","Skill","ToolSearch","Workflow","Write","DeferredToolPlaceholder","mcp__duet__explain"], "messages": 4, "status": 200, "content_type": "text/event-stream; charset=utf-8" },
+    { "file": "004.sse", "model": "claude-sonnet-5-5", "tools": ["Agent","AskUserQuestion","Bash","Edit","ListAgents","Read","ReportFindings","ScheduleWakeup","Skill","ToolSearch","Workflow","Write","DeferredToolPlaceholder","mcp__duet__explain"], "messages": 6, "status": 200, "content_type": "text/event-stream; charset=utf-8" },
+    { "file": "005.sse", "model": "claude-sonnet-5-5", "tools": ["Agent","AskUserQuestion","Bash","Edit","ListAgents","Read","ReportFindings","ScheduleWakeup","Skill","ToolSearch","Workflow","Write","DeferredToolPlaceholder","mcp__duet__explain"], "messages": 8, "status": 200, "content_type": "text/event-stream; charset=utf-8" },
+    { "file": "006.sse", "model": "claude-sonnet-5-5", "tools": ["Agent","AskUserQuestion","Bash","Edit","ListAgents","Read","ReportFindings","ScheduleWakeup","Skill","ToolSearch","Workflow","Write","mcp__duet__explain","DeferredToolPlaceholder","mcp__duet__show"], "messages": 10, "status": 200, "content_type": "text/event-stream; charset=utf-8" },
+    { "file": "007.sse", "model": "claude-sonnet-5-5", "tools": ["Agent","AskUserQuestion","Bash","Edit","ListAgents","Read","ReportFindings","ScheduleWakeup","Skill","ToolSearch","Workflow","Write","mcp__duet__explain","DeferredToolPlaceholder","mcp__duet__show"], "messages": 13, "status": 200, "content_type": "text/event-stream; charset=utf-8" }
+  ]
+}

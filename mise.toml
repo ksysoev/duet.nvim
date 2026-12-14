@@ -16,7 +16,7 @@
 #   mise run site    -- build the documentation site from doc/duet.txt and README.md into .site/
 #   mise run demo [<clip>]  -- render the README's clips into demo/out/ by replaying their recorded
 #     Claude Code sessions (demo/fixtures/): no login, no model call. Needs vhs, npm (installs the
-#     pinned Claude Code), curl (downloads the pinned mmdflux for the walkthrough) and the demo's
+#     pinned Claude Code), curl (downloads the pinned mmdflux for the explain clip) and the demo's
 #     font (`mise run demo:font` once)
 #   mise run demo:ci -- render every clip that has a fixture, with vhs and ttyd pinned (the
 #     Site workflow's render, which publishes the GIFs with the site; Linux only)

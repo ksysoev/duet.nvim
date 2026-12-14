@@ -96,7 +96,7 @@ local function walkthrough(w, new, old)
   e.wait_for_mode(child, "t")
   bridge = e.start_bridge(child, { session = e.session(child).id })
   bridge:initialize()
-  bridge:request(1, "tools/call", { name = "walkthrough", arguments = w })
+  bridge:request(1, "tools/call", { name = "explain", arguments = w })
   if
     not h.wait(function()
       return child.lua([[

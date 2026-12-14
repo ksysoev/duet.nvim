@@ -1,4 +1,4 @@
----@brief A walkthrough on a review view (|duet-tools-walkthrough|): the agent's tour of its
+---@brief A walkthrough on a review view (|duet-tools-explain|): the agent's tour of its
 --- changes (duet.review.walkthrough.model) shown on a review session (duet.review.session) of
 --- them. The panel lists the overview, the groups and their steps in the order given; the view's
 --- description shows the overview, or the current step when it has no line (a text step, one on

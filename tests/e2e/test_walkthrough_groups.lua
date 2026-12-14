@@ -106,7 +106,7 @@ end
 ---Call the walkthrough tool with WALK, no wait for the answer.
 ---@param id integer
 local function call(id)
-  bridge:request(id, "tools/call", { name = "walkthrough", arguments = WALK })
+  bridge:request(id, "tools/call", { name = "explain", arguments = WALK })
 end
 
 ---The answer of call `id`: `{ text, is_error }`.
@@ -669,7 +669,7 @@ local function click_far_down()
   h.write_file(child.project, "long.lua", lines)
   connect()
   bridge:request(1, "tools/call", {
-    name = "walkthrough",
+    name = "explain",
     arguments = {
       title = "Far",
       overview = "A change far down.",

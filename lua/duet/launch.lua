@@ -910,9 +910,9 @@ M.register_system_prompt(
 )
 
 M.register_system_prompt(
-  "walkthrough",
+  "explain",
   "When the user asks you to explain, present or walk them through changes (yours, or a pull request or "
-    .. "a teammate's branch they ask you to review or explain with them), call `walkthrough`: a "
+    .. "a teammate's branch they ask you to review or explain with them), call `explain`: a "
     .. "`title`, an `overview` (the big picture) and `groups` of `steps` in reading order: related "
     .. "changes together, what a part depends on before it, the core or riskiest group as early as that "
     .. "allows. Each step has a note in `body` (1 to 3 sentences of prose: what the chunk does and "
@@ -929,14 +929,14 @@ M.register_system_prompt(
     .. "branch): call it with `read_only` true, never edit the code, never post anything (no PR review "
     .. "or comment), and answer the annotations with `show` as its answer says. When you have "
     .. "finished a change to two or more files, end your reply "
-    .. 'with one line that offers a walkthrough, such as "Want a walkthrough of these changes?"; never '
-    .. "call `walkthrough` unasked."
+    .. 'with one line that offers an explanation, such as "Want me to explain these changes?"; never '
+    .. "call `explain` unasked."
 )
 
 -- The built-in skills. A feature adds its skill here, with M.register_skill().
 
-M.register_skill("walkthrough", {
-  description = "Present the changes to the user as a walkthrough in their editor: an ordered, grouped tour "
+M.register_skill("explain", {
+  description = "Explain the changes to the user in their editor: an ordered, grouped tour "
     .. "they step through and annotate. Use it when the user asks to explain, walk them through, or "
     .. "present the changes (yours, the uncommitted ones, a commit, a branch or a pull request), or to "
     .. "review a pull request, a branch or a teammate's change with them.",

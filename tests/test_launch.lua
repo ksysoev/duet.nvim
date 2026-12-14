@@ -950,11 +950,11 @@ T["options()"]["adds registered parts to the built-in prompt, in order, a replac
   end)
   L.register_system_prompt("one", "first part, replaced")
   local parts = vim.split(options().system_prompt, "\n\n", { plain = true })
-  -- The built-in parts (duet's, the review loop's, the walkthrough's), then the registered ones.
+  -- The built-in parts (duet's, the review loop's, explain's), then the registered ones.
   eq(#parts, 5)
   eq(parts[1]:find("duet_ping", 1, true) ~= nil, true)
   eq(parts[2]:find("request_review", 1, true) ~= nil, true)
-  eq(parts[3]:find("`walkthrough`", 1, true) ~= nil, true)
+  eq(parts[3]:find("`explain`", 1, true) ~= nil, true)
   eq({ parts[4], parts[5] }, { "first part, replaced", "second part" })
   -- No part on review-pr, which is gone.
   eq(options().system_prompt:find("review-pr", 1, true), nil)
@@ -962,13 +962,13 @@ T["options()"]["adds registered parts to the built-in prompt, in order, a replac
   eq(options({ system_prompt = "only this" }).system_prompt, "only this")
 end
 
-T["options()"]["the walkthrough part asks for the tour and the notes the protocol asks for"] = function()
+T["options()"]["the explain part asks for the tour and the notes the protocol asks for"] = function()
   -- #551: the always-loaded part says what the walkthrough protocol and the tool's description
   -- say (#547), in their words, and nothing of the guidance they replaced.
   local walkthrough = vim.split(options().system_prompt, "\n\n", { plain = true })[3]
   local protocol = require("duet.review.walkthrough.prompt").text()
   local tool = vim.iter(require("duet.broker").list_tools()):find(function(t)
-    return t.name == "walkthrough"
+    return t.name == "explain"
   end).description
   local function where(text)
     local found = {}
@@ -993,7 +993,7 @@ T["options()"]["the walkthrough part asks for the tour and the notes the protoco
   eq({ walkthrough:find("the broad view first", 1, true), walkthrough:find("an explanation in `body`", 1, true) }, {})
 end
 
-T["options()"]["the walkthrough part leaves a read-only walkthrough to its answer"] = function()
+T["options()"]["the explain part leaves a read-only explanation to its answer"] = function()
   -- "apply the annotations" holds for the agent's own changes only; with `read_only` the
   -- answer's instructions decide: answer with `show`, never edit or post.
   local parts = vim.split(options().system_prompt, "\n\n", { plain = true })
@@ -1013,6 +1013,51 @@ T["options()"]["the walkthrough part leaves a read-only walkthrough to its answe
   for _, word in ipairs({ "draft", "concern", "gh api", "review_document" }) do
     eq(instructions:find(word, 1, true), nil)
   end
+end
+
+T["options()"]["no text sent to the agent names a walkthrough"] = function()
+  -- The agent knows the feature as explain: the tools and prompts it lists, the prompt and the
+  -- protocol, the skill, the system prompt, the tool's fixed answers and its argument errors.
+  local broker = require("duet.broker")
+  local tool = require("duet.tools.walkthrough")
+  local model = require("duet.review.walkthrough.model")
+  local opts = options()
+  local _, not_object = model.parse("nope")
+  local _, no_groups = model.parse({ title = "t", overview = "" })
+  local prompt = broker.get_prompt("explain", { what = "PR 123" })
+  ---@cast prompt string
+  ---@type table<string, string>
+  local texts = {
+    tools = vim.json.encode(broker.list_tools()),
+    prompts = vim.json.encode(broker.list_prompts()),
+    prompt = prompt,
+    protocol = require("duet.review.walkthrough.prompt").skill(),
+    system_prompt = opts.system_prompt,
+    skills = vim.json.encode(opts.skills),
+    answers = table.concat({
+      tool.APPROVED,
+      tool.CLOSED,
+      tool.NO_STORE,
+      tool.READ_ONLY_APPROVED,
+      tool.READ_ONLY_CLOSED,
+      tool.read_only_prompt("## a.lua:1 (+)\nwhy?"),
+    }, "\n"),
+    errors = tostring(not_object) .. "\n" .. tostring(no_groups),
+  }
+  local hits = {}
+  for name, text in pairs(texts) do
+    -- Not vacuous: each text is there, and each that names the feature names explain.
+    eq({ name, type(text) == "string" and #text > 0 }, { name, true })
+    if text:lower():find("walkthrough", 1, true) then
+      hits[#hits + 1] = name
+    end
+  end
+  table.sort(hits)
+  eq(hits, {})
+  for _, name in ipairs({ "tools", "prompts", "prompt", "protocol", "system_prompt", "skills", "errors" }) do
+    eq({ name, texts[name]:find("explain", 1, true) ~= nil }, { name, true })
+  end
+  eq(no_groups, "explain: no groups")
 end
 
 T["options()"]["fails when the RPC server cannot start"] = function()
@@ -1050,12 +1095,12 @@ T["options()"]["give Claude Code the bridge in mcp.json, the plan hook, the skil
   eq(plan.env.CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT, "7000")
   eq(plan.env.CLAUDECODE, vim.NIL)
   eq(#plan.files, 4)
-  -- The built-in skill, walkthrough, in the plugin duet: its body is the protocol.
+  -- The built-in skill, explain, in the plugin duet: its body is the protocol.
   eq(plan.files[3].path, plugin .. "/.claude-plugin/plugin.json")
   eq(vim.json.decode(plan.files[3].content).name, "duet")
-  eq(plan.files[4].path, plugin .. "/skills/walkthrough/SKILL.md")
+  eq(plan.files[4].path, plugin .. "/skills/explain/SKILL.md")
   local skill = plan.files[4].content
-  eq(vim.startswith(skill, '---\nname: "walkthrough"\ndescription: "Present the changes'), true)
+  eq(vim.startswith(skill, '---\nname: "explain"\ndescription: "Explain the changes'), true)
   eq(skill:find(require("duet.review.walkthrough.prompt").text(), 1, true) ~= nil, true)
   eq(plan.files[2].path, settings)
   local hook = vim.json.decode(plan.files[2].content).hooks.PreToolUse[1]
@@ -1459,16 +1504,16 @@ local function skill_names(config)
   end, skills)
 end
 
-T["options()"]["the built-in skill walkthrough: its description and the walkthrough protocol"] = function()
+T["options()"]["the built-in skill explain: its description and the explain protocol"] = function()
   local skills = assert(options().skills, "no skills")
-  eq(skills[1].name, "walkthrough")
+  eq(skills[1].name, "explain")
   eq(skills[1].description:find("walk them through", 1, true) ~= nil, true)
   eq(skills[1].content, require("duet.review.walkthrough.prompt").skill())
   eq(vim.startswith(skills[1].content, require("duet.review.walkthrough.prompt").text()), true)
 end
 
-T["options()"]["walkthrough is the one built-in skill; it covers a pull request"] = function()
-  eq(skill_names(), { "walkthrough" })
+T["options()"]["explain is the one built-in skill; it covers a pull request"] = function()
+  eq(skill_names(), { "explain" })
   local skills = assert(options().skills, "no skills")
   eq(skills[1].description:find("a pull request", 1, true) ~= nil, true)
   -- A request to review one with the user loads it too.
@@ -1506,7 +1551,7 @@ T["options()"]["adds registered skills, in order, a replaced one in its place"] 
     { name = "one", description = "first, replaced", content = "first skill, replaced" },
     { name = "two", description = "second", content = "second skill" },
   })
-  eq(skills[1].name, "walkthrough")
+  eq(skills[1].name, "explain")
   eq(#skills, 3)
 end
 

@@ -779,11 +779,11 @@ end
 -- A session's listing leaves out the prompts named like a skill its agent was given (#441).
 T["prompts"]["list_prompts(session_id) leaves out the session's skills"] = function()
   run([[
-    for _, name in ipairs({ "review", "walkthrough", "other" }) do
+    for _, name in ipairs({ "review", "explain", "other" }) do
       broker.register_prompt({ name = name, handler = function() return name end })
     end
     local sessions = {
-      skills = { skills = { "walkthrough" } },
+      skills = { skills = { "explain" } },
       none = { skills = {} },
     }
     require("duet.terminal").get = function(id)
@@ -791,10 +791,10 @@ T["prompts"]["list_prompts(session_id) leaves out the session's skills"] = funct
     end
   ]])
   local cases = {
-    { name = "no session id", args = {}, listed = { "other", "review", "walkthrough" } },
-    { name = "JSON null", args = { vim.NIL }, listed = { "other", "review", "walkthrough" } },
-    { name = "unknown session", args = { "gone" }, listed = { "other", "review", "walkthrough" } },
-    { name = "a session without skills", args = { "none" }, listed = { "other", "review", "walkthrough" } },
+    { name = "no session id", args = {}, listed = { "explain", "other", "review" } },
+    { name = "JSON null", args = { vim.NIL }, listed = { "explain", "other", "review" } },
+    { name = "unknown session", args = { "gone" }, listed = { "explain", "other", "review" } },
+    { name = "a session without skills", args = { "none" }, listed = { "explain", "other", "review" } },
     { name = "a session with skills", args = { "skills" }, listed = { "other", "review" } },
   }
   for _, case in ipairs(cases) do
@@ -802,7 +802,7 @@ T["prompts"]["list_prompts(session_id) leaves out the session's skills"] = funct
     eq({ case.name, names }, { case.name, case.listed })
   end
   -- A hidden prompt still runs.
-  eq(run("return broker.get_prompt('walkthrough')"), "walkthrough")
+  eq(run("return broker.get_prompt('explain')"), "explain")
 end
 
 T["prompts"]["get_prompt() gives the prompt or an error"] = function()

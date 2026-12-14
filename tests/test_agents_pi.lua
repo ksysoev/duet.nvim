@@ -23,8 +23,8 @@ end
 
 local MCP = { name = "duet", command = { "/bin/nvim", "-l", "/p/bridge/mcp.lua" }, env = { NVIM = "/s.sock" } }
 
-local SKILL = { name = "walkthrough", description = 'Walk "them" through', content = "Do it.\n" }
-local SKILL_MD = '---\nname: "walkthrough"\ndescription: "Walk \\"them\\" through"\n---\n\nDo it.\n'
+local SKILL = { name = "explain", description = 'Walk "them" through', content = "Do it.\n" }
+local SKILL_MD = '---\nname: "explain"\ndescription: "Walk \\"them\\" through"\n---\n\nDo it.\n'
 
 local DESCRIPTION = "duet.nvim: the Neovim this pi runs in: open files, show documents, ask for reviews"
 
@@ -92,9 +92,9 @@ local launch_cases = {
   {
     name = "skills: --skill <dir in the run dir> each",
     spec = { skills = { SKILL, { name = "other-skill", description = "d", content = "c" } } },
-    argv = { "pi", "--skill", SKILLS .. "/walkthrough", "--skill", SKILLS .. "/other-skill" },
+    argv = { "pi", "--skill", SKILLS .. "/explain", "--skill", SKILLS .. "/other-skill" },
     files = {
-      [SKILLS .. "/walkthrough/SKILL.md"] = SKILL_MD,
+      [SKILLS .. "/explain/SKILL.md"] = SKILL_MD,
       [SKILLS .. "/other-skill/SKILL.md"] = '---\nname: "other-skill"\ndescription: "d"\n---\n\nc\n',
     },
   },
@@ -112,11 +112,11 @@ local launch_cases = {
       "-e",
       EXTENSION,
       "--skill",
-      SKILLS .. "/walkthrough",
+      SKILLS .. "/explain",
     },
     env = { EXTRA = "1" },
     server = server({ timeout = 1 }),
-    files = { [PROMPT_FILE] = "hi", [SKILLS .. "/walkthrough/SKILL.md"] = SKILL_MD },
+    files = { [PROMPT_FILE] = "hi", [SKILLS .. "/explain/SKILL.md"] = SKILL_MD },
   },
   {
     name = "a wrapper cmd",
@@ -221,7 +221,7 @@ T["launch()"]["gets what duet.launch offers a pi session"] = function()
     return skill.name
   end, s.skills or {})
   table.sort(names)
-  eq(names, { "walkthrough" })
+  eq(names, { "explain" })
   local plan = pi():launch(s)
   local by_path = files(plan)
   local config = registered(by_path[vim.fs.joinpath(s.run_dir, "pi/duet.ts")])
@@ -230,7 +230,7 @@ T["launch()"]["gets what duet.launch offers a pi session"] = function()
   eq(config.timeout, s.tool_timeout_ms / 1000)
   eq(config.exposure, "direct")
   eq(by_path[vim.fs.joinpath(s.run_dir, "system-prompt.md")], s.system_prompt)
-  eq(by_path[vim.fs.joinpath(s.run_dir, "skills/walkthrough/SKILL.md")] ~= nil, true)
+  eq(by_path[vim.fs.joinpath(s.run_dir, "skills/explain/SKILL.md")] ~= nil, true)
 end
 
 T["format_ref()"] = MiniTest.new_set({

@@ -1,4 +1,4 @@
----@brief The model of a walkthrough (|duet-tools-walkthrough|): the agent's ordered tour of its
+---@brief The model of a walkthrough (|duet-tools-explain|): the agent's ordered tour of its
 --- changes, an overview and groups of steps, each step on a range of a file of the diff, on a
 --- range of an unchanged file (a context step) or text only. Pure: parse() checks the shape of the
 --- tool's arguments, check() the steps against the diff's files, and outline(), description()
@@ -284,12 +284,12 @@ end
 ---title`), and given in one error.
 ---@param args any the tool's arguments (a table; nil or vim.NIL: none)
 ---@return duet.walkthrough.Walkthrough|nil walk
----@return string|nil err "walkthrough: <problem>; <problem>…"
+---@return string|nil err "explain: <problem>; <problem>…"
 function M.parse(args)
   args = arg(args) or {}
   local problems = setmetatable({ list = {} }, Problems)
   if not is_object(args) then
-    return nil, "walkthrough: the arguments must be an object"
+    return nil, "explain: the arguments must be an object"
   end
   local walk = {
     title = title_of(problems, "", args, "title") or "",
@@ -307,7 +307,7 @@ function M.parse(args)
     end
   end
   if #problems.list > 0 then
-    return nil, "walkthrough: " .. table.concat(problems.list, "; ")
+    return nil, "explain: " .. table.concat(problems.list, "; ")
   end
   return walk
 end

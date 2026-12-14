@@ -1,18 +1,18 @@
----@brief The walkthrough protocol (|duet-prompts-walkthrough|): how the agent builds a good
---- walkthrough (|duet-tools-walkthrough|), in one text. The MCP prompt `walkthrough` and
---- |:Duet-walkthrough| send prompt(), which is text() and the user's request; the agent's skill
---- `walkthrough` (|duet-skills|) is skill(). text(), prompt() and skill() are pure. cmd() and
+---@brief The explain protocol (|duet-prompts-explain|): how the agent builds a good
+--- explanation (|duet-tools-explain|), in one text. The MCP prompt `explain` and
+--- |:Duet-explain| send prompt(), which is text() and the user's request; the agent's skill
+--- `explain` (|duet-skills|) is skill(). text(), prompt() and skill() are pure. cmd() and
 --- complete() are the command's handlers.
 
 local M = {}
 
--- The protocol, one source for every entry point (the MCP prompt, :Duet walkthrough and the
+-- The protocol, one source for every entry point (the MCP prompt, :Duet explain and the
 -- agent's skill). Based on the research in the Walkthrough milestone: order and
 -- grouping of the changes matter to the reader. The notes (#547): short, what and why first,
 -- nothing the diff does not hold, and unchanged code where it explains a change. Markdown
 -- (#577): duet draws it, so sparingly, for the one thing that matters.
 local TEXT = table.concat({
-  "Walk me through the changes with the `walkthrough` tool of the `duet` MCP server: an ordered, grouped "
+  "Explain the changes to me with the `explain` tool of the `duet` MCP server: an ordered, grouped "
     .. "tour of them that I step through in my editor and annotate. Build it this way:",
   "",
   "1. Read the diff first (git diff, or the files themselves). Quote code only from what a tool shows "
@@ -58,7 +58,7 @@ local TEXT = table.concat({
     .. "preferably a `flowchart` with a direction (e.g. `flowchart LR`) or a `sequenceDiagram`, the kinds "
     .. "every renderer draws. Keep it small (about a dozen nodes or participants at most, short labels), "
     .. "since it is drawn as text in a float; one diagram per text is the norm.",
-  "8. Call `walkthrough` on the diff you present, since every step is checked against it: no `base` "
+  "8. Call `explain` on the diff you present, since every step is checked against it: no `base` "
     .. 'for the uncommitted changes, `staged` for the staged ones, `base` "HEAD~1" for the last commit, '
     .. '`base` "default" for this branch (against the default one), or another ref. When it returns my '
     .. "annotations, answer the questions among them with `show` and apply the change requests, as after "
@@ -69,30 +69,30 @@ local TEXT = table.concat({
     .. "Fetch the base too and use its remote ref (e.g. `origin/main`), never a local branch that may be "
     .. "behind. The worktree does not hold the PR: read the head's version of a file (`git show "
     .. "<head>:<path>`) to choose ranges and write notes, and run anything only in a separate worktree at the "
-    .. "head (`git worktree add`). Call `walkthrough` with `base` the merge-base range `<base>...<head>`, `untracked` false and "
+    .. "head (`git worktree add`). Call `explain` with `base` the merge-base range `<base>...<head>`, `untracked` false and "
     .. "`read_only` true. Set `read_only` for any change that is neither yours nor mine to edit (a pull "
     .. "request, a teammate's branch), never for my own changes: then answer my annotations with "
     .. "`show`, never edit the code and never post anything. When it cannot be resolved, or nothing "
     .. "differs, stop and tell me why.",
 }, "\n")
 
--- What the walkthrough presents when the request names nothing.
+-- What the explanation presents when the request names nothing.
 local DEFAULT_WHAT = "the uncommitted changes"
 
----The walkthrough protocol: how to build a walkthrough and call the `walkthrough` tool.
+---The explain protocol: how to build an explanation and call the `explain` tool.
 ---@return string
 function M.text()
   return TEXT
 end
 
----The body of the agent's skill `walkthrough` (duet.launch's register_skill()): text(), a blank
+---The body of the agent's skill `explain` (duet.launch's register_skill()): text(), a blank
 ---line, then what to present when the user's request names nothing.
 ---@return string
 function M.skill()
   return TEXT .. "\n\nPresent what I asked about; when I named nothing, " .. DEFAULT_WHAT .. "."
 end
 
----The prompt of a walkthrough: text(), a blank line, then the request to walk the user through
+---The prompt of an explanation: text(), a blank line, then the request to walk the user through
 ---`what` (free text, e.g. "the last commit" or "PR 123"; nil or blank: the uncommitted changes).
 ---@param what? string
 ---@return string
@@ -101,9 +101,9 @@ function M.prompt(what)
   return TEXT .. "\n\nPresent: " .. request
 end
 
----`:Duet walkthrough [what]`: send prompt() with `what` to the current project's agent (started
+---`:Duet explain [what]`: send prompt() with `what` to the current project's agent (started
 ---when it does not run), as |:Duet-review| sends a prompt; with `!` (opts.bang) only paste it. An
----agent without MCP tools (capabilities.mcp) cannot show a walkthrough: an error, nothing sent.
+---agent without MCP tools (capabilities.mcp) cannot show an explanation: an error, nothing sent.
 ---@param args string[]
 ---@param opts? duet.CommandOpts
 ---@return boolean|nil ok
@@ -112,17 +112,17 @@ function M.cmd(args, opts)
   opts = opts or {}
   local agent = require("duet.review.deliver").target_agent()
   if agent and not (agent.capabilities and agent.capabilities.mcp) then
-    return nil, ("walkthrough: %s cannot show a walkthrough: duet gives it no MCP tools"):format(agent.name)
+    return nil, ("explain: %s cannot show an explanation: duet gives it no MCP tools"):format(agent.name)
   end
   local text = M.prompt(opts.rest or table.concat(args, " "))
   local ok, err = require("duet.send").send(text, { submit = not opts.bang })
   if not ok then
-    return nil, "walkthrough: " .. tostring(err)
+    return nil, "explain: " .. tostring(err)
   end
   return true
 end
 
--- What :Duet walkthrough completes: requests a user often makes.
+-- What :Duet explain completes: requests a user often makes.
 local REQUESTS = {
   "the uncommitted changes",
   "the staged changes",
@@ -131,7 +131,7 @@ local REQUESTS = {
   "PR ",
 }
 
----Completion of `:Duet walkthrough`: the requests that start with the words typed so far
+---Completion of `:Duet explain`: the requests that start with the words typed so far
 ---(`args`, then `arglead`), each from the word being completed on, as the command line inserts it.
 ---@param arglead string
 ---@param args string[] the words before arglead

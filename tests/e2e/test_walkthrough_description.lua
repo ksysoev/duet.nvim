@@ -209,7 +209,7 @@ T["markdown"] = on
 -- Criterion 1 --------------------------------------------------------------------------------
 
 on["the overview: bold, code and a link drawn over DuetReviewDescription, wrapped to the panel"] = function()
-  call("walkthrough", walk(OVERVIEW))
+  call("explain", walk(OVERVIEW))
   eq(panel().width, 30)
   wait_panel(DRAWN.lines, DRAWN.spans)
   local text = table.concat(panel().lines, "\n")
@@ -223,7 +223,7 @@ end
 on["a text step's list: drawn when it is current (]s, <CR>), a long item's rows under its text"] = function()
   local why =
     { title = "Why", body = "Two points:\n- **short**\n- a long item that goes on past the panel's width for sure" }
-  call("walkthrough", walk("Plain.", { why, FIVE }))
+  call("explain", walk("Plain.", { why, FIVE }))
   wait_panel({ "Nums", "", "Plain." }, {})
   local step = {
     "Group 1/1 · Step 1/3",
@@ -254,7 +254,7 @@ on["the titles as written, the summary and the body each parsed apart"] = functi
   local why = { title = "Handle *.lua and *.vim", body = "**bold** here" }
   local w = walk("Plain.", { why, FIVE })
   w.groups[1].summary = "Check:\n```"
-  call("walkthrough", w)
+  call("explain", w)
   wait_panel({ "Nums", "", "Plain." }, {})
   e.type(child, "]s")
   wait_panel({
@@ -280,7 +280,7 @@ on["a fenced ASCII diagram: its lines as written, leading and inner spaces kept,
     "   **not bold**  `x`",
     "```",
   }
-  call("walkthrough", walk("Flow:\n" .. table.concat(fence, "\n") .. "\n**Done**."))
+  call("explain", walk("Flow:\n" .. table.concat(fence, "\n") .. "\n**Done**."))
   local lines = { "Nums", "", "Flow:" }
   vim.list_extend(lines, fence)
   lines[#lines + 1] = "Done."
@@ -292,7 +292,7 @@ end
 -- Criterion 4 --------------------------------------------------------------------------------
 
 on["the panel hidden and shown again (f f): the description drawn the same"] = function()
-  call("walkthrough", walk(OVERVIEW))
+  call("explain", walk(OVERVIEW))
   wait_panel(DRAWN.lines, DRAWN.spans)
   e.cmd(child, "wincmd t")
   e.type(child, "f")
@@ -312,7 +312,7 @@ end
 -- Criterion 7 --------------------------------------------------------------------------------
 
 on["a step on code, then the overview again: no span left on the empty description, drawn again"] = function()
-  call("walkthrough", walk(OVERVIEW, { FIVE }))
+  call("explain", walk(OVERVIEW, { FIVE }))
   wait_panel(DRAWN.lines, DRAWN.spans)
   e.type(child, "]s")
   -- The step on code has no description: its note is in the diff.
@@ -341,7 +341,7 @@ local off = new_set({ markdown = false })
 T["markdown off"] = off
 
 off["review.walkthrough.markdown = false: the overview as written, in DuetReviewDescription only"] = function()
-  call("walkthrough", walk("A **b**, `c` and [d](u)."))
+  call("explain", walk("A **b**, `c` and [d](u)."))
   wait_panel({ "Nums", "", "A **b**, `c` and [d](u)." }, {})
   no_errors()
   close(APPROVED)

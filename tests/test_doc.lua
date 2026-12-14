@@ -529,6 +529,26 @@ T["every built-in MCP tool has a help tag"] = function()
   end
 end
 
+T["every help reference in lua/, bridge/ and plugin/ names a help tag"] = function()
+  local tags = help_tags()
+  local missing, seen = {}, 0
+  for _, file in ipairs(vim.fn.globpath("lua,bridge,plugin", "**/*.lua", false, true)) do
+    for n, line in ipairs(vim.fn.readfile(file)) do
+      -- A |duet-…|, |:Duet-…| or |<Plug>(duet-…)| reference; a LuaLS union (`a|b|nil`) is none.
+      for ref in line:gmatch("|([^|%s]+)|") do
+        if ref:match("^duet%-") or ref:match("^:Duet") or ref:match("^<Plug>%(duet%-") then
+          seen = seen + 1
+          if not tags[ref] then
+            missing[#missing + 1] = ("%s:%d: |%s|"):format(file, n, ref)
+          end
+        end
+      end
+    end
+  end
+  MiniTest.expect.no_equality(seen, 0)
+  eq(missing, {})
+end
+
 T["the lazy.nvim specs are valid and their keys run built-in subcommands"] = function()
   local lines = vim.fn.readfile("doc/duet.txt")
   local names = dofile("lua/duet/commands.lua").names()
@@ -630,14 +650,14 @@ local function entry(lines, tag)
   return (table.concat(out, " "):gsub("%s+", " "))
 end
 
--- #580: the entries of the walkthrough tool and of the walkthrough protocol give
+-- #580: the entries of the explain tool and of the explain protocol give
 -- the diagram guidance (Mermaid, flowchart or sequence, small, when the flow changes) and link to
 -- the diagrams chapter.
-T["the walkthrough tool and protocols describe the diagram guidance"] = MiniTest.new_set({
-  parametrize = { { "duet-tools-walkthrough" }, { "duet-prompts-walkthrough" } },
+T["the explain tool and protocols describe the diagram guidance"] = MiniTest.new_set({
+  parametrize = { { "duet-tools-explain" }, { "duet-prompts-explain" } },
 })
 
-T["the walkthrough tool and protocols describe the diagram guidance"]["%s"] = function(tag)
+T["the explain tool and protocols describe the diagram guidance"]["%s"] = function(tag)
   local text = entry(vim.fn.readfile("doc/duet.txt"), tag)
   for _, needle in ipairs({
     "|duet-diagrams|",
@@ -683,7 +703,7 @@ T["getting started shows only commands, mappings and tags that exist"] = functio
   end
   eq(wrong, {})
   -- The steps the chapter walks through, each with its command and its chapter.
-  for _, sub in ipairs({ "send", "ask", "review", "walkthrough", "history" }) do
+  for _, sub in ipairs({ "send", "ask", "review", "explain", "history" }) do
     eq({ sub, vim.tbl_contains(subs, sub) }, { sub, true })
   end
   for _, tag in ipairs({ "duet-plug", "duet-health", "duet-context", "duet-tools", "duet-review", "duet-plan" }) do

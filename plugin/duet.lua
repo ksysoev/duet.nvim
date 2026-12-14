@@ -35,7 +35,7 @@ local plugs = {
   { "ask", { "n", "x" }, "Duet ask", "ask with a prompt template" },
   { "review", "n", "Duet review", "review the changes" },
   { "annotate", "n", "Duet annotate", "annotate the buffer" },
-  { "walkthrough", "n", "Duet walkthrough", "ask for a walkthrough of the changes" },
+  { "explain", "n", "Duet explain", "ask for an explanation of the changes" },
   { "history", "n", "Duet history", "list shown documents and past reviews" },
 }
 for _, plug in ipairs(plugs) do

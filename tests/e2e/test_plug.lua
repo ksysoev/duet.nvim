@@ -27,7 +27,7 @@ local PLUGS = {
   { "ask", "x", "ask" },
   { "review", "n", "review" },
   { "annotate", "n", "annotate" },
-  { "walkthrough", "n", "walkthrough" },
+  { "explain", "n", "explain" },
   { "history", "n", "history" },
 }
 
@@ -83,6 +83,8 @@ bare[":map <Plug>(duet- lists the mappings and no duet module is loaded"] = func
   for _, plug in ipairs(PLUGS) do
     eq(listed:find("<Plug>(duet-" .. plug[1] .. ")", 1, true) ~= nil, true)
   end
+  -- The walkthrough's mapping is gone: <Plug>(duet-explain) replaces it.
+  eq(listed:find("<Plug>(duet-walkthrough)", 1, true), nil)
   eq(loaded_modules(bare_child), {})
   -- Used, a mapping loads duet.
   bare_child.lua([[vim.keymap.set("n", "<F3>", "<Plug>(duet-history)")]])

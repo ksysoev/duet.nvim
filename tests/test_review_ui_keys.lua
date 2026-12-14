@@ -25,7 +25,7 @@ local PRELUDE = [[
   h.fake_agent({ script = "cat" })
   require("duet").setup({ agent = "fake", review = { key_guard_ms = 0 } })
   local s = assert(require("duet.terminal").open())
-  assert(require("duet.broker").submit(s.id, "walkthrough", {
+  assert(require("duet.broker").submit(s.id, "explain", {
     title = "Rename",
     overview = "Upper-cased lines.",
     groups = {

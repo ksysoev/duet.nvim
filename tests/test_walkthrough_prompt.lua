@@ -1,5 +1,5 @@
--- Unit tests of duet.review.walkthrough.prompt (issue #343): the walkthrough protocol, its
--- prompt, and that the MCP prompt and :Duet walkthrough both give that one text.
+-- Unit tests of duet.review.walkthrough.prompt (issue #343): the explain protocol, its
+-- prompt, and that the MCP prompt and :Duet explain both give that one text.
 
 local MiniTest = require("mini.test")
 local h = dofile("tests/helpers.lua")
@@ -82,7 +82,7 @@ T["text() holds every rule of the protocol"] = function()
     "Keep it small (about a dozen nodes or participants at most, short labels)",
     "one diagram per text is the norm",
     "never in a note on code",
-    "Call `walkthrough` on the diff you present",
+    "Call `explain` on the diff you present",
     '`base` "HEAD~1" for the last commit',
     "`staged` for the staged ones",
     "with `show`",
@@ -109,7 +109,7 @@ T["text() no longer asks for long notes or diagrams in them"] = function()
   end
 end
 
-T["the MCP prompt and :Duet walkthrough send the one protocol text"] = function()
+T["the MCP prompt and :Duet explain send the one protocol text"] = function()
   local got = child.lua([[
     local p = require("duet.review.walkthrough.prompt")
     local broker = require("duet.broker")
@@ -122,10 +122,10 @@ T["the MCP prompt and :Duet walkthrough send the one protocol text"] = function(
         return true
       end,
     }
-    vim.cmd("Duet walkthrough the last commit")
+    vim.cmd("Duet explain the last commit")
     return {
-      prompt = broker.get_prompt("walkthrough", { what = "the last commit" }),
-      default = broker.get_prompt("walkthrough", vim.NIL),
+      prompt = broker.get_prompt("explain", { what = "the last commit" }),
+      default = broker.get_prompt("explain", vim.NIL),
       sent = sent,
       want = p.prompt("the last commit"),
       want_default = p.prompt(),

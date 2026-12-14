@@ -37,8 +37,8 @@ return {
     annotate = {
       case = "tests/e2e/test_review_document.lua: :Duet annotate <path> reviews the file: a line, a range and the document, q sends them",
     },
-    walkthrough = {
-      case = "tests/e2e/test_walkthrough_prompt.lua: :Duet walkthrough the last commit sends one prompt: the protocol and the request",
+    explain = {
+      case = "tests/e2e/test_walkthrough_prompt.lua: :Duet explain the last commit sends one prompt: the protocol and the request",
     },
   },
 
@@ -291,7 +291,7 @@ return {
     ["<Plug>(duet-ask)"] = { case = "tests/e2e/test_plug.lua: runs its command" },
     ["<Plug>(duet-review)"] = { case = "tests/e2e/test_plug.lua: runs its command" },
     ["<Plug>(duet-annotate)"] = { case = "tests/e2e/test_plug.lua: runs its command" },
-    ["<Plug>(duet-walkthrough)"] = { case = "tests/e2e/test_plug.lua: runs its command" },
+    ["<Plug>(duet-explain)"] = { case = "tests/e2e/test_plug.lua: runs its command" },
     ["<Plug>(duet-history)"] = { case = "tests/e2e/test_plug.lua: runs its command" },
   },
 }

@@ -463,7 +463,7 @@ local README_HEAD = table.concat({
   "",
   "**The *tagline*.**",
   "",
-  '<img width="1280" height="720" alt="The hero" src="https://ksysoev.github.io/duet.nvim/demo/walkthrough.gif" />',
+  '<img width="1280" height="720" alt="The hero" src="https://ksysoev.github.io/duet.nvim/demo/explain.gif" />',
   "",
   "<sub>The caption.</sub>",
   "",
@@ -554,7 +554,7 @@ T["README: the model"] = function()
   eq(readme.caption, "The caption.")
   eq(readme.intro, { "<p>The intro.</p>", "<p>More intro.</p>" })
   eq(readme.hero, {
-    src = "https://ksysoev.github.io/duet.nvim/demo/walkthrough.gif",
+    src = "https://ksysoev.github.io/duet.nvim/demo/explain.gif",
     alt = "The hero",
     width = 1280,
     height = 720,
@@ -801,7 +801,7 @@ T["landing page"] = function()
   -- The hero first and fetched first, the caption under it; a feature's clip beside its text,
   -- lazy-loaded; each with its alt text and size.
   eq(all(page, "<img [^>]*>"), {
-    '<img src="https://ksysoev.github.io/duet.nvim/demo/walkthrough.gif" alt="The hero" width="1280" height="720"'
+    '<img src="https://ksysoev.github.io/duet.nvim/demo/explain.gif" alt="The hero" width="1280" height="720"'
       .. ' fetchpriority="high" decoding="async">',
     '<img src="https://ksysoev.github.io/duet.nvim/demo/review.gif" alt="Review" width="1280" height="720"'
       .. ' loading="lazy" decoding="async">',
@@ -883,7 +883,7 @@ T["the README: its sections"] = function()
   local headings = all(readme, "\n(##+ [^\n]+)")
   eq(headings, {
     "## Features",
-    "### Walkthrough",
+    "### Explain",
     "### Review loop",
     "### Plan review",
     "### And more",
@@ -1001,7 +1001,7 @@ T["the script builds the real manual"] = function()
     "read-on",
   })
   eq(all(index_html, "<h2>([^<]+)</h2>"), {
-    "Walkthrough",
+    "Explain",
     "Review loop",
     "Plan review",
     "And more",
@@ -1011,7 +1011,7 @@ T["the script builds the real manual"] = function()
     "Read on",
   })
   local clips = all(index_html, '<img src="https://ksysoev%.github%.io/duet%.nvim/demo/([%w-]+)%.gif"')
-  eq(clips, { "walkthrough", "review", "plan" })
+  eq(clips, { "explain", "review", "plan" })
   for _, id in ipairs({ "review-loop", "plan-review" }) do
     eq(
       { id, index_html:find('<section class="feature" id="' .. id .. '">\n<figure><img ', 1, true) ~= nil },
@@ -1027,7 +1027,7 @@ T["the script builds the real manual"] = function()
   end
   eq(#all(index_html, "early development"), 1)
   local hrefs_of_index = all(index_html, 'href="([^"]+)"')
-  eq(vim.tbl_contains(hrefs_of_index, "commands.html#%3ADuet-walkthrough"), true)
+  eq(vim.tbl_contains(hrefs_of_index, "commands.html#%3ADuet-explain"), true)
   -- Getting started is a page of its own, the landing page's first button.
   eq(all(index_html, 'class="button primary" href="([^"]+)"'), { "getting-started.html#duet-getting-started" })
   eq(vim.fn.filereadable(out .. "/getting-started.html"), 1)
@@ -1090,9 +1090,9 @@ T["the script fails on a README it cannot render, naming the lines, writing noth
   local dir = h.tmp_dir()
   local readme = table.concat(vim.fn.readfile("README.md"), "\n")
   local lines = vim.split(readme, "\n")
-  local walk = vim.fn.index(lines, "### Walkthrough") + 1
-  readme = readme:gsub("commands%.html#%%3ADuet%-walkthrough", "commands.html#nope", 1)
-  readme = readme:gsub("\n### Walkthrough\n", "\n### Walkthrough\n\n> A note.\n", 1)
+  local walk = vim.fn.index(lines, "### Explain") + 1
+  readme = readme:gsub("commands%.html#%%3ADuet%-explain", "commands.html#nope", 1)
+  readme = readme:gsub("\n### Explain\n", "\n### Explain\n\n> A note.\n", 1)
   local file = dir .. "/README.md"
   h.write_file(dir, "README.md", readme)
   local result, out = run_script(nil, nil, file)

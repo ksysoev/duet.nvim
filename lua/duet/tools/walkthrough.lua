@@ -1,4 +1,4 @@
----@brief The `walkthrough` MCP tool: the agent walks the user through its changes, as an ordered
+---@brief The `explain` MCP tool: the agent walks the user through its changes, as an ordered
 --- tour (an overview, then groups of steps, each step on a range of a file of the diff, on a range
 --- of an unchanged file at the reviewed version (a context step: the review lists it after the
 --- changes, shown read-only in one pane) or text only). duet checks the tour against the diff and
@@ -9,7 +9,7 @@
 --- request_review's; with `read_only` true they are not the agent's to edit (a pull request, a
 --- teammate's branch): the answers, and the prompt once the agent stops waiting, ask it to answer
 --- the annotations with `show`, never editing the code or posting anything. See
---- |duet-tools-walkthrough|.
+--- |duet-tools-explain|.
 
 local M = {}
 
@@ -22,7 +22,7 @@ M.NO_STORE = "The review could not take annotations: %s. Ask the user for their 
 -- request, a teammate's branch).
 M.READ_ONLY_APPROVED = "The user went through the changes and left no annotations. The changes are not "
   .. "yours to edit: leave the code as it is."
-M.READ_ONLY_CLOSED = "The user closed the walkthrough without comments. Do not edit the code it showed."
+M.READ_ONLY_CLOSED = "The user closed the explanation without comments. Do not edit the code it showed."
 -- Before the annotations (the revdiff text) of a `read_only` walkthrough, in its answer and in
 -- the prompt `q` sends once the agent no longer waits.
 M.READ_ONLY_INSTRUCTIONS = "These annotations are the user's questions and remarks on changes that are not "
@@ -235,7 +235,7 @@ local function read_changes(source, files, needed, cb)
   end
 end
 
----Run `walkthrough`: check the tour, resolve the changes, check the tour against them and open
+---Run `explain`: check the tour, resolve the changes, check the tour against them and open
 ---it on their review; the request is settled once the user submits or discards it. Returns
 ---nothing (the request settles later) or `nil, err` for bad arguments or a review already
 ---open for this session; a tour that does not fit the diff rejects the request later, with
@@ -249,19 +249,19 @@ function M.call(args, req)
   args = common.arg(args) or {}
   local waiting = require("duet.review.waiting")
   if waiting.busy(req.session_id) then
-    return nil, "walkthrough: a review is already open for this session; wait for the user to finish it"
+    return nil, "explain: a review is already open for this session; wait for the user to finish it"
   end
-  local root, _, root_err = common.session(req, "strict", "walkthrough")
+  local root, _, root_err = common.session(req, "strict", "explain")
   if not root then
     return nil, root_err
   end
   -- As `base`: an argument of its own, checked before the tour.
-  local flags, flags_err = common.check("walkthrough", args, { { name = "read_only", kind = "boolean" } })
+  local flags, flags_err = common.check("explain", args, { { name = "read_only", kind = "boolean" } })
   if not flags then
     return nil, flags_err
   end
   local read_only = flags.read_only == true
-  local spec, spec_err = common.review_spec("walkthrough", args, root)
+  local spec, spec_err = common.review_spec("explain", args, root)
   if not spec then
     return nil, spec_err
   end
@@ -277,7 +277,7 @@ function M.call(args, req)
       return
     end
     if not source then
-      waiting.reject(req, ("walkthrough: %s"):format(resolve_err or "cannot resolve the changes"))
+      waiting.reject(req, ("explain: %s"):format(resolve_err or "cannot resolve the changes"))
       return
     end
     source:files(function(files, files_err)
@@ -285,7 +285,7 @@ function M.call(args, req)
         return
       end
       if not files then
-        waiting.reject(req, ("walkthrough: %s"):format(files_err or "cannot list the changes"))
+        waiting.reject(req, ("explain: %s"):format(files_err or "cannot list the changes"))
         return
       end
       -- By path, and a renamed file by its old path too (a path wins over an old one).
@@ -372,7 +372,7 @@ function M.call(args, req)
           return
         end
         if not changes then
-          waiting.reject(req, "walkthrough: " .. (read_err or "cannot read the changes"))
+          waiting.reject(req, "explain: " .. (read_err or "cannot read the changes"))
           return
         end
         for path in pairs(outside) do
@@ -383,7 +383,7 @@ function M.call(args, req)
         end
         local problems = model.check(walk, changes)
         if #problems > 0 then
-          waiting.reject(req, "walkthrough: " .. table.concat(problems, "; "))
+          waiting.reject(req, "explain: " .. table.concat(problems, "; "))
           return
         end
         -- The changes no step covers: the hunks the view's diff shows, in the review's order.
@@ -393,7 +393,7 @@ function M.call(args, req)
         end
         model.add_uncovered(walk, model.uncovered(walk, diff_files))
         waiting.open(req, {
-          name = "walkthrough",
+          name = "explain",
           source = source,
           answers = answers,
           prompt = prompt,
@@ -403,7 +403,7 @@ function M.call(args, req)
               vim.tbl_extend("force", hooks, {
                 source = source,
                 spec = spec,
-                reopen = "ask the agent to call walkthrough again",
+                reopen = "ask the agent to call explain again",
                 -- The history records it, so a resend keeps the wording (none: the default).
                 read_only = read_only or nil,
                 kind = "walkthrough",

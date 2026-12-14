@@ -1,10 +1,10 @@
--- Acceptance tests of the walkthrough protocol (issue #343): the MCP prompt `walkthrough`
--- through the real bridge, `:Duet walkthrough [what]` sending the protocol to the agent (the
+-- Acceptance tests of the explain protocol (issue #343): the MCP prompt `explain`
+-- through the real bridge, `:Duet explain [what]` sending the protocol to the agent (the
 -- Claude-like fake, which has MCP; the generic fake, which has not), and the offer rule of the
 -- system prompt.
 --
--- Criterion 6 (Claude Code offers a walkthrough after a multi-file change, and
--- /duet:walkthrough makes it call `walkthrough`) needs the real CLI: see "Manual E2E" in
+-- Criterion 6 (Claude Code offers an explanation after a multi-file change, and
+-- /duet:explain makes it call `explain`) needs the real CLI: see "Manual E2E" in
 -- the PR.
 
 local MiniTest = require("mini.test")
@@ -19,7 +19,7 @@ local T = MiniTest.new_set()
 local claude_set, child = e.new_set({ claude = true })
 T["with MCP"] = claude_set
 
-claude_set["the prompt walkthrough and its argument; prompts/get gives the protocol with the request"] = function()
+claude_set["the prompt explain and its argument; prompts/get gives the protocol with the request"] = function()
   e.open_claude(child)
   local bridge = e.start_bridge(child, { session = e.session(child).id })
   bridge:initialize()
@@ -28,13 +28,13 @@ claude_set["the prompt walkthrough and its argument; prompts/get gives the proto
   -- (#441: tests/e2e/test_prompt_skills.lua); the broker's own listing has it.
   bridge:request(1, "prompts/list")
   for _, prompt in ipairs(bridge:wait_response(1).result.prompts) do
-    eq(prompt.name ~= "walkthrough", true)
+    eq(prompt.name ~= "explain", true)
   end
   local listed = {}
   for _, prompt in ipairs(child.lua_get("require('duet.broker').list_prompts()")) do
     listed[prompt.name] = prompt.arguments or {}
   end
-  eq(listed.walkthrough, {
+  eq(listed.explain, {
     {
       name = "what",
       description = 'What to present, e.g. "the last commit" or "PR 123" (default: the uncommitted changes).',
@@ -42,28 +42,30 @@ claude_set["the prompt walkthrough and its argument; prompts/get gives the proto
     },
   })
 
-  bridge:request(2, "prompts/get", { name = "walkthrough", arguments = { what = "the last commit" } })
+  bridge:request(2, "prompts/get", { name = "explain", arguments = { what = "the last commit" } })
   eq(bridge:wait_response(2).result.messages, {
     { role = "user", content = { type = "text", text = PROTOCOL .. "\n\nPresent: the last commit" } },
   })
-  bridge:request(3, "prompts/get", { name = "walkthrough" })
+  bridge:request(3, "prompts/get", { name = "explain" })
   eq(bridge:wait_response(3).result.messages[1].content.text, PROTOCOL .. "\n\nPresent: the uncommitted changes")
   bridge:assert_clean()
 end
 
 -- Issue #547: the tool's own text says where each part is shown and how long it should be.
-claude_set["tools/list: the walkthrough tool says where its overview, summary, title and body show, and how to use markdown"] = function()
+claude_set["tools/list: the explain tool says where its overview, summary, title and body show, and how to use markdown"] = function()
   e.open_claude(child)
   local bridge = e.start_bridge(child, { session = e.session(child).id })
   bridge:initialize()
   bridge:request(1, "tools/list")
   local tool
   for _, t in ipairs(bridge:wait_response(1).result.tools) do
-    if t.name == "walkthrough" then
+    if t.name == "explain" then
       tool = t
     end
+    -- No tool walkthrough, and no word of it in a description or schema the agent reads.
+    eq({ t.name, vim.json.encode(t):lower():find("walkthrough", 1, true) }, { t.name, nil })
   end
-  assert(tool, "walkthrough is not listed")
+  assert(tool, "explain is not listed")
   local props = tool.inputSchema.properties
   local group = props.groups.items.properties
   local step = group.steps.items.properties
@@ -134,29 +136,36 @@ claude_set["tools/list: the walkthrough tool says where its overview, summary, t
   bridge:assert_clean()
 end
 
-claude_set[":Duet walkthrough the last commit sends one prompt: the protocol and the request"] = function()
+claude_set[":Duet explain the last commit sends one prompt: the protocol and the request"] = function()
   e.open_claude(child)
-  e.cmd(child, "Duet walkthrough the last commit")
+  e.cmd(child, "Duet explain the last commit")
   eq(e.wait_for_prompts(child, 1), { PROTOCOL .. "\n\nPresent: the last commit" })
   -- With !, it is only pasted: the input box holds it, nothing more is submitted.
-  e.cmd(child, "Duet! walkthrough this branch")
+  e.cmd(child, "Duet! explain this branch")
   e.wait_for_terminal(child, "Pasted text")
   eq(#e.prompts(child), 1)
   -- Completion offers the usual requests.
-  eq(child.fn.getcompletion("Duet walkthrough this", "cmdline"), { "this branch" })
-  eq(child.fn.getcompletion("Duet walkthrough the l", "cmdline"), { "last commit" })
+  eq(child.fn.getcompletion("Duet explain this", "cmdline"), { "this branch" })
+  eq(child.fn.getcompletion("Duet explain the l", "cmdline"), { "last commit" })
+  -- The old name is gone: an unknown subcommand, nothing sent, not completed.
+  e.cmd(child, "Duet walkthrough the last commit")
+  local notes = e.notes(child)
+  eq(notes[#notes].msg:find("[duet] unknown subcommand 'walkthrough'. Available: ", 1, true), 1)
+  eq(vim.tbl_contains(child.fn.getcompletion("Duet ", "cmdline"), "walkthrough"), false)
+  eq(vim.tbl_contains(child.fn.getcompletion("Duet ", "cmdline"), "explain"), true)
+  eq(#e.prompts(child), 1)
 end
 
-claude_set[":Duet walkthrough PR 123 sends the protocol, its pull-request steps among them, with the request"] = function()
+claude_set[":Duet explain PR 123 sends the protocol, its pull-request steps among them, with the request"] = function()
   e.open_claude(child)
-  e.cmd(child, "Duet walkthrough PR 123")
+  e.cmd(child, "Duet explain PR 123")
   local prompt = e.wait_for_prompts(child, 1)[1]
   eq(prompt, PROTOCOL .. "\n\nPresent: PR 123")
   for _, needle in ipairs({ "`gh pr view`", "refs/duet/", "`<base>...<head>`", "`untracked` false", "`read_only` true" }) do
     eq({ needle, prompt:find(needle, 1, true) ~= nil }, { needle, true })
   end
   -- Completion offers a pull request's shape.
-  eq(child.fn.getcompletion("Duet walkthrough P", "cmdline"), { "PR " })
+  eq(child.fn.getcompletion("Duet explain P", "cmdline"), { "PR " })
   -- The command that asked for a PR review is gone.
   e.cmd(child, "Duet review-pr PR 123")
   local notes = e.notes(child)
@@ -165,13 +174,16 @@ claude_set[":Duet walkthrough PR 123 sends the protocol, its pull-request steps 
   eq(#e.prompts(child), 1)
 end
 
-claude_set["the system prompt tells the agent to offer a walkthrough, never to open one unasked"] = function()
+claude_set["the system prompt tells the agent to offer an explanation, never to open one unasked"] = function()
   e.open_claude(child)
   local info = e.wait_for_info(child)
   local prompt = info.args[vim.fn.index(info.args, "--append-system-prompt") + 2]
+  -- It names the tool explain, never a walkthrough.
+  eq(prompt:find("call `explain`", 1, true) ~= nil, true)
+  eq(prompt:lower():find("walkthrough", 1, true), nil)
   eq(
     prompt:find(
-      [[When you have finished a change to two or more files, end your reply with one line that offers a walkthrough, such as "Want a walkthrough of these changes?"; never call `walkthrough` unasked.]],
+      [[When you have finished a change to two or more files, end your reply with one line that offers an explanation, such as "Want me to explain these changes?"; never call `explain` unasked.]],
       1,
       true
     ) ~= nil,
@@ -201,10 +213,10 @@ end
 local plain_set, plain = e.new_set()
 T["without MCP"] = plain_set
 
-plain_set[":Duet walkthrough fails for an agent without MCP, and sends nothing"] = function()
-  e.cmd(plain, "Duet walkthrough the last commit")
+plain_set[":Duet explain fails for an agent without MCP, and sends nothing"] = function()
+  e.cmd(plain, "Duet explain the last commit")
   local notes = e.notes(plain)
-  eq(notes[#notes].msg, "[duet] walkthrough: fake cannot show a walkthrough: duet gives it no MCP tools")
+  eq(notes[#notes].msg, "[duet] explain: fake cannot show an explanation: duet gives it no MCP tools")
   eq(notes[#notes].level, vim.log.levels.ERROR)
   -- No agent was started for it.
   eq(e.session(plain), nil)

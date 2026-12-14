@@ -78,7 +78,7 @@ local function walkthrough(old, walk)
   e.wait_for_mode(child, "t")
   bridge = e.start_bridge(child, { session = e.session(child).id })
   bridge:initialize()
-  bridge:request(1, "tools/call", { name = "walkthrough", arguments = walk or WALK })
+  bridge:request(1, "tools/call", { name = "explain", arguments = walk or WALK })
   if
     not h.wait(function()
       return child.lua([[
@@ -699,7 +699,7 @@ local function tall_walkthrough()
   e.wait_for_mode(child, "t")
   bridge = e.start_bridge(child, { session = e.session(child).id })
   bridge:initialize()
-  bridge:request(1, "tools/call", { name = "walkthrough", arguments = TALL_WALK })
+  bridge:request(1, "tools/call", { name = "explain", arguments = TALL_WALK })
   if
     not h.wait(function()
       return child.lua_get("require('duet.review.ui').current() ~= nil")

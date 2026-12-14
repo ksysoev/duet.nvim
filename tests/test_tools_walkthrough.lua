@@ -62,7 +62,7 @@ local PRELUDE = [[
   end
   _G.walk = function(args)
     local before = require("duet.review.session").current()
-    local id = assert(require("duet.broker").submit(_G.s.id, "walkthrough", args or _G.WALK))
+    local id = assert(require("duet.broker").submit(_G.s.id, "explain", args or _G.WALK))
     assert(_G.wait(function()
       local review = require("duet.review.session").current()
       return review ~= nil and review ~= before and review.view.shown ~= nil
@@ -161,65 +161,64 @@ local NO_FILE = "ENOENT: no such file or directory: {project}/nope.lua)"
 
 T["errors"] = MiniTest.new_set({
   parametrize = {
-    { "a missing title", "{ overview = '', groups = _G.WALK.groups }", "walkthrough: missing title" },
+    { "a missing title", "{ overview = '', groups = _G.WALK.groups }", "explain: missing title" },
     {
       "an empty group",
       "{ title = 't', overview = '', groups = { { title = 'g', steps = {} } } }",
-      "walkthrough: group 1: no steps",
+      "explain: group 1: no steps",
     },
     {
       "a bad base",
       "{ base = 1, title = 't', overview = '', groups = _G.WALK.groups }",
-      "walkthrough: base must be a string",
+      "explain: base must be a string",
     },
     {
       "a read_only that is a string",
       "{ read_only = 'yes', title = 't', overview = '', groups = _G.WALK.groups }",
-      "walkthrough: read_only must be a boolean",
+      "explain: read_only must be a boolean",
     },
     {
       "a read_only that is a number",
       "{ read_only = 1, title = 't', overview = '', groups = _G.WALK.groups }",
-      "walkthrough: read_only must be a boolean",
+      "explain: read_only must be a boolean",
     },
     {
       "a file in neither the diff nor the reviewed version",
       patched({ file = "nope.lua" }),
-      "walkthrough: group 1 step 1: nope.lua is in neither the diff nor the reviewed version (read nope.lua: "
-        .. NO_FILE,
+      "explain: group 1 step 1: nope.lua is in neither the diff nor the reviewed version (read nope.lua: " .. NO_FILE,
     },
     {
       "lines past the end of a context file",
       patched({ file = "ctx.lua", line = 2, end_line = 5 }),
-      "walkthrough: group 1 step 1: ctx.lua:2-5 is past the end (3 lines)",
+      "explain: group 1 step 1: ctx.lua:2-5 is past the end (3 lines)",
     },
     {
       "the old side of a context file",
       patched({ file = "ctx.lua", side = "old" }),
-      "walkthrough: group 1 step 1: ctx.lua is not in the diff: a context step shows its new side only",
+      "explain: group 1 step 1: ctx.lua is not in the diff: a context step shows its new side only",
     },
     {
       "a path outside the repository",
       patched({ file = "../outside.lua" }),
-      "walkthrough: group 1 step 1: ../outside.lua is not in the repository",
+      "explain: group 1 step 1: ../outside.lua is not in the repository",
     },
     {
       "a file of git's own, and its directory",
       "(function() local w = vim.deepcopy(_G.WALK); w.groups[1].steps[1].file = '.git/config'; "
         .. "w.groups[1].steps[2].file = '.git'; return w end)()",
-      "walkthrough: group 1 step 1: .git/config is in the repository's .git directory; "
+      "explain: group 1 step 1: .git/config is in the repository's .git directory; "
         .. "group 1 step 2: .git is in the repository's .git directory",
     },
     {
       "lines past the end of the new side",
       patched({ line = 3, end_line = 7 }),
-      "walkthrough: group 1 step 1: zeta.lua:3-7 is past the end (3 lines)",
+      "explain: group 1 step 1: zeta.lua:3-7 is past the end (3 lines)",
     },
     {
       "two steps that do not fit",
       "(function() local w = vim.deepcopy(_G.WALK); w.groups[1].steps[1].file = 'nope.lua'; "
         .. "w.groups[2].steps[1].line = 5; return w end)()",
-      "walkthrough: group 1 step 1: nope.lua is in neither the diff nor the reviewed version (read nope.lua: "
+      "explain: group 1 step 1: nope.lua is in neither the diff nor the reviewed version (read nope.lua: "
         .. NO_FILE
         .. "; "
         .. "group 2 step 1: alpha.lua:5 (old side) is past the end (2 lines)",
@@ -234,8 +233,8 @@ T["errors"]["%s"] = function(_, args, want)
   end)
   local got = child.lua(([[
     local args = %s
-    local first = _G.call("walkthrough", args)
-    return { first, #vim.api.nvim_list_tabpages(), _G.call("walkthrough", args), require("duet.review.waiting").state() }
+    local first = _G.call("explain", args)
+    return { first, #vim.api.nvim_list_tabpages(), _G.call("explain", args), require("duet.review.waiting").state() }
   ]]):format(args))
   -- Nothing opened, and the next call is not refused as a second one.
   eq(got, {
@@ -338,10 +337,10 @@ T["a file no step has a line on that cannot be read is not covered; one a step h
     require("duet.review.session").current():discard()
     _G.poll_of(id)
     -- _G.WALK has a step on alpha.lua:1: the call fails, naming it.
-    return { vim.list_slice(lines, #lines - 1), _G.call("walkthrough", _G.WALK) }
+    return { vim.list_slice(lines, #lines - 1), _G.call("explain", _G.WALK) }
   ]])
   eq(got[1], { "  3. Not covered by the walkthrough", "    3.1 alpha.lua" })
-  eq(got[2], { state = "error", result = "walkthrough: alpha.lua: gone" })
+  eq(got[2], { state = "error", result = "explain: alpha.lua: gone" })
 end
 
 T["q answers: annotations with questions, approval; Q and :tabclose answer closed"] = function()
@@ -415,7 +414,7 @@ T["read_only: false and a stray purpose answer as without it; true words every a
       result = "The user went through the changes and left no annotations. The changes are not yours to edit: "
         .. "leave the code as it is.",
     },
-    { state = "done", result = "The user closed the walkthrough without comments. Do not edit the code it showed." },
+    { state = "done", result = "The user closed the explanation without comments. Do not edit the code it showed." },
   })
   -- Nothing of a PR review in any read_only answer.
   for _, answer in ipairs(got["true"]) do
@@ -428,7 +427,7 @@ end
 T["one review per session, with request_review"] = function()
   local got = child.lua([[
     local id = _G.walk()
-    local out = { _G.call("walkthrough"), _G.call("request_review") }
+    local out = { _G.call("explain"), _G.call("request_review") }
     require("duet.review.session").current():submit()
     out[3] = _G.poll_of(id)
     -- And the other way round.
@@ -438,17 +437,17 @@ T["one review per session, with request_review"] = function()
       local review = require("duet.review.session").current()
       return review ~= nil and review ~= before and review.view.shown ~= nil
     end))
-    out[4] = _G.call("walkthrough", _G.WALK)
+    out[4] = _G.call("explain", _G.WALK)
     require("duet.review.session").current():submit()
     out[5] = _G.poll_of(rid).state
     return out
   ]])
   local busy = "a review is already open for this session; wait for the user to finish it"
   eq(got, {
-    { state = "error", result = "walkthrough: " .. busy },
+    { state = "error", result = "explain: " .. busy },
     { state = "error", result = "request_review: " .. busy },
     { state = "done", result = "No annotations. The user approved the changes." },
-    { state = "error", result = "walkthrough: " .. busy },
+    { state = "error", result = "explain: " .. busy },
     "done",
   })
 end
@@ -1334,7 +1333,7 @@ T["in a session of a subdirectory, a path is the subdirectory's first"] = functi
       groups = { { title = "One", steps = { { title = "This one", body = "", file = "package.json", line = 1 } } } },
     }
     local before = require("duet.review.session").current()
-    local id = assert(require("duet.broker").submit(sub.id, "walkthrough", walk))
+    local id = assert(require("duet.broker").submit(sub.id, "explain", walk))
     assert(_G.wait(function()
       local review = require("duet.review.session").current()
       return review ~= nil and review ~= before and review.view.shown ~= nil
@@ -1375,7 +1374,7 @@ T["in a session of a subdirectory, a context path is the subdirectory's, else th
       },
     }
     local before = require("duet.review.session").current()
-    local id = assert(require("duet.broker").submit(sub.id, "walkthrough", walk))
+    local id = assert(require("duet.broker").submit(sub.id, "explain", walk))
     assert(_G.wait(function()
       local review = require("duet.review.session").current()
       return review ~= nil and review ~= before and review.view.shown ~= nil
@@ -1402,7 +1401,7 @@ local function files_of_walk(walk, rel)
       hidden = true,
     }))
     local before = require("duet.review.session").current()
-    local id = assert(require("duet.broker").submit(session.id, "walkthrough", walk))
+    local id = assert(require("duet.broker").submit(session.id, "explain", walk))
     assert(_G.wait(function()
       local review = require("duet.review.session").current()
       return review ~= nil and review ~= before and review.view.shown ~= nil

@@ -160,9 +160,9 @@ T["kiro gets duet's agent in a session home that mirrors the user's; duet_ping a
   eq(agent.name, "duet-nvim")
   eq(agent.prompt:find("open_file", 1, true) ~= nil, true)
   eq(agent.includeMcpJson, true)
-  eq(vim.tbl_contains(agent.resources, "skill://" .. session.run_dir .. "/skills/walkthrough/SKILL.md"), true)
-  local skill = vim.fn.readfile(session.run_dir .. "/skills/walkthrough/SKILL.md")
-  eq({ skill[1], skill[2] }, { "---", 'name: "walkthrough"' })
+  eq(vim.tbl_contains(agent.resources, "skill://" .. session.run_dir .. "/skills/explain/SKILL.md"), true)
+  local skill = vim.fn.readfile(session.run_dir .. "/skills/explain/SKILL.md")
+  eq({ skill[1], skill[2] }, { "---", 'name: "explain"' })
   intact(home)
 
   -- The MCP server: duet's bridge, run by the editor's Neovim, with its socket and the session.
@@ -236,7 +236,7 @@ T["kiro bases duet's agent on the user's --agent: their prompt and model, duet's
   eq(agent.kiroUpgrade, nil)
   eq(vim.startswith(agent.prompt, "Be terse.\n\n"), true)
   eq(agent.prompt:find("open_file", 1, true) ~= nil, true)
-  eq(vim.tbl_contains(agent.resources, "skill://" .. session.run_dir .. "/skills/walkthrough/SKILL.md"), true)
+  eq(vim.tbl_contains(agent.resources, "skill://" .. session.run_dir .. "/skills/explain/SKILL.md"), true)
   ping(agent)
   eq(e.notes(child), {})
   end_session(session.run_dir)

@@ -132,7 +132,7 @@ end
 ---@param args? table
 ---@param tool? string
 local function call(id, args, tool)
-  bridge:request(id, "tools/call", { name = tool or "walkthrough", arguments = args or WALK })
+  bridge:request(id, "tools/call", { name = tool or "explain", arguments = args or WALK })
 end
 
 ---The answer of call `id`: `{ text, is_error }`.
@@ -507,7 +507,7 @@ main["a walkthrough that does not fit the diff fails, naming each step, and open
   bad.groups[2].steps[2].end_line = 9
   call(1, bad)
   eq(answer(1), {
-    "walkthrough: group 1 step 1: "
+    "explain: group 1 step 1: "
       .. not_there(child.project, "nope.lua")
       .. "; group 2 step 2: alpha.lua:1-9 (old side) is past the end (3 lines)",
     true,
@@ -516,7 +516,7 @@ main["a walkthrough that does not fit the diff fails, naming each step, and open
   empty.groups[2].steps = {}
   empty.groups[1].steps[2].title = nil
   call(2, empty)
-  eq(answer(2), { "walkthrough: group 1 step 2: missing title; group 2: no steps", true })
+  eq(answer(2), { "explain: group 1 step 2: missing title; group 2: no steps", true })
   eq(#child.api.nvim_list_tabpages(), 1)
   -- The session may ask again.
   call(3)
@@ -534,7 +534,7 @@ main["a second walkthrough or request_review while the agent waits is an error"]
   call(2)
   call(3, vim.empty_dict(), "request_review")
   local busy = "a review is already open for this session; wait for the user to finish it"
-  eq(answer(2), { "walkthrough: " .. busy, true })
+  eq(answer(2), { "explain: " .. busy, true })
   eq(answer(3), { "request_review: " .. busy, true })
   eq(#child.api.nvim_list_tabpages(), 2)
   eq(bridge:response(1), nil)

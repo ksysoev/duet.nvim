@@ -104,9 +104,9 @@ T["copilot gets --additional-mcp-config @<file> and --plugin-dir <dir> in the ru
   local plugin = after(info.args, "--plugin-dir")
   eq(plugin, session.run_dir .. "/plugin")
   eq(vim.json.decode(table.concat(vim.fn.readfile(plugin .. "/plugin.json"), "\n")).name, "duet")
-  local skill = vim.fn.readfile(plugin .. "/skills/walkthrough/SKILL.md")
-  eq({ skill[1], skill[2] }, { "---", 'name: "walkthrough"' })
-  eq(mode(plugin .. "/skills/walkthrough/SKILL.md"), tonumber("600", 8))
+  local skill = vim.fn.readfile(plugin .. "/skills/explain/SKILL.md")
+  eq({ skill[1], skill[2] }, { "---", 'name: "explain"' })
+  eq(mode(plugin .. "/skills/explain/SKILL.md"), tonumber("600", 8))
   eq(vim.fn.isdirectory(plugin .. "/skills/review-pr"), 0)
 
   -- The system prompt: in an instructions directory of the run dir, named in the env.

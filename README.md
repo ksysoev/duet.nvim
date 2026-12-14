@@ -13,7 +13,7 @@
 
 **Pair with your AI coding agent in Neovim: review its changes line by line, and let it drive your editor.**
 
-<img width="1280" height="720" alt="duet: Claude walks the user through its change in a review tab: a Mermaid diagram of it in a float, each step marked in the diff with its note; a question is added on a step, handed back, and Claude answers it" src="https://ksysoev.github.io/duet.nvim/demo/walkthrough.gif" />
+<img width="1280" height="720" alt="duet: Claude walks the user through its change in a review tab: a Mermaid diagram of it in a float, each step marked in the diff with its note; a question is added on a step, handed back, and Claude answers it" src="https://ksysoev.github.io/duet.nvim/demo/explain.gif" />
 
 <sub>The clips are rendered on CI by replaying a recorded Claude Code session.</sub>
 
@@ -34,14 +34,14 @@ opencode, GitHub Copilot CLI, pi and Kiro CLI are built in.
 
 ## Features
 
-### Walkthrough
+### Explain
 
-Ask the agent to walk you through its change, or run `:Duet walkthrough`: the review tab lists its tour, the overview,
+Ask the agent to explain its change, or run `:Duet explain`: the review tab lists its tour, the overview,
 then groups of steps, each marked in the diff. A Mermaid diagram in the tour shows in a float over the diff (`gm`).
-Step through with `]s` and `[s`, annotate as you go, and `q` hands your notes back. `:Duet walkthrough PR 123`
+Step through with `]s` and `[s`, annotate as you go, and `q` hands your notes back. `:Duet explain PR 123`
 explains a pull request: the agent reads it with `gh`, walks you through it read-only, and answers your annotations
 without touching the code.
-[More in the manual](https://ksysoev.github.io/duet.nvim/commands.html#%3ADuet-walkthrough)
+[More in the manual](https://ksysoev.github.io/duet.nvim/commands.html#%3ADuet-explain)
 
 ### Review loop
 
@@ -96,7 +96,7 @@ Optional:
   [Diagrams](https://ksysoev.github.io/duet.nvim/diagrams.html#duet-diagrams)
 - [`gh`](https://cli.github.com): an agent walking you through a pull request reads it with `gh pr view`; without it
   the agent reads it with git alone.
-  [Walkthrough](https://ksysoev.github.io/duet.nvim/agents.html#duet-prompts-walkthrough)
+  [Explain](https://ksysoev.github.io/duet.nvim/agents.html#duet-prompts-explain)
 - [mini.icons](https://github.com/nvim-mini/mini.icons) or
   [nvim-web-devicons](https://github.com/nvim-tree/nvim-web-devicons): file icons in the review's file panel; without
   one the panel has no icons. [review.icons](https://ksysoev.github.io/duet.nvim/config.html#duet-config-review-icons)

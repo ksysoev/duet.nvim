@@ -21,11 +21,11 @@ T["the built-in tools are listed; duet_ping returns pong with the Neovim version
     end)
     return { names = names, poll = poll, version = tostring(vim.version()) }
   ]])
-  eq(got.names, { "duet_ping", "get_context", "open_file", "request_review", "review_document", "show", "walkthrough" })
+  eq(got.names, { "duet_ping", "explain", "get_context", "open_file", "request_review", "review_document", "show" })
   eq(got.poll, { state = "done", result = "pong (Neovim " .. got.version .. ")" })
 end
 
-T["open_file, get_context, show, request_review, review_document and walkthrough have descriptions and input schemas that encode as JSON objects"] = function()
+T["open_file, get_context, show, request_review, review_document and explain have descriptions and input schemas that encode as JSON objects"] = function()
   local got = child.lua([[
     local out = {}
     for _, tool in ipairs(require("duet.broker").list_tools()) do
@@ -62,7 +62,7 @@ T["open_file, get_context, show, request_review, review_document and walkthrough
       properties = { "against", "base", "description", "files", "staged", "untracked" },
     },
     review_document = { described = true, type = "object", properties = { "content", "path", "title" } },
-    walkthrough = {
+    explain = {
       described = true,
       type = "object",
       properties = { "against", "base", "groups", "overview", "read_only", "staged", "title", "untracked" },
@@ -71,10 +71,10 @@ T["open_file, get_context, show, request_review, review_document and walkthrough
   })
 end
 
-T["walkthrough's read_only is a boolean, and the tool has no purpose"] = function()
+T["explain's read_only is a boolean, and the tool has no purpose"] = function()
   local got = child.lua([[
     for _, tool in ipairs(require("duet.broker").list_tools()) do
-      if tool.name == "walkthrough" then
+      if tool.name == "explain" then
         local props = tool.input_schema.properties
         return { props.read_only.type, props.purpose == nil, tool.description:find("purpose", 1, true) == nil }
       end
@@ -90,14 +90,9 @@ T["the review prompt is listed and asks for the review loop"] = function()
   ]])
   eq(got[1], {
     {
-      name = "review",
-      title = "Review loop",
-      description = "Ask for the user's review of the current changes and apply it until they approve.",
-    },
-    {
-      name = "walkthrough",
-      title = "Walkthrough",
-      description = "Walk the user through changes with the walkthrough tool: ordered, grouped steps; a pull request read-only.",
+      name = "explain",
+      title = "Explain",
+      description = "Explain changes to the user with the explain tool: ordered, grouped steps; a pull request read-only.",
       arguments = {
         {
           name = "what",
@@ -105,6 +100,11 @@ T["the review prompt is listed and asks for the review loop"] = function()
           required = false,
         },
       },
+    },
+    {
+      name = "review",
+      title = "Review loop",
+      description = "Ask for the user's review of the current changes and apply it until they approve.",
     },
   })
   eq(

@@ -35,7 +35,7 @@ walkthrough.lua            -- a walkthrough over a review session: outline, desc
 walkthrough/model.lua      -- a walkthrough's model: parse, check against the diff, outline, notes (pure)
 walkthrough/markers.lua    -- a walkthrough's step markers: signs and notes as virtual lines, padded, scrolled
 walkthrough/diagram.lua    -- a walkthrough's Mermaid diagrams in a float over the diff
-walkthrough/prompt.lua     -- the walkthrough protocol: MCP prompt, :Duet walkthrough, the skill (pure)
+walkthrough/prompt.lua     -- the explain protocol: MCP prompt, :Duet explain, the skill (pure)
 ```
 
 ## Rules
@@ -108,7 +108,7 @@ Details: `session.lua` (`duet.review.SessionOpts`, `SessionEvent`), `ui.lua` (`V
 ### Waiting review
 
 - **One review an agent waits on per agent session**, across owners (`request_review`, `review_document`,
-  `walkthrough`, the hook `plan_review`). The owner parses its arguments and resolves what to review; `waiting.lua`
+  `explain`, the hook `plan_review`). The owner parses its arguments and resolves what to review; `waiting.lua`
   owns the state and answers the request **exactly once**, with the owner's answers (a tool's text or a hook's
   result).
 - **A waiting agent is always answered**: the review answers on `discarded` and `closed` too, until the agent no

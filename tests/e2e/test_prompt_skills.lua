@@ -11,7 +11,7 @@ local e = dofile("tests/e2e/helpers.lua")
 local eq = MiniTest.expect.equality
 
 -- The protocol as the plugin has it.
-local WALKTHROUGH = dofile("lua/duet/review/walkthrough/prompt.lua").text()
+local EXPLAIN = dofile("lua/duet/review/walkthrough/prompt.lua").text()
 
 local T = MiniTest.new_set()
 
@@ -25,11 +25,11 @@ local function listed(bridge)
   end, bridge:wait_response(1).result.prompts)
 end
 
----The text `prompts/get` of `walkthrough` gives, through the real bridge.
+---The text `prompts/get` of `explain` gives, through the real bridge.
 ---@param bridge table
 ---@return string
-local function walkthrough(bridge)
-  bridge:request(2, "prompts/get", { name = "walkthrough", arguments = { what = "the last commit" } })
+local function explain(bridge)
+  bridge:request(2, "prompts/get", { name = "explain", arguments = { what = "the last commit" } })
   return bridge:wait_response(2).result.messages[1].content.text
 end
 
@@ -42,7 +42,7 @@ claude["prompts/list leaves out the prompts it has as skills; prompts/get still 
   local bridge = e.start_bridge(child, { session = e.session(child).id })
   bridge:initialize()
   eq(listed(bridge), { "review" })
-  eq(walkthrough(bridge), WALKTHROUGH .. "\n\nPresent: the last commit")
+  eq(explain(bridge), EXPLAIN .. "\n\nPresent: the last commit")
   -- No review-pr prompt any more, nor a skill of that name in the session's plugin.
   bridge:request(3, "prompts/get", { name = "review-pr", arguments = { what = "PR 7" } })
   eq(bridge:wait_response(3).error.message, "broker: unknown prompt: review-pr")
@@ -58,8 +58,8 @@ no_skills["prompts/list lists both prompts"] = function()
   e.open_claude(child)
   local bridge = e.start_bridge(child, { session = e.session(child).id })
   bridge:initialize()
-  eq(listed(bridge), { "review", "walkthrough" })
-  eq(walkthrough(bridge), WALKTHROUGH .. "\n\nPresent: the last commit")
+  eq(listed(bridge), { "explain", "review" })
+  eq(explain(bridge), EXPLAIN .. "\n\nPresent: the last commit")
   bridge:assert_clean()
 end
 
@@ -71,10 +71,10 @@ codex["prompts/list lists both prompts"] = function()
   e.open_codex(child)
   local bridge = e.start_bridge(child, { session = e.session(child).id })
   bridge:initialize()
-  eq(listed(bridge), { "review", "walkthrough" })
+  eq(listed(bridge), { "explain", "review" })
   -- The listing is the broker's whole one, arguments included.
   eq(bridge:response(1).result.prompts, child.lua_get("require('duet.broker').list_prompts()"))
-  eq(walkthrough(bridge), WALKTHROUGH .. "\n\nPresent: the last commit")
+  eq(explain(bridge), EXPLAIN .. "\n\nPresent: the last commit")
   bridge:assert_clean()
 end
 

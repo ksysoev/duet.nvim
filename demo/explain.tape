@@ -1,10 +1,10 @@
-# The README's hero GIF: Claude walks the user through its change (the walkthrough tool) with a
+# The README's hero GIF: Claude explains its change to the user (the explain tool) with a
 # Mermaid diagram in the tour's overview; the user looks at the diagram, steps through the tour, adds
 # a note on a step and hands it back, Claude answers. Run through demo/render.sh (mise run demo),
-# which builds the scratch project (demo/project.sh walkthrough: duet.nvim before PR #502, with that
+# which builds the scratch project (demo/project.sh explain: duet.nvim before PR #502, with that
 # PR's change uncommitted), installs the diagram renderer and sets $DUET_DEMO_INIT.
 
-Output demo/out/walkthrough.gif
+Output demo/out/explain.gif
 
 Set Shell "bash"
 Set FontSize 14
@@ -26,12 +26,12 @@ Type ":Duet"
 Enter
 Wait+Screen@60s /edits on/
 Sleep 1s
-Type "Walk me through your change, with a diagram in the overview."
+Type "Explain your change, with a diagram in the overview."
 Show
 
 Sleep 500ms
 Enter
-# Claude calls walkthrough: the review opens in a new tab, the tour in its panel (the overview,
+# Claude calls explain: the review opens in a new tab, the tour in its panel (the overview,
 # then the groups and their steps), the focus on the panel. The overview's diagram shows in a
 # float over the diff, rendered by mmdflux. (A recording waits for the model; a replay does not.)
 Wait+Screen@300s /(?s)Overview.*1[.]1 /
@@ -57,7 +57,7 @@ Ctrl+S
 Sleep 1200ms
 # Hand the review back: Claude answers the note.
 Type "q"
-# The walkthrough's tab closes at once; Claude takes seconds to answer.
+# The explanation's tab closes at once; Claude takes seconds to answer.
 Sleep 1s
 # Claude's turn is over once it prints its time ("done"), or it asks for a review of its change
 # (a new review tab, the file panel's "? help").

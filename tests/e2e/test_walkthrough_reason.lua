@@ -239,7 +239,7 @@ end
 set["reasons in the panel's marks, on a step's title in the diff and in a text step's description"] = function()
   connect()
   bridge:request(1, "tools/call", {
-    name = "walkthrough",
+    name = "explain",
     arguments = walk({ group1 = "concurrency", step1 = "public API", group2 = "generated" }),
   })
   wait_outline({
@@ -268,7 +268,7 @@ end
 
 set["without reasons: the marks and the description as before"] = function()
   connect()
-  bridge:request(1, "tools/call", { name = "walkthrough", arguments = walk() })
+  bridge:request(1, "tools/call", { name = "explain", arguments = walk() })
   wait_outline({
     "> Overview",
     "  1. Core [focus]",
@@ -296,9 +296,9 @@ set["a bad reason rejects the call, naming its group and step"] = function()
   local args = walk({ group2 = "   " })
   args.groups[1].steps[2].reason = string.rep("x", 41)
   args.groups[2].steps[1].reason = 7
-  bridge:request(1, "tools/call", { name = "walkthrough", arguments = args })
+  bridge:request(1, "tools/call", { name = "explain", arguments = args })
   eq(answer(1), {
-    "walkthrough: group 1 step 2: reason is longer than 40 characters; group 2: reason must not be blank; "
+    "explain: group 1 step 2: reason is longer than 40 characters; group 2: reason must not be blank; "
       .. "group 2 step 1: reason must be a string",
     true,
   })
