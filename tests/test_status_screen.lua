@@ -339,6 +339,19 @@ T["check"]["turns a needs you busy once two reads after its dialog show work"] =
   eq(child.lua_get("vim.tbl_map(function(n) return n.msg end, _G.notes)"), { "[duet] fake: needs your input" })
 end
 
+-- A needs you in no turn (the screen ended the turn before it): the busy starts one, as a busy
+-- report does.
+T["check"]["starts a turn when it turns a needs you in no turn busy"] = function()
+  start()
+  report("needs_you", { DIALOG, BUSY, BUSY })
+  wait_status("busy")
+  eq(child.lua_get("_G.events"), {
+    { "changed", "needs_you" },
+    { "turn_started", "busy" },
+    { "changed", "busy" },
+  })
+end
+
 T["check"]["keeps a needs you whose dialog flickers back between reads that show work"] = function()
   start()
   report("busy", { BUSY })

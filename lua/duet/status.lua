@@ -28,8 +28,8 @@
 --- it takes, the check reading every DIALOG_READ_MS until DIALOG_WAIT_MS after the report, then
 --- every `status.screen_check_ms`; a needs you whose read shows ready and no work stays. A needs
 --- you whose dialog a read has seen turns busy once two ready reads in a row show the agent working
---- (the user answered the dialog, and the agent runs the tool), with no notification and the turn
---- left as it is; the check goes on as for any busy. The check runs only while the status is busy
+--- (the user answered the dialog, and the agent runs the tool), with no notification, in the turn
+--- (one starts if the session is in none); the check goes on as for any busy. The check runs only while the status is busy
 --- or needs you. A hook that started before the first of the two reads that changed the status
 --- (to idle or to busy) and arrives after the change applies as usual if it is a done or an idle,
 --- and is dropped if it is a busy or a needs you (it would bring back what the screen ended, or a
@@ -302,10 +302,10 @@ local function end_stale(session)
 end
 
 ---Turn a needs you whose dialog was seen busy: the screen shows the agent working, so the user has
----answered the dialog and the agent runs the tool. The turn goes on, with no notification. A busy or
----needs you whose hook started before the first working read of this run is dropped when it arrives
----(`stale_at`, as for end_stale): one that started after it (a new dialog) applies, and so does a
----done or an idle.
+---answered the dialog and the agent runs the tool. The turn goes on (one starts, as on a busy
+---report, if the session is in none), with no notification. A busy or needs you whose hook started
+---before the first working read of this run is dropped when it arrives (`stale_at`, as for
+---end_stale): one that started after it (a new dialog) applies, and so does a done or an idle.
 ---@param session duet.Session
 local function answered(session)
   local state = state_of(session)
@@ -313,6 +313,10 @@ local function answered(session)
   state.stale_at = state.working_at or vim.uv.hrtime()
   reset_quiet(state)
   require("duet.log").debug("status: session %s: busy (the screen shows work after the dialog)", session.id)
+  if not state.turn then
+    state.turn = true
+    emit("turn_started", session, "agent")
+  end
   changed(session)
 end
 
@@ -381,8 +385,8 @@ end
 ---the second in a row; a needs you whose dialog was seen also counts the ready reads that show the
 ---agent working, and turns busy at the second in a row (answered). A needs you counts them only
 ---once a read after it saw the screen not ready (its dialog: an agent may report the needs you
----after it shows one, or mid-turn before it draws one). While the screen shows ready and the agent working (`busy` true), the dialog stays
----pending, however long it takes; a ready read that shows no work (`busy` false or nil: a
+---after it shows one, or mid-turn before it draws one). While the screen shows ready and the
+---agent working (`busy` true), the dialog stays pending, however long it takes; a ready read that shows no work (`busy` false or nil: a
 ---question in the reply, no dialog) leaves the needs you alone, so a picker or a menu the user
 ---opens later is not taken for its dialog. A read that fails, or throws (an adapter, or a
 ---listener of the idle), while the agent runs is logged and the check goes on: the poll never
