@@ -108,7 +108,7 @@ jobs:
           persist-credentials: false
       # The rock duet.nvim <version>: lua/ as its modules, Neovim's runtime directories and bridge/
       # (the bridge scripts) copied into it.
-      - uses: lumen-oss/luarocks-tag-release@e9f75711b58b8ac273f9ec64d41567f5962732de # v9.17.0
+      - uses: lumen-oss/luarocks-tag-release@bf488947238f327fbb3eb1609641d18e2e1b486b # v9.18.0
         env:
           LUX_API_KEY: ${{ secrets.LUX_API_KEY }}
         with:
@@ -139,7 +139,7 @@ jobs:
       # On a pull_request the action builds the rock as version 0.0.0 and installs it locally; its
       # upload steps are skipped. Keep the inputs those of the luarocks job. The action prints the
       # rockspec it generated (description included) in its "Generate rockspec" step.
-      - uses: lumen-oss/luarocks-tag-release@e9f75711b58b8ac273f9ec64d41567f5962732de # v9.17.0
+      - uses: lumen-oss/luarocks-tag-release@bf488947238f327fbb3eb1609641d18e2e1b486b # v9.18.0
         with:
           name: duet.nvim
           template: .github/extra.rockspec
