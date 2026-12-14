@@ -3708,13 +3708,14 @@ its turn (`Stop`), `needs you` on a permission prompt or a question
 `PostToolUseFailure`; not one of a subagent), and `idle` when its session
 starts (`SessionStart`). Each also gives the session Copilot's session id
 (`session.conversation_id`, shown by |:Duet-info|). As with Claude Code,
-after you grant a permission, `needs you` clears once a tool call ends, and
-any tool call of the main agent does: when Copilot runs tools side by side,
+after you grant a permission, `needs you` clears once a tool call ends, or
+once duet's reads of the screen show Copilot working (below), and any tool
+call of the main agent does: when Copilot runs tools side by side,
 one that ends while a prompt waits shows `busy` although the prompt is
 still there. A permission prompt of a subagent or a background agent that
-you grant keeps `needs you` until the main agent's next report (its next
-tool call, or the end of its turn), as duet ignores a subagent's tool
-calls. Copilot waits for each of these hooks but `Notification` before it
+you grant keeps `needs you` until the screen shows Copilot working or the
+main agent's next report (its next tool call, or the end of its turn), as
+duet ignores a subagent's tool calls. Copilot waits for each of these hooks but `Notification` before it
 goes on, a short call to the editor (at most 30 s). An interrupt runs no
 hook (Copilot 1.0.125: <C-c> while it works, <Esc> on a permission
 prompt), so duet reads Copilot's screen as it does Claude Code's: while it
