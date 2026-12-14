@@ -202,7 +202,10 @@
 -- closes either (event `dialog closed`; then `ready` after the folder trust). A lone Esc declines
 -- the folder trust (its `3. No (Esc)`: event `trust declined`, exit 1), and closes the
 -- permission request and cancels its turn (events `dialog closed`, `interrupted`; ` ● Operation
--- cancelled by user` in the transcript); a paste is dropped meanwhile (event `paste dropped`). After the prompt FAKE_AGENT_WORK, the agent works (event `working`): no reply, and
+-- cancelled by user` in the transcript); a paste is dropped meanwhile (event `paste dropped`).
+-- With FAKE_AGENT_ASK_WORK=1, Enter on the permission request allows it and the agent works on
+-- its prompt (event `working`), as after FAKE_AGENT_WORK: the allowed tool runs (no hook: the
+-- test runs them). After the prompt FAKE_AGENT_WORK, the agent works (event `working`): no reply, and
 -- the footer ` ● Working ctrl+c interrupt`, until Ctrl+C (byte 0x03, which the other modes
 -- ignore) cancels it (event `interrupted`, the transcript as after an Esc). No Stop or other hook
 -- runs: the test runs them. `/exit` and the file commands act as in the other modes, and
@@ -259,6 +262,7 @@ local NAMES = {
   "OSC9",
   "MODEL_DELAY_MS",
   "DIALOG_DELAY_MS",
+  "ASK_WORK",
 }
 for _, name in ipairs(NAMES) do
   env["FAKE_AGENT_" .. name] = os.getenv("FAKE_AGENT_" .. name)
@@ -1837,6 +1841,10 @@ if copilot or kiro then
     elseif cancel then
       cancelled[#transcript] = true
       keys.announce("interrupted")
+    elseif was == "permission" and env.FAKE_AGENT_ASK_WORK == "1" then
+      -- Allowed: the tool runs.
+      working = #transcript
+      keys.announce("working")
     end
   end
 

@@ -24,7 +24,8 @@
 ---   SessionStart of startup, resume or clear (idle; not compact, which can run during a turn),
 ---   and PostToolUse and PostToolUseFailure of every tool (busy: no event comes with the user's
 ---   answer to a permission prompt, and PreToolUse runs before the check, so needs you clears
----   once the granted tool has run; PostToolUseFailure only from 2.1.119, the first version its
+---   once the granted tool has run, or the screen shows Claude working: duet.status;
+---   PostToolUseFailure only from 2.1.119, the first version its
 ---   changelog names, see M.POST_TOOL_USE_FAILURE_SINCE).
 ---   Each input has `hook_event_name`. A user's interrupt runs no hook, neither Stop nor an
 ---   idle_prompt notification (2.1.337), so duet ends a busy or needs-you status from the screen:
@@ -852,7 +853,7 @@ function M:health()
     if version_ok and M.has_post_tool_use_failure(version_out) == false then
       local since = table.concat(M.POST_TOOL_USE_FAILURE_SINCE, ".")
       vim.health.info(
-        "agent status: needs you stays until the turn ends when a granted tool fails: "
+        "agent status: needs you stays until the screen shows work or the turn ends when a granted tool fails: "
           .. ("PostToolUseFailure needs Claude Code %s or later"):format(since)
       )
     end

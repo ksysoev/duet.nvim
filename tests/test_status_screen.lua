@@ -322,6 +322,102 @@ T["check"]["a dialog before the needs you does not count for it"] = function()
   eq(status(), "needs_you")
 end
 
+-- A needs you whose dialog a read has seen, then the agent working: the user answered the dialog,
+-- and the agent runs the tool.
+T["check"]["turns a needs you busy once two reads after its dialog show work"] = function()
+  start()
+  report("busy", { BUSY })
+  report("needs_you", { DIALOG, BUSY, BUSY })
+  wait_status("busy")
+  eq(reads(), 3)
+  eq(child.lua_get("_G.events"), {
+    { "turn_started", "busy" },
+    { "changed", "busy" },
+    { "changed", "needs_you" },
+    { "changed", "busy" },
+  })
+  eq(child.lua_get("vim.tbl_map(function(n) return n.msg end, _G.notes)"), { "[duet] fake: needs your input" })
+end
+
+-- A needs you in no turn (the screen ended the turn before it): the busy starts one, as a busy
+-- report does.
+T["check"]["starts a turn when it turns a needs you in no turn busy"] = function()
+  start()
+  report("needs_you", { DIALOG, BUSY, BUSY })
+  wait_status("busy")
+  eq(child.lua_get("_G.events"), {
+    { "changed", "needs_you" },
+    { "turn_started", "busy" },
+    { "changed", "busy" },
+  })
+end
+
+T["check"]["keeps a needs you whose dialog flickers back between reads that show work"] = function()
+  start()
+  report("busy", { BUSY })
+  report("needs_you", { DIALOG, BUSY, DIALOG, BUSY, DIALOG, BUSY, DIALOG, BUSY, DIALOG })
+  settle()
+  eq(status(), "needs_you")
+end
+
+T["check"]["needs two reads in a row that show work, not one between unclear ones"] = function()
+  start()
+  report("busy", { BUSY })
+  report("needs_you", { DIALOG, BUSY, { ready = true }, BUSY, { ready = true } })
+  settle()
+  eq(status(), "needs_you")
+end
+
+T["check"]["ends the busy of an answered dialog once the screen shows no work"] = function()
+  start()
+  report("busy", { BUSY })
+  report("needs_you", { DIALOG, BUSY, BUSY, BUSY, QUIET })
+  wait_status("idle")
+  eq(child.lua_get("vim.list_slice(_G.events, 4)"), {
+    { "changed", "busy" },
+    { "turn_ended", "idle" },
+    { "changed", "idle" },
+  })
+end
+
+T["check"]["keeps a needs you with no dialog, though the screen shows work later"] = function()
+  start()
+  report("busy", { BUSY })
+  report("needs_you", { QUIET, BUSY, BUSY })
+  wait_reads(1)
+  h.settle(500)
+  eq({ status(), reads() }, { "needs_you", 1 })
+end
+
+-- Hooks that arrive after the screen turned an answered needs you busy: "before" started before
+-- the needs you's report, "after" between the two reads that showed work (a new dialog).
+local answered_cases = {
+  { name = "drops a busy whose hook started before it", event = "busy", at = "before", want = "busy" },
+  { name = "drops a needs you whose hook started before it", event = "needs_you", at = "before", want = "busy" },
+  { name = "takes a needs you whose hook started after it", event = "needs_you", at = "after", want = "needs_you" },
+  { name = "takes a done whose hook started before it", event = "done", at = "before", want = "done" },
+}
+
+for _, case in ipairs(answered_cases) do
+  T["check"][case.name .. " (an answered dialog)"] = function()
+    start()
+    report("busy", { BUSY })
+    child.lua([[_G.t0 = vim.uv.hrtime()]])
+    report("needs_you", { DIALOG, BUSY, BUSY })
+    wait_status("busy")
+    child.lua(
+      [[
+      local event, when = ...
+      local t = _G.read_times
+      local at = when == "before" and _G.t0 or t[2] + (t[3] - t[2]) / 2
+      require("duet.status").report(_G.s, event, { at = at })
+    ]],
+      { case.event, case.at }
+    )
+    eq(status(), case.want)
+  end
+end
+
 -- No read while the status is anything but busy or needs you.
 local quiet_cases = {
   { name = "running (no report)", steps = {}, want = "running" },

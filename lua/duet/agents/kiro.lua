@@ -85,7 +85,8 @@
 ---   from 3.4.0, so left out when `spec.version`, what `kiro-cli --version` printed, is before it,
 ---   and kept when the version is unknown; with no output Kiro asks the user as usual),
 ---   PostToolUse (busy again once a tool call has ended: after the user allows a permission,
----   needs you stays until the tool has run), Stop (done; none while `running_jobs` lists a
+---   needs you stays until the tool has run, or the screen shows Kiro working: duet.status), Stop
+---   (done; none while `running_jobs` lists a
 ---   subagent: Kiro resumes the main agent's turn once the subagent ends, and Stops again with
 ---   none). No idle: SessionStart runs at the first prompt, not at start-up, and again for each
 ---   subagent. A subagent runs the agent's hooks with its own `session_id` and nothing that marks

@@ -94,7 +94,9 @@ Details: `launch.lua`.
 - **State lives in `duet.status`**, never on the session. Reports may arrive out of order: one older than the last
   applied is dropped. The hook's handler always answers `{ exit_code = 0 }`.
 - **The screen check only ends a status**: busy or needs you to idle, with no notification, and reads the screen only
-  while the status is busy or needs you. Readers hear changes through `status.on()` or `User DuetStatus`.
+  while the status is busy or needs you. The one exception: a needs you whose dialog a read has seen turns busy once
+  the screen shows the agent working (the user answered the dialog). Readers hear changes through `status.on()` or
+  `User DuetStatus`.
 
 Details: `status.lua` (header and `report`, `sent`, `hook`), `terminal.lua` (the first ready read).
 
