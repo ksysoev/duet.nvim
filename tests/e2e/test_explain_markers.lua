@@ -1,5 +1,5 @@
--- Acceptance tests of the walkthrough's step markers on a shared line (issue #518): the agent
--- calls the MCP tool `walkthrough` through the real bridge (`nvim -l bridge/mcp.lua`), the case
+-- Acceptance tests of the explanation's step markers on a shared line (issue #518): the agent
+-- calls the MCP tool `explain` through the real bridge (`nvim -l bridge/mcp.lua`), the case
 -- being the agent. Steps on one line of a diff window share one mark, their virtual lines in step
 -- order (Neovim keeps no order among marks at one place), each with its own highlight, and the
 -- line's one sign is the current step's while the current step is one of them. The current
@@ -29,7 +29,7 @@ local NEW = vim.list_extend({ "LINE 1" }, vim.list_slice(OLD, 2))
 -- its markers).
 local REST = { title = "The rest", body = "The whole file.", file = "nums.lua" }
 
----A walkthrough of nums.lua with a group "Core" of `steps`, then REST.
+---An explanation of nums.lua with a group "Core" of `steps`, then REST.
 ---@param steps table[]
 ---@return table
 local function walk(steps)
@@ -40,7 +40,7 @@ end
 
 -- The child of the case running: the set's hook sets it.
 local child
--- The bridge of the case running: walkthrough() starts it; nil between cases.
+-- The bridge of the case running: explain() starts it; nil between cases.
 ---@type duet.e2e.Bridge
 local bridge
 
@@ -55,7 +55,7 @@ T, own = e.new_set({
     post_case = function()
       if bridge then
         local b = bridge
-        ---@diagnostic disable-next-line: cast-local-type -- nil only between cases: walkthrough() sets it before a case uses it
+        ---@diagnostic disable-next-line: cast-local-type -- nil only between cases: explain() sets it before a case uses it
         bridge = nil
         b:assert_clean()
       end
@@ -67,7 +67,7 @@ T, own = e.new_set({
 ---session and call `w` as call 1; wait until the review shows nums.lua. The review's keys on the
 ---file's own buffer follow <LocalLeader>, here `,`.
 ---@param w table
-local function walkthrough(w)
+local function explain(w)
   h.git_repo({ { files = { ["nums.lua"] = OLD }, message = "initial" }, { files = { ["nums.lua"] = NEW } } }, {
     root = child.project,
   })
@@ -168,7 +168,7 @@ local function marks()
     local buf = vim.api.nvim_win_get_buf(view:windows().new)
     local out = {}
     for name, ns in pairs(vim.api.nvim_get_namespaces()) do
-      if vim.startswith(name, "duet.walkthrough.steps.") then
+      if vim.startswith(name, "duet.explain.steps.") then
         for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, { details = true })) do
           local d = mark[4]
           local virt = {}
@@ -205,7 +205,7 @@ local function no_errors()
 end
 
 T["three steps the agent gives on one line: their markers in step order, one current at a time"] = function()
-  walkthrough(walk({
+  explain(walk({
     { title = "First", body = "1.", file = "nums.lua", line = 7 },
     { title = "Second", body = "2.", file = "nums.lua", line = 7 },
     { title = "Third", body = "3.", file = "nums.lua", line = 7 },
@@ -255,7 +255,7 @@ T["three steps the agent gives on one line: their markers in step order, one cur
 end
 
 T["steps moved onto one line by dG: their markers in step order"] = function()
-  walkthrough(walk({
+  explain(walk({
     { title = "First", body = "1.", file = "nums.lua", line = 4 },
     { title = "Second", body = "2.", file = "nums.lua", line = 6 },
     { title = "Third", body = "3.", file = "nums.lua", line = 8 },
@@ -311,7 +311,7 @@ T["steps moved onto one line by dG: their markers in step order"] = function()
 end
 
 T["two steps on one line with a range: in step order, the range on the current one's lines"] = function()
-  walkthrough(walk({
+  explain(walk({
     { title = "Range", body = "7 to 8.", file = "nums.lua", line = 7, end_line = 8 },
     { title = "Point", body = "7.", file = "nums.lua", line = 7 },
   }))
@@ -326,7 +326,7 @@ T["two steps on one line with a range: in step order, the range on the current o
       local buf = vim.api.nvim_win_get_buf(require("duet.review.ui").current():windows().new)
       local n = 0
       for name, ns in pairs(vim.api.nvim_get_namespaces()) do
-        if vim.startswith(name, "duet.walkthrough.range.") or vim.startswith(name, "duet.walkthrough.track.") then
+        if vim.startswith(name, "duet.explain.range.") or vim.startswith(name, "duet.explain.track.") then
           n = n + #vim.api.nvim_buf_get_extmarks(buf, ns, { 6, 0 }, { 6, -1 }, {})
         end
       end
@@ -343,7 +343,7 @@ T["two steps on one line with a range: in step order, the range on the current o
 end
 
 T["three steps above the first line: in step order, the window scrolled up to all of them (no pad: topfill)"] = function()
-  walkthrough(walk({
+  explain(walk({
     { title = "First", body = "1.", file = "nums.lua", line = 1 },
     { title = "Second", body = "2.", file = "nums.lua", line = 1 },
     { title = "Third", body = "3.", file = "nums.lua", line = 1 },

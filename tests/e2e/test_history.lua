@@ -501,7 +501,7 @@ main[":Duet history makes a wiped document again; a review opens read-only and i
   eq(e.notes(child), {})
 end
 
--- Criterion 3 (a read_only walkthrough keeps its wording: test_walkthrough_read_only.lua)
+-- Criterion 3 (a read_only explanation keeps its wording: test_explain_read_only.lua)
 main[":Duet history resend lists only the reviews"] = function()
   save_review()
   show("First", "one")

@@ -11,7 +11,7 @@ local e = dofile("tests/e2e/helpers.lua")
 local eq = MiniTest.expect.equality
 
 -- The protocol as the plugin has it.
-local EXPLAIN = dofile("lua/duet/review/walkthrough/prompt.lua").text()
+local EXPLAIN = dofile("lua/duet/review/explain/prompt.lua").text()
 
 local T = MiniTest.new_set()
 

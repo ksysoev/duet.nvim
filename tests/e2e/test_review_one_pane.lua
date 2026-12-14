@@ -4,7 +4,7 @@
 -- a deleted one in one window with DuetReviewFileDeleted; a modified file has two. The agent is
 -- the Claude-like fake, which records each prompt it takes in (`e.prompts`).
 --
--- Criterion 5 (a walkthrough step on an added or a deleted file) is in tests/e2e/test_walkthrough.lua.
+-- Criterion 5 (an explanation step on an added or a deleted file) is in tests/e2e/test_explain.lua.
 
 local MiniTest = require("mini.test")
 local e = dofile("tests/e2e/helpers.lua")

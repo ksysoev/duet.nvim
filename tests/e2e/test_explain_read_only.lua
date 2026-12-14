@@ -1,12 +1,12 @@
--- Acceptance tests of a read-only walkthrough: the agent calls the MCP tool `walkthrough` through
+-- Acceptance tests of a read-only explanation: the agent calls the MCP tool `explain` through
 -- the real bridge (`nvim -l bridge/mcp.lua`), the case being the agent, with an optional
 -- `read_only`. True (changes that are not the agent's to edit: a pull request, a teammate's
 -- branch) words the answers, and the prompt `q` sends once the agent stopped waiting, so the
 -- agent answers the annotations and never edits the code or posts anything; false (the default)
 -- answers as without it, and so does a `purpose` (no longer an argument: ignored as any unknown
 -- one). The history records the flag, so `:Duet history resend` keeps its wording. The agent's
--- terminal runs the Claude-like fake. The rest of the walkthrough is in
--- tests/e2e/test_walkthrough.lua and its siblings.
+-- terminal runs the Claude-like fake. The rest of the explanation is in
+-- tests/e2e/test_explain.lua and its siblings.
 
 local MiniTest = require("mini.test")
 local e = dofile("tests/e2e/helpers.lua")
@@ -32,7 +32,7 @@ local READ_ONLY_HEADER = "The user's annotations on the changes you walked them 
 -- The revdiff text of the two annotations annotate() adds.
 local TEXT = "## zeta.lua:2 (+)\nwhy upper??\n\n## zeta.lua:3 (+)\nfine\n"
 
----Fail when `text` has a word of a PR review in it: a read-only walkthrough never asks for one.
+---Fail when `text` has a word of a PR review in it: a read-only explanation never asks for one.
 ---@param text string
 local function no_pr_review(text)
   for _, word in ipairs({ "draft", "concern", "gh api" }) do
@@ -48,7 +48,7 @@ local function project(child)
   }, { root = child.project })
 end
 
----The walkthrough's arguments, with `extra` over them.
+---The explanation's arguments, with `extra` over them.
 ---@param extra? table
 ---@return table
 local function walk(extra)
@@ -92,7 +92,7 @@ set, own = e.new_set({
     end,
   },
 })
-T["walkthrough read_only"] = set
+T["explanation read_only"] = set
 
 ---Run `:Duet`, wait for the agent's input box, then start the bridge for its session. The new
 ---side of the uncommitted changes is the file's own buffer, where the review's annotation keys
@@ -105,7 +105,7 @@ local function connect()
   bridge:initialize()
 end
 
----Call walkthrough with walk(extra), no wait for the answer.
+---Call explain with walk(extra), no wait for the answer.
 ---@param id integer
 ---@param extra? table
 local function call(id, extra)
@@ -208,7 +208,7 @@ set["read_only: the annotations after the instructions to answer them; approved 
   end
 end
 
-set["read_only false, none, or a purpose: the answers of a walkthrough of the agent's own changes"] = function()
+set["read_only false, none, or a purpose: the answers of an explanation of the agent's own changes"] = function()
   connect()
   for i, extra in ipairs({ { read_only = false }, {}, { purpose = "review" } }) do
     local id = 3 * (i - 1)

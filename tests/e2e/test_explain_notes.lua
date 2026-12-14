@@ -1,5 +1,5 @@
--- Acceptance tests of the walkthrough's note in the diff (issue #545): the agent calls the MCP
--- tool `walkthrough` through the real bridge (`nvim -l bridge/mcp.lua`), the case being the
+-- Acceptance tests of the explanation's note in the diff (issue #545): the agent calls the MCP
+-- tool `explain` through the real bridge (`nvim -l bridge/mcp.lua`), the case being the
 -- agent. The current step's body is drawn under its title, above the step's first line, in the
 -- diff window of its side, wrapped to that window's text width; the other window is padded, so
 -- the sides stay in line; the panel's description is empty for a step on code. The agent's
@@ -40,7 +40,7 @@ for i = 1, 40 do
 end
 local LONG = table.concat(WORDS, " ")
 
----A walkthrough of nums.lua with a group "Core" of `steps`, then REST; `group` over the group.
+---An explanation of nums.lua with a group "Core" of `steps`, then REST; `group` over the group.
 ---@param steps table[]
 ---@param group? table
 ---@return table
@@ -56,7 +56,7 @@ end
 
 -- The child of the case running: the set's hook sets it.
 local child
--- The bridge of the case running: walkthrough() starts it; nil between cases.
+-- The bridge of the case running: explain() starts it; nil between cases.
 ---@type duet.e2e.Bridge
 local bridge
 
@@ -71,7 +71,7 @@ T, own = e.new_set({
     post_case = function()
       if bridge then
         local b = bridge
-        ---@diagnostic disable-next-line: cast-local-type -- nil only between cases: walkthrough() sets it before a case uses it
+        ---@diagnostic disable-next-line: cast-local-type -- nil only between cases: explain() sets it before a case uses it
         bridge = nil
         b:assert_clean()
       end
@@ -86,7 +86,7 @@ T, own = e.new_set({
 ---@param w table
 ---@param new? string[]
 ---@param old? string[]
-local function walkthrough(w, new, old)
+local function explain(w, new, old)
   h.git_repo({
     { files = { ["nums.lua"] = old or OLD, ["ctx.lua"] = CTX }, message = "initial" },
     { files = { ["nums.lua"] = new or NEW } },
@@ -150,7 +150,7 @@ end
 -- The panel's head with an empty description.
 local NO_DESCRIPTION = { "uncommitted changes", "? help" }
 
----The label of the panel's current entry (its `>` and marks dropped): where the walkthrough is.
+---The label of the panel's current entry (its `>` and marks dropped): where the explanation is.
 ---@return string|nil
 local function current()
   for _, line in ipairs(panel()) do
@@ -248,7 +248,7 @@ local function marks(which)
     local buf = vim.api.nvim_win_get_buf(win)
     local out = {}
     for name, ns in pairs(vim.api.nvim_get_namespaces()) do
-      if vim.startswith(name, "duet.walkthrough.steps.") then
+      if vim.startswith(name, "duet.explain.steps.") then
         for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, { details = true })) do
           local virt = {}
           for _, line in ipairs(mark[4].virt_lines or {}) do
@@ -395,7 +395,7 @@ local function no_errors()
 end
 
 T["a step with a body: its lines between its title and its first line, the description empty"] = function()
-  walkthrough(walk({ { title = "Five", body = "First line.\n\nSecond line.", file = "nums.lua", line = 5 } }))
+  explain(walk({ { title = "Five", body = "First line.\n\nSecond line.", file = "nums.lua", line = 5 } }))
   -- At the overview: the step's title only; the overview in the panel.
   wait_marks({ { 5, { heading(), title("1.1: Five", STEP) } } })
   eq(vim.list_slice(panel_head(), 1, 4), { "uncommitted changes", "Nums", "", "Upper-cased line 1." })
@@ -424,7 +424,7 @@ T["a step with a body: its lines between its title and its first line, the descr
 end
 
 T["a body wider than the window: wrapped at spaces, and again when the window's width changes"] = function()
-  walkthrough(walk({ { title = "Long", body = LONG, file = "nums.lua", line = 5 } }))
+  explain(walk({ { title = "Long", body = LONG, file = "nums.lua", line = 5 } }))
   e.type(child, "]s")
   wait_long()
   local wide = #note_lines("new")
@@ -448,7 +448,7 @@ T["a body wider than the window: wrapped at spaces, and again when the window's 
 end
 
 T["two steps on a file: the current one's note only; after ]s the other's"] = function()
-  walkthrough(walk({
+  explain(walk({
     { title = "Four", body = "About four.", file = "nums.lua", line = 4 },
     { title = "Eight", body = "About eight.", file = "nums.lua", line = 8 },
   }))
@@ -498,7 +498,7 @@ T["two steps on a file: the current one's note only; after ]s the other's"] = fu
 end
 
 T["two steps on one line: the current one's note between its title and the other's"] = function()
-  walkthrough(walk({
+  explain(walk({
     { title = "First", body = "Note one.", file = "nums.lua", line = 7 },
     { title = "Second", body = "Note two.", file = "nums.lua", line = 7 },
   }))
@@ -531,7 +531,7 @@ T["two steps on one line: the current one's note between its title and the other
 end
 
 T["a step on the old side: its note in the old window; the windows in line below, both ways"] = function()
-  walkthrough(walk({
+  explain(walk({
     { title = "Old three", body = "It was.\nStill is.", file = "nums.lua", side = "old", line = 3 },
     { title = "New seven", body = "It is.\nAnd more.", file = "nums.lua", line = 7 },
   }))
@@ -582,7 +582,7 @@ T["a context step's note starts with the context line; the attention and reason 
   local focus = "DuetExplainFocus"
   -- The group's attention and reason, on its name line above its first step.
   local concurrency = { " [focus: concurrency]", focus }
-  walkthrough(walk({
+  explain(walk({
     { title = "Own", body = "Mine.", file = "nums.lua", line = 4, attention = "focus", reason = "public API" },
     { title = "Group's", body = "Theirs.", file = "nums.lua", line = 8 },
     { title = "Helper", body = "Called here.", file = "ctx.lua", line = 2 },
@@ -653,7 +653,7 @@ T["a context step's note starts with the context line; the attention and reason 
 end
 
 T["the overview and a text step: their text in the panel, no note in the diff"] = function()
-  walkthrough(walk({
+  explain(walk({
     { title = "Five", body = "About five.", file = "nums.lua", line = 5 },
     { title = "Why", body = "Because.\nReally." },
   }, { summary = "The core." }))
@@ -693,7 +693,7 @@ T["the overview and a text step: their text in the panel, no note in the diff"] 
 end
 
 T["f hides the panel: the current step's note stays in the diff, wrapped to the wider window"] = function()
-  walkthrough(walk({ { title = "Long", body = LONG, file = "nums.lua", line = 5 } }))
+  explain(walk({ { title = "Long", body = LONG, file = "nums.lua", line = 5 } }))
   e.type(child, "]s")
   wait_long()
   local before = { lines = #note_lines("new"), width = text_width("new") }
@@ -721,7 +721,7 @@ T["f hides the panel: the current step's note stays in the diff, wrapped to the 
 end
 
 T["a line added above the step in the file's own buffer: its title and note above its moved first line"] = function()
-  walkthrough(walk({ { title = "Five", body = "About five.\nMore.", file = "nums.lua", line = 5 } }))
+  explain(walk({ { title = "Five", body = "About five.\nMore.", file = "nums.lua", line = 5 } }))
   e.type(child, "]s")
   wait_marks({ { 5, { heading(), title("1.1: Five", CURRENT), note("About five."), note("More.") } } })
   e.type(child, "3G", "Oadded<Esc>")
@@ -788,7 +788,7 @@ local function wait_top(want, sorted)
 end
 
 T["a step on line 1: its note above it, the windows' first lines in line, both sides and back"] = function()
-  walkthrough(walk({
+  explain(walk({
     { title = "New one", body = "Top.\nMore.", file = "nums.lua", line = 1 },
     { title = "Old one", body = "Was.\nGone.\nLong ago.", file = "nums.lua", side = "old", line = 1 },
     { title = "Eight", body = "About eight.", file = "nums.lua", line = 8 },
@@ -868,7 +868,7 @@ end
 T["a step on line 1: the mouse wheel over the other window scrolls it, and the windows together"] = function()
   -- Neovim's default: three rows a turn.
   e.cmd(child, "set mousescroll=ver:3,hor:6")
-  walkthrough(walk({
+  explain(walk({
     { title = "Three rows", body = "Top.", file = "nums.lua", line = 1 },
     { title = "Four rows", body = "One.\nTwo.\nThree.", file = "nums.lua", side = "old", line = 1 },
   }))
@@ -943,7 +943,7 @@ local function wait_in_line(new_text, old_text)
 end
 
 T["lines added at the top: a note on the first unchanged line and inside them, the windows in line"] = function()
-  walkthrough(
+  explain(
     walk({
       { title = "Three", body = "Top.\nMore.", file = "nums.lua", line = 3 },
       { title = "Two", body = "In.\nSide.", file = "nums.lua", line = 2 },
@@ -1022,7 +1022,7 @@ T["lines added at the top: a note on the first unchanged line and inside them, t
 end
 
 T["lines deleted at the top: an old step's note inside them, the windows in line"] = function()
-  walkthrough(
+  explain(
     walk({
       { title = "Gone", body = "Was.\nGone.", file = "nums.lua", side = "old", line = 2 },
       { title = "Five", body = "About five.", file = "nums.lua", line = 5 },
@@ -1063,7 +1063,7 @@ T["lines deleted at the top: an old step's note inside them, the windows in line
 end
 
 T["lines joined at the top in Insert mode: no error from a scroll, the markers again after <Esc>"] = function()
-  walkthrough(
+  explain(
     walk({ { title = "Four", body = "About a.", file = "nums.lua", line = 4 } }),
     { "x1", "x2", "x3", "a", "b" },
     { "a", "b" }
@@ -1088,7 +1088,7 @@ end
 T["a long attention and reason: under the title, wrapped; a short one on the title's line"] = function()
   local focus = "DuetExplainFocus"
   local reason = "alpha beta gamma delta epsilon zeta eta"
-  walkthrough(walk({
+  explain(walk({
     { title = "Long reason", body = "Mine.", file = "nums.lua", line = 4, attention = "focus", reason = reason },
     { title = "Short", body = "Theirs.", file = "nums.lua", line = 8, attention = "focus", reason = "public API" },
   }))
@@ -1130,7 +1130,7 @@ T["a long attention and reason: under the title, wrapped; a short one on the tit
 end
 
 T["'foldcolumn', 'signcolumn' and 'statuscolumn' set in the note's window: wrapped to the narrower text"] = function()
-  walkthrough(walk({ { title = "Long", body = LONG, file = "nums.lua", line = 5 } }))
+  explain(walk({ { title = "Long", body = LONG, file = "nums.lua", line = 5 } }))
   e.type(child, "]s")
   wait_long()
   local before = { lines = #note_lines("new"), width = text_width("new") }
@@ -1170,7 +1170,7 @@ T["DuetExplainNote: Comment by default; a user's definition wins, before and aft
     own()
     vim.api.nvim_create_autocmd("ColorScheme", { callback = own })
   ]])
-  walkthrough(walk({ { title = "Five", body = "About five.", file = "nums.lua", line = 5 } }))
+  explain(walk({ { title = "Five", body = "About five.", file = "nums.lua", line = 5 } }))
   e.type(child, "]s")
   -- The note is drawn with the group.
   wait_marks({ { 5, { heading(), title("1.1: Five", CURRENT), note("About five.") } } })
@@ -1187,7 +1187,7 @@ T["DuetExplainNote: Comment by default; a user's definition wins, before and aft
 end
 
 T["DuetExplainNote links to Comment by default, again after :colorscheme"] = function()
-  walkthrough(walk({ { title = "Five", body = "About five.", file = "nums.lua", line = 5 } }))
+  explain(walk({ { title = "Five", body = "About five.", file = "nums.lua", line = 5 } }))
   e.type(child, "]s")
   wait_marks({ { 5, { heading(), title("1.1: Five", CURRENT), note("About five.") } } })
   local function link()

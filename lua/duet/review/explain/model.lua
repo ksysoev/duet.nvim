@@ -1,33 +1,33 @@
----@brief The model of a walkthrough (|duet-tools-explain|): the agent's ordered tour of its
+---@brief The model of an explanation (|duet-tools-explain|): the agent's ordered tour of its
 --- changes, an overview and groups of steps, each step on a range of a file of the diff, on a
 --- range of an unchanged file (a context step) or text only. Pure: parse() checks the shape of the
 --- tool's arguments, check() the steps against the diff's files, and outline(), description()
 --- and note() give what the review view shows (the panel's entries, the description of the
 --- overview and of a step with no line, and the note of a step on code, drawn in the diff).
 --- heading() gives a group's line above its first step on code; uncovered() the changes no step
---- covers, which add_uncovered() lists as a last group. The controller is duet.review.walkthrough.
+--- covers, which add_uncovered() lists as a last group. The controller is duet.review.explain.
 
 local M = {}
 
----@alias duet.walkthrough.Attention "focus"|"skim"
+---@alias duet.explain.Attention "focus"|"skim"
 
----@class duet.walkthrough.Walkthrough
+---@class duet.explain.Explanation
 ---@field title string
 ---@field overview string may be ""
----@field groups duet.walkthrough.Group[]
+---@field groups duet.explain.Group[]
 ---@field uncovered? integer the changes no step covers (add_uncovered()); nil: none
 
----@class duet.walkthrough.Group
+---@class duet.explain.Group
 ---@field title string
----@field attention? duet.walkthrough.Attention
+---@field attention? duet.explain.Attention
 ---@field reason? string why the attention: free text, one line (at most REASON_MAX characters)
 ---@field summary? string
----@field steps duet.walkthrough.Step[]
+---@field steps duet.explain.Step[]
 
----@class duet.walkthrough.Step
+---@class duet.explain.Step
 ---@field title string
 ---@field body string may be ""
----@field attention? duet.walkthrough.Attention
+---@field attention? duet.explain.Attention
 ---@field reason? string as the group's, for this step
 ---@field file? string a path of the diff, or of an unchanged file (a context step); repo-relative
 ---once the tool has resolved it; nil: a text step
@@ -40,7 +40,7 @@ local M = {}
 ---read-only (set by the tool)
 
 ---What an entry of the outline is, for the controller: the overview, a group or a step.
----@class duet.walkthrough.EntryKind
+---@class duet.explain.EntryKind
 ---@field kind "overview"|"group"|"step"
 ---@field step? integer the step's position in steps() (kind "step")
 ---@field group? integer the group's position (kinds "group" and "step")
@@ -83,19 +83,19 @@ local function is_line(value)
 end
 
 ---The problems of a value: each one prefixed with where it is ("group 1 step 2: …").
----@class duet.walkthrough.Problems
+---@class duet.explain.Problems
 ---@field list string[]
 local Problems = {}
 Problems.__index = Problems
 
----@param where string "" for the walkthrough itself
+---@param where string "" for the explanation itself
 ---@param msg string
 function Problems:add(where, msg)
   self.list[#self.list + 1] = where == "" and msg or (where .. ": " .. msg)
 end
 
 ---A non-blank string field of `t`, on one line, or a problem.
----@param problems duet.walkthrough.Problems
+---@param problems duet.explain.Problems
 ---@param where string
 ---@param t table
 ---@param name string
@@ -115,7 +115,7 @@ local function title_of(problems, where, t, name)
 end
 
 ---A string field of `t` ("" allowed): required, or optional (nil when missing).
----@param problems duet.walkthrough.Problems
+---@param problems duet.explain.Problems
 ---@param where string
 ---@param t table
 ---@param name string
@@ -137,10 +137,10 @@ local function text_of(problems, where, t, name, required)
 end
 
 ---The attention field of `t`, nil when missing.
----@param problems duet.walkthrough.Problems
+---@param problems duet.explain.Problems
 ---@param where string
 ---@param t table
----@return duet.walkthrough.Attention|nil
+---@return duet.explain.Attention|nil
 local function attention_of(problems, where, t)
   local value = arg(t.attention)
   if value == nil then
@@ -155,7 +155,7 @@ end
 
 ---The reason field of `t`, nil when missing: a non-blank string of at most REASON_MAX characters,
 ---on one line.
----@param problems duet.walkthrough.Problems
+---@param problems duet.explain.Problems
 ---@param where string
 ---@param t table
 ---@return string|nil
@@ -184,12 +184,12 @@ local function reason_of(problems, where, t)
 end
 
 ---The step `t`, at `where`.
----@param problems duet.walkthrough.Problems
+---@param problems duet.explain.Problems
 ---@param where string
 ---@param t any
 ---@param group integer
 ---@param index integer
----@return duet.walkthrough.Step|nil
+---@return duet.explain.Step|nil
 local function parse_step(problems, where, t, group, index)
   if not is_object(t) then
     problems:add(where, "must be an object")
@@ -246,10 +246,10 @@ local function parse_step(problems, where, t, group, index)
 end
 
 ---The group `t`, at position `i`.
----@param problems duet.walkthrough.Problems
+---@param problems duet.explain.Problems
 ---@param t any
 ---@param i integer
----@return duet.walkthrough.Group|nil
+---@return duet.explain.Group|nil
 local function parse_group(problems, t, i)
   local where = ("group %d"):format(i)
   if not is_object(t) then
@@ -279,11 +279,11 @@ local function parse_group(problems, t, i)
   return group
 end
 
----The walkthrough of the tool's arguments `args`, checked for its shape only (see check() for
+---The explanation of the tool's arguments `args`, checked for its shape only (see check() for
 ---the diff): every problem is collected, each naming where it is (`group 2 step 1: missing
 ---title`), and given in one error.
 ---@param args any the tool's arguments (a table; nil or vim.NIL: none)
----@return duet.walkthrough.Walkthrough|nil walk
+---@return duet.explain.Explanation|nil walk
 ---@return string|nil err "explain: <problem>; <problem>…"
 function M.parse(args)
   args = arg(args) or {}
@@ -313,8 +313,8 @@ function M.parse(args)
 end
 
 ---The steps of `walk`, in the order given, across its groups.
----@param walk duet.walkthrough.Walkthrough
----@return duet.walkthrough.Step[]
+---@param walk duet.explain.Explanation
+---@return duet.explain.Step[]
 function M.steps(walk)
   local out = {}
   for _, group in ipairs(walk.groups) do
@@ -324,7 +324,7 @@ function M.steps(walk)
 end
 
 ---The paths the steps of `walk` name, each once, in the order given.
----@param walk duet.walkthrough.Walkthrough
+---@param walk duet.explain.Explanation
 ---@return string[]
 function M.files(walk)
   local out, seen = {}, {}
@@ -338,14 +338,14 @@ function M.files(walk)
 end
 
 ---Where a step is, for messages: "group 1 step 2".
----@param step duet.walkthrough.Step
+---@param step duet.explain.Step
 ---@return string
 local function where_of(step)
   return ("group %d step %d"):format(step.group, step.index)
 end
 
 ---The range of a step, for messages: "a.lua:4", "a.lua:4-9", "a.lua:4 (old side)".
----@param step duet.walkthrough.Step
+---@param step duet.explain.Step
 ---@return string
 local function range_of(step)
   local range = tostring(step.line)
@@ -359,7 +359,7 @@ end
 ---file (not in the diff), `context`, and `missing` when the reviewed version has no such file
 ---(`error`: why it could not be read); `outside` for a path outside the repository, `git` for one
 ---in its .git directory.
----@class duet.walkthrough.FileCounts
+---@class duet.explain.FileCounts
 ---@field old? integer
 ---@field new? integer
 ---@field context? true
@@ -372,8 +372,8 @@ end
 ---reviewed version (a context file; with why it could not be read), outside the repository or in
 ---its .git directory, the old side of a context file, a range past the end of its side. `files` has the line counts of each side of the files the
 ---steps name (a path it lacks is not in the diff); a side not read counts as long enough.
----@param walk duet.walkthrough.Walkthrough
----@param files table<string, duet.walkthrough.FileCounts>
+---@param walk duet.explain.Explanation
+---@param files table<string, duet.explain.FileCounts>
 ---@return string[] problems each naming its step, e.g. "group 1 step 2: lua/x.lua is not in the diff"
 function M.check(walk, files)
   local problems = {}
@@ -422,7 +422,7 @@ M.UNCOVERED_TITLE = "Not covered by the explanation"
 
 ---A file of the diff for uncovered(): its path and its hunks (diff.hunks(); none for a binary
 ---file, a submodule or a file renamed without changes).
----@class duet.walkthrough.DiffFile
+---@class duet.explain.DiffFile
 ---@field path string
 ---@field hunks duet.review.Hunk[]
 
@@ -438,7 +438,7 @@ end
 
 ---Whether a step's range covers `hunk`: they overlap on the step's side (a hunk with no lines on
 ---that side, e.g. removed lines for a step on the new side, is not covered).
----@param step duet.walkthrough.Step
+---@param step duet.explain.Step
 ---@param hunk duet.review.Hunk
 ---@return boolean
 local function covers(step, hunk)
@@ -454,30 +454,30 @@ local function covers(step, hunk)
 end
 
 ---The changes of the diff no step of `walk` covers, as text-less steps for the group "Not
----covered by the walkthrough", in the order of `files` (the review's): one per hunk no step's
+---covered by the explanation", in the order of `files` (the review's): one per hunk no step's
 ---range overlaps on the same side, on the hunk's new side (its old side for removed lines only),
 ---titled by its range ("a.lua:4-9", "a.lua:4 (old side)"); and one per file without hunks that
 ---no step names (a binary file), on no line. A step on a file without a line covers all of it;
 ---a context step covers nothing.
----@param walk duet.walkthrough.Walkthrough
----@param files duet.walkthrough.DiffFile[]
----@return duet.walkthrough.Step[]
+---@param walk duet.explain.Explanation
+---@param files duet.explain.DiffFile[]
+---@return duet.explain.Step[]
 function M.uncovered(walk, files)
   -- The steps of each file; true: one covers the whole file.
-  local by_file = {} ---@type table<string, duet.walkthrough.Step[]|true>
+  local by_file = {} ---@type table<string, duet.explain.Step[]|true>
   for _, step in ipairs(M.steps(walk)) do
     if step.file and not step.context then
       if not step.line then
         by_file[step.file] = true
       elseif by_file[step.file] ~= true then
         local list = by_file[step.file] or {}
-        ---@cast list duet.walkthrough.Step[]
+        ---@cast list duet.explain.Step[]
         list[#list + 1] = step
         by_file[step.file] = list
       end
     end
   end
-  local out = {} ---@type duet.walkthrough.Step[]
+  local out = {} ---@type duet.explain.Step[]
   for _, file in ipairs(files) do
     local steps = by_file[file.path]
     if steps ~= true then
@@ -499,7 +499,7 @@ function M.uncovered(walk, files)
             if count == 0 then
               side, start, count = "-", hunk[1], hunk[2]
             end
-            ---@type duet.walkthrough.Step
+            ---@type duet.explain.Step
             local step = { title = "", body = "", file = file.path, side = side, line = start, group = 0, index = 0 }
             if count > 1 then
               step.end_line = start + count - 1
@@ -516,8 +516,8 @@ end
 
 ---Add the group "Not covered by the explanation" with `steps` (from uncovered()) as the last
 ---group of `walk`, and their count (walk.uncovered), which the overview shows; no steps: nothing.
----@param walk duet.walkthrough.Walkthrough
----@param steps duet.walkthrough.Step[]
+---@param walk duet.explain.Explanation
+---@param steps duet.explain.Step[]
 function M.add_uncovered(walk, steps)
   if #steps == 0 then
     return
@@ -535,7 +535,7 @@ local ATTENTION_HL = { focus = "DuetExplainFocus", skim = "DuetExplainSkim" }
 
 ---The mark of an attention and its reason (` [focus]`, ` [focus: <reason>]`, or ` [<reason>]`
 ---alone), and its highlight group (the attention's; none for a reason alone).
----@param attention? duet.walkthrough.Attention
+---@param attention? duet.explain.Attention
 ---@param reason? string
 ---@return string suffix "" without either
 ---@return string|nil group
@@ -555,20 +555,20 @@ local CONTEXT_SUFFIX = " [context]"
 
 ---The panel's outline of `walk`: the overview, then each group and its steps, in the order
 ---given (never sorted). A group's and a step's label end with its own attention and reason, if
----any (` [focus: <reason>]`). A step targets its file, with no line: the walkthrough's on_select
+---any (` [focus: <reason>]`). A step targets its file, with no line: the explanation's on_select
 ---puts the cursor on the step's line as its edits moved it (#517); the overview, a group and a text
 ---step target no file. A context step's label ends with ` [context]` (DuetExplainContext).
 ---A step marked reviewed, and a group whose steps all are, has the reviewed mark
 ---(duet.review.panel's REVIEWED, DuetReviewReviewed).
 ---`kinds` says what each entry is, by the entry's index.
----@param walk duet.walkthrough.Walkthrough
+---@param walk duet.explain.Explanation
 ---@param reviewed table<integer, true> the steps marked reviewed, by their position in steps()
 ---@return duet.review.OutlineEntry[] entries
----@return duet.walkthrough.EntryKind[] kinds
+---@return duet.explain.EntryKind[] kinds
 function M.outline(walk, reviewed)
   local reviewed_mark = require("duet.review.panel").REVIEWED
   local entries = { { label = "Overview", highlights = { { 0, #"Overview", "DuetExplainGroup" } } } }
-  local kinds = { { kind = "overview" } } ---@type duet.walkthrough.EntryKind[]
+  local kinds = { { kind = "overview" } } ---@type duet.explain.EntryKind[]
   local flat = 0
   for i, group in ipairs(walk.groups) do
     local head = ("%d. %s"):format(i, group.title)
@@ -618,7 +618,7 @@ function M.outline(walk, reviewed)
 end
 
 ---The entry of the outline of position `pos` (0: the overview, k: the k-th step of steps()).
----@param kinds duet.walkthrough.EntryKind[]
+---@param kinds duet.explain.EntryKind[]
 ---@param pos integer
 ---@return integer|nil
 function M.entry_of(kinds, pos)
@@ -631,7 +631,7 @@ function M.entry_of(kinds, pos)
 end
 
 ---The positions in steps() of the first and the last step of group `g` of `walk`.
----@param walk duet.walkthrough.Walkthrough
+---@param walk duet.explain.Explanation
 ---@param g integer the group's position, 1-based
 ---@return integer first
 ---@return integer last
@@ -645,14 +645,14 @@ end
 
 ---The position an entry of the outline stands for: the overview (0), a step, or a group's first
 ---step.
----@param walk duet.walkthrough.Walkthrough
----@param kind duet.walkthrough.EntryKind
+---@param walk duet.explain.Explanation
+---@param kind duet.explain.EntryKind
 ---@return integer pos
 function M.position_of(walk, kind)
   if kind.kind == "step" then
-    return assert(kind.step, "walkthrough: a step entry without its step")
+    return assert(kind.step, "explain: a step entry without its step")
   elseif kind.kind == "group" then
-    return (M.group_steps(walk, assert(kind.group, "walkthrough: a group entry without its group")))
+    return (M.group_steps(walk, assert(kind.group, "explain: a group entry without its group")))
   end
   return 0
 end
@@ -661,8 +661,8 @@ end
 ---description of a step with no line, the title line of a step on code): the attention is the step's,
 ---else its group's. The group's reason goes with the group's attention: a step with an
 ---attention of its own takes the group's reason only when the two attentions are the same.
----@param step duet.walkthrough.Step
----@param group duet.walkthrough.Group
+---@param step duet.explain.Step
+---@param group duet.explain.Group
 ---@return string suffix "" without either
 ---@return string|nil hl the attention's highlight group
 local function current_suffix(step, group)
@@ -680,7 +680,7 @@ end
 ---own title (with the attention: the step's, else its group's; and the reason: the step's, else
 ---its group's when the step has no other attention than its group's), the group's summary, the
 ---line `Not in the diff, shown for context.` of a context step and the step's body.
----@param walk duet.walkthrough.Walkthrough
+---@param walk duet.explain.Explanation
 ---@param pos integer 0: the overview; k: the k-th step of steps()
 ---@return string
 function M.description(walk, pos)
@@ -695,8 +695,8 @@ end
 ---summaries in the diff are), and duet's lines around it (the titles, the position, the context
 ---note and the blank lines between) without: shown as written. {} for a step on code. The
 ---overview and a text step's body (no file) have `diagrams`: their ```mermaid fences are the
----walkthrough's diagrams (duet.review.walkthrough.diagram).
----@param walk duet.walkthrough.Walkthrough
+---explanation's diagrams (duet.review.explain.diagram).
+---@param walk duet.explain.Explanation
 ---@param pos integer 0: the overview; k: the k-th step of steps()
 ---@return duet.markdown.Part[]
 function M.description_parts(walk, pos)
@@ -712,7 +712,7 @@ function M.description_parts(walk, pos)
     end
     return parts
   end
-  local step = assert(M.steps(walk)[pos], "walkthrough: no such step")
+  local step = assert(M.steps(walk)[pos], "explain: no such step")
   if step.file and step.line then
     return {}
   end
@@ -748,7 +748,7 @@ function M.description_parts(walk, pos)
 end
 
 ---The note of a step on code while it is the current one, drawn in the diff under its title.
----@class duet.walkthrough.Note
+---@class duet.explain.Note
 ---@field suffix string the attention and reason after the title (` [focus: <reason>]`); "": none
 ---@field suffix_hl? string the attention's highlight group
 ---@field lines string[] the note's lines, not wrapped: may be empty
@@ -758,9 +758,9 @@ end
 ---for context.` first for a context step, then the body's, its line breaks kept, without the blank
 ---lines at its end (an empty body, or one of white space only: none). nil at the overview (0) and for a step with no line (a text step, one on a whole file),
 ---whose text is the description's.
----@param walk duet.walkthrough.Walkthrough
+---@param walk duet.explain.Explanation
 ---@param pos integer 0: the overview; k: the k-th step of steps()
----@return duet.walkthrough.Note|nil
+---@return duet.explain.Note|nil
 function M.note(walk, pos)
   local step = pos > 0 and M.steps(walk)[pos] or nil
   if not (step and step.file and step.line) then
@@ -784,7 +784,7 @@ function M.note(walk, pos)
 end
 
 ---The heading of a group in the diff, above the title of its first step on code.
----@class duet.walkthrough.Heading
+---@class duet.explain.Heading
 ---@field name string the group's position and title: `Group <i>/<n>: <title>`
 ---@field suffix string the group's attention and reason (` [focus: <reason>]`); "": none
 ---@field suffix_hl? string the attention's highlight group
@@ -794,10 +794,10 @@ end
 ---step on code (a file and a line; text steps and steps on a whole file have no marker), else
 ---nil. The summary's lines (its line breaks kept, without the blank lines at its end) only while
 ---`k` is the current step (`pos`).
----@param walk duet.walkthrough.Walkthrough
+---@param walk duet.explain.Explanation
 ---@param k integer the step's position in steps()
 ---@param pos integer 0: the overview; k: the k-th step of steps()
----@return duet.walkthrough.Heading|nil
+---@return duet.explain.Heading|nil
 function M.heading(walk, k, pos)
   local all = M.steps(walk)
   local step = all[k]

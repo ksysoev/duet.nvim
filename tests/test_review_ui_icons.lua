@@ -2,7 +2,7 @@
 -- list, in a child Neovim on the fixture repository of tests/review_ui_helpers.lua: each provider
 -- stubbed in the child (mini.icons as `_G.MiniIcons`, nvim-web-devicons in `package.loaded`), both,
 -- neither, `review.icons = false`, the rows' highlights, renames, context files, a file the
--- provider has no icon for, and an owner's outline (a walkthrough's), which gets none.
+-- provider has no icon for, and an owner's outline (an explanation's), which gets none.
 
 local MiniTest = require("mini.test")
 local h = dofile("tests/helpers.lua")
@@ -220,7 +220,7 @@ T["icons"]["a file the provider gives no icon, and a wider icon: the paths stay 
   eq(child.lua("return _G.panel_hl(5)")[4], { wide, "Wide" })
 end
 
-T["icons"]["an owner's outline (a walkthrough's) has no icons"] = function()
+T["icons"]["an owner's outline (an explanation's) has no icons"] = function()
   child.lua("_G.stub_mini('Mini')")
   open()
   child.lua([[

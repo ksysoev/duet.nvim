@@ -1,14 +1,14 @@
--- Tests of duet.review.walkthrough.diagram (issue #579): its pure helpers in process (the
+-- Tests of duet.review.explain.diagram (issue #579): its pure helpers in process (the
 -- description's placeholders, the float's content, title and geometry), draw_parts() with a
--- part's own group, and a walkthrough without a panel (its header) in a child Neovim: no user
--- entry point opens one, so the walkthrough's module opens it. The walkthrough as a user sees it
--- is in tests/e2e/test_walkthrough_diagrams.lua.
+-- part's own group, and an explanation without a panel (its header) in a child Neovim: no user
+-- entry point opens one, so the explanation's module opens it. The explanation as a user sees it
+-- is in tests/e2e/test_explain_diagrams.lua.
 
 local MiniTest = require("mini.test")
 local h = dofile("tests/helpers.lua")
 local eq = MiniTest.expect.equality
 
-local diagram = require("duet.review.walkthrough.diagram")
+local diagram = require("duet.review.explain.diagram")
 
 local T = MiniTest.new_set()
 
@@ -358,7 +358,7 @@ T["draw_parts(): hl_lines in their group, in place in the part's block (#588)"][
   eq(spans, want_spans)
 end
 
--- A walkthrough without a panel: its header --------------------------------------------------
+-- An explanation without a panel: its header --------------------------------------------------
 
 local child = h.new_child()
 
@@ -388,12 +388,12 @@ T["without a panel"]["the header shows the placeholder, the float the diagram th
     vim.fn.chdir(root)
     require("duet.review.source").resolve({ cwd = root }, function(source, err)
       assert(source, err)
-      local walk = assert(require("duet.review.walkthrough.model").parse({
+      local walk = assert(require("duet.review.explain.model").parse({
         title = "T",
         overview = "Flow:\n```mermaid\ngraph LR\n```",
         groups = { { title = "G", steps = { { title = "All", body = "x", file = "a.lua" } } } },
       }))
-      _G.session = assert(require("duet.review.walkthrough").open(walk, {
+      _G.session = assert(require("duet.review.explain").open(walk, {
         source = source,
         panel = false,
         on_submit = function()
@@ -460,7 +460,7 @@ local DIAGRAM = [[
   require("duet.diagrams").render = function(_, cb)
     _G.renders[#_G.renders + 1] = cb
   end
-  _G.d = require("duet.review.walkthrough.diagram").Diagram.new(990, {
+  _G.d = require("duet.review.explain.diagram").Diagram.new(990, {
     windows = function()
       return _G.wins
     end,
@@ -624,7 +624,7 @@ T["a diagram float"]["a cut diagram: the title says it scrolls, → on cut rows,
       for _, chunk in ipairs(c.title or {}) do
         title = title .. chunk[1]
       end
-      local ns = vim.api.nvim_get_namespaces()["duet.walkthrough.diagram.marks"]
+      local ns = vim.api.nvim_get_namespaces()["duet.explain.diagram.marks"]
       local marks = {}
       for _, m in ipairs(vim.api.nvim_buf_get_extmarks(vim.api.nvim_win_get_buf(win), ns, 0, -1, { details = true })) do
         marks[#marks + 1] = { m[2], m[4].virt_text[1][1], m[4].virt_text[1][2], m[4].virt_text_win_col }
@@ -664,7 +664,7 @@ T["a diagram float"]["scrolled past content that got narrower: back in view, no 
   child.lua([[_G.d.results[1] = { lines = { "short" } }; _G.d:refresh()]])
   local got = child.lua([[
     local win = _G.d:window()
-    local ns = vim.api.nvim_get_namespaces()["duet.walkthrough.diagram.marks"]
+    local ns = vim.api.nvim_get_namespaces()["duet.explain.diagram.marks"]
     return {
       leftcol = vim.api.nvim_win_call(win, vim.fn.winsaveview).leftcol,
       marks = #vim.api.nvim_buf_get_extmarks(vim.api.nvim_win_get_buf(win), ns, 0, -1, {}),

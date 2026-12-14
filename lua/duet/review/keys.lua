@@ -1,7 +1,7 @@
 ---@brief The review's keys: the one table of the keys a review maps, read by the view
 --- (duet.review.ui: its key maps, the annotation keys, the keys of the file's own buffer and the
---- owner keys it forwards there), the review session (q, Q, O), the walkthrough (r, its key names)
---- and config (the walkthrough-key check: a walkthrough key may not be one of these). A key added
+--- owner keys it forwards there), the review session (q, Q, O), the explanation (r, its key names)
+--- and config (the explanation-key check: an explanation key may not be one of these). A key added
 --- here is checked with no other change. Every key but the panel's `<CR>` works on the file's own
 --- buffer too: a new key sets `own`, as typed where Vim leaves the key free there, else after
 --- <LocalLeader>.
@@ -14,19 +14,19 @@ local M = {}
 ---@field lhs string the key, as the review maps it
 ---@field own? "typed"|"leader" on the file's own buffer: mapped as typed, or after <LocalLeader>
 ---(there the plain keys are Vim's: they edit the file, search, …); nil: not mapped there
----@field owner? boolean a key of the view's owner (the review session's, the walkthrough's), which
+---@field owner? boolean a key of the view's owner (the review session's, the explanation's), which
 ---the view forwards on the file's own buffer after <LocalLeader> (a view without it leaves it to
 ---what it was)
 ---@field panel? boolean mapped on the file panel only
 
----The review's keys, in the order the walkthrough-key check compares them (the clash it names
+---The review's keys, in the order the explanation-key check compares them (the clash it names
 ---first). Diff mode's `]c` and `[c` are Neovim's: config adds them.
 ---@type duet.review.KeyDef[]
 M.list = {
   { name = "submit", lhs = "q", owner = true, own = "leader" },
   { name = "discard", lhs = "Q", owner = true, own = "leader" },
   { name = "flush", lhs = "O", owner = true, own = "leader" },
-  -- The view's "mark the file reviewed", which a walkthrough's "mark the step reviewed" replaces.
+  -- The view's "mark the file reviewed", which an explanation's "mark the step reviewed" replaces.
   { name = "mark", lhs = "r", owner = true, own = "leader" },
   { name = "next_file", lhs = "<Tab>", own = "typed" },
   { name = "prev_file", lhs = "<S-Tab>", own = "typed" },
@@ -66,23 +66,23 @@ for count = 2, 4 do
   }
 end
 
----The walkthrough's step keys (|duet-config-review-explain|), by their config names.
-M.walkthrough_steps = { "next_step", "prev_step" }
+---The explanation's step keys (|duet-config-review-explain|), by their config names.
+M.explain_steps = { "next_step", "prev_step" }
 
----The walkthrough's group keys, added after its step keys.
-M.walkthrough_groups = { "next_group", "prev_group", "mark_group" }
+---The explanation's group keys, added after its step keys.
+M.explain_groups = { "next_group", "prev_group", "mark_group" }
 
----The walkthrough's diagram key (show, focus or hide the float of its diagrams), added after its
+---The explanation's diagram key (show, focus or hide the float of its diagrams), added after its
 ---group keys.
-M.walkthrough_diagram = { "diagram" }
+M.explain_diagram = { "diagram" }
 
----The walkthrough's keys by their config names: the step keys, the group keys, then the diagram
+---The explanation's keys by their config names: the step keys, the group keys, then the diagram
 ---key, in the order they are checked (a clash leaves the later one out).
 ---@type string[]
-M.walkthrough = {}
-for _, names in ipairs({ M.walkthrough_steps, M.walkthrough_groups, M.walkthrough_diagram }) do
+M.explain = {}
+for _, names in ipairs({ M.explain_steps, M.explain_groups, M.explain_diagram }) do
   for _, name in ipairs(names) do
-    M.walkthrough[#M.walkthrough + 1] = name
+    M.explain[#M.explain + 1] = name
   end
 end
 

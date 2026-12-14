@@ -12,7 +12,7 @@ Paths are relative to `lua/duet/`. `tests/test_doc.lua` checks them as it checks
 
 ```
 init.lua                   -- setup() and the public API; requires a feature module only when called
-config.lua                 -- defaults, schema, merge and validation; the walkthrough's keys with the leaders of now
+config.lua                 -- defaults, schema, merge and validation; the explanation's keys with the leaders of now
 commands.lua               -- the :Duet dispatcher and subcommand registry
 health.lua                 -- :checkhealth duet, with a check registry
 util.lua                   -- notify, error lines, paths, git root, code windows, focus, util.poll
@@ -58,7 +58,7 @@ tools/get_context.lua      -- MCP tool get_context
 tools/show.lua             -- MCP tool show
 tools/request_review.lua   -- MCP tool request_review
 tools/review_document.lua  -- MCP tool review_document
-tools/walkthrough.lua      -- MCP tool explain: the tour checked against the diff
+tools/explain.lua          -- MCP tool explain: the tour checked against the diff
 show.lua                   -- documents shown to the user, and the recent ones
 status.lua                 -- agent status for a statusline and notifications
 diagrams.lua               -- Mermaid diagrams rendered as text by an external CLI

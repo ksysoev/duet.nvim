@@ -1,4 +1,4 @@
----@brief Inline markdown in short texts drawn as virtual lines (a walkthrough step's note, a
+---@brief Inline markdown in short texts drawn as virtual lines (an explanation step's note, a
 --- group's summary): render() gives the rows of some lines wrapped to a width, each a list of
 --- runs of text with the highlight of its markdown span, the markers hidden. Spans and hidden
 --- markers are those of Neovim's own `markdown_inline` parser and its `highlights` query (bold,
@@ -453,7 +453,7 @@ end
 ---own indent is kept on each of its rows; a fenced block is not parsed, its lines as written (cut
 ---into rows when wider than `width`). A line of `hl_lines` (its index in `lines`) is not parsed:
 ---its text in that group, its indent and a list item's bullet as on any other line, wrapped the
----same way (a walkthrough's diagram placeholder in a list item). nil and why when the
+---same way (an explanation's diagram placeholder in a list item). nil and why when the
 ---markdown_inline parser or its query cannot be used.
 ---@param lines string[]
 ---@param width integer
@@ -537,10 +537,10 @@ end
 ---@field markdown boolean
 ---@field hl? string drawn as written, each of its lines in this group (a span of depth 1)
 ---@field hl_lines? table<integer, string> lines of its text (1-based) drawn in a group and not
----parsed, in place (a list item's bullet and indent kept: render()), e.g. a walkthrough's diagram
+---parsed, in place (a list item's bullet and indent kept: render()), e.g. an explanation's diagram
 ---placeholders
----@field diagrams? boolean its ```mermaid fences are a walkthrough's diagrams (the overview, a
----text step's body): the walkthrough shows a placeholder line for each
+---@field diagrams? boolean its ```mermaid fences are an explanation's diagrams (the overview, a
+---text step's body): the explanation shows a placeholder line for each
 
 ---The text of `rows` as buffer lines, and their spans for extmarks: each run's groups, the
 ---outermost first.

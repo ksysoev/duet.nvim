@@ -1,5 +1,5 @@
--- Acceptance tests of a walkthrough group's heading in the diff (issue #546): the agent calls the
--- MCP tool `walkthrough` through the real bridge (`nvim -l bridge/mcp.lua`), the case being the
+-- Acceptance tests of an explanation group's heading in the diff (issue #546): the agent calls the
+-- MCP tool `explain` through the real bridge (`nvim -l bridge/mcp.lua`), the case being the
 -- agent. Above the title of a group's first step on code (a file and a line), whichever step is
 -- current, the group's name line `Group i/n: <title>` with its attention and reason; under it,
 -- while that step is current, the group's summary, wrapped to the window's text width as the
@@ -39,7 +39,7 @@ local LONG = table.concat(WORDS, " ")
 local CORE = "Group 1/2: Core"
 local EDGES = "Group 2/2: Edges"
 
----A walkthrough of nums.lua: a group "Core" with a step on line 4, then a group "Edges" (`group`
+---An explanation of nums.lua: a group "Core" with a step on line 4, then a group "Edges" (`group`
 ---over it) of `steps` and REST.
 ---@param steps table[]
 ---@param group? table
@@ -59,7 +59,7 @@ end
 
 -- The child of the case running: the set's hook sets it.
 local child
--- The bridge of the case running: walkthrough() starts it; nil between cases.
+-- The bridge of the case running: explain() starts it; nil between cases.
 ---@type duet.e2e.Bridge
 local bridge
 
@@ -74,7 +74,7 @@ T, own = e.new_set({
     post_case = function()
       if bridge then
         local b = bridge
-        ---@diagnostic disable-next-line: cast-local-type -- nil only between cases: walkthrough() sets it before a case uses it
+        ---@diagnostic disable-next-line: cast-local-type -- nil only between cases: explain() sets it before a case uses it
         bridge = nil
         b:assert_clean()
       end
@@ -86,7 +86,7 @@ T, own = e.new_set({
 ---session and call `w` as call 1; wait until the review shows nums.lua. The review's keys on the
 ---file's own buffer follow <LocalLeader>, here `,`.
 ---@param w table
-local function walkthrough(w)
+local function explain(w)
   h.git_repo({
     { files = { ["nums.lua"] = OLD }, message = "initial" },
     { files = { ["nums.lua"] = NEW } },
@@ -134,7 +134,7 @@ local function panel_head()
   return lines
 end
 
----The label of the panel's current entry (its `>` and marks dropped): where the walkthrough is.
+---The label of the panel's current entry (its `>` and marks dropped): where the explanation is.
 ---@return string|nil
 local function current()
   local lines = child.lua([[
@@ -244,7 +244,7 @@ local function marks(which)
     local buf = vim.api.nvim_win_get_buf(win)
     local out = {}
     for name, ns in pairs(vim.api.nvim_get_namespaces()) do
-      if vim.startswith(name, "duet.walkthrough.steps.") then
+      if vim.startswith(name, "duet.explain.steps.") then
         for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, { details = true })) do
           local virt = {}
           for _, line in ipairs(mark[4].virt_lines or {}) do
@@ -382,7 +382,7 @@ local EIGHT = { title = "Eight", body = "About eight.", file = "nums.lua", line 
 local TEN = { title = "Ten", body = "About ten.", file = "nums.lua", line = 10 }
 
 T["two groups: group 2's name line above its first step's title while another step is current, no summary"] = function()
-  walkthrough(walk({ EIGHT, TEN }, { summary = "The edges." }))
+  explain(walk({ EIGHT, TEN }, { summary = "The edges." }))
   -- At the overview: each group's name line above its first step's title.
   wait_marks({
     { 4, { heading(CORE), title("1.1: Four", STEP) } },
@@ -412,7 +412,7 @@ T["two groups: group 2's name line above its first step's title while another st
 end
 
 T["group 2's first step current: its summary under the name line, wrapped, again on a width change; gone on the next step"] = function()
-  walkthrough(walk({ EIGHT, TEN }, { summary = LONG }))
+  explain(walk({ EIGHT, TEN }, { summary = LONG }))
   -- ]g from the overview: group 1's first step; again: group 2's.
   e.type(child, "]g", "]g")
   wait_current("2.1 Eight")
@@ -455,7 +455,7 @@ T["group 2's first step current: its summary under the name line, wrapped, again
 end
 
 T["a group's attention and reason: on its name line"] = function()
-  walkthrough(walk({ EIGHT }, { attention = "focus", reason = "edge cases", summary = "The edges." }))
+  explain(walk({ EIGHT }, { attention = "focus", reason = "edge cases", summary = "The edges." }))
   e.type(child, "]s")
   wait_current("1.1 Four")
   wait_marks({
@@ -481,7 +481,7 @@ T["a group's attention and reason: on its name line"] = function()
 end
 
 T["a group whose first step is text: the heading above its first step on a file, the summary while that step is current"] = function()
-  walkthrough(walk({ { title = "Why", body = "Because." }, EIGHT }, { summary = "The edges." }))
+  explain(walk({ { title = "Why", body = "Because." }, EIGHT }, { summary = "The edges." }))
   wait_marks({
     { 4, { heading(CORE), title("1.1: Four", STEP) } },
     { 8, { heading(EDGES), title("2.2: Eight", STEP) } },
@@ -514,7 +514,7 @@ T["a group whose first step is text: the heading above its first step on a file,
 end
 
 T["a first step on the old side: the heading in the old window, the windows in line below"] = function()
-  walkthrough(walk({
+  explain(walk({
     { title = "Old three", body = "It was.", file = "nums.lua", side = "old", line = 3 },
     EIGHT,
   }, { summary = "Old part.\nTwo lines." }))
@@ -566,7 +566,7 @@ T["a first step on the old side: the heading in the old window, the windows in l
 end
 
 T["the panel shows no group summary for a step on code"] = function()
-  walkthrough(walk({ EIGHT, { title = "Why", body = "Because." } }, { summary = "The edges." }))
+  explain(walk({ EIGHT, { title = "Why", body = "Because." } }, { summary = "The edges." }))
   e.type(child, "]g", "]g")
   wait_current("2.1 Eight")
   -- The summary in the diff, under the name line; the panel's description empty.
@@ -585,7 +585,7 @@ end
 
 T["the group duet adds for uncovered changes: its name line above its first step's title"] = function()
   -- Line 1's change covered, line 12's not: duet adds the group "Not covered by the explanation".
-  walkthrough({
+  explain({
     title = "Nums",
     overview = "Upper-cased lines 1 and 12.",
     groups = { { title = "Core", steps = { { title = "One", body = "About one.", file = "nums.lua", line = 1 } } } },
@@ -629,7 +629,7 @@ T["the group duet adds for uncovered changes: its name line above its first step
 end
 
 T["a group's first step on the line of another group's step: after that step's title, in line"] = function()
-  walkthrough({
+  explain({
     title = "Nums",
     overview = "Upper-cased lines 1 and 12.",
     groups = {
@@ -705,7 +705,7 @@ T["DuetExplainSummary: Comment by default; a user's definition wins, before and 
     own()
     vim.api.nvim_create_autocmd("ColorScheme", { callback = own })
   ]])
-  walkthrough(walk({ EIGHT }, { summary = "The edges." }))
+  explain(walk({ EIGHT }, { summary = "The edges." }))
   e.type(child, "]g", "]g")
   local want = {
     { 4, { heading(CORE), title("1.1: Four", STEP) } },
@@ -726,7 +726,7 @@ T["DuetExplainSummary: Comment by default; a user's definition wins, before and 
 end
 
 T["DuetExplainSummary links to Comment by default, again after :colorscheme"] = function()
-  walkthrough(walk({ EIGHT }, { summary = "The edges." }))
+  explain(walk({ EIGHT }, { summary = "The edges." }))
   e.type(child, "]g", "]g")
   wait_marks({
     { 4, { heading(CORE), title("1.1: Four", STEP) } },

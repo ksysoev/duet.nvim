@@ -1,5 +1,5 @@
----@brief A walkthrough on a review view (|duet-tools-explain|): the agent's tour of its
---- changes (duet.review.walkthrough.model) shown on a review session (duet.review.session) of
+---@brief An explanation on a review view (|duet-tools-explain|): the agent's tour of its
+--- changes (duet.review.explain.model) shown on a review session (duet.review.session) of
 --- them. The panel lists the overview, the groups and their steps in the order given; the view's
 --- description shows the overview, or the current step when it has no line (a text step, one on
 --- a whole file), and nothing for a step on code, whose note is in the diff. It opens at the overview on the first
@@ -20,7 +20,7 @@
 --- on the file shown has a marker at its first
 --- line, in the diff window of its side: a sign and a virtual line above, `<sign> step 1.2: <title>`
 --- (|duet-config-review-explain-sign|; DuetExplainStep, the current step's
---- DuetExplainStepCurrent), in an extmark namespace of the walkthrough's own, so the markers
+--- DuetExplainStepCurrent), in an extmark namespace of the explanation's own, so the markers
 --- are never annotations. The current step's marker is its title, with its attention and reason
 --- after it (` [focus: <reason>]`, the step's, else its group's; under the title, wrapped as the
 --- note is, when the title's line has no room for them), then its note
@@ -36,23 +36,23 @@
 --- (duet.review.pad), drawn again when the sides may pair other lines (the session's `relined`:
 --- an edit of the file's own buffer, another 'diffopt'). Above the first line, and among the
 --- lines the other window has only filler lines for above its own first line (lines added or
---- deleted at the top of the file), where the pad draws none, the walkthrough draws them itself,
+--- deleted at the top of the file), where the pad draws none, the explanation draws them itself,
 --- above the other window's first line, and keeps both windows scrolled alike there (WinScrolled;
 --- it follows the window the user scrolled, the one under a mouse wheel too). They go when the
---- walkthrough ends.
+--- explanation ends.
 --- A step on the file's own buffer follows the edits made to it in the review (typed, in Normal
 --- or Insert mode): its marker, its range and the line a step key goes to move with its lines
 --- (an extmark of its own tracks them while its file is shown); one whose lines are deleted goes
 --- to the nearest line. The file read again from disk (|:checktime|) keeps each step's line number.
 --- The overview's and a text step's ```mermaid fences are its diagrams
---- (duet.review.walkthrough.diagram): a placeholder line `[diagram: <first line>] gm` in the
+--- (duet.review.explain.diagram): a placeholder line `[diagram: <first line>] gm` in the
 --- description in place of each (DuetDiagramHint), and, while that position is current, a float
 --- over the diff that shows them rendered; the diagram key (`gm`) moves into it, back, or hides it.
 --- Annotations are the review's, handed over as any review's are (the session's `q`, `Q`, `O`).
 
 local M = {}
 
--- How many walkthroughs have opened: each has namespaces of its own for its markers and its
+-- How many explanations have opened: each has namespaces of its own for its markers and its
 -- current step's range highlight, drawn in its view's windows only.
 local opened = 0
 
@@ -105,7 +105,7 @@ local function define_highlights()
   require("duet.review.markdown").define_highlights()
 end
 
----Whether a walkthrough's text draws its markdown (review.explain.markdown): the notes and
+---Whether an explanation's text draws its markdown (review.explain.markdown): the notes and
 ---summaries in the diff, and the description in the panel or header.
 ---@return boolean
 local function markdown_on()
@@ -121,27 +121,27 @@ local function ensure_highlights()
   define_highlights()
   if not hl_autocmd then
     hl_autocmd = vim.api.nvim_create_autocmd("ColorScheme", {
-      group = vim.api.nvim_create_augroup("duet.review.walkthrough.hl", { clear = true }),
+      group = vim.api.nvim_create_augroup("duet.review.explain.hl", { clear = true }),
       desc = "duet: define the explanation highlights",
       callback = define_highlights,
     })
   end
 end
 
----A walkthrough on its review session: where it is, the steps reviewed, where each step's lines
+---An explanation on its review session: where it is, the steps reviewed, where each step's lines
 ---are now, and what it has drawn in the diff's windows.
----@class duet.review.Walkthrough
----@field walk duet.walkthrough.Walkthrough
----@field steps duet.walkthrough.Step[]
----@field pos integer where the walkthrough is: 0 the overview, k the k-th step of `steps`
+---@class duet.review.Explain
+---@field walk duet.explain.Explanation
+---@field steps duet.explain.Step[]
+---@field pos integer where the explanation is: 0 the overview, k the k-th step of `steps`
 ---@field reviewed table<integer, true> the steps marked reviewed, by their position
 ---@field entries duet.review.OutlineEntry[] the outline last made
----@field kinds duet.walkthrough.EntryKind[] what each entry of the outline is
+---@field kinds duet.explain.EntryKind[] what each entry of the outline is
 ---@field at table<integer, { line?: integer, end_line?: integer }> where each step is now, by its position: its lines as given, moved by the edits of the file's own buffer typed in the review (follow()); the model's steps stay as given
 ---@field session duet.review.ReviewSession|nil
 ---@field shown { buf: integer, win: integer, ids: integer[], numbers: boolean }|nil the mark of the current step's range: its buffer, its window, its extmarks (the text's group, the line numbers or the bar) and whether the window showed line numbers then
----@field nth integer this walkthrough's number, for its namespaces and autocmds
----@field markers duet.walkthrough.Markers the step markers, drawn in the diff's windows (duet.review.walkthrough.markers)
+---@field nth integer this explanation's number, for its namespaces and autocmds
+---@field markers duet.explain.Markers the step markers, drawn in the diff's windows (duet.review.explain.markers)
 ---@field range_ns integer
 ---@field track_ns integer the extmarks that track the lines of the steps on the file shown, in a buffer that can be edited (no decoration)
 ---@field tracks table<integer, { buf: integer, id: integer, span?: integer }> by the step's position: its buffer and extmark, and, for a range whose end is past the buffer's end (tracked from its first line only), how many lines it spans after its first
@@ -149,17 +149,17 @@ end
 ---@field shown_path string|nil the file the view shows (nil before the first)
 ---@field group integer|nil the augroup of its autocmds, once its session opened
 ---@field wheel_ns integer|nil the namespace of its vim.on_key() handler, once its session opened
----@field walk_keys duet.config.Walkthrough|nil its keys (config.walkthrough_keys()), once it started: the diagram placeholder's key
----@field diagram duet.walkthrough.Diagram|nil the float of its diagrams (duet.review.walkthrough.diagram), once its session opened
-local Walkthrough = {}
-Walkthrough.__index = Walkthrough
-M.Walkthrough = Walkthrough
+---@field walk_keys duet.config.Explain|nil its keys (config.explain_keys()), once it started: the diagram placeholder's key
+---@field diagram duet.explain.Diagram|nil the float of its diagrams (duet.review.explain.diagram), once its session opened
+local Explain = {}
+Explain.__index = Explain
+M.Explain = Explain
 
----A walkthrough of `walk`, at its overview, with no session yet (start() opens it).
----@param walk duet.walkthrough.Walkthrough
----@return duet.review.Walkthrough
-function Walkthrough.new(walk)
-  local model = require("duet.review.walkthrough.model")
+---An explanation of `walk`, at its overview, with no session yet (start() opens it).
+---@param walk duet.explain.Explanation
+---@return duet.review.Explain
+function Explain.new(walk)
+  local model = require("duet.review.explain.model")
   ensure_highlights()
   local self = setmetatable({
     walk = walk,
@@ -169,14 +169,14 @@ function Walkthrough.new(walk)
     at = {},
     tracks = {},
     tracked = {},
-  }, Walkthrough)
+  }, Explain)
   self.entries, self.kinds = model.outline(walk, self.reviewed)
   for k, step in ipairs(self.steps) do
     self.at[k] = { line = step.line, end_line = step.end_line }
   end
   opened = opened + 1
   self.nth = opened
-  self.markers = require("duet.review.walkthrough.markers").Markers.new(walk, self.steps, self.nth, {
+  self.markers = require("duet.review.explain.markers").Markers.new(walk, self.steps, self.nth, {
     windows = function()
       local session = self.session
       return session and not session.closed and session.view:windows() or nil
@@ -201,13 +201,13 @@ function Walkthrough.new(walk)
       self:draw_markers()
     end,
   })
-  self.range_ns = vim.api.nvim_create_namespace("duet.walkthrough.range." .. self.nth)
-  self.track_ns = vim.api.nvim_create_namespace("duet.walkthrough.track." .. self.nth)
+  self.range_ns = vim.api.nvim_create_namespace("duet.explain.range." .. self.nth)
+  self.track_ns = vim.api.nvim_create_namespace("duet.explain.track." .. self.nth)
   return self
 end
 
 ---Stop tracking the steps' lines, once the steps took the lines their tracks moved to.
-function Walkthrough:untrack()
+function Explain:untrack()
   -- An edit whose relined has not come yet (one made while the buffer is not the current one,
   -- through the API, …) is not lost when the markers are drawn again. A reload keeps the
   -- extmarks' rows, and puts the tracks back (retrack()): it moves no step.
@@ -224,14 +224,14 @@ function Walkthrough:untrack()
 end
 
 ---Remove the markers and the steps' tracks.
-function Walkthrough:clear_markers()
+function Explain:clear_markers()
   self:untrack()
   self.markers:clear()
 end
 
----Draw the markers of the steps on the file shown (duet.review.walkthrough.markers), and track
+---Draw the markers of the steps on the file shown (duet.review.explain.markers), and track
 ---the lines of the steps drawn, so they follow the edits typed in the file's own buffer.
-function Walkthrough:draw_markers()
+function Explain:draw_markers()
   self:untrack()
   -- Again each time: a :colorscheme clears them.
   define_highlights()
@@ -248,7 +248,7 @@ end
 ---line) gets none: it keeps its line number; a range past it, its span.
 ---@param k integer
 ---@param buf integer
-function Walkthrough:track(k, buf)
+function Explain:track(k, buf)
   local first, last = self.at[k].line, self.at[k].end_line
   local count = vim.api.nvim_buf_line_count(buf)
   if not (first and vim.bo[buf].modifiable and first <= count) then
@@ -276,7 +276,7 @@ end
 ---past a shorter buffer's end) not clamped: a step past the end keeps its line number.
 ---@param buf integer
 ---@param reload? boolean
-function Walkthrough:follow(buf, reload)
+function Explain:follow(buf, reload)
   for k, t in pairs(self.tracks) do
     if t.buf == buf and vim.api.nvim_buf_is_valid(buf) then
       local mark = vim.api.nvim_buf_get_extmark_by_id(buf, self.track_ns, t.id, { details = true })
@@ -304,7 +304,7 @@ end
 ---must not move them (nor a later edit take a place the reading moved). An edit whose relined
 ---has not come yet (through the API) is taken first: the reading kept the rows.
 ---@param buf integer
-function Walkthrough:retrack(buf)
+function Explain:retrack(buf)
   self:follow(buf, true)
   local again = {} ---@type integer[]
   for k, t in pairs(self.tracks) do
@@ -322,7 +322,7 @@ function Walkthrough:retrack(buf)
 end
 
 ---Remove the mark of the current step's range.
-function Walkthrough:clear_range()
+function Explain:clear_range()
   local shown = self.shown
   if shown and vim.api.nvim_buf_is_valid(shown.buf) then
     for _, id in ipairs(shown.ids) do
@@ -337,7 +337,7 @@ end
 ---starts there.
 ---@param k integer
 ---@param scroll boolean
-function Walkthrough:mark(k, scroll)
+function Explain:mark(k, scroll)
   self:clear_range()
   -- Again each time: a :colorscheme clears them.
   define_highlights()
@@ -383,7 +383,7 @@ function Walkthrough:mark(k, scroll)
     extent.priority = RANGE_PRIORITY
   end
   shown.ids[#shown.ids + 1] = vim.api.nvim_buf_set_extmark(buf, self.range_ns, first - 1, 0, extent)
-  require("duet.review.walkthrough.markers").scope(self.range_ns, { win })
+  require("duet.review.explain.markers").scope(self.range_ns, { win })
   if scroll then
     self.markers:reveal(win, first, session.view:windows())
   end
@@ -392,16 +392,16 @@ end
 ---The description at position `p` as the view draws it: in parts, its markdown while the option
 ---is on (read now, as the markers do), so only the agent's text is markdown (not the titles), a
 ---placeholder line in place of each ```mermaid fence of the overview and a text step's body
----(duet.review.walkthrough.diagram); and those fences' sources, the float's diagrams.
+---(duet.review.explain.diagram); and those fences' sources, the float's diagrams.
 ---@param p integer
 ---@return string text the parts' texts joined by line breaks
 ---@return { markdown: boolean, parts: duet.markdown.Part[] } opts
 ---@return string[] sources
-function Walkthrough:description_of(p)
-  local parts = require("duet.review.walkthrough.model").description_parts(self.walk, p)
+function Explain:description_of(p)
+  local parts = require("duet.review.explain.model").description_parts(self.walk, p)
   local key = self.walk_keys and self.walk_keys.diagram or nil
   local sources
-  parts, sources = require("duet.review.walkthrough.diagram").placeholders(parts, key)
+  parts, sources = require("duet.review.explain.diagram").placeholders(parts, key)
   local texts = {} ---@type string[]
   for i, part in ipairs(parts) do
     texts[i] = part.text
@@ -412,7 +412,7 @@ end
 
 ---Describe position `p` in the view (description_of()) and show its diagrams.
 ---@param p integer
-function Walkthrough:describe(p)
+function Explain:describe(p)
   local session = self.session
   ---@cast session -?
   local text, opts, sources = self:description_of(p)
@@ -426,12 +426,12 @@ end
 ---file at its range (with `how.focus = false`, the focus stays where it is).
 ---@param p integer
 ---@param how? duet.review.SelectOpts
-function Walkthrough:go(p, how)
+function Explain:go(p, how)
   local session = self.session
   if not session or session.closed then
     return
   end
-  local model = require("duet.review.walkthrough.model")
+  local model = require("duet.review.explain.model")
   self.pos = p
   local view = session.view
   view:set_current(model.entry_of(self.kinds, p))
@@ -460,7 +460,7 @@ end
 
 ---Move `delta` steps (1 or -1), without wrapping: before the first step is the overview.
 ---@param delta integer
-function Walkthrough:move(delta)
+function Explain:move(delta)
   local util = require("duet.util")
   local p = self.pos + delta
   if p > #self.steps then
@@ -474,14 +474,14 @@ end
 
 ---The group of the current step (0 at the overview).
 ---@return integer
-function Walkthrough:current_group()
+function Explain:current_group()
   return self.pos > 0 and self.steps[self.pos].group or 0
 end
 
 ---Go to the first step of the group `delta` groups away (1 or -1), without wrapping: from the
 ---overview the next group is the first one.
 ---@param delta integer
-function Walkthrough:move_group(delta)
+function Explain:move_group(delta)
   local util = require("duet.util")
   local g = self:current_group() + delta
   if g > #self.walk.groups then
@@ -491,14 +491,14 @@ function Walkthrough:move_group(delta)
   elseif g < 1 then
     util.notify("explanation: this is the first group")
   else
-    self:go((require("duet.review.walkthrough.model").group_steps(self.walk, g)))
+    self:go((require("duet.review.explain.model").group_steps(self.walk, g)))
   end
 end
 
 ---The outline with the reviewed marks, its current entry `current` (nil: none).
 ---@param current integer|nil
 ---@return duet.review.Outline
-function Walkthrough:outline(current)
+function Explain:outline(current)
   return {
     entries = self.entries,
     current = current,
@@ -511,8 +511,8 @@ end
 ---The outline again, with the reviewed marks, its current entry the one of `pos`; with
 ---`keep_cursor`, the panel's cursor stays on the entry it is on.
 ---@param keep_cursor boolean
-function Walkthrough:redraw(keep_cursor)
-  local model = require("duet.review.walkthrough.model")
+function Explain:redraw(keep_cursor)
+  local model = require("duet.review.explain.model")
   local session = self.session
   ---@cast session -? -- a key runs on an open session
   self.entries, self.kinds = model.outline(self.walk, self.reviewed)
@@ -522,18 +522,18 @@ end
 ---The panel's entry `index` selected: go to its position.
 ---@param index integer
 ---@param how duet.review.SelectOpts
-function Walkthrough:select(index, how)
+function Explain:select(index, how)
   local kind = self.kinds[index]
   if kind then
-    self:go(require("duet.review.walkthrough.model").position_of(self.walk, kind), how)
+    self:go(require("duet.review.explain.model").position_of(self.walk, kind), how)
   end
 end
 
 ---The entry of the panel's cursor, when the panel is the current window: true and its kind (nil
 ---on no entry); else false.
 ---@return boolean in_panel
----@return duet.walkthrough.EntryKind|nil kind
-function Walkthrough:panel_kind()
+---@return duet.explain.EntryKind|nil kind
+function Explain:panel_kind()
   local session = self.session
   ---@cast session -?
   if vim.api.nvim_get_current_win() ~= session.view:panel_window() then
@@ -545,7 +545,7 @@ end
 
 ---Mark the step under the panel's cursor (else the current one) reviewed, or not; once the
 ---current step is reviewed, go to the next one.
-function Walkthrough:toggle()
+function Explain:toggle()
   if not self.session then
     return
   end
@@ -572,8 +572,8 @@ end
 
 ---Go to the first step of the first group after `group` with a step not reviewed (none: stay).
 ---@param group integer
-function Walkthrough:go_unreviewed_after(group)
-  local model = require("duet.review.walkthrough.model")
+function Explain:go_unreviewed_after(group)
+  local model = require("duet.review.explain.model")
   for g = group + 1, #self.walk.groups do
     local g_first, g_last = model.group_steps(self.walk, g)
     for k = g_first, g_last do
@@ -588,7 +588,7 @@ end
 ---Mark every step of the group under the panel's cursor (else the current step's group)
 ---reviewed, or, when they all are, not; once the current step's group is reviewed, go to the
 ---first step of the next group with a step not reviewed (none: stay).
-function Walkthrough:toggle_group()
+function Explain:toggle_group()
   if not self.session then
     return
   end
@@ -604,7 +604,7 @@ function Walkthrough:toggle_group()
     require("duet.util").notify("explanation: no group here to mark reviewed", vim.log.levels.WARN)
     return
   end
-  local first, last = require("duet.review.walkthrough.model").group_steps(self.walk, target)
+  local first, last = require("duet.review.explain.model").group_steps(self.walk, target)
   local reviewed = self.reviewed
   local all = true
   for k = first, last do
@@ -622,14 +622,14 @@ function Walkthrough:toggle_group()
   self:go_unreviewed_after(target)
 end
 
----The walkthrough's keys on its review, after the owner's `owner_keys`: the step keys, `r`, the
----group keys and the diagram key of `keys` (config.walkthrough_keys()); a key left out (a group
+---The explanation's keys on its review, after the owner's `owner_keys`: the step keys, `r`, the
+---group keys and the diagram key of `keys` (config.explain_keys()); a key left out (a group
 ---or the diagram key's default yields to a key the user set, or it clashes with the leaders of
 ---now) is not mapped.
 ---@param owner_keys duet.review.ExtraKey[]|nil
----@param keys duet.config.Walkthrough
+---@param keys duet.config.Explain
 ---@return duet.review.ExtraKey[]
-function Walkthrough:keys(owner_keys, keys)
+function Explain:keys(owner_keys, keys)
   return vim.list_extend(
     vim.list_extend({}, owner_keys or {}),
     vim.tbl_filter(function(key)
@@ -694,7 +694,7 @@ end
 ---view shows its file (another file shown by <Tab>, ]a, <CR>, …: not), drawn again on the
 ---buffers shown.
 ---@param path string
-function Walkthrough:on_shown(path)
+function Explain:on_shown(path)
   self.shown_path = path
   self:draw_markers()
   local step = self.steps[self.pos]
@@ -712,7 +712,7 @@ end
 ---them (the next draw, and a step key, take their lines from there); the file read again
 ---does not: their tracks go back to the steps' line numbers.
 ---@param event { path: string, buf?: integer, typed: boolean }
-function Walkthrough:on_relined(event)
+function Explain:on_relined(event)
   if event.buf and event.typed then
     self:follow(event.buf)
   elseif event.buf then
@@ -735,7 +735,7 @@ end
 ---and 'relativenumber' of its window (set there by any command: the window's own values are
 ---read, not the one the event is for).
 ---@param option string
-function Walkthrough:on_option_set(option)
+function Explain:on_option_set(option)
   -- The number, fold, sign and status columns take from the text area the note is wrapped to.
   self.markers:on_option_set(option)
   -- Only while the window still shows the range's buffer and the view the step's file: else
@@ -753,10 +753,10 @@ function Walkthrough:on_option_set(option)
   end
 end
 
----Watch what the walkthrough follows while its session is open: the options of the range's line
+---Watch what the explanation follows while its session is open: the options of the range's line
 ---numbers and the note's width, the diff windows' size and scroll, the mouse wheel.
-function Walkthrough:watch()
-  local group = vim.api.nvim_create_augroup("duet.review.walkthrough.range." .. self.nth, { clear = true })
+function Explain:watch()
+  local group = vim.api.nvim_create_augroup("duet.review.explain.range." .. self.nth, { clear = true })
   self.group = group
   vim.api.nvim_create_autocmd("OptionSet", {
     group = group,
@@ -780,29 +780,29 @@ function Walkthrough:watch()
       self.markers:on_scrolled(vim.v.event)
     end,
   })
-  self.wheel_ns = vim.api.nvim_create_namespace("duet.walkthrough.wheel." .. self.nth)
+  self.wheel_ns = vim.api.nvim_create_namespace("duet.explain.wheel." .. self.nth)
   vim.on_key(function(key)
     self.markers:on_key(key)
   end, self.wheel_ns)
 end
 
 ---The session has ended: nothing watched, nothing drawn.
-function Walkthrough:on_ended()
+function Explain:on_ended()
   vim.on_key(nil, self.wheel_ns)
   pcall(vim.api.nvim_del_augroup_by_id, self.group)
   self:clear_range()
   self:clear_markers()
 end
 
----Open the walkthrough's review session from `opts`, with its outline, description and keys,
+---Open the explanation's review session from `opts`, with its outline, description and keys,
 ---and start following it.
 ---@param opts duet.review.SessionOpts
 ---@return duet.review.ReviewSession|nil session
 ---@return string|nil err
-function Walkthrough:start(opts)
+function Explain:start(opts)
   -- The keys checked again with the leaders of now: one that clashes is left out (a warning once
-  -- the walkthrough opens).
-  local keys, left_out = require("duet.config").walkthrough_keys()
+  -- the explanation opens).
+  local keys, left_out = require("duet.config").explain_keys()
   self.walk_keys = keys
   local session, err = require("duet.review.session").ReviewSession.new(vim.tbl_extend("force", opts, {
     outline = self:outline(1),
@@ -813,7 +813,7 @@ function Walkthrough:start(opts)
   if not session then
     return nil, err
   end
-  self.diagram = require("duet.review.walkthrough.diagram").Diagram.new(self.nth, {
+  self.diagram = require("duet.review.explain.diagram").Diagram.new(self.nth, {
     windows = function()
       return not session.closed and session.view:windows() or nil
     end,
@@ -847,7 +847,7 @@ function Walkthrough:start(opts)
   session:on("relined", function(event)
     self:on_relined(event)
   end)
-  -- The walkthrough starts at the overview, on the first step's file (else the view would show
+  -- The explanation starts at the overview, on the first step's file (else the view would show
   -- the first file of its list), the cursor at its line and the panel focused.
   for _, step in ipairs(self.steps) do
     if step.file then
@@ -863,13 +863,13 @@ function Walkthrough:start(opts)
 end
 
 ---Open `walk` on a review session made from `opts` (duet.review.SessionOpts: the source, the
----owner's hooks, …), with the walkthrough's outline, description and keys.
----@param walk duet.walkthrough.Walkthrough
+---owner's hooks, …), with the explanation's outline, description and keys.
+---@param walk duet.explain.Explanation
 ---@param opts duet.review.SessionOpts
 ---@return duet.review.ReviewSession|nil session
 ---@return string|nil err
 function M.open(walk, opts)
-  return Walkthrough.new(walk):start(opts)
+  return Explain.new(walk):start(opts)
 end
 
 return M

@@ -121,7 +121,7 @@ end
 ---below row `row` of `buf`, in place of those of that pad it had (see duet.review.Fit): in the
 ---text's own mark, so they come after it on screen.
 ---
----Another owner's pad (the walkthrough's, through the view's fit()) is a guest: its lines are
+---Another owner's pad (the explanation's, through the view's fit()) is a guest: its lines are
 ---always taken, after the text there, else in a mark of their own, and kept until that pad drops
 ---them: render() puts them back after the text it draws, so a note added, edited or deleted
 ---there has them after it (or, gone, leaves them in a mark of their own).

@@ -1,7 +1,7 @@
--- The review's keys against the walkthrough-key check (issue #565): every key duet maps on the
--- buffers of a walkthrough's review (the panel, a scratch diff buffer and the file's own buffer)
--- is one `config.check_walkthrough_keys` refuses as a walkthrough key, and one the table of the
--- review's keys has (duet.review.keys, #567), so neither can fall behind what the review maps. In a child Neovim, the walkthrough
+-- The review's keys against the explanation-key check (issue #565): every key duet maps on the
+-- buffers of an explanation's review (the panel, a scratch diff buffer and the file's own buffer)
+-- is one `config.check_explain_keys` refuses as an explanation key, and one the table of the
+-- review's keys has (duet.review.keys, #567), so neither can fall behind what the review maps. In a child Neovim, the explanation
 -- submitted through the broker from a session of a fake agent (`cat`).
 
 local MiniTest = require("mini.test")
@@ -12,7 +12,7 @@ local child = h.new_child()
 
 -- In the child: a git project whose zeta.lua (z1 z2 z3) has uncommitted changes, so the review
 -- shows its old side in a scratch buffer and its new side in the file's own buffer; a session of
--- the fake agent, and a walkthrough of the change submitted from it, shown.
+-- the fake agent, and an explanation of the change submitted from it, shown.
 local PRELUDE = [[
   local project = ...
   vim.fn.mkdir(project, "p")
@@ -52,10 +52,10 @@ local T = MiniTest.new_set({
 })
 
 -- Diff mode's own keys, which the review relies on and maps on none of its buffers: a
--- walkthrough key may not be one either (a key that starts with `]c` makes `]c` wait).
+-- explanation key may not be one either (a key that starts with `]c` makes `]c` wait).
 local DIFF_MODE_KEYS = { "]c", "[c" }
 
-T["every key a walkthrough's review maps is refused as a walkthrough key"] = function()
+T["every key an explanation's review maps is refused as an explanation key"] = function()
   local got = child.lua(
     [[
     local diff_mode_keys = ...
@@ -67,20 +67,20 @@ T["every key a walkthrough's review maps is refused as a walkthrough key"] = fun
       scratch = vim.api.nvim_win_get_buf(wins.old),
       own = vim.api.nvim_win_get_buf(wins.new),
     }
-    -- The walkthrough's own keys are the keys being configured: each is mapped, and is not
+    -- The explanation's own keys are the keys being configured: each is mapped, and is not
     -- refused as itself. The check compares them with each other on its own.
-    local walkthrough = {}
-    local configured = config.walkthrough_keys()
-    for _, name in ipairs(require("duet.review.keys").walkthrough) do
+    local explain = {}
+    local configured = config.explain_keys()
+    for _, name in ipairs(require("duet.review.keys").explain) do
       if configured[name] then
-        walkthrough[vim.keycode(configured[name])] = true
+        explain[vim.keycode(configured[name])] = true
       end
     end
     local keys, seen = {}, {}
     local function add(lhs, where)
       -- By the key as typed: Neovim nightly gives a `\` of a map's lhs as `<Bslash>`.
       local key = vim.keycode(lhs)
-      if not walkthrough[key] and not seen[key] then
+      if not explain[key] and not seen[key] then
         seen[key] = true
         keys[#keys + 1] = { lhs = lhs, where = where }
       end
@@ -100,7 +100,7 @@ T["every key a walkthrough's review maps is refused as a walkthrough key"] = fun
     -- A key the check does not refuse, or refuses for another reason than the review's keys.
     local missed = {}
     for _, key in ipairs(keys) do
-      local err = config.check_walkthrough_keys({ next_step = key.lhs })
+      local err = config.check_explain_keys({ next_step = key.lhs })
       if not (err and (err:find("a key of the review", 1, true) or err:find("the review's key", 1, true))) then
         missed[#missed + 1] = ("%s (%s): %s"):format(key.lhs, key.where, err or "accepted")
       end

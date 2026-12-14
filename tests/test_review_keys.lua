@@ -32,8 +32,8 @@ T["table"]["each key has a name and an lhs of its own"] = function()
   end
 end
 
-T["table"]["the walkthrough's key names: the step keys, the group keys, then the diagram key"] = function()
-  eq(keys.walkthrough, { "next_step", "prev_step", "next_group", "prev_group", "mark_group", "diagram" })
+T["table"]["the explanation's key names: the step keys, the group keys, then the diagram key"] = function()
+  eq(keys.explain, { "next_step", "prev_step", "next_group", "prev_group", "mark_group", "diagram" })
 end
 
 T["setup()"] = MiniTest.new_set({
@@ -49,12 +49,12 @@ T["setup()"]["loads no review UI module"] = function()
   local got = child.lua([[
     require("duet").setup({})
     local loaded = {}
-    for _, name in ipairs({ "duet.review.ui", "duet.review.session", "duet.review.walkthrough" }) do
+    for _, name in ipairs({ "duet.review.ui", "duet.review.session", "duet.review.explain" }) do
       loaded[name] = package.loaded[name] ~= nil
     end
     return loaded
   ]])
-  eq(got, { ["duet.review.ui"] = false, ["duet.review.session"] = false, ["duet.review.walkthrough"] = false })
+  eq(got, { ["duet.review.ui"] = false, ["duet.review.session"] = false, ["duet.review.explain"] = false })
 end
 
 return T

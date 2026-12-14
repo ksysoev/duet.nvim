@@ -1,17 +1,17 @@
--- Unit tests of duet.review.walkthrough.model (issue #339): the walkthrough tool's arguments
+-- Unit tests of duet.review.explain.model (issue #339): the explain tool's arguments
 -- parsed and checked against the diff, and the panel's outline, the description of each
 -- position, the note of a step on code (issue #545) and the heading of a group (issue #546).
--- The tool and its view are in tests/test_tools_walkthrough.lua and tests/e2e/test_walkthrough.lua.
+-- The tool and its view are in tests/test_tools_explain.lua and tests/e2e/test_explain.lua.
 
 local MiniTest = require("mini.test")
 local h = dofile("tests/helpers.lua")
 local eq = MiniTest.expect.equality
 
-local model = require("duet.review.walkthrough.model")
+local model = require("duet.review.explain.model")
 
 local T = MiniTest.new_set()
 
----A valid walkthrough's arguments: two groups (the second on zeta.lua before alpha.lua, not in
+---A valid explanation's arguments: two groups (the second on zeta.lua before alpha.lua, not in
 ---alphabetical order) and a text step, with `patch` merged over the first step.
 ---@param patch? table
 ---@return table
@@ -45,7 +45,7 @@ end
 
 T["parse"] = MiniTest.new_set()
 
-T["parse"]["a valid walkthrough: its steps in order, ./ dropped, sides and positions"] = function()
+T["parse"]["a valid explanation: its steps in order, ./ dropped, sides and positions"] = function()
   local walk = assert(model.parse(args()))
   eq(walk.title, "Rename b")
   eq(#walk.groups, 2)
@@ -873,7 +873,7 @@ end
 -- Context steps: the tool marks a step on a file not in the diff (step.context); args()'s first
 -- step, on zeta.lua:2, is one here.
 ---@param patch? table
----@return duet.walkthrough.Walkthrough
+---@return duet.explain.Explanation
 local function context_walk(patch)
   local walk = assert(model.parse(args(patch)))
   model.steps(walk)[1].context = true
@@ -952,7 +952,7 @@ T["context"]["outline: [context] after the attention, highlighted"] = function()
     "zeta.lua",
     "+",
   })
-  -- No line: the walkthrough's on_select puts the cursor on the step's line (#517).
+  -- No line: the explanation's on_select puts the cursor on the step's line (#517).
   eq(entries[3].line, nil)
   eq(entries[3].highlights, { { 17, 23, "DuetExplainSkim" }, { 24, 33, "DuetExplainContext" } })
   entries = model.outline(context_walk(), {})

@@ -123,7 +123,7 @@ T["the tools load nothing until they are called"] = function()
         package.loaded["duet.show"] ~= nil,
         package.loaded["duet.tools.request_review"] ~= nil,
         package.loaded["duet.tools.review_document"] ~= nil,
-        package.loaded["duet.tools.walkthrough"] ~= nil,
+        package.loaded["duet.tools.explain"] ~= nil,
         package.loaded["duet.review.session"] ~= nil,
       }]]),
     { false, false, false, false, false, false, false, false }

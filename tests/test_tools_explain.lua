@@ -1,9 +1,9 @@
--- Integration tests of the walkthrough tool (issue #339) through the broker (submit, then poll)
+-- Integration tests of the explain tool (issue #339) through the broker (submit, then poll)
 -- in a child Neovim, with no agent on the other end: a fake agent (`cat`) runs in the terminal so
 -- the calls come from a real session. Its errors (shape and diff), its answers, the one review
 -- per session it shares with request_review, and its view: the outline, the description, the
 -- range highlight and the help. The user's walk through it, with keys, is in
--- tests/e2e/test_walkthrough.lua; the model's rules in tests/test_walkthrough_model.lua.
+-- tests/e2e/test_explain.lua; the model's rules in tests/test_explain_model.lua.
 
 local MiniTest = require("mini.test")
 local h = dofile("tests/helpers.lua")
@@ -15,7 +15,7 @@ local child = h.new_child()
 -- In the child: a git project whose zeta.lua (z1 z2 z3) and alpha.lua (a1 a2) have uncommitted
 -- changes and ctx.lua (c1 c2 c3) none, a session of the fake agent in `_G.s`,
 -- `_G.call(tool, args)`, which submits from it and waits for the result, `_G.walk(args?)`, which
--- submits a walkthrough (default `_G.WALK`) and waits for its review to show a file (returning
+-- submits an explanation (default `_G.WALK`) and waits for its review to show a file (returning
 -- the request id), and `_G.poll_of(id)`.
 local PRELUDE = [[
   local project = ...
@@ -78,13 +78,13 @@ local PRELUDE = [[
     return poll
   end
   -- The range marks in `buf`: `{ first, last, group }` each (1-based, the lines it is on), from
-  -- the namespaces of every walkthrough's range ("duet.walkthrough.range.<n>"): a mark's hl_group
+  -- the namespaces of every explanation's range ("duet.explain.range.<n>"): a mark's hl_group
   -- up to its end (exclusive, at column 0), its number_hl_group to its end row, and its sign to
   -- its end row as `"<sign> <sign_hl_group>"`.
   _G.ranges = function(buf)
     local out = {}
     for name, ns in pairs(vim.api.nvim_get_namespaces()) do
-      if vim.startswith(name, "duet.walkthrough.range.") then
+      if vim.startswith(name, "duet.explain.range.") then
         for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, { details = true })) do
           local d = mark[4]
           if d.number_hl_group then
@@ -111,7 +111,7 @@ local PRELUDE = [[
     local view = require("duet.review.ui").current()
     return vim.api.nvim_buf_get_lines(view:panel_buffer(), 0, -1, false)
   end
-  -- The label of the panel's current entry (its `>` and marks dropped): where the walkthrough
+  -- The label of the panel's current entry (its `>` and marks dropped): where the explanation
   -- is. A step on code has no description (#545).
   _G.current = function()
     for _, line in ipairs(_G.panel()) do
@@ -329,7 +329,7 @@ T["a file no step has a line on that cannot be read is not covered; one a step h
         cb(src, err)
       end)
     end
-    -- No step has a line on alpha.lua: the walkthrough opens, alpha.lua not covered.
+    -- No step has a line on alpha.lua: the explanation opens, alpha.lua not covered.
     local w = vim.deepcopy(_G.WALK)
     w.groups[2].steps[1] = { title = "Text", body = "" }
     local id = _G.walk(w)
@@ -406,7 +406,7 @@ T["read_only: false and a stray purpose answer as without it; true words every a
   eq(got.no, default)
   eq(got["false"], default)
   eq(got.purpose, default)
-  local instructions = child.lua_get("require('duet.tools.walkthrough').READ_ONLY_INSTRUCTIONS")
+  local instructions = child.lua_get("require('duet.tools.explain').READ_ONLY_INSTRUCTIONS")
   eq(got["true"], {
     { state = "done", result = instructions .. "\n\n" .. text },
     {
@@ -592,7 +592,7 @@ local HIGHLIGHT_CASES = {
 
 for _, case in ipairs(HIGHLIGHT_CASES) do
   local name, own, want = case[1], case[2], case[3]
-  -- A user's definition comes before the walkthrough's (setup), or after a :colorscheme (which
+  -- A user's definition comes before the explanation's (setup), or after a :colorscheme (which
   -- clears it), as a colorscheme's own does.
   for _, colorscheme in ipairs({ false, true }) do
     T["the range's highlight groups: " .. name .. (colorscheme and ", after :colorscheme" or "")] = function()
@@ -1070,7 +1070,7 @@ T["<CR> on an entry of an outline before the files are listed shows it once they
   eq(got, { false, 1, 3 })
 end
 
--- Issue #517: a step's entry has no line; the walkthrough's on_select puts the cursor on it.
+-- Issue #517: a step's entry has no line; the explanation's on_select puts the cursor on it.
 T["<CR> on a step's entry before the files are listed ends on the step's line"] = function()
   local got = child.lua([[
     local ui = require("duet.review.ui")

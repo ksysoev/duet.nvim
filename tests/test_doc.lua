@@ -742,8 +742,8 @@ T["getting started shows only commands, mappings and tags that exist"] = functio
 
   -- The keys it names are the defaults.
   local defaults = require("duet.config").defaults
-  local walkthrough = defaults.review.explain
-  for _, key in ipairs({ walkthrough.next_step, walkthrough.prev_step }) do
+  local explain = defaults.review.explain
+  for _, key in ipairs({ explain.next_step, explain.prev_step }) do
     eq({ key, body:find("`" .. key .. "`", 1, true) ~= nil }, { key, true })
   end
   eq(defaults.terminal.keys["<C-q>"], "normal_mode")

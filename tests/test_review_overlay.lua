@@ -300,7 +300,7 @@ T["review"]["the user's mappings on the file's buffer come back after q"] = func
   expect_restored()
 end
 
-T["review"]["a walkthrough's step key on the file's buffer is what it was in a review without one"] = function()
+T["review"]["an explanation's step key on the file's buffer is what it was in a review without one"] = function()
   child.lua([[
     vim.keymap.set("n", "]s", function()
       vim.g.next_spell = (vim.g.next_spell or 0) + 1

@@ -1,4 +1,4 @@
----@brief A walkthrough's Mermaid diagrams (|duet-explain-diagrams|): while the overview, or a
+---@brief An explanation's Mermaid diagrams (|duet-explain-diagrams|): while the overview, or a
 --- text step (no file) whose text holds ```mermaid fences, is current, a float over the review
 --- tab's diff area (the region of its diff windows, not the panel) shows them, rendered by
 --- duet.diagrams, stacked in the order written with a rule between them; `rendering…` while a
@@ -8,11 +8,11 @@
 --- Its title is `Diagram` or `Diagrams (N)`, with ` · gm, zl/zh scroll` while a line is wider
 --- than the float; a row cut there shows `→` (DuetDiagramHint) in its last column, a row with text left of
 --- the view (scrolled) `←` in its first, drawn again when it scrolls (WinScrolled). It closes
---- when a position without diagrams becomes current and when the walkthrough ends, shows only in
+--- when a position without diagrams becomes current and when the explanation ends, shows only in
 --- the review's tab, and is laid out again on a resize. The
---- walkthrough's diagram key (|duet-config-review-explain-diagram|, `gm`) moves the focus
+--- explanation's diagram key (|duet-config-review-explain-diagram|, `gm`) moves the focus
 --- into it, and from it (or `q`) back to the window it came from; in it, the key hides it for the
---- rest of the walkthrough until the key shows it again. placeholders() (pure) puts a line
+--- rest of the explanation until the key shows it again. placeholders() (pure) puts a line
 --- `[diagram: <first line>] gm` in the description in place of each fence. content(), title(),
 --- geometry(), cut() and markers() are pure.
 
@@ -21,9 +21,9 @@ local M = {}
 -- The float's buffer name, its filetype and the namespace of its highlights.
 local NAME = "duet://diagram"
 local FILETYPE = "duet_diagram"
-local ns = vim.api.nvim_create_namespace("duet.walkthrough.diagram")
+local ns = vim.api.nvim_create_namespace("duet.explain.diagram")
 -- The namespace of the cut rows' markers (→ and ←).
-local marks_ns = vim.api.nvim_create_namespace("duet.walkthrough.diagram.marks")
+local marks_ns = vim.api.nvim_create_namespace("duet.explain.diagram.marks")
 
 ---The parts of a description with a placeholder line in place of each ```mermaid fence of the
 ---parts that carry diagrams (`diagrams`): `[diagram: <the source's first non-blank line,
@@ -68,20 +68,20 @@ function M.placeholders(parts, key)
 end
 
 ---What a diagram's render gave: its lines, or why it failed.
----@class duet.walkthrough.DiagramResult
+---@class duet.explain.DiagramResult
 ---@field lines? string[]
 ---@field err? string
 
 ---A highlight of the float's buffer: its row (0-based) and group, over the whole line.
----@alias duet.walkthrough.DiagramHl { [1]: integer, [2]: string }
+---@alias duet.explain.DiagramHl { [1]: integer, [2]: string }
 
 ---The float's lines: each diagram of `sources` in order, a rule of `─` as wide as the widest
 ---line (FloatBorder) between two; its rendered lines, `rendering…` while its result (`results`,
 ---by index) is pending, or the reason (DuetDiagramError) and then the source as written.
 ---@param sources string[]
----@param results table<integer, duet.walkthrough.DiagramResult>
+---@param results table<integer, duet.explain.DiagramResult>
 ---@return string[] lines
----@return duet.walkthrough.DiagramHl[] highlights
+---@return duet.explain.DiagramHl[] highlights
 function M.content(sources, results)
   local blocks = {} ---@type { lines: string[], err?: boolean }[]
   local width = 1
@@ -101,7 +101,7 @@ function M.content(sources, results)
     end
     blocks[i] = block
   end
-  local lines, hls = {}, {} ---@type string[], duet.walkthrough.DiagramHl[]
+  local lines, hls = {}, {} ---@type string[], duet.explain.DiagramHl[]
   for i, block in ipairs(blocks) do
     if i > 1 then
       lines[#lines + 1] = ("─"):rep(width)
@@ -147,7 +147,7 @@ end
 
 ---A marker of a cut row: its row (0-based) and the side its text goes on, `">"` (past the
 ---view's right edge) or `"<"` (left of the view).
----@class duet.walkthrough.DiagramMarker
+---@class duet.explain.DiagramMarker
 ---@field row integer
 ---@field side "<"|">"
 
@@ -156,9 +156,9 @@ end
 ---@param lines string[]
 ---@param leftcol integer
 ---@param width integer
----@return duet.walkthrough.DiagramMarker[]
+---@return duet.explain.DiagramMarker[]
 function M.markers(lines, leftcol, width)
-  local out = {} ---@type duet.walkthrough.DiagramMarker[]
+  local out = {} ---@type duet.explain.DiagramMarker[]
   for i, line in ipairs(lines) do
     local cells = vim.fn.strdisplaywidth(line)
     if leftcol > 0 and cells > 0 then
@@ -172,14 +172,14 @@ function M.markers(lines, leftcol, width)
 end
 
 ---A region of the editor's grid: its top-left cell (0-based) and its size.
----@class duet.walkthrough.Area
+---@class duet.explain.Area
 ---@field row integer
 ---@field col integer
 ---@field width integer
 ---@field height integer
 
 ---The columns of the editor's grid the float may widen into: its first (0-based) and how many.
----@class duet.walkthrough.Room
+---@class duet.explain.Room
 ---@field col integer
 ---@field width integer
 
@@ -188,11 +188,11 @@ end
 ---(`bordered` false) no title, and the whole area. With `room`, content wider than the area widens
 ---the float to the left, its right edge kept at the area's, as far as it needs but not past
 ---`room`'s left edge.
----@param area duet.walkthrough.Area
+---@param area duet.explain.Area
 ---@param lines string[]
 ---@param title string
 ---@param bordered boolean
----@param room? duet.walkthrough.Room
+---@param room? duet.explain.Room
 ---@return vim.api.keyset.win_config
 function M.geometry(area, lines, title, bordered, room)
   -- Without a border there is no title (Neovim refuses one) and no border cell to leave.
@@ -230,30 +230,30 @@ function M.border(winborder)
 end
 
 ---The diff's windows of a review.
----@class duet.walkthrough.DiffWindows
+---@class duet.explain.DiffWindows
 ---@field old? integer
 ---@field new? integer
 
----What a walkthrough's diagram float reaches the review through.
----@class duet.walkthrough.DiagramTarget
----@field windows fun(): duet.walkthrough.DiffWindows|nil the diff's windows, nil once the review closed
+---What an explanation's diagram float reaches the review through.
+---@class duet.explain.DiagramTarget
+---@field windows fun(): duet.explain.DiffWindows|nil the diff's windows, nil once the review closed
 ---@field tab fun(): integer|nil the review's tab
 ---@field key fun(): string|nil the diagram key, nil when it is left out
 
----A walkthrough's diagram float.
----@class duet.walkthrough.Diagram
----@field target duet.walkthrough.DiagramTarget
----@field nth integer the walkthrough's number, for its augroup
+---An explanation's diagram float.
+---@class duet.explain.Diagram
+---@field target duet.explain.DiagramTarget
+---@field nth integer the explanation's number, for its augroup
 ---@field pos integer|nil the position shown
 ---@field sources string[] the diagrams of the position shown
----@field results table<integer, duet.walkthrough.DiagramResult> their results so far, by index (replaced for another position)
+---@field results table<integer, duet.explain.DiagramResult> their results so far, by index (replaced for another position)
 ---@field started table<integer, true> the renders started for `results`
 ---@field hidden boolean hidden with the diagram key, until it shows the float again
 ---@field buf integer|nil the float's buffer
 ---@field win integer|nil the float's window
 ---@field from integer|nil the window the focus came from into the float
 ---@field group integer|nil its augroup
----@field ended boolean the walkthrough ended: nothing more is shown
+---@field ended boolean the explanation ended: nothing more is shown
 ---@field dismissed? boolean its window closed by the user (`:q`, <C-w>c): not opened again until the key or another position
 ---@field bordered? boolean the float, as opened, has a border (and a title)
 ---@field retrying? boolean a refresh that failed (the command-line window open) waits for it to close
@@ -262,10 +262,10 @@ local Diagram = {}
 Diagram.__index = Diagram
 M.Diagram = Diagram
 
----The diagram float of walkthrough number `nth`, showing nothing yet (set()).
+---The diagram float of explanation number `nth`, showing nothing yet (set()).
 ---@param nth integer
----@param target duet.walkthrough.DiagramTarget
----@return duet.walkthrough.Diagram
+---@param target duet.explain.DiagramTarget
+---@return duet.explain.Diagram
 function Diagram.new(nth, target)
   local self = setmetatable({
     target = target,
@@ -303,7 +303,7 @@ end
 
 ---The diff area: the region of the review tab's diff windows (their winbars included), nil
 ---without one in the tab.
----@return duet.walkthrough.Area|nil
+---@return duet.explain.Area|nil
 function Diagram:area()
   local tab = self.target.tab()
   local wins = self.target.windows()
@@ -407,7 +407,7 @@ function Diagram:place()
     -- Laid out with the border it was opened with.
     local ok, err = pcall(vim.api.nvim_win_set_config, win, self:config(area, lines, self.bordered ~= false))
     if not ok then
-      require("duet.log").warn("walkthrough: the diagrams' float not laid out again: %s", err)
+      require("duet.log").warn("explain: the diagrams' float not laid out again: %s", err)
     end
     self:mark()
     return
@@ -421,7 +421,7 @@ function Diagram:place()
   config.noautocmd = true
   local ok, opened = pcall(vim.api.nvim_open_win, buf, false, config)
   if not ok then
-    require("duet.log").warn("walkthrough: the diagrams' float not opened: %s", opened)
+    require("duet.log").warn("explain: the diagrams' float not opened: %s", opened)
     return
   end
   win = opened
@@ -441,7 +441,7 @@ end
 
 ---The float's window config over `area` for `lines` (geometry()): it may widen over the whole
 ---width of the editor; with a border, its title says it scrolls when a line is cut.
----@param area duet.walkthrough.Area
+---@param area duet.explain.Area
 ---@param lines string[]
 ---@param bordered boolean
 ---@return vim.api.keyset.win_config
@@ -490,7 +490,7 @@ function Diagram:mark()
     end
   end)
   if not ok then
-    require("duet.log").warn("walkthrough: the diagrams' markers not drawn: %s", err)
+    require("duet.log").warn("explain: the diagrams' markers not drawn: %s", err)
   end
 end
 
@@ -544,7 +544,7 @@ function Diagram:refresh_later()
     return
   end
   if vim.fn.getcmdwintype() == "" or not self.group then
-    require("duet.log").warn("walkthrough: the diagrams' float not drawn: %s", err)
+    require("duet.log").warn("explain: the diagrams' float not drawn: %s", err)
     return
   end
   if self.retrying then
@@ -606,10 +606,10 @@ function Diagram:key()
   vim.api.nvim_set_current_win(win)
 end
 
----Follow the editor while the walkthrough runs: lay the float out again on a resize and when the
+---Follow the editor while the explanation runs: lay the float out again on a resize and when the
 ---review's tab is entered; forget its window once closed.
 function Diagram:watch()
-  local group = vim.api.nvim_create_augroup("duet.review.walkthrough.diagram." .. self.nth, { clear = true })
+  local group = vim.api.nvim_create_augroup("duet.review.explain.diagram." .. self.nth, { clear = true })
   self.group = group
   vim.api.nvim_create_autocmd({ "VimResized", "TabEnter" }, {
     group = group,
@@ -665,7 +665,7 @@ function Diagram:watch()
   })
 end
 
----The walkthrough ended: the float, its buffer and its autocmds go; a render's result coming
+---The explanation ended: the float, its buffer and its autocmds go; a render's result coming
 ---later is dropped.
 function Diagram:close()
   self.ended = true

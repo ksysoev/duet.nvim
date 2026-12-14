@@ -38,7 +38,7 @@ return {
       case = "tests/e2e/test_review_document.lua: :Duet annotate <path> reviews the file: a line, a range and the document, q sends them",
     },
     explain = {
-      case = "tests/e2e/test_walkthrough_prompt.lua: :Duet explain the last commit sends one prompt: the protocol and the request",
+      case = "tests/e2e/test_explain_prompt.lua: :Duet explain the last commit sends one prompt: the protocol and the request",
     },
   },
 
@@ -152,28 +152,28 @@ return {
     },
     ["review.explain"] = { reason = "a table of the review.explain.* options, each listed here" },
     ["review.explain.next_step"] = {
-      case = "tests/e2e/test_walkthrough.lua: the step key options change the keys",
+      case = "tests/e2e/test_explain.lua: the step key options change the keys",
     },
     ["review.explain.sign"] = {
-      case = "tests/e2e/test_walkthrough.lua: review.explain.sign sets the markers' sign",
+      case = "tests/e2e/test_explain.lua: review.explain.sign sets the markers' sign",
     },
     ["review.explain.markdown"] = {
-      case = "tests/e2e/test_walkthrough_markdown.lua: review.explain.markdown = false: the note as written, in DuetExplainNote only",
+      case = "tests/e2e/test_explain_markdown.lua: review.explain.markdown = false: the note as written, in DuetExplainNote only",
     },
     ["review.explain.prev_step"] = {
-      case = "tests/e2e/test_walkthrough.lua: the step key options change the keys",
+      case = "tests/e2e/test_explain.lua: the step key options change the keys",
     },
     ["review.explain.next_group"] = {
-      case = "tests/e2e/test_walkthrough_groups.lua: the group key options change the keys",
+      case = "tests/e2e/test_explain_groups.lua: the group key options change the keys",
     },
     ["review.explain.prev_group"] = {
-      case = "tests/e2e/test_walkthrough_groups.lua: the group key options change the keys",
+      case = "tests/e2e/test_explain_groups.lua: the group key options change the keys",
     },
     ["review.explain.mark_group"] = {
-      case = "tests/e2e/test_walkthrough_groups.lua: the group key options change the keys",
+      case = "tests/e2e/test_explain_groups.lua: the group key options change the keys",
     },
     ["review.explain.diagram"] = {
-      case = "tests/e2e/test_walkthrough_diagrams.lua: review.explain.diagram: the user's key in the placeholder, moves into the float and back",
+      case = "tests/e2e/test_explain_diagrams.lua: review.explain.diagram: the user's key in the placeholder, moves into the float and back",
     },
     plan = { reason = "a table of the plan.* options, each listed here" },
     ["plan.enabled"] = {

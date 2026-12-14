@@ -2,7 +2,7 @@
 --- tour (an overview, then groups of steps, each step on a range of a file of the diff, on a range
 --- of an unchanged file at the reviewed version (a context step: the review lists it after the
 --- changes, shown read-only in one pane) or text only). duet checks the tour against the diff and
---- shows it on a review of the changes (duet.review.walkthrough): the panel lists the steps, the
+--- shows it on a review of the changes (duet.review.explain): the panel lists the steps, the
 --- description shows the overview or the current step. The call waits as `request_review`'s does (duet.tools.request_review):
 --- duet.review.waiting owns the waiting, one review per agent session across the tools. With
 --- `read_only` false (the default) the changes are the agent's own and the answers are
@@ -18,23 +18,23 @@ M.CLOSED = "The user closed the review without comments."
 -- The answer of a `q` in a review that cannot take annotations (its store failed to open).
 M.NO_STORE = "The review could not take annotations: %s. Ask the user for their review."
 
--- The answers of a `read_only` walkthrough: changes that are not the agent's to edit (a pull
+-- The answers of a `read_only` explanation: changes that are not the agent's to edit (a pull
 -- request, a teammate's branch).
 M.READ_ONLY_APPROVED = "The user went through the changes and left no annotations. The changes are not "
   .. "yours to edit: leave the code as it is."
 M.READ_ONLY_CLOSED = "The user closed the explanation without comments. Do not edit the code it showed."
--- Before the annotations (the revdiff text) of a `read_only` walkthrough, in its answer and in
+-- Before the annotations (the revdiff text) of a `read_only` explanation, in its answer and in
 -- the prompt `q` sends once the agent no longer waits.
 M.READ_ONLY_INSTRUCTIONS = "These annotations are the user's questions and remarks on changes that are not "
   .. "yours to change: never edit the code, and never post anything (no PR review, no comment). Answer "
   .. "them: call `show` once with a markdown document, one section per annotation, each headed by the "
   .. "place it refers to (file:line, or the file)."
--- The first line of the prompt of a `read_only` walkthrough, once the agent no longer waits (in
+-- The first line of the prompt of a `read_only` explanation, once the agent no longer waits (in
 -- place of the review.header option, which asks to address the comments).
 M.READ_ONLY_HEADER = "The user's annotations on the changes you walked them through, which are not yours "
   .. "to change. Line refs: (+) new file, (-) old file, ( ) unchanged or document line."
 
----The prompt of a `read_only` walkthrough once the agent no longer waits, and of `:Duet history
+---The prompt of a `read_only` explanation once the agent no longer waits, and of `:Duet history
 ---resend` of its entry: the header, the instructions and the revdiff text. Pure.
 ---@param text string the annotations' revdiff text
 ---@return string
@@ -42,7 +42,7 @@ function M.read_only_prompt(text)
   return M.READ_ONLY_HEADER .. "\n\n" .. M.READ_ONLY_INSTRUCTIONS .. "\n\n" .. text
 end
 
----What the review of a walkthrough answers, and the prompt it sends once the agent no longer
+---What the review of an explanation answers, and the prompt it sends once the agent no longer
 ---waits (nil: the default one), for `read_only`.
 ---@param read_only boolean
 ---@return duet.review.WaitingAnswers answers
@@ -152,7 +152,7 @@ local MAX_READS = 8
 ---What read_changes() found of a file of the diff: the line count of each side read, and the
 ---hunks between them (none when a side could not be read). A context file has its new side's
 ---count only, or `missing` when it cannot be read, and no hunks.
----@class duet.walkthrough.Change: duet.walkthrough.FileCounts
+---@class duet.explain.Change: duet.explain.FileCounts
 ---@field hunks duet.review.Hunk[]
 
 ---Read both sides of every file of `files`, a few at a time, and diff each file once both are in
@@ -163,11 +163,11 @@ local MAX_READS = 8
 ---@param source duet.review.SourceLike
 ---@param files duet.review.File[]
 ---@param needed table<string, true> the paths whose line counts check() needs
----@param cb fun(changes: table<string, duet.walkthrough.Change>|nil, err: string|nil)
+---@param cb fun(changes: table<string, duet.explain.Change>|nil, err: string|nil)
 local function read_changes(source, files, needed, cb)
   local diff = require("duet.review.diff")
   local opts = diff.options()
-  local changes = {} ---@type table<string, duet.walkthrough.Change>
+  local changes = {} ---@type table<string, duet.explain.Change>
   -- The lines read of each file, until both sides are in; false: a side failed.
   local lines = {} ---@type table<string, { old?: string[]|false, new?: string[]|false }>
   local reads = {} ---@type { file: duet.review.File, side: "old"|"new" }[]
@@ -265,7 +265,7 @@ function M.call(args, req)
   if not spec then
     return nil, spec_err
   end
-  local model = require("duet.review.walkthrough.model")
+  local model = require("duet.review.explain.model")
   local walk, err = model.parse(args)
   if not walk then
     return nil, err
@@ -387,7 +387,7 @@ function M.call(args, req)
           return
         end
         -- The changes no step covers: the hunks the view's diff shows, in the review's order.
-        local diff_files = {} ---@type duet.walkthrough.DiffFile[]
+        local diff_files = {} ---@type duet.explain.DiffFile[]
         for _, file in ipairs(files) do
           diff_files[#diff_files + 1] = { path = file.path, hunks = changes[file.path].hunks }
         end
@@ -398,7 +398,7 @@ function M.call(args, req)
           answers = answers,
           prompt = prompt,
           open = function(hooks)
-            return require("duet.review.walkthrough").open(
+            return require("duet.review.explain").open(
               walk,
               vim.tbl_extend("force", hooks, {
                 source = source,

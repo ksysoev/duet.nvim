@@ -84,7 +84,7 @@ local K = require("duet.review.keys")
 ---@field spec? duet.review.Spec what `source` was resolved from: `R` resolves it again
 ---@field description? string shown in the panel under the label, one row per line (see
 ---View:set_description())
----@field description_markdown? boolean the description's markdown drawn (a walkthrough's; see
+---@field description_markdown? boolean the description's markdown drawn (an explanation's; see
 ---View:set_description())
 ---@field outline? duet.review.Outline listed in the panel in place of the files (see
 ---View:set_outline()); ignored without a panel
@@ -307,7 +307,7 @@ vim.list_extend(REAL_KEYS, {
 
 -- The keys a view's owner may add (duet.review.ViewOpts.keys) that the file's own buffer gets
 -- after <LocalLeader> (duet.review.keys: `owner`): there they run the view's key of that lhs; a
--- view without one leaves them to what they were (see the overlay below). `r` is a walkthrough's
+-- view without one leaves them to what they were (see the overlay below). `r` is an explanation's
 -- (mark the step reviewed); without one, the view's own (mark the file reviewed), with a panel.
 local REAL_EXTRA = {} ---@type string[]
 for _, key in ipairs(K.list) do
@@ -351,18 +351,18 @@ local function acts_on(view, key)
 end
 
 ---The keys of a view's owner that the file's own buffer gets as typed (no <LocalLeader>): the
----walkthrough's step, group and diagram keys (|duet-config-review-explain|), as they are now. Like REAL_EXTRA,
+---explanation's step, group and diagram keys (|duet-config-review-explain|), as they are now. Like REAL_EXTRA,
 ---each runs the view's key of that lhs, and a view without one leaves it to what it was (e.g.
 ---`]s`, the next misspelled word).
 ---@return string[]
 local function plain_extra()
-  -- The keys as a walkthrough maps them now (duet.config.walkthrough_keys(): a group key's
-  -- default yields with the leaders of now). A key a walkthrough left out when it opened is no
+  -- The keys as an explanation maps them now (duet.config.explain_keys(): a group key's
+  -- default yields with the leaders of now). A key an explanation left out when it opened is no
   -- key of its view: here it is what it was.
-  local keys = require("duet.config").walkthrough_keys()
+  local keys = require("duet.config").explain_keys()
   local out = {}
   -- A group key may be left out (nil): see duet.config.
-  for _, name in ipairs(K.walkthrough) do
+  for _, name in ipairs(K.explain) do
     if keys[name] then
       out[#out + 1] = keys[name]
     end
@@ -796,7 +796,7 @@ end
 ---DuetMarkdown* group, a list item's rows under its text, a fenced block as written); without
 ---`opts`, it is drawn as the last description was. `opts.parts`: `text` in parts (joined by
 ---line breaks), only those with `markdown` drawn as markdown, and only with `opts.markdown` (e.g.
----a walkthrough's titles as written), a part with `hl` as written in that group (a walkthrough's
+---an explanation's titles as written), a part with `hl` as written in that group (an explanation's
 ---diagram placeholder); nil: all of it.
 ---@param text? string
 ---@param opts? { markdown?: boolean, parts?: duet.markdown.Part[] }
@@ -1632,7 +1632,7 @@ end
 
 ---Open the file of the entry under the panel's cursor and go to its diff, at the entry's line
 ---if it has one (`<CR>`); an entry without a line leaves the cursor to the owner's `on_select`
----(a walkthrough's step: its line as edits moved it; before the files are listed, line 1 is
+---(an explanation's step: its line as edits moved it; before the files are listed, line 1 is
 ---queued until on_select's own show() replaces it). An entry of the owner's outline becomes
 ---current, then its `on_select` is called. An entry without a file (a heading) shows nothing
 ---else. With `opts.focus = false` (a click) the cursor moves in the diff's window and the focus
@@ -1779,7 +1779,7 @@ end
 ---Open the entry double-clicked in the panel (the press of a double, triple or quadruple left
 ---click), as `<CR>` does, the focus moving to the diff, and drop the rest of the click. It is
 ---the entry the click's first release opened (see click()), on which the panel's cursor stays,
----though its row may have changed since (a walkthrough's description above it): Neovim counts
+---though its row may have changed since (an explanation's description above it): Neovim counts
 ---the presses of one cell only, so a press on that cell opens it. Nothing where the first
 ---release opened nothing; a heading is made current.
 function View:multi_click()

@@ -1,7 +1,7 @@
 ---@brief The file panel of a review view (duet.review.ui): a buffer `duet://review/files`
 --- (filetype `duet_review_files`) in a window left of the diff. Its first line is the source's
 --- label, then the view's description, if any, wrapped to the panel's width (its markdown drawn
---- when the model says so: a walkthrough's), then the help key,
+--- when the model says so: an explanation's), then the help key,
 --- then the rows of an outline (duet.review.Outline): entries with a label, marks and an indent,
 --- each of which targets a file and optionally a line of it. The file list (status, `+N -M`, the
 --- reviewed mark (M.REVIEWED) once reviewed and the number of annotations) is one outline, built by the view; an owner may
@@ -10,7 +10,7 @@
 
 local M = {}
 
----The mark of something marked reviewed: a file in the file list, a walkthrough's step and a group
+---The mark of something marked reviewed: a file in the file list, an explanation's step and a group
 ---whose steps all are (nf-cod-check, a Nerd Font glyph: |duet-requirements|).
 M.REVIEWED = "" -- U+EAB2
 

@@ -3,7 +3,7 @@
 --- `duet_review_header`). Its first line is the source's label, the help key and the state of
 --- the list in the panel's words (`loading files…`, `no changes`, `error: …`), then the
 --- view's description, which the view's owner may change at any time (View:set_description()):
---- the header draws it again and fits its height (a walkthrough's with its markdown drawn,
+--- the header draws it again and fits its height (an explanation's with its markdown drawn,
 --- wrapped to the window's width), and again each time its window's width changes (WinResized,
 --- #582: a `:topleft vsplit` or a manual resize narrows it). A window of its own, not a 'winbar': the diff
 --- windows' winbars name the file shown (duet.review.render.native). It draws what its view's

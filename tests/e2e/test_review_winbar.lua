@@ -1,7 +1,7 @@
 -- Acceptance tests of the review's winbar (issue #528): each diff window of `:Duet review` names
 -- the file it shows and its side, `<path> · <label>`, read from the screen as the user sees it.
--- The walkthrough's steps (a context step, an added file alone) are in test_walkthrough_context.lua and
--- test_walkthrough.lua;
+-- The explanation's steps (a context step, an added file alone) are in test_explain_context.lua and
+-- test_explain.lua;
 -- `:Duet annotate` and the plan review, which show none, in test_review_document.lua and test_plan.lua.
 
 local MiniTest = require("mini.test")
