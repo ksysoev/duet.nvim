@@ -26,11 +26,14 @@
 --- on the next loop turn, and while the screen shows ready and the agent working (an agent may
 --- report a needs you mid-turn before it draws its dialog), the dialog stays pending however long
 --- it takes, the check reading every DIALOG_READ_MS until DIALOG_WAIT_MS after the report, then
---- every `status.screen_check_ms`; a needs you whose read shows ready and no work stays. The check
---- runs only while the status is busy or needs you. A hook that started
---- before the first of those two reads and arrives after the idle applies as usual if it is a done
---- or an idle, and is dropped if it is a busy or a needs you (it would bring back what the screen
---- ended). See |duet-status|.
+--- every `status.screen_check_ms`; a needs you whose read shows ready and no work stays. A needs
+--- you whose dialog a read has seen turns busy once two ready reads in a row show the agent working
+--- (the user answered the dialog, and the agent runs the tool), with no notification and the turn
+--- left as it is; the check goes on as for any busy. The check runs only while the status is busy
+--- or needs you. A hook that started before the first of the two reads that changed the status
+--- (to idle or to busy) and arrives after the change applies as usual if it is a done or an idle,
+--- and is dropped if it is a busy or a needs you (it would bring back what the screen ended, or a
+--- needs you the user has answered). See |duet-status|.
 
 local M = {}
 
@@ -60,12 +63,15 @@ local M = {}
 ---  within DIALOG_WAIT_MS of the report)
 ---@field quiet integer ready reads in a row that showed no work, since the last busy or needs you
 ---@field quiet_at? number when the first of those reads ran (vim.uv.hrtime()), nil while quiet is 0
+---@field working integer ready reads in a row that showed the agent working, since a needs you's
+---  dialog was seen (see answered)
+---@field working_at? number when the first of those reads ran (vim.uv.hrtime()), nil while working is 0
 ---@field dialog? "pending"|"seen"|"none" a needs you's dialog: no read has seen the screen not ready
 ---  since the report (pending), one has (seen), or a ready read showed no work first (none: the
 ---  screen check does not end it)
 ---@field dialog_at? number when the last needs you applied (vim.uv.hrtime())
----@field stale_at? number when the first quiet read of the run that last ended a status ran
----  (vim.uv.hrtime(), its quiet_at): a busy or needs you whose hook started before it is dropped
+---@field stale_at? number when the first read of the run that last changed a status ran (vim.uv.hrtime(),
+---  its quiet_at or working_at): a busy or needs you whose hook started before it is dropped
 
 -- Each session's state, while the session is around: a weak table, never a field of the session.
 ---@type table<duet.Session, duet.status.State>
@@ -92,6 +98,10 @@ M.ICON = "󰚩 "
 
 -- How many ready reads in a row that show no work end a busy or needs you.
 local QUIET_READS = 2
+
+-- How many ready reads in a row that show the agent working turn a needs you whose dialog was seen
+-- busy: two, as for QUIET_READS, so a frame while the dialog closes does not count.
+local WORKING_READS = 2
 
 -- How long after a needs you the check reads its pending dialog at DIALOG_READ_MS, in ms: an
 -- agent may report a needs you mid-turn before it draws its dialog, mostly within this. A read
@@ -155,7 +165,7 @@ end
 local function state_of(session)
   local state = states[session]
   if not state then
-    state = { turn = false, quiet = 0 }
+    state = { turn = false, quiet = 0, working = 0 }
     states[session] = state
   end
   return state
@@ -256,11 +266,20 @@ local function slow_down(session)
   return state_of(session).check_pending == true and not fast_reads(session)
 end
 
----Forget the ready reads that showed no work: the run starts again.
+---Forget the ready reads that showed the agent working: the run starts again.
+---@param state duet.status.State
+local function reset_working(state)
+  state.working = 0
+  state.working_at = nil
+end
+
+---Forget the ready reads that showed no work, and those that showed the agent working: the runs
+---start again.
 ---@param state duet.status.State
 local function reset_quiet(state)
   state.quiet = 0
   state.quiet_at = nil
+  reset_working(state)
 end
 
 ---End a busy or needs you the screen no longer shows: idle, and the end of the turn. No
@@ -279,6 +298,21 @@ local function end_stale(session)
     state.turn = false
     emit("turn_ended", session)
   end
+  changed(session)
+end
+
+---Turn a needs you whose dialog was seen busy: the screen shows the agent working, so the user has
+---answered the dialog and the agent runs the tool. The turn goes on, with no notification. A busy or
+---needs you whose hook started before the first working read of this run is dropped when it arrives
+---(`stale_at`, as for end_stale): one that started after it (a new dialog) applies, and so does a
+---done or an idle.
+---@param session duet.Session
+local function answered(session)
+  local state = state_of(session)
+  state.reported = "busy"
+  state.stale_at = state.working_at or vim.uv.hrtime()
+  reset_quiet(state)
+  require("duet.log").debug("status: session %s: busy (the screen shows work after the dialog)", session.id)
   changed(session)
 end
 
@@ -313,10 +347,25 @@ local function read_screen(session)
     require("duet.log").debug("status: session %s: needs you with no dialog: not checked", session.id)
     return true
   end
+  if M.get(session) == "needs_you" and screen.ready and screen.busy == true then
+    -- Its dialog seen, and gone: the agent works.
+    state.quiet = 0
+    state.quiet_at = nil
+    if state.working == 0 then
+      state.working_at = vim.uv.hrtime()
+    end
+    state.working = state.working + 1
+    if state.working < WORKING_READS then
+      return false
+    end
+    answered(session)
+    return true
+  end
   if not screen.ready or screen.busy ~= false then
     reset_quiet(state)
     return false
   end
+  reset_working(state)
   if state.quiet == 0 then
     state.quiet_at = vim.uv.hrtime()
   end
@@ -329,9 +378,10 @@ local function read_screen(session)
 end
 
 ---One read of the screen check: counts the ready reads that show no work, and ends the status at
----the second in a row. A needs you counts them only once a read after it saw the screen not ready
----(its dialog: an agent may report the needs you after it shows one, or mid-turn before it draws
----one). While the screen shows ready and the agent working (`busy` true), the dialog stays
+---the second in a row; a needs you whose dialog was seen also counts the ready reads that show the
+---agent working, and turns busy at the second in a row (answered). A needs you counts them only
+---once a read after it saw the screen not ready (its dialog: an agent may report the needs you
+---after it shows one, or mid-turn before it draws one). While the screen shows ready and the agent working (`busy` true), the dialog stays
 ---pending, however long it takes; a ready read that shows no work (`busy` false or nil: a
 ---question in the reply, no dialog) leaves the needs you alone, so a picker or a menu the user
 ---opens later is not taken for its dialog. A read that fails, or throws (an adapter, or a
