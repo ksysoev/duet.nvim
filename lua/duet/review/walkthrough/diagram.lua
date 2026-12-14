@@ -377,7 +377,7 @@ function Diagram:place()
       self.placing = true
       require("duet.terminal.windows").when_cmdwin_closed(
         self.group,
-        "duet: place the walkthrough's diagrams",
+        "duet: place the explanation's diagrams",
         function()
           self.placing = false
           self:place()
@@ -551,7 +551,7 @@ function Diagram:refresh_later()
     return
   end
   self.retrying = true
-  require("duet.terminal.windows").when_cmdwin_closed(self.group, "duet: draw the walkthrough's diagrams", function()
+  require("duet.terminal.windows").when_cmdwin_closed(self.group, "duet: draw the explanation's diagrams", function()
     self.retrying = false
     self:refresh_later()
   end)
@@ -613,14 +613,14 @@ function Diagram:watch()
   self.group = group
   vim.api.nvim_create_autocmd({ "VimResized", "TabEnter" }, {
     group = group,
-    desc = "duet: lay the walkthrough's diagrams out again",
+    desc = "duet: lay the explanation's diagrams out again",
     callback = function()
       self:place()
     end,
   })
   vim.api.nvim_create_autocmd("WinResized", {
     group = group,
-    desc = "duet: lay the walkthrough's diagrams out again",
+    desc = "duet: lay the explanation's diagrams out again",
     callback = function()
       local win = self.win
       for _, resized in ipairs(vim.v.event.windows or {}) do
@@ -633,7 +633,7 @@ function Diagram:watch()
   })
   vim.api.nvim_create_autocmd("WinScrolled", {
     group = group,
-    desc = "duet: mark the walkthrough's cut diagram rows again",
+    desc = "duet: mark the explanation's cut diagram rows again",
     callback = function()
       local win = self.win
       if win and vim.v.event[tostring(win)] then
@@ -643,7 +643,7 @@ function Diagram:watch()
   })
   vim.api.nvim_create_autocmd("WinLeave", {
     group = group,
-    desc = "duet: the walkthrough's diagrams left",
+    desc = "duet: the explanation's diagrams left",
     callback = function()
       -- Left by another way than q or the key (which go back first): no window to go back to.
       if self.win and vim.api.nvim_get_current_win() == self.win then
@@ -653,7 +653,7 @@ function Diagram:watch()
   })
   vim.api.nvim_create_autocmd("WinClosed", {
     group = group,
-    desc = "duet: the walkthrough's diagrams closed",
+    desc = "duet: the explanation's diagrams closed",
     callback = function(args)
       -- duet forgets its window before it closes it: this is a close of another's. The user's
       -- own (`:q`, <C-w>c in it) dismisses it; another (`:only`, a plugin) does not.

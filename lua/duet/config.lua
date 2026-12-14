@@ -394,7 +394,7 @@ local current
 ---@type table|nil
 local last_user_opts
 -- The user's review.explain of the config in use (the last setup() that worked), or nil: which
--- walkthrough keys the user set, which the merged config cannot tell (walkthrough_keys()).
+-- explanation keys the user set, which the merged config cannot tell (walkthrough_keys()).
 ---@type table|nil
 local user_walkthrough
 

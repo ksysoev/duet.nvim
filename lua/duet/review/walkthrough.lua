@@ -122,7 +122,7 @@ local function ensure_highlights()
   if not hl_autocmd then
     hl_autocmd = vim.api.nvim_create_autocmd("ColorScheme", {
       group = vim.api.nvim_create_augroup("duet.review.walkthrough.hl", { clear = true }),
-      desc = "duet: define the walkthrough highlights",
+      desc = "duet: define the explanation highlights",
       callback = define_highlights,
     })
   end
@@ -761,21 +761,21 @@ function Walkthrough:watch()
   vim.api.nvim_create_autocmd("OptionSet", {
     group = group,
     pattern = { "number", "relativenumber", "numberwidth", "foldcolumn", "signcolumn", "statuscolumn" },
-    desc = "duet: the walkthrough range's line numbers or bar, its note's width",
+    desc = "duet: the explanation range's line numbers or bar, its note's width",
     callback = function(args)
       self:on_option_set(args.match)
     end,
   })
   vim.api.nvim_create_autocmd("WinResized", {
     group = group,
-    desc = "duet: wrap the walkthrough's note again for the windows' new width",
+    desc = "duet: wrap the explanation's note again for the windows' new width",
     callback = function()
       self.markers:on_resized(vim.v.event.windows or {})
     end,
   })
   vim.api.nvim_create_autocmd("WinScrolled", {
     group = group,
-    desc = "duet: the diff's windows scrolled alike to the walkthrough's markers above their first lines",
+    desc = "duet: the diff's windows scrolled alike to the explanation's markers above their first lines",
     callback = function()
       self.markers:on_scrolled(vim.v.event)
     end,
