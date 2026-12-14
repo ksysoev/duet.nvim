@@ -1354,8 +1354,9 @@ diagrams ~
     |:Duet-review| sends them: |duet-config-review-header|, a blank line,
     then the annotations (after |duet-config-review-questions-instructions|
     and a blank line when one is a question). An entry with
-    `read_only: true` (a walkthrough of changes the agent must not edit) is sent with
-    that walkthrough's wording instead (|duet-review-history|). It goes to
+    `read_only: true` (a walkthrough of changes the agent must not edit)
+    is sent with that walkthrough's wording instead
+    (|duet-review-history|). It goes to
     the current tab's agent, as |:Duet-send| does, not to the `agent` the
     entry names. Without saved reviews, a message says so.
 
@@ -2927,9 +2928,9 @@ The tools ~
 
                                                    *duet-tools-walkthrough*
   `walkthrough` Walk you through changes as an ordered tour, the agent's
-               own or changes it only explains (`read_only`), and wait for your
-               review: a review of the changes opens in a new tab, as for
-               `request_review`, with the tour in it.
+               own or changes it only explains (`read_only`), and wait for
+               your review: a review of the changes opens in a new tab, as
+               for `request_review`, with the tour in it.
                Arguments:
                - `title`: the walkthrough's title, one line (required).
                - `overview`: the big picture, shown in the panel
@@ -5263,8 +5264,8 @@ ones), and shows the one picked; `:Duet history resend` sends
 one to the agent again; a resend left in the agent's input box (it is asking
 something) says so: Enter there sends it. `:Duet review --annotations={file}`
 opens a review with a saved review's annotations (|:Duet-review|), e.g. those
-of a `discard` or `failed` entry, as an ordinary review: the entry's `read_only`
-is not carried over. Files older than |duet-config-history-keep_days| days are
+of a `discard` or `failed` entry, as an ordinary review: the entry's
+`read_only` is not carried over. Files older than |duet-config-history-keep_days| days are
 removed; |duet-config-history-enabled| `false` saves none.
 
 Documents ~
