@@ -571,10 +571,10 @@ skills ~
     Give the agent duet's skills (|duet-skills|), for an adapter that
     supports them: instructions the agent loads on its own when a request
     matches, such as `walkthrough` when you ask it to walk you through its
-    changes or a pull request. For
-    Claude Code, a plugin named `duet` in the session's run dir, loaded
-    with `--plugin-dir` (its skills are `/duet:<skill>`); nothing is
-    written to `~/.claude` or the project's `.claude/`. For Copilot, the
+    changes or a pull request. For Claude Code, a plugin named `duet` in
+    the session's run dir, loaded with `--plugin-dir` (its skills are
+    `/duet:<skill>`); nothing is written to `~/.claude` or the project's
+    `.claude/`. For Copilot, the
     same (|duet-agents-copilot|). For pi, `skills/<name>/SKILL.md` in the
     run dir, each loaded with `--skill` (its skills are `/skill:<name>`);
     nothing is written to `~/.pi` (|duet-agents-pi|). For Kiro CLI, the
@@ -5276,8 +5276,9 @@ one to the agent again; a resend left in the agent's input box (it is asking
 something) says so: Enter there sends it. `:Duet review --annotations={file}`
 opens a review with a saved review's annotations (|:Duet-review|), e.g. those
 of a `discard` or `failed` entry, as an ordinary review: the entry's
-`read_only` is not carried over. Files older than |duet-config-history-keep_days| days are
-removed; |duet-config-history-enabled| `false` saves none.
+`read_only` is not carried over. Files older than
+|duet-config-history-keep_days| days are removed;
+|duet-config-history-enabled| `false` saves none.
 
 Documents ~
                                                         *duet-review-document*

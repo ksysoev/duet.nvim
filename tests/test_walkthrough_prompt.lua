@@ -186,6 +186,9 @@ T["text() has the steps of a pull request, read-only"] = function()
     "`untracked` false",
     "`read_only` true",
     "never edit the code and never post anything",
+    -- The worktree does not hold the PR: ranges and notes come from the head's version.
+    "`git show <head>:<path>`",
+    "`git worktree add`",
   }) do
     eq({ needle, text:find(needle, 1, true) ~= nil }, { needle, true })
   end

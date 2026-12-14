@@ -140,7 +140,8 @@ it); check revdiff's source when unsure.
 - A hand-over with a question gets `review.questions.instructions` and a blank line before the revdiff text, once;
   the revdiff text stays byte-identical. Prompts get it through `deliver.review_prompt()` (only for an agent with
   `capabilities.mcp`), the tools' answers through `deliver.with_questions()`. A `read_only` walkthrough has its own
-  instructions instead (answer every annotation with `show`, never edit the code or post anything); the plan hook's deny reason never has them.
+  instructions instead (answer every annotation with `show`, never edit the code or post anything); the plan hook's
+  deny reason never has them.
 
 ### Walkthrough
 

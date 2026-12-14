@@ -67,7 +67,9 @@ local TEXT = table.concat({
     .. "description and base (`gh pr view`) and fetch its head, without checking it out, into a ref of its "
     .. "own (e.g. `git fetch origin pull/123/head:refs/duet/pr-123`), never FETCH_HEAD; else use git alone. "
     .. "Fetch the base too and use its remote ref (e.g. `origin/main`), never a local branch that may be "
-    .. "behind. Call `walkthrough` with `base` the merge-base range `<base>...<head>`, `untracked` false and "
+    .. "behind. The worktree does not hold the PR: read the head's version of a file (`git show "
+    .. "<head>:<path>`) to choose ranges and write notes, and run anything only in a separate worktree at the "
+    .. "head (`git worktree add`). Call `walkthrough` with `base` the merge-base range `<base>...<head>`, `untracked` false and "
     .. "`read_only` true. Set `read_only` for any change that is not yours: then answer my annotations with "
     .. "`show`, never edit the code and never post anything. When it cannot be resolved, or nothing "
     .. "differs, stop and tell me why.",

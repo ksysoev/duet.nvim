@@ -999,10 +999,13 @@ T["options()"]["the walkthrough part leaves a read-only walkthrough to its answe
   local parts = vim.split(options().system_prompt, "\n\n", { plain = true })
   local walkthrough = parts[3]
   eq(
-    walkthrough:find("apply the annotations it returns the same way, except with `read_only` true", 1, true) ~= nil,
+    walkthrough:find("apply the annotations it returns the same way, except on changes that are not yours", 1, true)
+      ~= nil,
     true
   )
-  eq(walkthrough:find("never edit the code and never post anything", 1, true) ~= nil, true)
+  -- Asked to review a pull request or a teammate's branch with them: a read_only walkthrough.
+  eq(walkthrough:find("a pull request or a teammate's branch they ask you to review", 1, true) ~= nil, true)
+  eq(walkthrough:find("call it with `read_only` true, never edit the code, never post anything", 1, true) ~= nil, true)
   eq(walkthrough:find("purpose", 1, true), nil)
   local instructions = require("duet.tools.walkthrough").READ_ONLY_INSTRUCTIONS
   eq(instructions:find("never edit the code, and never post anything", 1, true) ~= nil, true)
