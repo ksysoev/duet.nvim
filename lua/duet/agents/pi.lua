@@ -38,6 +38,8 @@
 
 local utf8 = require("duet.utf8")
 
+local util = require("duet.util")
+
 local M = {}
 
 M.name = "pi"
@@ -180,16 +182,6 @@ function M:format_ref(path, range)
   return ("%s (lines %d-%d)"):format(path, range[1], range[2])
 end
 
----Quote a word for a POSIX shell, for the label of a command.
----@param word string
----@return string
-local function shell_quote(word)
-  if word:match("^[%w%%%+,%-%./:=@_]+$") then
-    return word
-  end
-  return "'" .. word:gsub("'", [['\'']]) .. "'"
-end
-
 ---The version in what `pi --version` printed (`1.10.0`): the first version number in it, else its
 ---first non-blank line, without escape sequences. Pure.
 ---@param output string
@@ -215,7 +207,7 @@ end
 function M:health()
   local env = vim.tbl_extend("force", vim.fn.environ(), self.env or {})
   local argv = vim.list_extend(vim.deepcopy(self.cmd), { "--version" })
-  local label = table.concat(vim.tbl_map(shell_quote, argv), " ")
+  local label = util.shell_join(argv)
   local ok, result = pcall(function()
     return vim.system(argv, { text = true, env = env, clear_env = true }):wait(3000) -- convention-ok: sync-wait: a health check, 3 s at most
   end)

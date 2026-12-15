@@ -541,4 +541,54 @@ T["poll()"]["names the poll in its errors"] = function()
   eq(rec.calls[1].err:find("^terminal: check failed: .*boom") ~= nil, true)
 end
 
+T["shell_quote()"] = MiniTest.new_set({
+  parametrize = {
+    { "plain", "claude", "claude" },
+    { "safe punctuation", "a/b-c_d.e:f=g@h+i,j%k", "a/b-c_d.e:f=g@h+i,j%k" },
+    { "a space", "a b", "'a b'" },
+    { "a quote", "it's", [['it'\''s']] },
+    { "empty", "", "''" },
+  },
+})
+
+T["shell_quote()"]["quotes a word for a POSIX shell"] = function(_, word, expected)
+  eq(require("duet.util").shell_quote(word), expected)
+end
+
+T["shell_join()"] = MiniTest.new_set({
+  parametrize = {
+    { "no words", {}, "" },
+    { "plain words", { "claude", "--version" }, "claude --version" },
+    { "quoted words", { "sh", "-c", "a b", "" }, "sh -c 'a b' ''" },
+  },
+})
+
+T["shell_join()"]["joins the quoted words with spaces"] = function(_, argv, expected)
+  eq(require("duet.util").shell_join(argv), expected)
+end
+
+T["first_line()"] = MiniTest.new_set({
+  parametrize = {
+    { "nil", nil, nil },
+    { "empty", "", nil },
+    { "only blank lines", " \n\t\n", nil },
+    { "one line", "  v1.2  ", "v1.2" },
+    { "blank lines first", "\n  \nsecond\nthird", "second" },
+    { "CRLF", "\r\nfirst\r\nsecond\r\n", "first" },
+  },
+})
+
+T["first_line()"]["gives the first non-blank line, trimmed"] = function(_, text, expected)
+  eq(require("duet.util").first_line(text), expected)
+end
+
+T["arg()"] = MiniTest.new_set()
+
+T["arg()"]["maps vim.NIL to nil and keeps other values"] = function()
+  local arg = require("duet.util").arg
+  local tbl = {}
+  eq({ arg(vim.NIL), arg("x"), arg(false), arg(0), arg(nil) }, { nil, "x", false, 0, nil })
+  eq(arg(tbl) == tbl, true)
+end
+
 return T

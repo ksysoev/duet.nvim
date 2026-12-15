@@ -57,6 +57,8 @@
 local screen = require("duet.agents.claude.screen")
 local utf8 = require("duet.utf8")
 
+local util = require("duet.util")
+
 local M = {}
 
 M.name = "claude"
@@ -119,22 +121,6 @@ M.SESSION_ENV = {
 -- Claude's default hook timeout is 600 s; a plan review can take longer.
 M.DEFAULT_HOOK_TIMEOUT_S = 3600
 
----Quote a word for a POSIX shell. Claude runs a hook `command` string with `sh -c`.
----@param word string
----@return string
-local function shell_quote(word)
-  if word:match("^[%w%%%+,%-%./:=@_]+$") then
-    return word
-  end
-  return "'" .. word:gsub("'", [['\'']]) .. "'"
-end
-
----@param argv string[]
----@return string
-local function shell_join(argv)
-  return table.concat(vim.tbl_map(shell_quote, argv), " ")
-end
-
 ---The JSON text of the file `name`. Its strings are paths, commands and environment values that
 ---must stay byte-exact, so one that is not valid UTF-8 (which JSON text must be) is refused
 ---rather than repaired: it throws, and duet.launch reports the error.
@@ -190,7 +176,7 @@ local function settings_json(hooks)
   for _, hook in ipairs(hooks) do
     local entry = {
       type = "command",
-      command = shell_join(hook.command),
+      command = util.shell_join(hook.command),
       timeout = hook.timeout_s or M.DEFAULT_HOOK_TIMEOUT_S,
       async = hook.async and true or nil,
     }
@@ -356,26 +342,18 @@ function M:read_screen(lines)
   return { ready = true, input = screen.box_text(lines, parsed.box), busy = screen.busy(lines, parsed) }
 end
 
----JSON null (`vim.NIL`) as nil. Not duet.tools.common's `arg`: an adapter does not load the tools layer.
-local function arg(v)
-  if v == vim.NIL then
-    return nil
-  end
-  return v
-end
-
 ---The plan in the PreToolUse input of ExitPlanMode: `tool_input.plan` when it is not blank, else
 ---the file at `tool_input.planFilePath`.
 ---@param payload any the hook's input
 ---@return duet.HookPlan|nil
 ---@return string|nil err "plan: …"
 function M:read_plan(payload)
-  payload = arg(payload)
-  local input = type(payload) == "table" and arg(payload.tool_input) or nil
+  payload = util.arg(payload)
+  local input = type(payload) == "table" and util.arg(payload.tool_input) or nil
   if type(input) ~= "table" then
     return nil, "plan: no tool_input in the payload"
   end
-  local plan, path = arg(input.plan), arg(input.planFilePath)
+  local plan, path = util.arg(input.plan), util.arg(input.planFilePath)
   if type(plan) == "string" and vim.trim(plan) ~= "" then
     return { text = plan }
   end
@@ -404,8 +382,8 @@ function M:plan_decision(decision, reason, payload)
       permissionDecisionReason = reason,
     },
   }
-  payload = arg(payload)
-  local input = type(payload) == "table" and arg(payload.tool_input) or nil
+  payload = util.arg(payload)
+  local input = type(payload) == "table" and util.arg(payload.tool_input) or nil
   if decision == "allow" and type(input) == "table" then
     output.hookSpecificOutput.updatedInput = input
   end
@@ -436,13 +414,13 @@ local EVENT_STATUS = {
 ---@return duet.StatusEvent|nil
 ---@return string|nil err "status: …"
 function M:read_status(payload)
-  payload = arg(payload)
+  payload = util.arg(payload)
   if type(payload) ~= "table" then
     return nil, "status: the payload is not an object"
   end
-  local name = arg(payload.hook_event_name)
+  local name = util.arg(payload.hook_event_name)
   if name == "Notification" then
-    local kind = arg(payload.notification_type)
+    local kind = util.arg(payload.notification_type)
     local event = NOTIFICATION_STATUS[kind]
     if not event then
       return nil, ("status: no status for the notification %s"):format(vim.inspect(kind))
@@ -628,7 +606,7 @@ local function check_plan_hooks(env)
     if read_err then
       -- Not checked: its hooks may run, unseen, so no "no other hook found" then. A missing file is fine.
       warned = true
-      vim.health.warn(require("duet.util").error_line("cannot read " .. shown, read_err))
+      vim.health.warn(util.error_line("cannot read " .. shown, read_err))
     end
     for _, conflict in ipairs(M.plan_hook_conflicts(settings)) do
       local msg = ("%s: %s"):format(shown, conflict.text)
@@ -648,19 +626,6 @@ local function check_plan_hooks(env)
   end
 end
 
----The first non-blank line of `text`, trimmed, or nil.
----@param text string|nil
----@return string|nil
-local function first_line(text)
-  for line in (text or ""):gmatch("[^\r\n]+") do
-    local trimmed = vim.trim(line)
-    if trimmed ~= "" then
-      return trimmed
-    end
-  end
-  return nil
-end
-
 ---Say whether Claude Code is signed in, from what `claude auth status` gave (Claude Code
 ---2.1.332: a JSON object with `loggedIn` and `authMethod`, exit 1 when not signed in). Shows
 ---`authMethod` only, never the account (`email`, the organization). Pure.
@@ -671,7 +636,7 @@ function M.auth_report(result)
     return { level = "info", message = "could not tell whether claude is signed in: " .. detail }
   end
   if type(result) ~= "table" then
-    return unknown(first_line(tostring(result)) or "the command failed")
+    return unknown(util.first_line(tostring(result)) or "the command failed")
   end
   if result.code == 124 and result.signal == 9 then
     return unknown("`claude auth status` did not answer in time")
@@ -693,7 +658,7 @@ function M.auth_report(result)
   end
   -- Never its stdout, which may name the account: the exit code and stderr's first line.
   if result.code ~= 0 then
-    local detail = first_line(result.stderr)
+    local detail = util.first_line(result.stderr)
     return unknown(("`claude auth status` exited with %d%s"):format(result.code, detail and (": " .. detail) or ""))
   end
   return unknown("`claude auth status` gave no JSON")
@@ -784,7 +749,7 @@ function M:health()
       return vim.system(argv, { text = true, env = env, clear_env = true }):wait(3000) -- convention-ok: sync-wait: a health check, 3 s at most
     end)
   end
-  local label = shell_join(vim.list_extend(vim.deepcopy(self.cmd), { "--version" }))
+  local label = util.shell_join(vim.list_extend(vim.deepcopy(self.cmd), { "--version" }))
   local ok, result = run({ "--version" })
   local version_ok = false
   ---@type string|nil

@@ -513,4 +513,44 @@ function M.poll(timeout_ms, check, cb, opts)
   return self
 end
 
+---A word quoted for a POSIX shell: as it is when it has only safe characters, else in single quotes.
+---@param word string
+---@return string
+function M.shell_quote(word)
+  if word:match("^[%w%%%+,%-%./:=@_]+$") then
+    return word
+  end
+  return "'" .. word:gsub("'", [['\'']]) .. "'"
+end
+
+---@param argv string[]
+---@return string command the words quoted with shell_quote, joined by spaces
+function M.shell_join(argv)
+  return table.concat(vim.tbl_map(M.shell_quote, argv), " ")
+end
+
+---The first non-blank line of `text`, trimmed, or nil.
+---@param text string|nil
+---@return string|nil line
+function M.first_line(text)
+  for line in (text or ""):gmatch("[^\r\n]+") do
+    local trimmed = vim.trim(line)
+    if trimmed ~= "" then
+      return trimmed
+    end
+  end
+  return nil
+end
+
+---A value as given, with JSON null (`vim.NIL`) as nil.
+---@generic T
+---@param value T|userdata
+---@return T|nil value
+function M.arg(value)
+  if value == vim.NIL then
+    return nil
+  end
+  return value
+end
+
 return M

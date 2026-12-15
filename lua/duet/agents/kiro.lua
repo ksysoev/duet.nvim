@@ -125,6 +125,8 @@
 local screen = require("duet.agents.kiro.screen")
 local utf8 = require("duet.utf8")
 
+local util = require("duet.util")
+
 local M = {}
 
 M.name = "kiro"
@@ -210,7 +212,7 @@ local function valid_home(kiro_home, home)
     return nil
   end
   local path = vim.fs.normalize(kiro_home, { expand_env = false })
-  local _, contains_home = require("duet.util").relpath(home, path)
+  local _, contains_home = util.relpath(home, path)
   if contains_home then
     return nil
   end
@@ -265,23 +267,6 @@ local function json(value)
   return vim.json.encode(value)
 end
 
----Quote a word for a POSIX shell: Kiro runs a hook's command with a shell, and duet labels a
----command with it.
----@param word string
----@return string
-local function shell_quote(word)
-  if word:match("^[%w%%%+,%-%./:=@_]+$") then
-    return word
-  end
-  return "'" .. word:gsub("'", [['\'']]) .. "'"
-end
-
----@param argv string[]
----@return string
-local function shell_join(argv)
-  return table.concat(vim.tbl_map(shell_quote, argv), " ")
-end
-
 -- The first Kiro CLI that runs each hook event a Kiro from M.MIN_VERSION may not.
 local EVENT_SINCE = {
   PermissionRequest = M.PERMISSION_VERSION,
@@ -317,7 +302,7 @@ local function hook_entries(spec)
         trigger = hook.event,
         matcher = hook.matcher,
         timeout = hook.timeout_s,
-        action = { type = "command", command = shell_join(hook.command) },
+        action = { type = "command", command = util.shell_join(hook.command) },
       }
     end
   end
@@ -764,19 +749,6 @@ function M:read_conversation(payload)
   return nil
 end
 
----The first non-blank line of `text`, trimmed, or nil.
----@param text string|nil
----@return string|nil
-local function first_line(text)
-  for line in (text or ""):gmatch("[^\r\n]+") do
-    local trimmed = vim.trim(line)
-    if trimmed ~= "" then
-      return trimmed
-    end
-  end
-  return nil
-end
-
 ---The version in what `kiro-cli --version` printed (`kiro-cli 3.10.2`): the first version number
 ---in it, else its first non-blank line, without escape sequences. Pure.
 ---@param output string
@@ -787,7 +759,7 @@ function M.parse_version(output)
   if version then
     return (version:gsub("%.$", ""))
   end
-  return first_line(text)
+  return util.first_line(text)
 end
 
 ---Say whether Kiro is signed in, from what `kiro-cli whoami` gave (3.10.2: `Logged in with
@@ -805,11 +777,11 @@ function M.auth_report(result)
     return unknown("`kiro-cli whoami` did not answer in time")
   end
   if type(result) ~= "table" then
-    return unknown(first_line(tostring(result)) or "the command failed")
+    return unknown(util.first_line(tostring(result)) or "the command failed")
   end
   if result.code ~= 0 then
     -- Never its stdout, which may name the account: stderr's first line.
-    local detail = first_line(result.stderr)
+    local detail = util.first_line(result.stderr)
     return {
       level = "warn",
       message = ("could not confirm the Kiro sign-in (`kiro-cli whoami` exited with %d%s)"):format(
@@ -819,7 +791,7 @@ function M.auth_report(result)
       advice = { "Run `kiro-cli login`" },
     }
   end
-  local method = (first_line(result.stdout) or ""):match("^Logged in with (.+)$")
+  local method = (util.first_line(result.stdout) or ""):match("^Logged in with (.+)$")
   method = method and vim.trim(method)
   if method and (method == "" or method:find("[^%w ]")) then
     method = nil
@@ -843,7 +815,7 @@ function M:health()
   end
   local read_ok, config, warnings = pcall(self.read_agent, self)
   if not read_ok then
-    vim.health.warn(require("duet.util").error_line("kiro: cannot read your agent", config))
+    vim.health.warn(util.error_line("kiro: cannot read your agent", config))
     return
   end
   for _, warning in ipairs(warnings or {}) do
@@ -874,7 +846,7 @@ function M:health_cli()
       return vim.system(argv, { text = true, env = env, clear_env = true }):wait(3000) -- convention-ok: sync-wait: a health check, 3 s at most
     end)
   end
-  local label = table.concat(vim.tbl_map(shell_quote, vim.list_extend(vim.deepcopy(self.cmd), { "--version" })), " ")
+  local label = util.shell_join(vim.list_extend(vim.deepcopy(self.cmd), { "--version" }))
   local ok, result = run({ "--version" })
   if not ok then
     vim.health.warn(("%s failed: %s"):format(label, tostring(result)))
