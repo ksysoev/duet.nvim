@@ -2340,11 +2340,12 @@ box shows (pi's screen is blank for a moment at its start), and is not
 typed into a dialog in its place (the folder trust, a selector such as
 `/model`, an extension's select, confirm, input or own dialog): it waits
 until you close or answer it (|duet-config-send-ready_timeout_ms|). Known
-limits: an input whose first line is blank, or with a line that reads like
-a dialog's key hint (`Esc to cancel`), looks like a dialog to duet, so a
-send waits until you clear it; an extension that hides pi's working
-indicator, or draws an input box of its own without it, makes pi look idle
-to the agent status (|duet-status|). Set up pi (a model and its sign-in,
+limits: an input whose last line reads like a dialog's key hint
+(`Esc to cancel`) looks like a dialog to duet, so a send waits until you
+clear it; an extension's dialog without such a hint as its last line looks
+like the input box, so a send is typed into it; an extension that hides
+pi's working indicator, or draws an input box of its own without it,
+makes pi look idle to the agent status (|duet-status|). Set up pi (a model and its sign-in,
 `/login`) before you use it from duet.
 
 Kiro CLI                                                    *duet-agents-kiro*

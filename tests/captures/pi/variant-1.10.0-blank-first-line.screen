@@ -3,9 +3,10 @@ version: 1.10.0
 source: variant
 size: 120x40
 cwd: ~/projects/duet-sample/work/scratch
-note: From real-1.10.0-typed: an input whose first line is blank, then text. A known limit: it reads as a dialog (pi's selectors start with a blank row).
-ready: false
-reason: a dialog is open: Explain lua/duet/send.lua (lines 10-20)
+note: From real-1.10.0-typed: an input whose first line is blank, then text. It reads as the input box: no key hint as its last row.
+ready: true
+input: 36-37
+busy: false
 screen:
 | Mara nodded once. “The northern ridge is dangerous.”
 |

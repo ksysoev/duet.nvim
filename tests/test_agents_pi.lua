@@ -486,12 +486,12 @@ T["read_screen()"]["rows"] = MiniTest.new_set({
   parametrize = {
     {
       "a narrow scroll rule on top",
-      { R:rep(3) .. " \226\134\145 3 more " .. R:rep(2), "a", "-" },
+      { R:rep(3) .. " \226\134\145 3 more " .. R:rep(2), "a", R:rep(15) },
       { ready = true, input = "a", busy = false },
     },
     {
       "the indicator's spinner alone",
-      { R:rep(2) .. " \226\160\139 " .. RULE, "", "-" },
+      { R:rep(2) .. " \226\160\139 " .. R:rep(35), "", "-" },
       { ready = true, input = "", busy = true },
     },
     { "a short rule is no rule", { R:rep(9), "a", R:rep(9) }, { ready = false, reason = "no input box on screen" } },
@@ -509,13 +509,69 @@ T["read_screen()"]["rows"] = MiniTest.new_set({
       { "-", "rescue the cancelled job", "-" },
       { ready = true, input = "rescue the cancelled job", busy = false },
     },
-    { "blank rows only", { "-", "", "", "-" }, { ready = false, reason = "a dialog is open" } },
+    { "blank rows only", { "-", "", "", "-" }, { ready = true, input = "\n", busy = false } },
+    { "a blank first line, then text", { "-", "", "a", "-" }, { ready = true, input = "\na", busy = false } },
+    {
+      "a key hint above the last line is input",
+      { "-", "-- press Esc to cancel", "a", "-" },
+      { ready = true, input = "-- press Esc to cancel\na", busy = false },
+    },
+    {
+      -- A known limit: an input whose last line reads as a key hint reads as a dialog.
+      "a key hint as the last line reads as a dialog",
+      { "-", "a", "-- press Esc to cancel", "-" },
+      { ready = false, reason = "a dialog is open: a" },
+    },
+    {
+      "a shorter rule and a titled rule in the input are input",
+      { "-", "a", R:rep(10), R:rep(2) .. " Summary " .. R:rep(2), "b", "-" },
+      {
+        ready = true,
+        input = "a\n" .. R:rep(10) .. "\n" .. R:rep(2) .. " Summary " .. R:rep(2) .. "\nb",
+        busy = false,
+      },
+    },
     { "an empty screen", {}, { ready = false, reason = "no input box on screen: starting up" } },
   },
 })
 
 T["read_screen()"]["rows"]["works"] = function(_, rows, want)
   eq(pi():read_screen(screen_of(rows)), want)
+end
+
+-- More input rows than pi's editor shows on a 30-line screen (max(5, floor(30 * 0.3)) = 9) still
+-- read as the input: the row count tells no dialog.
+T["read_screen()"]["13 input rows on a 30-line screen"] = function()
+  local rows, lines = {}, {}
+  for i = 1, 13 do
+    rows[i] = "line " .. i
+  end
+  for _ = 1, 15 do
+    lines[#lines + 1] = ""
+  end
+  lines[#lines + 1] = RULE
+  vim.list_extend(lines, rows)
+  lines[#lines + 1] = RULE
+  eq(#lines, 30)
+  eq(pi():read_screen(lines), { ready = true, input = table.concat(rows, "\n"), busy = false })
+end
+
+-- With 'ambiwidth' "double", `─` and an extension's `●` spinner are two cells each, where pi
+-- drew one: the top rule still matches the bottom one (by its characters), so the box and its
+-- busy are read.
+T["read_screen()"]["a custom spinner with 'ambiwidth' double"] = function()
+  local width = 40
+  local status = "\226\148\128\226\148\128 \226\151\143 Working "
+  local top = status .. R:rep(width - 13)
+  local bottom = R:rep(width)
+  local saved = vim.o.ambiwidth
+  vim.o.ambiwidth = "double"
+  local ok, got = pcall(function()
+    return pi():read_screen({ "", top, "hello", bottom, "~/project (main)" })
+  end)
+  vim.o.ambiwidth = saved
+  assert(ok, got)
+  eq(got, { ready = true, input = "hello", busy = true })
 end
 
 -- The working indicator's text, for the log.

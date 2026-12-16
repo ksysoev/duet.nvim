@@ -19,16 +19,16 @@
 ---   context... (escape to cancel)`, …), with ` ↑ N more ` further right when the input scrolls.
 ---   An extension can change the spinner and the message: still text in the rule. Esc ends the
 ---   turn: `Operation aborted` in the transcript, a plain rule.
---- - Dialogs take the box's place, between two rules too, the footer below: the folder trust at
----   start, the built-in selectors (`/model`), an extension's select, confirm and input start
----   with a blank row and have a key hint (`↑↓ navigate  enter select  escape/ctrl+c cancel`);
----   an extension's custom UI (the `question.ts` example) has text in its first row and a hint
----   such as `↑↓ navigate • Enter to select • Esc to cancel`.
+--- - Dialogs take the box's place, between two rules too, the footer below, and end with a key
+---   hint as their last row: the folder trust at start, an extension's select, confirm and input
+---   (`↑↓ navigate  enter select  escape/ctrl+c cancel`, `enter submit  escape/ctrl+c cancel`),
+---   the built-in selectors (`/model`: `… Escape/Ctrl+C to cancel`), an extension's custom UI
+---   (the `question.ts` example: `↑↓ navigate • Enter to select • Esc to cancel`).
 --- - At start the screen is blank for a moment, then the header and the box show at once.
 --- Limits: an extension that hides the working indicator (`setWorkingVisible(false)`), or draws
---- an editor of its own without it in the rule, reads as not working. An input whose first line
---- is blank (and has more), or with a line that reads as a key hint (`↑↓ …`, or `esc` and
---- `cancel` in it), reads as a dialog. Only 1.10.0 is checked.
+--- an editor of its own without it in the rule, reads as not working. An input whose last line
+--- reads as a key hint (`↑↓ …`, or `esc` and `cancel` in it) reads as a dialog; a dialog without
+--- such a hint as its last row reads as the input box. Only 1.10.0 is checked.
 
 local M = {}
 
@@ -141,21 +141,24 @@ local function is_hint(line)
 end
 
 ---Why the rows between the rules (`from`..`to`) are a dialog, not the input box; nil when they
----are the box. A dialog: more rows than pi's editor shows (max(5, floor(rows * 0.3))), or a
----blank first row with more below (a selector's spacer), or a row that reads as a key hint.
+---are the box. A dialog: the last row with text reads as a key hint (hint rows above it do not
+---count). Its title is its first row with text.
 ---@param lines string[]
 ---@param from integer
 ---@param to integer
 ---@return string|nil
 local function dialog_reason(lines, from, to)
-  local dialog = to - from + 1 > math.max(5, math.floor(#lines * 0.3)) or (to > from and blank(lines[from]))
-  for i = from, to do
-    dialog = dialog or is_hint(lines[i])
+  local last
+  for i = to, from, -1 do
+    if not blank(lines[i]) then
+      last = i
+      break
+    end
   end
-  if not dialog then
+  if not last or not is_hint(lines[last]) then
     return nil
   end
-  for i = from, to do
+  for i = from, last do
     if not blank(lines[i]) then
       return DIALOG .. ": " .. vim.trim(lines[i])
     end
@@ -163,11 +166,24 @@ local function dialog_reason(lines, from, to)
   return DIALOG
 end
 
+---Whether `line` is as wide as `rule` (both with trailing spaces trimmed): the same display
+---width, or the same number of characters. pi counts `─` and a spinner such as `●` one cell
+---each, which 'ambiwidth' "double" makes two; a wide character in the indicator's message is
+---two cells in both.
+---@param line string
+---@param rule string
+---@return boolean
+local function as_wide(line, rule)
+  line, rule = line:gsub("%s+$", ""), rule:gsub("%s+$", "")
+  return vim.fn.strdisplaywidth(line) == vim.fn.strdisplaywidth(rule) or vim.fn.strchars(line) == vim.fn.strchars(rule)
+end
+
 ---Parse the screen: the live input box (its two rules), or why there is none.
 --- - The bottom rule: the last row that is a plain rule or a `↓ N more` scroll rule. None: no
 ---   box (all rows blank: pi is starting up).
---- - The top rule: the nearest row above it that is a plain rule, a `↑ N more` scroll rule or a
----   rule with the working indicator. None, or no row between the two: no box.
+--- - The top rule: the nearest row above it, as wide as it (see as_wide), that is a plain
+---   rule, a `↑ N more` scroll rule or a rule with the working indicator; a narrower `─` row (`──────────`, `── Summary ──` in the input) is input. None,
+---   or no row between the two: no box.
 --- - The rows between them are a dialog (see dialog_reason), with its first text as its title;
 ---   else the input box.
 ---@param lines string[]
@@ -190,10 +206,12 @@ function M.parse(lines)
   end
   local top, status
   for i = bottom - 1, 1, -1 do
-    status = status_of(lines[i])
-    if status or is_plain(lines[i]) or scroll_arrow(lines[i]) == M.UP then
-      top = i
-      break
+    if as_wide(lines[i], lines[bottom]) then
+      status = status_of(lines[i])
+      if status or is_plain(lines[i]) or scroll_arrow(lines[i]) == M.UP then
+        top = i
+        break
+      end
     end
   end
   if not top or top + 1 >= bottom then
