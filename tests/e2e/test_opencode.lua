@@ -419,14 +419,58 @@ send["reaches the input box and is submitted; two quick sends arrive as two prom
 end
 
 -- opencode 2.x puts an interrupted prompt back in the box (FAKE_AGENT_DRAFT stands for it): a
--- submitting send waits until the user clears it, and never goes out with it.
-local RESTORED = "Write a 40-line poem about the sea."
+-- submitting send waits until the user clears it, and never goes out with it. The fake draws
+-- the box as the real CLI did (tests/captures/opencode/real-2.5.1-prompt-put-back).
+local PUT_BACK = dofile("tests/captures/load.lua").get("opencode", "real-2.5.1-prompt-put-back")
+local RESTORED = "Write a 40-line poem about the sea. Do not use any tools."
 local restored, restored_child = e.new_set({
   opencode = true,
   agent_env = { FAKE_AGENT_DRAFT = RESTORED, FAKE_AGENT_DRAFT_MS = tostring(h.timeout(3000)) },
   config = { send = { ready_timeout_ms = h.timeout(10000) } },
 })
 T["a prompt opencode put back in the box"] = restored
+
+---The box's rows of `lines`: the `  ┃` rows right above its edge (`╹▀…`), with no transcript
+---above them; the edge's run of `▀` counted instead of drawn, as it is as wide as the terminal.
+---@param lines string[]
+---@return string[] rows
+---@return integer halves the edge's `▀`
+local function put_back_box(lines)
+  for i = #lines, 1, -1 do
+    local run = lines[i]:match("^  \226\149\185(.+)$")
+    run = run and run:gsub("%s+$", "")
+    local halves = run and select(2, run:gsub("\226\150\128", ""))
+    if halves and halves > 0 and #run == halves * 3 then
+      local rows = {}
+      local j = i - 1
+      while j >= 1 and vim.startswith(lines[j], "  \226\148\131") do
+        table.insert(rows, 1, (lines[j]:gsub("%s+$", "")))
+        j = j - 1
+      end
+      return rows, halves
+    end
+  end
+  return {}, 0
+end
+
+restored["draws the box as opencode 2.5.1 does after the restore"] = function()
+  local c = restored_child
+  e.cmd(c, "Duet")
+  e.wait_for_event(c, "ready")
+  wait_for_box(c, RESTORED)
+  local rows, halves = put_back_box(e.terminal_lines(c))
+  -- Read before the fake clears the draft (FAKE_AGENT_DRAFT_MS).
+  eq(vim.tbl_contains(e.events(c), "draft cleared"), false)
+  local want_rows, want_halves = put_back_box(PUT_BACK.lines)
+  eq(#want_rows, 4)
+  eq(rows, want_rows)
+  -- The edge is `  ╹` and width - 5 of `▀`: it ends two columns short, in the capture and
+  -- in the fake, at its own width.
+  local size = assert(PUT_BACK.size, "the capture has a size")
+  eq(want_halves, assert(tonumber(size:match("^(%d+)x")), "the size's columns") - 5)
+  local columns = c.lua_get("require('duet.terminal.screen').pty_size(require('duet.terminal').current())")
+  eq(halves, columns - 5)
+end
 
 restored["holds a send until the user clears it"] = function()
   local c = restored_child
