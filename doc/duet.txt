@@ -3809,7 +3809,8 @@ stays until Kiro's next report.
 
 opencode 1.x (1.1.1 and later) reports them all through the plugin duet
 gives it (|duet-agents-opencode|), which runs duet's hook `status` for its
-events, in the background (opencode waits for none): `idle` once opencode
+events, in the background (opencode waits for none), one at a time in
+their order, each stopped after 30 seconds: `idle` once opencode
 has loaded the plugin, at its start, `busy` while its session works
 (`session.status` busy, or retry after an API error), `needs you` when it
 asks for a permission (`permission.asked`) or asks you a question

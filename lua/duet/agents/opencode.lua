@@ -39,9 +39,10 @@
 ---   made a URL (a config file's is), so the same file would load twice. Every export of the module
 ---   is taken for a plugin function, so it has one export. Its `event` hook gets each bus event
 ---   `{ id, type, properties }`, unawaited; the plugin runs the status hook's command
----   (`node:child_process` spawn, detached, the event's JSON on stdin) without waiting, for:
+---   (`node:child_process` spawn, detached, the event's JSON on stdin), one at a time in the
+---   events' order (a queue; the handler never waits), each killed after its `timeout_s`, for:
 ---   `session.status` (`{ sessionID, status = { type = busy|retry|idle } }`: busy repeats per
----   step, so the plugin sends a session's only when it changes; idle once at the turn's end;
+---   step, each sent but one queued behind a waiting one alike; idle once at the turn's end;
 ---   `session.idle` is a deprecated duplicate, not sent), `permission.asked` (from 1.1.1; before
 ---   it `permission.updated`) and `permission.replied` (`reply = once|always|reject`),
 ---   `question.asked`, `question.replied`, `question.rejected` (from 1.1.10). opencode has no
@@ -112,6 +113,9 @@ M.PLUGIN_FILE = "plugin/duet.js"
 
 -- The first opencode v1 with the events duet's plugin reports (`permission.asked`).
 M.STATUS_SINCE_V1 = "1.1.1"
+
+-- How long duet's plugin lets a status hook without `timeout_s` run, in seconds.
+M.DEFAULT_HOOK_TIMEOUT_S = 30
 
 ---Whether a decoded JSON value is an object: a table that is not a list (`{}` decodes to
 ---vim.empty_dict(), which is not one).
@@ -330,11 +334,16 @@ local function json(value)
 end
 
 ---The source of duet's status plugin (M.PLUGIN_FILE): plain JavaScript with no import but
----`node:child_process`, one export, the plugin function. It runs the status hook's command
----(detached, not waited for, its errors ignored) with an event's JSON on stdin, for each event of
----the spec's status hooks: `duet.started` once when opencode loads it; a `session.status` only
----when the session's busy or idle changes (retry counts as busy), and never one of a subagent's
----session (its `session.created`/`session.updated` names a `parentID`); the others as they come.
+---`node:child_process`, one export, the plugin function. For each event of the spec's status hooks
+---it runs the status hook's command (detached and unref'd, so opencode can exit; its errors
+---ignored) with the event's JSON on stdin: `duet.started` once when opencode loads it, every
+---`session.status` of the main session (never one of a subagent's session, whose
+---`session.created`/`session.updated` names a `parentID`), the others as they come. Its event
+---handler never waits: it queues the event, and the plugin starts a hook only once the one before
+---has exited, so the hooks start in the events' order (duet orders reports by each hook's start).
+---A `session.status` is not queued when the last event still waiting to start is one of the same
+---session and kind (busy for busy and retry, or idle). A hook still running after the hook's
+---`timeout_s` (M.DEFAULT_HOOK_TIMEOUT_S without one) is killed, and the next one starts.
 ---Pure. Throws for a spec without status hooks, and for a value that is not valid UTF-8.
 ---@param spec duet.LaunchSpec
 ---@return string
@@ -347,29 +356,62 @@ function M.plugin_source(spec)
       events[#events + 1] = hook.event
     end
   end
+  local timeout_ms = (hooks[1].timeout_s or M.DEFAULT_HOOK_TIMEOUT_S) * 1000
   return table.concat({
     "// duet.nvim: reports this opencode session's status to duet. Written by duet.",
     'import { spawn } from "node:child_process";',
     "",
     "const command = " .. json(hooks[1].command) .. ";",
     "const events = new Set(" .. json(events) .. ");",
+    "const timeoutMs = " .. json(timeout_ms) .. ";",
     "",
     "export const DuetStatus = async () => {",
     "  const children = new Set();",
-    "  const last = new Map();",
-    "  const run = (event) => {",
+    "  // The events waiting to start, oldest first: { event, key }, key set for a session.status.",
+    "  const queue = [];",
+    "  let running = false;",
+    "  const next = () => {",
+    "    if (running || queue.length === 0) return;",
+    "    const { event } = queue.shift();",
+    "    running = true;",
+    "    let timer;",
+    "    let finished = false;",
+    "    const finish = () => {",
+    "      if (finished) return;",
+    "      finished = true;",
+    "      clearTimeout(timer);",
+    "      running = false;",
+    "      next();",
+    "    };",
     "    try {",
     "      const child = spawn(command[0], command.slice(1), {",
     '        stdio: ["pipe", "ignore", "ignore"],',
     "        detached: true,",
     "      });",
-    '      child.on("error", () => {});',
+    '      child.on("error", finish);',
+    '      child.on("exit", finish);',
+    '      child.on("close", finish);',
     '      child.stdin.on("error", () => {});',
     "      child.stdin.end(JSON.stringify(event));",
     "      child.unref();",
-    "    } catch {}",
+    "      timer = setTimeout(() => {",
+    "        try {",
+    '          child.kill("SIGKILL");',
+    "        } catch {}",
+    "        finish();",
+    "      }, timeoutMs);",
+    "      timer.unref();",
+    "    } catch {",
+    "      finish();",
+    "    }",
     "  };",
-    '  if (events.has("duet.started")) run({ type: "duet.started", properties: {} });',
+    "  const enqueue = (event, key) => {",
+    "    const waiting = queue[queue.length - 1];",
+    "    if (key && waiting && waiting.key === key) return;",
+    "    queue.push({ event, key });",
+    "    next();",
+    "  };",
+    '  if (events.has("duet.started")) enqueue({ type: "duet.started", properties: {} });',
     "  return {",
     "    event: async ({ event }) => {",
     "      if (!event) return;",
@@ -382,10 +424,10 @@ function M.plugin_source(spec)
     '      if (event.type === "session.status") {',
     "        if (children.has(p.sessionID)) return;",
     '        const kind = p.status && p.status.type === "idle" ? "idle" : "busy";',
-    "        if (last.get(p.sessionID) === kind) return;",
-    "        last.set(p.sessionID, kind);",
+    "        enqueue(event, JSON.stringify([p.sessionID, kind]));",
+    "        return;",
     "      }",
-    "      run(event);",
+    "      enqueue(event);",
     "    },",
     "  };",
     "};",

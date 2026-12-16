@@ -452,67 +452,175 @@ T["plugin_source()"]["throws without a status hook"] = function()
   end, "no status hook")
 end
 
--- Run the plugin under node, if there is one, with a hook command that writes each payload to a
--- file of its own: what opencode 1.19.6 would send it (its event shapes), and what reaches the hook.
-T["plugin_source()"]["under node: sends what duet reads, once per change, no subagent's status"] = function()
+-- The hook's time limit: the spec's timeout_s, in ms, and 30 s without one.
+T["plugin_source()"]["embeds the hook's timeout"] = MiniTest.new_set({
+  parametrize = { { "the spec's", 7, "7000" }, { "the default without one", false, "30000" } },
+})
+
+T["plugin_source()"]["embeds the hook's timeout"]["works"] = function(_, timeout_s, want)
+  local hooks = vim.tbl_map(function(hook)
+    hook.timeout_s = timeout_s or nil
+    return hook
+  end, status_hooks())
+  local source = require("duet.agents.opencode").plugin_source(spec({ hooks = hooks }))
+  eq(source:find("const timeoutMs = " .. want .. ";", 1, true) ~= nil, true)
+end
+
+local S, C = "ses_main", "ses_child"
+
+---A session.status event of opencode 1.19.6.
+---@param session string
+---@param kind string busy, retry or idle
+---@return table
+local function status_event(session, kind)
+  return { type = "session.status", properties = { sessionID = session, status = { type = kind } } }
+end
+
+---Run the plugin under node with a hook command (a sh stub) that appends `start <payload>` to a
+---log as it starts and `end` as it ends, after a short sleep; a payload with `slow` in it sleeps 5 s
+---instead and writes no end. `steps` drives it: each step's `send` events go to the plugin's handler
+---(each awaited, as opencode does not), then the driver waits for `starts` start lines or `ends` end
+---lines in the log; at the end it lets 300 ms pass, so a hook started after the last is seen.
+---@param steps { send?: table[], starts?: integer, ends?: integer }[]
+---@param opts? { timeout_s?: integer, slow?: string }
+---@return string[] log "start <type> <sessionID> [<status>]" or "end", in the order written
+local function run_under_node(steps, opts)
+  opts = opts or {}
+  local dir = h.tmp_dir()
+  local log = dir .. "/log"
+  local stub = table.concat({
+    'payload=$(cat); printf "start %s\\n" "$payload" >> "$1"',
+    'case $payload in *"$2"*) exec sleep 5 ;; esac',
+    'sleep 0.6; printf "end\\n" >> "$1"',
+  }, "\n")
+  local hooks = vim.tbl_map(function(hook)
+    hook.command = { "/bin/sh", "-c", stub, "sh", log, opts.slow or "no-slow-hook" }
+    hook.timeout_s = opts.timeout_s or hook.timeout_s
+    return hook
+  end, status_hooks())
+  vim.fn.writefile(
+    vim.split(require("duet.agents.opencode").plugin_source(spec({ hooks = hooks })), "\n"),
+    dir .. "/duet.mjs"
+  )
+  local driver = dir .. "/drive.mjs"
+  vim.fn.writefile({
+    'import { readFileSync } from "node:fs";',
+    'import { DuetStatus } from "./duet.mjs";',
+    "const [log, deadline] = [" .. vim.json.encode(log) .. ", " .. h.timeout(8000) .. "];",
+    "const count = (word) => {",
+    "  try {",
+    '    return readFileSync(log, "utf8").split("\\n").filter((l) => l.split(" ")[0] === word).length;',
+    "  } catch {",
+    "    return 0;",
+    "  }",
+    "};",
+    "const until = async (word, n) => {",
+    "  const end = Date.now() + deadline;",
+    "  while (count(word) < n) {",
+    "    if (Date.now() > end) throw new Error(`no ${n} ${word} lines: ${readFileSync(log, 'utf8')}`);",
+    "    await new Promise((r) => setTimeout(r, 10));",
+    "  }",
+    "};",
+    "const hooks = await DuetStatus({});",
+    "for (const step of " .. vim.json.encode(steps) .. ") {",
+    "  for (const event of step.send || []) await hooks.event({ event });",
+    '  if (step.starts) await until("start", step.starts);',
+    '  if (step.ends) await until("end", step.ends);',
+    "}",
+    "await new Promise((r) => setTimeout(r, 300));",
+  }, driver)
+  local result = vim.system({ "node", driver }, { text = true }):wait(h.timeout(15000))
+  eq({ result.code, result.stderr }, { 0, "" })
+  local lines = {}
+  for _, line in ipairs(vim.fn.readfile(log)) do
+    local payload = line:match("^start (.*)$")
+    if payload then
+      local event = vim.json.decode(payload)
+      local props = event.properties
+      local kind = props.status and (" " .. props.status.type) or ""
+      lines[#lines + 1] = ("start %s %s%s"):format(event.type, tostring(props.sessionID), kind)
+    else
+      lines[#lines + 1] = line
+    end
+  end
+  return lines
+end
+
+-- What opencode 1.19.6 would send the plugin (its event shapes), and what reaches the hook: one
+-- hook at a time, in the events' order (each starts after the one before has ended).
+T["plugin_source()"]["under node: one hook at a time, in order, no subagent's status"] = function()
   if vim.fn.executable("node") == 0 then
     MiniTest.skip("no node on PATH")
   end
-  local dir = h.tmp_dir()
-  local out = dir .. "/got"
-  vim.fn.mkdir(out, "p")
-  local hooks = vim.tbl_map(function(hook)
-    hook.command = { "/bin/sh", "-c", 'cat > "$1/$$.json"', "sh", out }
-    return hook
-  end, status_hooks())
-  local mod = dir .. "/duet.mjs"
-  vim.fn.writefile(vim.split(require("duet.agents.opencode").plugin_source(spec({ hooks = hooks })), "\n"), mod)
-  local S, C = "ses_main", "ses_child"
-  local events = {
-    { type = "session.created", properties = { sessionID = S, info = { id = S } } },
-    { type = "session.status", properties = { sessionID = S, status = { type = "busy" } } },
-    { type = "session.status", properties = { sessionID = S, status = { type = "busy" } } },
-    { type = "session.created", properties = { sessionID = C, info = { id = C, parentID = S } } },
-    { type = "session.status", properties = { sessionID = C, status = { type = "busy" } } },
-    { type = "permission.asked", properties = { id = "per_1", sessionID = C, permission = "bash" } },
-    { type = "session.status", properties = { sessionID = C, status = { type = "idle" } } },
-    { type = "message.updated", properties = { sessionID = S } },
-    { type = "session.idle", properties = { sessionID = S } },
-    { type = "session.status", properties = { sessionID = S, status = { type = "idle" } } },
-  }
-  local driver = dir .. "/drive.mjs"
-  vim.fn.writefile({
-    'import { DuetStatus } from "./duet.mjs";',
-    "const hooks = await DuetStatus({});",
-    "for (const event of " .. vim.json.encode(events) .. ") await hooks.event({ event });",
-  }, driver)
-  local result = vim.system({ "node", driver }, { text = true }):wait(h.timeout(10000))
-  eq({ result.code, result.stderr }, { 0, "" })
+  local log = run_under_node({
+    {
+      send = {
+        { type = "session.created", properties = { sessionID = S, info = { id = S } } },
+        status_event(S, "busy"),
+        { type = "session.created", properties = { sessionID = C, info = { id = C, parentID = S } } },
+        status_event(C, "busy"),
+        { type = "permission.asked", properties = { id = "per_1", sessionID = C, permission = "bash" } },
+        status_event(C, "idle"),
+        { type = "message.updated", properties = { sessionID = S } },
+        { type = "session.idle", properties = { sessionID = S } },
+        status_event(S, "idle"),
+      },
+      ends = 4,
+    },
+  })
+  eq(log, {
+    "start duet.started nil",
+    "end",
+    "start session.status ses_main busy",
+    "end",
+    "start permission.asked ses_child",
+    "end",
+    "start session.status ses_main idle",
+    "end",
+  })
+end
 
-  ---What the hook runs got, one "<type> <sessionID>" each, sorted (they run side by side).
-  ---@return string[]
-  local function got()
-    local list = {}
-    for name in vim.fs.dir(out) do
-      local text = table.concat(vim.fn.readfile(out .. "/" .. name), "\n")
-      local ok, event = pcall(vim.json.decode, text)
-      list[#list + 1] = ok and (event.type .. " " .. tostring(event.properties.sessionID)) or ("partial " .. name)
-    end
-    table.sort(list)
-    return list
+-- A busy is sent again once the one before it has started (duet's screen check may have ended
+-- that one), but one queued behind a busy still waiting to start is dropped.
+T["plugin_source()"]["under node: a repeated busy, sent unless one alike waits"] = function()
+  if vim.fn.executable("node") == 0 then
+    MiniTest.skip("no node on PATH")
   end
-  local want = {
-    "duet.started nil",
-    "permission.asked ses_child",
-    "session.status ses_main",
-    "session.status ses_main",
-  }
-  h.wait(function()
-    return vim.deep_equal(got(), want)
-  end, 5000)
-  -- And nothing more comes.
-  h.settle(200)
-  eq(got(), want)
+  local log = run_under_node({
+    -- duet.started runs, the first busy waits: the second is dropped, a retry too (busy).
+    { send = { status_event(S, "busy"), status_event(S, "busy"), status_event(S, "retry") }, starts = 2 },
+    -- That busy runs, none waits: this one is sent; the next waits behind it, dropped.
+    { send = { status_event(S, "busy"), status_event(S, "busy") }, starts = 3 },
+    -- An idle between two busies keeps both.
+    { send = { status_event(S, "idle"), status_event(S, "busy") }, ends = 5 },
+  })
+  eq(log, {
+    "start duet.started nil",
+    "end",
+    "start session.status ses_main busy",
+    "end",
+    "start session.status ses_main busy",
+    "end",
+    "start session.status ses_main idle",
+    "end",
+    "start session.status ses_main busy",
+    "end",
+  })
+end
+
+-- A hook still running after the hook's timeout_s is killed, and the next one starts.
+T["plugin_source()"]["under node: kills a hook that outlives its timeout"] = function()
+  if vim.fn.executable("node") == 0 then
+    MiniTest.skip("no node on PATH")
+  end
+  local started = vim.uv.hrtime()
+  local log = run_under_node({ { send = { status_event(S, "busy") }, ends = 1 } }, {
+    timeout_s = 1,
+    slow = "duet.started",
+  })
+  eq(log, { "start duet.started nil", "start session.status ses_main busy", "end" })
+  -- Not after the slow hook's 5 s.
+  eq((vim.uv.hrtime() - started) / 1e6 < 4000, true)
 end
 
 T["launch()"]["skills"] = MiniTest.new_set()
