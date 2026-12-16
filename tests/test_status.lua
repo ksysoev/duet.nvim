@@ -597,6 +597,65 @@ T["hook"]["the payload's event, read by the adapter; exit 0 always"] = function(
   eq(got.notes, {})
 end
 
+-- #702: an agent that reports a turn's end twice (Codex's Stop hook, then its notify) gives both
+-- the same turn: one done, one notification.
+T["report()"]["a done of the turn whose done applied last is dropped; another turn's applies"] = function()
+  start()
+  local got = child.lua([[
+    local st = require("duet.status")
+    local function notes()
+      return #_G.notes
+    end
+    local out = {}
+    _G.s:hide()
+    st.report(_G.s, "busy")
+    st.report(_G.s, "done", { turn = "t1" })
+    out.first = { st.get(_G.s), notes() }
+    local events = #_G.events
+    st.report(_G.s, "done", { turn = "t1" })
+    out.again = { st.get(_G.s), notes(), #_G.events - events }
+    -- Seen, it is idle; the late done of the same turn does not bring it back.
+    _G.s:show()
+    assert(_G.wait(function()
+      return st.get(_G.s) == "idle"
+    end))
+    _G.s:hide()
+    st.report(_G.s, "done", { turn = "t1" })
+    out.seen = { st.get(_G.s), notes() }
+    -- The next turn's done applies, and so does one with no turn.
+    st.report(_G.s, "busy")
+    st.report(_G.s, "done", { turn = "t2" })
+    out.next = { st.get(_G.s), notes() }
+    st.report(_G.s, "busy")
+    st.report(_G.s, "done")
+    out.no_turn = { st.get(_G.s), notes() }
+    return out
+  ]])
+  eq(got, {
+    first = { "done", 1 },
+    again = { "done", 1, 0 },
+    seen = { "idle", 1 },
+    next = { "done", 2 },
+    no_turn = { "done", 3 },
+  })
+end
+
+T["hook"]["passes the payload's turn: a done of the same turn twice notifies once"] = function()
+  start()
+  local got = child.lua([[
+    local st = require("duet.status")
+    _G.s:hide()
+    _G.hook({ status = "busy", turn = "t1" })
+    _G.hook({ status = "done", turn = "t1" })
+    _G.hook({ status = "done", turn = "t1" })
+    local first = { st.get(_G.s), #_G.notes }
+    _G.hook({ status = "busy", turn = "t2" })
+    _G.hook({ status = "done", turn = "t2" })
+    return { first, { st.get(_G.s), #_G.notes } }
+  ]])
+  eq(got, { { "done", 1 }, { "done", 2 } })
+end
+
 -- Issue #477: the hook passes the bridge's start (the request's started) as the report's.
 T["hook"]["a status from a hook started before the last one's is dropped"] = function()
   start()
@@ -801,6 +860,47 @@ T["send"]["an agent that reports done only, its hook wired: busy from a send unt
   eq(got.first, { { "turn_started", "busy", "send" }, { "changed", "busy" } })
   eq(got.second, { {}, "busy" })
   eq(got.done, { { { "turn_ended", "done" }, { "changed", "done" } }, "done" })
+end
+
+-- #702: Codex's hooks (its busy) run only once the user trusts them; its notify (done) always.
+T["send"]["an agent whose busy needs trust: busy from a send until a busy of its own"] = function()
+  start({ "done" })
+  child.lua(SENT)
+  local got = child.lua([[
+    h.fake_agent({
+      name = "trust",
+      script = "echo READY; exec cat",
+      capabilities = {
+        mcp = false,
+        plan_hook = false,
+        system_prompt = false,
+        status = { "busy", "done", "needs_you", "idle" },
+        status_trust = true,
+      },
+    })
+    local st = require("duet.status")
+    local out = {}
+    _G.sent("trust", "one")
+    local s = assert(require("duet.terminal").find("trust", _G.s.root))
+    out.hooks = s.hooks
+    -- No busy of its own yet (its hooks not trusted): busy from the send, ended by its done
+    -- (seen: the terminal is shown, so idle).
+    out.first = st.get(s)
+    st.report(s, "done", { at = vim.uv.hrtime() })
+    out.done = st.get(s)
+    -- A busy of its own: from now on the status is the agent's.
+    st.report(s, "busy", { at = vim.uv.hrtime() })
+    st.report(s, "idle", { at = vim.uv.hrtime() })
+    _G.events = {}
+    _G.sent("trust", "two")
+    out.second = { st.get(s), _G.events }
+    return out
+  ]])
+  eq(got.hooks, { "status" })
+  eq(got.first, "busy")
+  eq(got.done, "idle")
+  -- The send starts a turn, and leaves the status to the agent.
+  eq(got.second, { "idle", { { "turn_started", "idle", "send" } } })
 end
 
 T["send"]["an agent that reports done only, its hook off: a send leaves the status"] = function()

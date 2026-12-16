@@ -14,10 +14,14 @@
 --- start and end run those of "turn_started" and "turn_ended" (a send through duet starts a turn
 --- too; an exit ends one). Each hook runs in a process of its own, so two reports close together
 --- may arrive in the other order: a report whose hook started before the last one applied is
---- dropped. An agent whose hook `status` is wired and that reports done but not busy (Codex: its
---- `notify` at the end of a turn) is busy from a send through duet until its done. A payload of
---- the hook also gives the session the agent's conversation id (`session.conversation_id`, the
---- adapter's read_conversation). An interrupt by the user runs no hook (Claude Code's Esc), so
+--- dropped. An agent whose hook `status` is wired and that reports done but not busy, or whose
+--- busy needs the user's trust (`capabilities.status_trust`) and has not come in this session yet
+--- (Codex: its `notify` at the end of a turn, its hooks only once the user trusts them), is busy
+--- from a send through duet until its done. A done of the turn whose done applied last (the
+--- adapter's read_turn: Codex's Stop hook and its `notify`) is dropped: one done, one
+--- notification per turn. A payload of the hook also gives the session the agent's conversation
+--- id (`session.conversation_id`, the adapter's read_conversation). An interrupt by the user runs
+--- no hook (Claude Code's Esc), so
 --- while a status is busy or needs you and the adapter reads from the screen whether the agent
 --- works (`capabilities.screen_busy`, duet.ScreenState's `busy`), the screen is read every
 --- `status.screen_check_ms` (at most once per event-loop turn, Session:read_once()): two ready reads
@@ -55,6 +59,8 @@ local M = {}
 ---@class duet.StatusReportOpts
 ---@field at? number when the report's hook started (vim.uv.hrtime(): the hook bridge's start, the
 ---request's `started`); a report older than the last one applied is dropped. Nil: applied.
+---@field turn? string the agent's turn the report belongs to (duet.agents.read_turn()): a done of
+---the turn whose done applied last is dropped. Nil: applied.
 
 ---What the module keeps of a session.
 ---@class duet.status.State
@@ -74,6 +80,8 @@ local M = {}
 ---  since the report (pending), one has (seen), or a ready read showed no work first (none: the
 ---  screen check does not end it)
 ---@field dialog_at? number when the last needs you applied (vim.uv.hrtime())
+---@field done_turn? string the turn of the last done applied that gave one (its `turn`)
+---@field busy_reported? boolean the agent has reported a busy (from its hook) in this session
 ---@field stale_at? number when the first read of the run that last changed a status ran (vim.uv.hrtime(),
 ---  its quiet_at or working_at): a busy or needs you whose hook started before it is dropped
 
@@ -494,13 +502,50 @@ local function ensure_autocmds()
   })
 end
 
+---Whether a report is dropped (logged): a busy or needs you whose hook started before the screen
+---ended the status (`stale_at`), a report whose hook started before the last applied one's, and a
+---done of the turn whose done applied last (`done_turn`).
+---@param session duet.Session
+---@param state duet.status.State
+---@param event duet.StatusEvent
+---@param opts? duet.StatusReportOpts
+---@return boolean
+local function dropped(session, state, event, opts)
+  local log = require("duet.log")
+  local at = opts and opts.at
+  if at and state.stale_at and at < state.stale_at and (event == "busy" or event == "needs_you") then
+    log.debug(
+      "status: session %s: %s from a hook started before the screen ended the status: dropped",
+      session.id,
+      event
+    )
+    return true
+  end
+  if at and state.at and at < state.at then
+    log.debug(
+      "status: session %s: %s from a hook started %.1f ms before the last report's: dropped",
+      session.id,
+      event,
+      (state.at - at) / 1e6
+    )
+    return true
+  end
+  local turn = opts and opts.turn
+  if event == "done" and turn and turn == state.done_turn then
+    log.debug("status: session %s: done of turn %s, which ended already: dropped", session.id, turn)
+    return true
+  end
+  return false
+end
+
 ---Take a status event of the session's agent: its turn starts on a busy and ends on a done or an
 ---idle; a done shown in the current tab while Neovim has focus is idle at once (seen), and an idle
 ---keeps a done not seen yet. On a change (from the status the last "changed" gave), the listeners
 ---of "changed" run. A done not seen notifies (once), and so does each needs you while the
 ---terminal is not shown in the current tab. An event the agent does not report (its
 ---`capabilities.status`) is ignored, and so is a report whose `opts.at` is before the last applied one's: a hook that started
----earlier but arrived later (each runs in a process of its own).
+---earlier but arrived later (each runs in a process of its own), and a done whose `opts.turn` is
+---the last applied done's (dropped()).
 ---@param session duet.Session
 ---@param event duet.StatusEvent
 ---@param opts? duet.StatusReportOpts
@@ -510,27 +555,19 @@ function M.report(session, event, opts)
     log.debug("status: session %s: %s does not report %s: ignored", session.id, session.agent.name, event)
     return
   end
-  local at = opts and opts.at
   local state = state_of(session)
-  if at and state.stale_at and at < state.stale_at and (event == "busy" or event == "needs_you") then
-    log.debug(
-      "status: session %s: %s from a hook started before the screen ended the status: dropped",
-      session.id,
-      event
-    )
+  if dropped(session, state, event, opts) then
     return
   end
-  if at and state.at and at < state.at then
-    log.debug(
-      "status: session %s: %s from a hook started %.1f ms before the last report's: dropped",
-      session.id,
-      event,
-      (state.at - at) / 1e6
-    )
-    return
-  end
+  local at = opts and opts.at
   if at then
     state.at = at
+  end
+  if event == "done" and opts and opts.turn then
+    state.done_turn = opts.turn
+  end
+  if event == "busy" then
+    state.busy_reported = true
   end
   ensure_autocmds()
   local turn = nil
@@ -576,7 +613,8 @@ end
 ---conversation id in the payload, when it has one (duet.agents.read_conversation()), kept as
 ---`session.conversation_id`; the status event in the payload, read by the session's adapter
 ---(duet.agents.read_status()), reported with the request's `started` as its `at` (the hook
----bridge's start), so a stale report is dropped. A session that is unknown or no longer runs, or
+---bridge's start), so a stale report is dropped, and its turn (duet.agents.read_turn()), so a
+---turn's end the agent reports twice is one done. A session that is unknown or no longer runs, or
 ---a payload with no status, is ignored (logged).
 ---Never fails. Async: an agent with background hooks does not wait for it (one that runs it in
 ---the foreground waits, at most its timeout).
@@ -602,7 +640,7 @@ function M.hook(payload, req)
       log.debug("status: session %s: %s", session.id, read_err)
       return
     end
-    M.report(session, event, { at = req.started })
+    M.report(session, event, { at = req.started, turn = agents.read_turn(session.agent, payload) })
   end)
   if not ok then
     log.error("status: the hook failed: %s", err)
@@ -614,8 +652,10 @@ end
 ---agent's reports will end. An agent that cannot report its turn's end (no `done` in its
 ---`capabilities.status`), or that has reported nothing yet, ends the turn of the previous send
 ---and starts one on every send. The status does not change: the agent reports it, except for
----an agent whose hook `status` is wired (`session.hooks`) and that reports done but not busy
----(Codex): the send makes it busy, and starts a turn unless it is in one; its done ends it.
+---an agent whose hook `status` is wired (`session.hooks`) and that reports done but not busy, or
+---whose busy needs the user's trust (`capabilities.status_trust`) and has not come in this
+---session yet (Codex, whose hooks run only once the user trusts them, while its `notify` always
+---does): the send makes it busy, and starts a turn unless it is in one; its done ends it.
 ---A busy report during a turn starts none. A command local to the agent that runs no hook leaves
 ---the turn open: a known limit.
 ---@param session duet.Session
@@ -630,7 +670,10 @@ function M.sent(session)
   if
     vim.list_contains(session.hooks or {}, "status")
     and agents.reports(session.agent, "done")
-    and not agents.reports(session.agent, "busy")
+    and (
+      not agents.reports(session.agent, "busy")
+      or ((session.agent.capabilities or {}).status_trust == true and not state.busy_reported)
+    )
   then
     ensure_autocmds()
     state.reported = "busy"
