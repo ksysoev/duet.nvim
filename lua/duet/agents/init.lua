@@ -88,6 +88,9 @@ local M = {}
 ---@field screen_busy? boolean the adapter's read_screen reports `busy` on a ready screen (it shows when
 ---  the agent works), so duet can end a busy or needs-you status the screen no longer shows (|duet-status|).
 ---  Requires read_screen
+---@field status_trust? boolean the agent runs the hooks of its busy only once the user trusts them, while its
+---  done always comes (Codex: its hooks, and its `notify`): until a busy arrives in a session, a send through
+---  duet makes it busy (|duet-status|)
 
 ---A status event an agent reports (its adapter's read_status): it took a prompt (`busy`), ended its
 ---turn (`done`), asks the user something (`needs_you`) or waits for a prompt (`idle`).
@@ -129,6 +132,9 @@ local M = {}
 ---  can. duet then does not offer that hook (duet.launch.spec())
 ---@field read_conversation? fun(self: duet.Agent, payload: any): string|nil pure: the agent's
 ---  conversation id in a payload of the hook `status`, nil when it has none
+---@field read_turn? fun(self: duet.Agent, payload: any): string|nil pure: the turn a payload of the hook
+---  `status` belongs to, nil when it has none: an agent that reports a turn's end twice (Codex's Stop hook
+---  and its `notify`) gives both the same turn, and duet.status takes one done per turn
 
 ---The plan in a hook's payload, as the adapter's read_plan finds it: its text, or a file that holds it
 ---(absolute, or relative to the session's root), which duet reads.
@@ -225,8 +231,9 @@ end
 ---but without `read_plan`, `plan_decision` and the events that run the hook (`hook_events.plan_review`),
 ---one whose `capabilities.status` is not a non-empty list of status events, one with it but
 ---without `read_status` and the events that run the hook `status` (`hook_events.status`), and one
----whose `capabilities.screen_busy` is not a boolean, or is true without `read_screen`; a malformed
----`hook_events`, and a `hook_off` or `read_conversation` that is not a function, are too.
+---whose `capabilities.screen_busy` is not a boolean, or is true without `read_screen`, and one whose
+---`capabilities.status_trust` is not a boolean; a malformed
+---`hook_events`, and a `hook_off`, `read_conversation` or `read_turn` that is not a function, are too.
 ---@param adapter duet.Agent
 function M.register(adapter)
   vim.validate("adapter", adapter, "table")
@@ -242,6 +249,7 @@ function M.register(adapter)
   vim.validate("adapter.health", adapter.health, "function", true)
   vim.validate("adapter.hook_off", adapter.hook_off, "function", true)
   vim.validate("adapter.read_conversation", adapter.read_conversation, "function", true)
+  vim.validate("adapter.read_turn", adapter.read_turn, "function", true)
   vim.validate("adapter.read_config", adapter.read_config, "function", true)
   vim.validate("adapter.version_args", adapter.version_args, is_string_list, true, "list of strings")
   -- An agent that runs the plan hook must read its payload and answer it.
@@ -268,6 +276,7 @@ function M.register(adapter)
   -- An agent whose screen shows that it works reads it with read_screen.
   local screen_busy = adapter.capabilities.screen_busy
   vim.validate("adapter.capabilities.screen_busy", screen_busy, "boolean", true)
+  vim.validate("adapter.capabilities.status_trust", adapter.capabilities.status_trust, "boolean", true)
   if screen_busy and not adapter.read_screen then
     error(("agents: %s: capabilities.screen_busy needs read_screen"):format(adapter.name), 2)
   end
@@ -541,6 +550,26 @@ function M.read_conversation(agent, payload)
   local ok, result = pcall(agent.read_conversation, agent, payload)
   if not ok then
     require("duet.log").error("agents: %s read_conversation failed: %s", agent.name, result)
+    return nil
+  end
+  if type(result) ~= "string" or result == "" then
+    return nil
+  end
+  return result
+end
+
+---The turn a payload of the hook `status` belongs to: the adapter's `read_turn`. Nil for an
+---adapter without it, one that throws (logged) and a value that is not a non-empty string.
+---@param agent duet.Agent
+---@param payload any the hook's payload (decoded JSON; `vim.NIL` for null)
+---@return string|nil turn
+function M.read_turn(agent, payload)
+  if not agent.read_turn then
+    return nil
+  end
+  local ok, result = pcall(agent.read_turn, agent, payload)
+  if not ok then
+    require("duet.log").error("agents: %s read_turn failed: %s", agent.name, result)
     return nil
   end
   if type(result) ~= "string" or result == "" then

@@ -300,6 +300,207 @@ T["launch()"]["refuses a value that is not UTF-8"]["works"] = function(_, extra,
   eq(vim.uv.fs_stat(run_dir), nil)
 end
 
+-- The hook `status` as duet.launch.spec() gives it to Codex: one entry per event of hook_events.
+local HOOK = { "/bin/nvim", "-l", "/p/bridge/hook.lua", "status" }
+
+---The spec's status hooks, each event of the adapter's hook_events.status.
+---@return duet.HookSpec[]
+local function status_hooks()
+  local hooks = {}
+  for _, ev in ipairs(require("duet.agents.codex").hook_events.status) do
+    hooks[#hooks + 1] = { name = "status", event = ev.event, command = HOOK, timeout_s = 30, async = true }
+  end
+  return hooks
+end
+
+local NOTIFY = 'notify=["/bin/nvim", "-l", "/p/bridge/hook.lua", "status"]'
+
+---The `-c` override of duet's hook of `event`.
+---@param event string
+---@return string
+local function hook_override(event)
+  -- Codex clamps an Interrupt hook's timeout to 3 s (and warns): duet gives it 3.
+  local timeout = event == "Interrupt" and 3 or 30
+  return ("hooks.%s=[{ hooks = [{ type = %q, command = %q, timeout = %d, async = true }] }]"):format(
+    event,
+    "command",
+    "/bin/nvim -l /p/bridge/hook.lua status",
+    timeout
+  )
+end
+
+local ALL_HOOKS = { "notify" }
+for _, event in ipairs({ "UserPromptSubmit", "PermissionRequest", "PostToolUse", "Stop", "Interrupt" }) do
+  ALL_HOOKS[#ALL_HOOKS + 1] = event
+end
+
+---The `-c` values of `argv`: "notify" for duet's notify, the event for each of duet's hooks, the
+---value itself for another override.
+---@param argv string[]
+---@return string[]
+local function overrides(argv)
+  local out = {}
+  for i, word in ipairs(argv) do
+    if argv[i - 1] == "-c" then
+      local event = word:match("^hooks%.(%a+)=")
+      if word == NOTIFY then
+        out[#out + 1] = "notify"
+      elseif event and word == hook_override(event) then
+        out[#out + 1] = event
+      else
+        out[#out + 1] = word
+      end
+    end
+  end
+  return out
+end
+
+-- Criterion 1: duet's Codex hooks from M.HOOKS_SINCE, notify only below it.
+local hooks_cases = {
+  { name = "0.150.0: every hook", version = "codex-cli 0.150.0", want = ALL_HOOKS },
+  { name = "0.178.0: every hook", version = "codex-cli 0.178.0", want = ALL_HOOKS },
+  { name = "1.0.0: every hook", version = "codex-cli 1.0.0", want = ALL_HOOKS },
+  { name = "0.149.0: notify only", version = "codex-cli 0.149.0", want = { "notify" } },
+  { name = "no version: notify only", version = nil, want = { "notify" } },
+  { name = "a version duet cannot read: notify only", version = "garbage", want = { "notify" } },
+  {
+    name = "the user's -c hooks.Stop: notify only",
+    version = "codex-cli 0.178.0",
+    args = { "-c", "hooks.Stop=[]" },
+    want = { "hooks.Stop=[]", "notify" },
+  },
+  {
+    name = "the user's -c hooks: notify only",
+    version = "codex-cli 0.178.0",
+    args = { "--config=hooks={}" },
+    want = { "notify" },
+  },
+  {
+    name = "the user's -c hooks.state: every hook",
+    version = "codex-cli 0.178.0",
+    args = { "-c", "hooks.state={}" },
+    want = vim.list_extend({ "hooks.state={}" }, ALL_HOOKS),
+  },
+  {
+    name = "-c features.hooks=false: notify only",
+    version = "codex-cli 0.178.0",
+    args = { "-c", "features.hooks=false" },
+    want = { "features.hooks=false", "notify" },
+  },
+  {
+    name = "-c features.codex_hooks = false: notify only",
+    version = "codex-cli 0.178.0",
+    args = { "-c", "features.codex_hooks = false" },
+    want = { "features.codex_hooks = false", "notify" },
+  },
+  {
+    name = "-c features.hooks=true: every hook",
+    version = "codex-cli 0.178.0",
+    args = { "-c", "features.hooks=true" },
+    want = vim.list_extend({ "features.hooks=true" }, ALL_HOOKS),
+  },
+  {
+    name = "--disable hooks: notify only",
+    version = "codex-cli 0.178.0",
+    args = { "--disable", "hooks" },
+    want = { "notify" },
+  },
+  {
+    name = "--disable=codex_hooks: notify only",
+    version = "codex-cli 0.178.0",
+    args = { "--disable=codex_hooks" },
+    want = { "notify" },
+  },
+  {
+    name = "--disable of another feature: every hook",
+    version = "codex-cli 0.178.0",
+    args = { "--disable", "apps" },
+    want = ALL_HOOKS,
+  },
+}
+
+for _, case in ipairs(hooks_cases) do
+  T["launch()"]["hooks: " .. case.name] = function()
+    require("duet.config").setup({ agents = { codex = { args = case.args } } })
+    local plan = codex():launch(spec({ version = case.version, hooks = status_hooks() }))
+    eq(overrides(plan.argv), case.want)
+  end
+end
+
+T["launch()"]["hooks: the same command line in two sessions, the session's id in its env only"] = function()
+  local launch = require("duet.launch")
+  local function argv(id)
+    local opts = assert(launch.options(codex(), id, "/work"))
+    opts.version = "codex-cli 0.178.0"
+    local s = launch.spec(codex(), opts)
+    local plan = codex():launch(s)
+    return vim.tbl_filter(function(word)
+      return vim.startswith(word, "hooks.") or vim.startswith(word, "notify=")
+    end, plan.argv)
+  end
+  local one, two = argv("s1"), argv("s2")
+  eq(#one, 6)
+  eq(one, two)
+  for _, word in ipairs(one) do
+    eq(word:find("s1", 1, true), nil)
+  end
+  -- The command is duet's hook bridge, as a shell string, async, with the status hook's timeout.
+  local command = require("duet.util").shell_join(launch.hook_command("status"))
+  eq(
+    one[2],
+    ("hooks.UserPromptSubmit=[{ hooks = [{ type = %s, command = %s, timeout = 30, async = true }] }]"):format(
+      '"command"',
+      require("duet.agents.codex").toml.string(command)
+    )
+  )
+end
+
+T["launch()"]["hooks: none on Windows, notify only"] = function()
+  local has = vim.fn.has
+  -- selene: allow(incorrect_standard_library_use)
+  ---@diagnostic disable-next-line: duplicate-set-field -- a stub, restored below
+  vim.fn.has = function(feature)
+    if feature == "win32" then
+      return 1
+    end
+    return has(feature)
+  end
+  local ok, plan = pcall(codex().launch, codex(), spec({ version = "codex-cli 0.178.0", hooks = status_hooks() }))
+  -- selene: allow(incorrect_standard_library_use)
+  vim.fn.has = has
+  eq(ok, true)
+  eq(overrides(plan.argv), { "notify" })
+end
+
+T["has_hooks()"] = MiniTest.new_set()
+
+local has_hooks_cases = {
+  { "codex-cli 0.150.0", true },
+  { "codex-cli 0.178.0", true },
+  { "codex-cli 0.150.1", true },
+  { "codex-cli 1.0.0", true },
+  { "codex-cli 0.149.9", false },
+  { "codex-cli 0.150.0-alpha.2", false },
+  { "codex-cli 0.150.1-alpha.1", true },
+  { "codex-cli 0.150.0+build.7", true },
+  { "codex-cli v0.150.0", true },
+  { "built 1.2.3 codex-cli 0.149.0", false },
+  { "0.178.0", true },
+  { "codex-cli 0.99.0", false },
+  { "codex-cli", nil },
+  { "", nil },
+}
+
+for _, case in ipairs(has_hooks_cases) do
+  T["has_hooks()"][case[1] == "" and "empty" or case[1]] = function()
+    eq(require("duet.agents.codex").has_hooks(case[1]), case[2])
+  end
+end
+
+T["has_hooks()"]["nil"] = function()
+  eq(require("duet.agents.codex").has_hooks(nil), nil)
+end
+
 T["launch()"]["gets no status hook when args set notify"] = function()
   require("duet.config").setup({ agents = { codex = { args = { "-c", 'notify=["mine"]' } } } })
   local launch = require("duet.launch")
@@ -349,7 +550,80 @@ end
 
 T["read_status()"] = MiniTest.new_set()
 
+---A Codex hook's input for `event` (codex-cli 0.178.0, hooks/schema/generated/), with `fields`.
+---@param event string
+---@param fields? table
+---@return table
+local function hook_input(event, fields)
+  return vim.tbl_extend("force", {
+    session_id = "019b0c4e-thread",
+    transcript_path = vim.NIL,
+    cwd = "/work",
+    hook_event_name = event,
+    model = "gpt-5.5",
+    permission_mode = "default",
+    turn_id = "turn-1",
+  }, fields or {})
+end
+
+-- Criterion 2.
 local read_status_cases = {
+  {
+    name = "UserPromptSubmit: busy",
+    payload = hook_input("UserPromptSubmit", { prompt = "hi" }),
+    want = "busy",
+  },
+  {
+    name = "PermissionRequest: needs you",
+    payload = hook_input("PermissionRequest", { tool_name = "shell", tool_input = { command = { "ls" } } }),
+    want = "needs_you",
+  },
+  {
+    name = "PostToolUse: busy",
+    payload = hook_input("PostToolUse", {
+      tool_name = "shell",
+      tool_input = { command = { "ls" } },
+      tool_response = "a.lua",
+      tool_use_id = "call_1",
+    }),
+    want = "busy",
+  },
+  {
+    name = "Stop: done",
+    payload = hook_input("Stop", { stop_hook_active = false, last_assistant_message = "Done." }),
+    want = "done",
+  },
+  { name = "Interrupt: idle", payload = hook_input("Interrupt"), want = "idle" },
+  {
+    name = "a sub-agent's UserPromptSubmit: none",
+    payload = hook_input("UserPromptSubmit", { prompt = "hi", agent_id = "019b-child", agent_type = "default" }),
+    err = "status: a sub-agent's hook",
+  },
+  {
+    name = "a sub-agent's PermissionRequest: needs you (its approval is the user's)",
+    payload = hook_input("PermissionRequest", { tool_name = "shell", agent_id = "019b-child" }),
+    want = "needs_you",
+  },
+  {
+    name = "a sub-agent's PostToolUse: none",
+    payload = hook_input("PostToolUse", { tool_name = "shell", agent_id = "019b-child" }),
+    err = "status: a sub-agent's hook",
+  },
+  {
+    name = "an empty agent_id: the root thread's",
+    payload = hook_input("UserPromptSubmit", { prompt = "hi", agent_id = "" }),
+    want = "busy",
+  },
+  {
+    name = "another hook event",
+    payload = hook_input("SessionStart", { source = "startup" }),
+    err = 'status: no status for the hook event "SessionStart"',
+  },
+  {
+    name = "a hook event that is not a string",
+    payload = { hook_event_name = 1 },
+    err = "status: no status for the hook event 1",
+  },
   {
     name = "agent-turn-complete: done",
     payload = { type = "agent-turn-complete", ["thread-id"] = "t" },
@@ -375,6 +649,8 @@ T["read_conversation()"] = MiniTest.new_set()
 
 local conversation_cases = {
   { name = "thread-id", payload = { type = "agent-turn-complete", ["thread-id"] = "T1" }, want = "T1" },
+  { name = "a hook's session_id", payload = hook_input("Stop", { session_id = "S1" }), want = "S1" },
+  { name = "a hook's empty session_id", payload = hook_input("Stop", { session_id = "" }), want = nil },
   { name = "none", payload = { type = "agent-turn-complete" }, want = nil },
   { name = "empty", payload = { ["thread-id"] = "" }, want = nil },
   { name = "not a string", payload = { ["thread-id"] = 7 }, want = nil },
@@ -385,6 +661,24 @@ local conversation_cases = {
 for _, case in ipairs(conversation_cases) do
   T["read_conversation()"][case.name] = function()
     eq(codex():read_conversation(case.payload), case.want)
+  end
+end
+
+T["read_turn()"] = MiniTest.new_set()
+
+local turn_cases = {
+  { name = "notify's turn-id", payload = { type = "agent-turn-complete", ["turn-id"] = "U1" }, want = "U1" },
+  { name = "a hook's turn_id", payload = hook_input("Stop", { turn_id = "U2" }), want = "U2" },
+  { name = "none", payload = { type = "agent-turn-complete" }, want = nil },
+  { name = "empty", payload = { ["turn-id"] = "" }, want = nil },
+  { name = "not a string", payload = { turn_id = 7 }, want = nil },
+  { name = "not an object", payload = vim.NIL, want = nil },
+}
+
+for _, case in ipairs(turn_cases) do
+  T["read_turn()"][case.name] = function()
+    eq(codex():read_turn(case.payload), case.want)
+    eq(require("duet.agents").read_turn(codex(), case.payload), case.want)
   end
 end
 
@@ -404,9 +698,10 @@ end
 T["launch()"]["gets what duet.launch offers a Codex session"] = function()
   local launch = require("duet.launch")
   local s = launch.spec(codex(), assert(launch.options(codex(), "s1", "/work")))
-  eq(#assert(s.hooks, "no hooks"), 1)
+  eq(#assert(s.hooks, "no hooks"), 6)
   eq({ s.hooks[1].name, s.hooks[1].event }, { "status", "agent-turn-complete" })
   eq(s.hooks[1].command, launch.hook_command("status"))
+  eq({ s.hooks[6].event, s.hooks[6].async }, { "Interrupt", true })
   eq(s.mcp ~= nil, true)
   eq(type(s.tool_timeout_ms), "number")
   eq(type(s.system_prompt), "string")
@@ -631,6 +926,12 @@ local function health_reports(lines, env, args, files)
   return reports, advice
 end
 
+-- What health() says, last, of duet's Codex hooks on a Codex of M.HOOKS_SINCE or later.
+local HOOKS_ON = "ok: agent status: busy, needs you, done and idle through duet's Codex hooks. Codex asks once "
+  .. 'to trust them ("Hooks need review": answer "Trust all and continue"), and again whenever the hook command '
+  .. "changes (Neovim updated or installed elsewhere, duet moved, a Neovim whose path changes on every start such "
+  .. 'as an AppImage); "Continue without trusting" leaves done only, through notify'
+
 T["health()"]["reports the version and the sign-in (duet.agents reports plan review)"] = function()
   local reports = health_reports({
     -- The adapter's env reaches both checks.
@@ -641,6 +942,7 @@ T["health()"]["reports the version and the sign-in (duet.agents reports plan rev
   eq(reports, {
     "ok: codex version: codex-cli 9.9.9",
     "ok: codex: signed in (ChatGPT)",
+    HOOKS_ON,
   })
 end
 
@@ -669,7 +971,11 @@ T["health()"]["runs its checks without an outer session's variables"] = function
   end
   eq(ok, true)
   -- "-/mine/-/-" has a "/" and a "-": not a method duet shows.
-  eq(reports, { "ok: codex version: codex-cli -/mine/-/-", "ok: codex: signed in" })
+  eq(reports, {
+    "ok: codex version: codex-cli -/mine/-/-",
+    "ok: codex: signed in",
+    "info: agent status: done only, through notify: cannot read Codex's version for its hooks (0.150.0 or later)",
+  })
 end
 
 T["health()"]["says, last, that the agent status is off when args set notify"] = function()
@@ -695,7 +1001,44 @@ T["health()"]["warns when codex is not signed in"] = function()
   eq(reports, {
     "ok: codex version: codex-cli 9.9.9",
     "warn: codex: not signed in",
+    HOOKS_ON,
   })
+end
+
+-- Criterion 4: whether duet's Codex hooks are on, and what Codex asks.
+local hooks_health_cases = {
+  { name = "on from 0.150.0", version = "codex-cli 0.150.0", want = HOOKS_ON },
+  {
+    name = "an older Codex: a warning",
+    version = "codex-cli 0.149.9",
+    want = "warn: agent status: done only, through notify: duet's hooks need Codex 0.150.0 or later",
+    advice = { "Update Codex for busy, needs you and idle" },
+  },
+  {
+    name = "the user's -c hooks: info",
+    version = "codex-cli 0.178.0",
+    args = { "-c", "hooks.Stop=[]" },
+    want = "info: agent status: done only, through notify: duet's Codex hooks are off: "
+      .. "agents.codex.cmd or args set hooks with -c, which duet's own -c hooks would replace",
+  },
+  {
+    name = "the hooks feature off: info",
+    version = "codex-cli 0.178.0",
+    args = { "--disable", "hooks" },
+    want = "info: agent status: done only, through notify: duet's Codex hooks are off: "
+      .. "agents.codex.cmd or args turn Codex's hooks feature off",
+  },
+}
+
+for _, case in ipairs(hooks_health_cases) do
+  T["health()"]["says whether duet's hooks are on: " .. case.name] = function()
+    local reports, advice = health_reports({
+      'if [ "$1 $2" = "login status" ]; then echo "Logged in using ChatGPT" >&2; exit 0; fi',
+      "echo " .. vim.fn.shellescape(case.version),
+    }, nil, case.args)
+    eq(reports[#reports], case.want)
+    eq(advice[#reports], case.advice)
+  end
 end
 
 -- #319: whether Codex is signed in, from `codex login status` (codex-cli 0.173.0).
@@ -795,7 +1138,7 @@ T["health()"]["warns about a notify in Codex's config files that duet's replaces
     home = 'model = "o3"\nnotify = ["notify-send", "Codex"]\n',
     system = '# managed\n"notify" = ["x"]\n',
   })
-  eq(#reports, 4)
+  eq(#reports, 5)
   eq(reports[3]:find("^warn: .*/home/config%.toml:2 sets notify: duet's own notify") ~= nil, true)
   eq(reports[4]:find("^warn: .*/system%.toml:2 sets notify") ~= nil, true)
 end
@@ -805,7 +1148,7 @@ T["health()"]["reads CODEX_HOME from the adapter's env"] = function()
   h.write_file(dir, "config.toml", "notify = []\n")
   local reports = health_reports(SIGNED_IN, { CODEX_HOME = dir })
   vim.fn.delete(dir, "rf")
-  eq(#reports, 3)
+  eq(#reports, 4)
   local shown = vim.pesc(vim.fn.fnamemodify(dir, ":~") .. "/config.toml")
   eq(reports[3]:find("^warn: " .. shown .. ":1 sets notify") ~= nil, true)
 end
@@ -819,13 +1162,13 @@ T["health()"]["reads a relative CODEX_HOME in the project's root"] = function()
   vim.fn.chdir(cwd)
   vim.fn.delete(root, "rf")
   eq(ok, true)
-  eq(#reports, 3)
+  eq(#reports, 4)
   eq(reports[3]:find("/conf/config%.toml:1 sets notify") ~= nil, true)
 end
 
 T["health()"]["reports no notify in a profile or another table, nor a missing file"] = function()
   local reports = health_reports(SIGNED_IN, nil, nil, { home = '[profiles.work]\nnotify = ["x"]\n' })
-  eq(reports, { "ok: codex version: codex-cli 9.9.9", "ok: codex: signed in (ChatGPT)" })
+  eq(reports, { "ok: codex version: codex-cli 9.9.9", "ok: codex: signed in (ChatGPT)", HOOKS_ON })
 end
 
 T["health()"]["checks no config file when args set notify"] = function()
@@ -839,20 +1182,34 @@ T["health()"]["warns about a notify in Codex's managed config that replaces duet
     home = 'notify = ["mine"]\n',
     managed = '# set by IT\nmodel = "o3"\nnotify = ["audit"]\n',
   })
-  eq(#reports, 4)
+  eq(#reports, 5)
   -- The user's config.toml first, as before.
   eq(reports[3]:find("^warn: .*/home/config%.toml:1 sets notify: duet's own notify") ~= nil, true)
   eq(
     reports[4]:find(
-      "^warn: .*/managed%.toml:3 sets notify: Codex's managed config replaces duet's own notify %(the agent status%), so Codex's status will not report done$"
+      "^warn: .*/managed%.toml:3 sets notify: Codex's managed config replaces duet's own notify %(the agent status%), so Codex reports done only through its Stop hook, once you trust duet's hooks$"
     ) ~= nil,
     true
   )
 end
 
+T["health()"]["says a managed notify leaves no done when duet's hooks are off (an older Codex)"] = function()
+  local reports = health_reports({
+    'if [ "$1 $2" = "login status" ]; then echo "Logged in using ChatGPT" >&2; exit 0; fi',
+    'echo "codex-cli 0.149.0"',
+  }, nil, nil, { managed = 'notify = ["audit"]\n' })
+  local found = false
+  for _, line in ipairs(reports) do
+    if line:find("managed%.toml:1 sets notify: .*, so Codex's status will not report done$") then
+      found = true
+    end
+  end
+  eq(found, true)
+end
+
 T["health()"]["gives the managed config's warning the administrator's advice"] = function()
   local reports, advice = health_reports(SIGNED_IN, nil, nil, { managed = "notify = []\n" })
-  eq(#reports, 3)
+  eq(#reports, 4)
   eq(reports[3]:find("^warn: .*/managed%.toml:1 sets notify") ~= nil, true)
   eq(advice[3], { "The file is managed by an administrator: only they can remove its notify" })
 end
@@ -867,13 +1224,13 @@ local managed_quiet_cases = {
 for _, case in ipairs(managed_quiet_cases) do
   T["health()"]["reports nothing about a managed config: " .. case.name] = function()
     local reports = health_reports(SIGNED_IN, nil, nil, case.files)
-    eq(reports, { "ok: codex version: codex-cli 9.9.9", "ok: codex: signed in (ChatGPT)" })
+    eq(reports, { "ok: codex version: codex-cli 9.9.9", "ok: codex: signed in (ChatGPT)", HOOKS_ON })
   end
 end
 
 T["health()"]["warns about a managed config it cannot read"] = function()
   local reports = health_reports(SIGNED_IN, nil, nil, { managed_dir = true })
-  eq(#reports, 3)
+  eq(#reports, 4)
   eq(reports[3]:find("^warn: cannot read .*managed%.toml: ") ~= nil, true)
 end
 
@@ -897,7 +1254,12 @@ T["health()"]["reads no managed config on Windows"] = function()
   -- selene: allow(incorrect_standard_library_use)
   vim.fn.has = has
   eq(ok, true)
-  eq(reports, { "ok: codex version: codex-cli 9.9.9", "ok: codex: signed in (ChatGPT)" })
+  eq(reports, {
+    "ok: codex version: codex-cli 9.9.9",
+    "ok: codex: signed in (ChatGPT)",
+    "info: agent status: done only, through notify: duet's Codex hooks are off: on Windows, Codex runs a hook's "
+      .. "command through PowerShell or cmd, and duet's is quoted for a POSIX shell",
+  })
 end
 
 T["health()"]["warns about a config file it cannot read"] = function()
@@ -906,7 +1268,7 @@ T["health()"]["warns about a config file it cannot read"] = function()
   vim.fn.mkdir(dir .. "/config.toml", "p")
   local reports = health_reports(SIGNED_IN, { CODEX_HOME = dir })
   vim.fn.delete(dir, "rf")
-  eq(#reports, 3)
+  eq(#reports, 4)
   eq(reports[3]:find("^warn: cannot read .*config%.toml: ") ~= nil, true)
 end
 
@@ -944,7 +1306,7 @@ T["health()"]["never opens a config path that is not a regular file; reads a sym
     local shown = vim.pesc(vim.fn.fnamemodify(dir, ":~") .. "/config.toml")
     local want = case.special and "^warn: cannot read " .. shown .. ": not a regular file$"
       or "^warn: " .. shown .. ":1 sets notify: "
-    eq({ case.name, #reports, reports[3]:find(want) ~= nil }, { case.name, 3, true })
+    eq({ case.name, #reports, reports[3]:find(want) ~= nil }, { case.name, 4, true })
   end
   vim.fn.delete(target)
 end
@@ -959,7 +1321,7 @@ T["health()"]["keeps the warning of a regular config file it cannot open"] = fun
   end
   local reports = health_reports(SIGNED_IN, { CODEX_HOME = dir })
   vim.fn.delete(dir, "rf")
-  eq(#reports, 3)
+  eq(#reports, 4)
   eq(reports[3]:find("^warn: cannot read .*config%.toml: ") ~= nil, true)
   eq(reports[3]:find("not a regular file", 1, true), nil)
 end
@@ -977,7 +1339,7 @@ T["health()"]["warns about a config file under a CODEX_HOME it cannot search"] =
   end
   local reports = health_reports(SIGNED_IN, { CODEX_HOME = dir })
   local shown = vim.pesc(vim.fn.fnamemodify(dir, ":~") .. "/config.toml")
-  eq(#reports, 3)
+  eq(#reports, 4)
   eq(reports[3]:find("^warn: cannot read " .. shown .. ": EACCES: permission denied$") ~= nil, true)
 end
 
@@ -1007,7 +1369,7 @@ T["health()"]["takes a config path under a regular file or a dangling symlink fo
     vim.fn.delete(dir, "rf")
     eq(
       { case.name, reports },
-      { case.name, { "ok: codex version: codex-cli 9.9.9", "ok: codex: signed in (ChatGPT)" } }
+      { case.name, { "ok: codex version: codex-cli 9.9.9", "ok: codex: signed in (ChatGPT)", HOOKS_ON } }
     )
   end
 end

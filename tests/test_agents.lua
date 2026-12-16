@@ -53,10 +53,15 @@ T["get()"]["returns the built-in codex adapter"] = function()
   local agent = assert(agents().get("codex"))
   eq(agent.name, "codex")
   eq(agent.cmd, { "codex" })
-  eq(
-    agent.capabilities,
-    { mcp = true, plan_hook = false, system_prompt = true, skills = false, status = { "done" }, screen_busy = true }
-  )
+  eq(agent.capabilities, {
+    mcp = true,
+    plan_hook = false,
+    system_prompt = true,
+    skills = false,
+    status = { "busy", "done", "needs_you", "idle" },
+    screen_busy = true,
+    status_trust = true,
+  })
   eq(agents().complete_names("co"), { "codex", "copilot" })
   eq(agents().complete_names("cod"), { "codex" })
 end
@@ -341,7 +346,7 @@ T["register()"]["takes capabilities.status with read_status and hook_events.stat
   eq({ agents().reports(agent, "busy"), agents().reports(agent, "idle") }, { true, false })
 end
 
-for _, field in ipairs({ "hook_off", "read_conversation", "read_config" }) do
+for _, field in ipairs({ "hook_off", "read_conversation", "read_turn", "read_config" }) do
   T["register()"]["rejects a " .. field .. " that is not a function"] = function()
     local ok, err = pcall(agents().register, fake("x", { [field] = "no" }))
     eq(ok, false)
@@ -349,12 +354,20 @@ for _, field in ipairs({ "hook_off", "read_conversation", "read_config" }) do
   end
 end
 
-T["register()"]["takes hook_off and read_conversation"] = function()
+T["register()"]["takes hook_off, read_conversation and read_turn"] = function()
   agents().register(fake("x", {
     hook_off = function() end,
     read_conversation = function() end,
+    read_turn = function() end,
   }))
   eq(agents().list(), { "claude", "codex", "copilot", "kiro", "opencode", "pi", "x" })
+end
+
+T["register()"]["rejects capabilities.status_trust that is not a boolean"] = function()
+  local caps = { mcp = false, plan_hook = false, system_prompt = false, status_trust = "yes" }
+  local ok, err = pcall(agents().register, fake("x", { capabilities = caps }))
+  eq(ok, false)
+  eq(tostring(err):find("adapter.capabilities.status_trust:", 1, true) ~= nil, true)
 end
 
 -- #479: capabilities.screen_busy, which needs read_screen.
@@ -754,6 +767,17 @@ for _, case in ipairs(conversation_cases) do
   T["read_conversation()"][case.name] = function()
     agents().register(fake("x", { read_conversation = case.fn }))
     eq(agents().read_conversation(assert(agents().get("x")), { id = "T1" }), case.want)
+  end
+end
+
+T["read_turn()"] = MiniTest.new_set()
+
+-- read_turn() checks what the adapter gives as read_conversation() does.
+for _, case in ipairs(conversation_cases) do
+  local name = case.name:gsub("read_conversation", "read_turn")
+  T["read_turn()"][name] = function()
+    agents().register(fake("x", { read_turn = case.fn }))
+    eq(agents().read_turn(assert(agents().get("x")), { id = "T1" }), case.want)
   end
 end
 
