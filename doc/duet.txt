@@ -580,7 +580,9 @@ skills ~
     run dir, each loaded with `--skill` (its skills are `/skill:<name>`);
     nothing is written to `~/.pi` (|duet-agents-pi|). For Kiro CLI, the
     same files, each a `skill://` resource of duet's agent
-    (|duet-agents-kiro|). `false` gives none, and the MCP prompts of the
+    (|duet-agents-kiro|). For opencode, the same files, their directory
+    named in the config's `skills`, in the shape of its version
+    (|duet-agents-opencode|). `false` gives none, and the MCP prompts of the
     same names are listed again (|duet-prompts|). Read when a session
     starts: sessions already running keep theirs.
 
@@ -1662,8 +1664,11 @@ Run `:checkhealth duet` to check:
   and never written; one that cannot be read, or is not a regular file,
   is a warning too). Or, when
   `agents.codex.args` or `cmd` set `notify`, info that the agent status is
-  off, and no file is checked. For opencode, its version from
-  `opencode --version`; an error when `OPENCODE_CONFIG_CONTENT` in
+  off, and no file is checked. For opencode, its product and version from
+  `opencode --version`, e.g. `opencode v1 (opencode-ai) 1.19.6` or
+  `opencode v2 (@opencode/cli) 2.5.1`; a warning when it gets no skills (a
+  1.x older than 1.1.43, a version that tells neither, or none) while
+  |duet-config-skills| is on; an error when `OPENCODE_CONFIG_CONTENT` in
   |duet-config-agents-env| is not a JSON object duet can merge with its
   own; a warning when only your environment sets it, which duet's replaces
   (|duet-agents-opencode|). For GitHub Copilot CLI, its version from
@@ -2026,9 +2031,9 @@ duet only talks to adapters. Built-in adapters:
               Supports the MCP server, plan review, the system prompt, the
               skills and the agent status (|duet-status|)
               (|duet-agents-copilot|).
-  `opencode`  opencode (https://opencode.ai). Supports the MCP server and
-              the system prompt; not plan review, nor the agent status
-              (|duet-agents-opencode|).
+  `opencode`  opencode (https://opencode.ai). Supports the MCP server,
+              the system prompt and the skills; not plan review, nor the
+              agent status (|duet-agents-opencode|).
   `pi`        pi (https://github.com/earendil-works/pi). Supports the MCP
               server, the system prompt, the skills and the agent status
               (|duet-status|); not plan review (|duet-agents-pi|).
@@ -2186,8 +2191,22 @@ configuration files, and writes nothing outside the session's run dir:
   for a tool call without it);
 - `instructions`: the session's `system-prompt.md` in its run dir, which
   holds the system prompt (|duet-config-system_prompt|). opencode adds it to
-  the instructions of your configuration and your `AGENTS.md`.
-The rest of your opencode configuration stays as it is and applies.
+  the instructions of your configuration and your `AGENTS.md`;
+- `skills`: the session's `skills` directory in its run dir, which holds
+  each of duet's skills (|duet-skills|) as `<name>/SKILL.md` (mode 0600),
+  while |duet-config-skills| is on. duet tells the two products apart by
+  `opencode --version`: opencode 1.x takes `skills = { paths, urls }` from
+  1.1.43 on, and duet's directory goes in `paths`; opencode 2.x takes a
+  list. A 1.x older than 1.1.43, or a version that is neither 1.x nor 2.x
+  (or that duet cannot read), gets no skills (`:checkhealth duet` warns).
+  Both list the skills in `/skills`.
+The rest of your opencode configuration stays as it is and applies, but
+for one thing: opencode 1.x merges configurations by replacing lists, so
+duet's `skills.paths` replaces one in your `opencode.json` (global or the
+project's) in the sessions duet starts; opencode's own skill directories
+still load. To keep yours, give them in `OPENCODE_CONFIG_CONTENT` in
+|duet-config-agents-env|, as below: duet adds its own to them. opencode
+2.x joins the lists.
 
 To give opencode a configuration of your own in `OPENCODE_CONFIG_CONTENT`,
 set it in |duet-config-agents-env|: >lua
@@ -2196,23 +2215,30 @@ set it in |duet-config-agents-env|: >lua
     } } }
 <
 duet merges it with its own: your keys stay, your MCP servers stay but one
-named `duet`, which duet's replaces, and your `instructions` (a string or a
-list) come before duet's file. It must be a JSON object without comments:
-otherwise the session does not start, duet says why, and
-`:checkhealth duet` reports it as an error. Put a configuration with
+named `duet`, which duet's replaces, your `instructions` (a string or a
+list) come before duet's file, and your `skills` (an object of `paths`
+and `urls`, or a list) before duet's directory, in the shape of the
+opencode that runs (a list given to 1.x: its `http://` and `https://`
+entries go to `urls`, the others to `paths`; an object given to 2.x: its
+paths, then its URLs). When duet gives opencode no skills (a version it
+cannot tell, a 1.x older than 1.1.43, or |duet-config-skills| off), your
+`skills` goes to opencode as you gave it. It must be a JSON object
+without comments: otherwise the session does not start, duet says why,
+and `:checkhealth duet` reports it as an error. Put a configuration with
 comments in a file, and give its path in `OPENCODE_CONFIG`. An
 `OPENCODE_CONFIG_CONTENT` only in Neovim's environment is replaced in the
 sessions duet starts; `:checkhealth duet` warns about it.
 
 Plan review (|duet-plan|) and the agent status (|duet-status|) are not
-supported: the agent status of opencode shows only `starting`, `running`
-and `exited`. File references (|duet-context|) are plain paths,
-`path (line 10)` or `path (lines 10-20)`: an `@` in opencode's input opens
-its file search. duet reads opencode's screen (1.x and 2.x), as it does
-Claude Code's. A send waits until opencode's input box shows, and is not
-typed into a dialog (the command palette, the model picker, What's new at
-the start of opencode 2.x), a permission request or a question of the
-agent: it waits until you close or answer it
+supported: duet gives opencode no hooks (the plan tool of 1.x is
+experimental, 2.x has none), and the agent status of opencode shows only
+`starting`, `running` and `exited`. File references (|duet-context|) are
+plain paths, `path (line 10)` or `path (lines 10-20)`: an `@` in
+opencode's input opens its file search. duet reads opencode's screen (1.x
+and 2.x), as it does Claude Code's. A send waits until opencode's input
+box shows, and is not typed into a dialog (the command palette, the model
+picker, What's new at the start of opencode 2.x), a permission request or
+a question of the agent: it waits until you close or answer it
 (|duet-config-send-ready_timeout_ms|). Each send waits until opencode has
 taken the one before in, so two quick sends arrive as two messages.
 Set up opencode (its provider and sign-in) before you use it from duet:
@@ -2775,7 +2801,8 @@ capabilities allow it:
   Claude Code and Copilot, a plugin in the session's run dir, passed with
   `--plugin-dir`. For pi, a directory per skill in the session's run dir,
   each passed with `--skill`. For Kiro CLI, the same directories, each a
-  `skill://` resource of duet's agent.
+  `skill://` resource of duet's agent. For opencode, the same
+  directories, their parent named in `OPENCODE_CONFIG_CONTENT`'s `skills`.
 See what a session got with |:Duet-info|.
 
 When duet finds no bridge (|duet-bridge|), the session still starts the
@@ -3319,11 +3346,11 @@ The tools ~
                                                                 *duet-prompts*
 The prompts ~
 Which agents list which: an agent given duet's skills (|duet-skills|:
-Claude Code, Copilot, pi and Kiro CLI, while |duet-config-skills| is on)
-has `explain` as a skill, so the MCP server lists only `review` to it:
-otherwise its slash menu would show `explain` twice, as a skill and as
-a prompt. `prompts/get` still runs it. Any other agent (Codex CLI,
-opencode), or one with `skills = false`, lists both.
+Claude Code, Copilot, opencode, pi and Kiro CLI, while
+|duet-config-skills| is on) has `explain` as a skill, so the MCP server
+lists only `review` to it: otherwise its slash menu would show `explain`
+twice, as a skill and as a prompt. `prompts/get` still runs it. Any other
+agent (Codex CLI), or one with `skills = false`, lists both.
 The rule is the name: a prompt is left out when a skill of the same name
 was given to the session's agent when it started.
                                                         *duet-prompts-review*
@@ -3425,8 +3452,8 @@ Skills                                                           *duet-skills*
 
 A skill is a set of instructions the agent loads on its own when your
 request matches its description, for an adapter with `capabilities.skills`
-and `capabilities.mcp` (Claude Code, Copilot, pi and Kiro CLI: the skills
-call duet's tools), while
+and `capabilities.mcp` (Claude Code, Copilot, opencode, pi and Kiro CLI:
+the skills call duet's tools), while
 |duet-config-skills| is on. duet's built-in skills:
 - `explain`: the protocol of |duet-prompts-explain|, used when you
   ask the agent to explain, walk you through or present the changes, a
@@ -3444,7 +3471,10 @@ commands such as `/duet:explain` (|duet-agents-copilot|). For pi,
 `skills/<name>/SKILL.md` in the run dir, each directory passed with
 `--skill`; pi lists them as `/skill:<name>`, e.g. `/skill:explain`
 (|duet-agents-pi|). For Kiro CLI, the same files,
-each a `skill://` resource of duet's agent (|duet-agents-kiro|).
+each a `skill://` resource of duet's agent (|duet-agents-kiro|). For
+opencode, the same files, the `skills` directory named in its
+configuration's `skills`, in the shape of its version; opencode lists
+them in `/skills` (|duet-agents-opencode|).
 See the plugin dir with |:Duet-info|.
 
                                                 *duet.launch.register_skill()*
