@@ -57,8 +57,8 @@
 ---   that child's environment only, as `DUET_HOOK_TIME` (bridge/hook_time.lua), so two events
 ---   whose hook processes boot in the other order still end in the later one's status. The
 ---   hooks are left out of a pi before 0.84.4 (M.STATUS_VERSION, from `pi --version`), kept
----   when the version is unknown (CHANGELOG
----   0.80.4, 0.84.4, 1.1.0); a pi before 1.1.0 has no `aborted`, so its Esc reads as done. pi
+---   when the version is unknown (CHANGELOG 0.80.4, 0.84.4, 1.1.0); a pi before 1.1.0 has no
+---   `aborted`, so its Esc reads as done. pi
 ---   asks no permission itself: needs you comes only from an extension's dialog. An `input`
 ---   another extension handles (`action: "handled"`) starts no run, and the end of a dialog reads
 ---   busy until a run settles: the screen ends such a busy (above). No plan review (pi has no

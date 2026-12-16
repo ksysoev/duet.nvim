@@ -16,8 +16,8 @@
 --   DUET_LUA_DIR    the directory of duet's Lua modules, when <plugin>/lua has none (bridge/boot.lua)
 --   DUET_RPC_TIMEOUT_MS  how long the editor gets to answer each RPC call (default 5000)
 --   DUET_HOOK_TIME  when the hook's event happened (bridge/hook_time.lua): set not by duet in the
---                   agent's environment but by a spawner duet writes (pi's extension, duet's
---                   opencode plugins), per hook process
+--                   agent's environment but per hook process by a spawner duet writes (pi's
+--                   extension; any other whose hook processes can run at once should too)
 --
 -- Fail open: whatever goes wrong (no editor, no hook name, a payload that is not a JSON object,
 -- an unknown hook, a handler that fails, a request cancelled or timed out, a result that is not a

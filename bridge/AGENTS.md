@@ -73,9 +73,9 @@ Details: `rpc.lua`, `call.lua`.
 - **The hook's order**: `hook.lua` passes a time as `started`, so the editor can order the hooks of one agent when
   async hooks arrive out of order. By default it is the bridge's own hrtime, taken first, before it reads the
   payload; that is the process's start, not the event's, and two events a few ms apart can boot their processes in
-  the other order. So a spawner duet writes (pi's extension, duet's opencode plugins) sets `DUET_HOOK_TIME` in each
-  hook process's environment only: the event's time on `vim.uv.hrtime()`'s clock (Node's `process.hrtime.bigint()`),
-  taken when the event fires. The bridge uses it when it is valid and not later than its own start, else its start
+  the other order. So pi's extension sets `DUET_HOOK_TIME` in each hook process's environment only: the event's time
+  on `vim.uv.hrtime()`'s clock (Node's `process.hrtime.bigint()`), taken when the event fires. Any other spawner duet
+  writes whose hook processes can run at once should do the same (opencode's plugin runs them one at a time). The bridge uses it when it is valid and not later than its own start, else its start
   (`hook_time.lua`). Hooks the agent runs itself (Claude, Codex, Copilot, Kiro) have none.
 
 Details: `boot.lua`, `mcp.lua`, `hook.lua`, `hook_time.lua`.
