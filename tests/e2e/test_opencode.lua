@@ -237,7 +237,7 @@ config_set["opencode v1's plugin reports its status: idle, busy, needs you, busy
   setup_opencode(nil, { status = { screen_check_ms = 3600 * 1000 } })
   local session, config = open()
   local info = e.wait_for_info(child)
-  local path = session.run_dir .. "/plugin/duet.js"
+  local path = session.run_dir .. "/plugin/duet-nvim-status.js"
   eq(config.plugin, { vim.uri_from_fname(path) })
   eq(assert(vim.uv.fs_stat(path)).mode % 512, tonumber("600", 8))
   eq(vim.uv.fs_stat(session.run_dir .. "/plugin/package.json"), nil)

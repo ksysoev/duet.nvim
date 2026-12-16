@@ -33,11 +33,17 @@
 ---   1.19.6, packages/opencode/src/plugin/ and src/session/, and its binary with a plugin that
 ---   dumped every event): v1 has no hook commands, but loads plugins, JS modules named in the
 ---   config's `plugin` list (a path or a `file://` URL, `.js`/`.ts`, nothing installed;
----   packages/opencode/src/plugin/shared.ts). duet writes one, `plugin/duet.js` in the run dir
----   (M.plugin_source; no `package.json` may sit in its dir), and names its `file://` URL last in
----   `plugin`. Lists are joined across configs and deduped by that URL: a bare path inline is not
----   made a URL (a config file's is), so the same file would load twice. Every export of the module
----   is taken for a plugin function, so it has one export. Its `event` hook gets each bus event
+---   packages/opencode/src/plugin/shared.ts). duet writes one, `plugin/duet-nvim-status.js` in
+---   the run dir (M.PLUGIN_FILE, a name unlikely to be a user's plugin's, should an opencode
+---   dedupe by file name; M.plugin_source; no `package.json` may sit in its dir), and names its
+---   `file://` URL last in `plugin`. Lists are joined across configs and deduped (1.19.6:
+---   a `file://` one by its whole URL, config/plugin.ts deduplicatePluginOrigins): a bare path
+---   inline is not made a URL (a config file's is), so the same file would load twice. Any plugin
+---   listed makes opencode's start wait for its background install of `@opencode-ai/plugin` in
+---   each config dir (config/config.ts, `npmSvc.install`; plugin/index.ts:184,
+---   `config.waitForDependencies()`): a first start, or one offline, is slower. Every export of
+---   the module is taken for a plugin function, so it has one export. Its `event` hook gets each
+---   bus event
 ---   `{ id, type, properties }`, unawaited; the plugin runs the status hook's command
 ---   (`node:child_process` spawn, detached, the event's JSON on stdin), one at a time in the
 ---   events' order (a queue; the handler never waits), each killed after its `timeout_s`, for:
@@ -46,7 +52,10 @@
 ---   `session.idle` is a deprecated duplicate, not sent), `permission.asked` (from 1.1.1; before
 ---   it `permission.updated`) and `permission.replied` (`reply = once|always|reject`),
 ---   `question.asked`, `question.replied`, `question.rejected` (from 1.1.10). opencode has no
----   session event at start-up: the plugin sends its own `duet.started` once it loads (idle).
+---   session event at start-up: the plugin sends its own `duet.started` once it loads (idle),
+---   once per process: its state (the flag, the queue) is the module's, as opencode may call the
+---   export again for a new instance (e.g. an instance reload mid-turn: a second would be a false
+---   idle).
 ---   A subagent (the task tool) runs in a session of its own whose `session.created` /
 ---   `session.updated` `info.parentID` names its parent: the plugin drops its `session.status`
 ---   (its idle would end the parent's turn while that stays busy) and sends its permissions and
@@ -108,8 +117,8 @@ M.SKILLS_DIR = "skills"
 M.SKILLS_SINCE_V1 = "1.1.43"
 
 -- The plugin in the run dir that reports the status (M.plugin_source), named in the config's
--- `plugin`. Its dir holds no `package.json`.
-M.PLUGIN_FILE = "plugin/duet.js"
+-- `plugin`; a name unlikely to be a user's plugin's. Its dir holds no `package.json`.
+M.PLUGIN_FILE = "plugin/duet-nvim-status.js"
 
 -- The first opencode v1 with the events duet's plugin reports (`permission.asked`).
 M.STATUS_SINCE_V1 = "1.1.1"
@@ -336,7 +345,9 @@ end
 ---The source of duet's status plugin (M.PLUGIN_FILE): plain JavaScript with no import but
 ---`node:child_process`, one export, the plugin function. For each event of the spec's status hooks
 ---it runs the status hook's command (detached and unref'd, so opencode can exit; its errors
----ignored) with the event's JSON on stdin: `duet.started` once when opencode loads it, every
+---ignored, no console window on Windows) with the event's JSON on stdin: `duet.started` once
+---per process, the first time opencode calls the export (its state, the flag and the queue, is
+---the module's, shared by every instance opencode makes), every
 ---`session.status` of the main session (never one of a subagent's session, whose
 ---`session.created`/`session.updated` names a `parentID`), the others as they come. Its event
 ---handler never waits: it queues the event, and the plugin starts a hook only once the one before
@@ -365,53 +376,63 @@ function M.plugin_source(spec)
     "const events = new Set(" .. json(events) .. ");",
     "const timeoutMs = " .. json(timeout_ms) .. ";",
     "",
-    "export const DuetStatus = async () => {",
-    "  const children = new Set();",
-    "  // The events waiting to start, oldest first: { event, key }, key set for a session.status.",
-    "  const queue = [];",
-    "  let running = false;",
-    "  const next = () => {",
-    "    if (running || queue.length === 0) return;",
-    "    const { event } = queue.shift();",
-    "    running = true;",
-    "    let timer;",
-    "    let finished = false;",
-    "    const finish = () => {",
-    "      if (finished) return;",
-    "      finished = true;",
-    "      clearTimeout(timer);",
-    "      running = false;",
-    "      next();",
-    "    };",
-    "    try {",
-    "      const child = spawn(command[0], command.slice(1), {",
-    '        stdio: ["pipe", "ignore", "ignore"],',
-    "        detached: true,",
-    "      });",
-    '      child.on("error", finish);',
-    '      child.on("exit", finish);',
-    '      child.on("close", finish);',
-    '      child.stdin.on("error", () => {});',
-    "      child.stdin.end(JSON.stringify(event));",
-    "      child.unref();",
-    "      timer = setTimeout(() => {",
-    "        try {",
-    '          child.kill("SIGKILL");',
-    "        } catch {}",
-    "        finish();",
-    "      }, timeoutMs);",
-    "      timer.unref();",
-    "    } catch {",
-    "      finish();",
-    "    }",
-    "  };",
-    "  const enqueue = (event, key) => {",
-    "    const waiting = queue[queue.length - 1];",
-    "    if (key && waiting && waiting.key === key) return;",
-    "    queue.push({ event, key });",
+    "// The state is the module's, not an instance's: opencode may call the export again in the",
+    "// same process (a new instance), which must neither send duet.started again nor run a",
+    "// second queue beside this one.",
+    "// The subagents' sessions, whose session.status is not sent.",
+    "const children = new Set();",
+    "// The events waiting to start, oldest first: { event, key }, key set for a session.status.",
+    "const queue = [];",
+    "let running = false;",
+    "let started = false;",
+    "const next = () => {",
+    "  if (running || queue.length === 0) return;",
+    "  const { event } = queue.shift();",
+    "  running = true;",
+    "  let timer;",
+    "  let finished = false;",
+    "  const finish = () => {",
+    "    if (finished) return;",
+    "    finished = true;",
+    "    clearTimeout(timer);",
+    "    running = false;",
     "    next();",
     "  };",
-    '  if (events.has("duet.started")) enqueue({ type: "duet.started", properties: {} });',
+    "  try {",
+    "    const child = spawn(command[0], command.slice(1), {",
+    '      stdio: ["pipe", "ignore", "ignore"],',
+    "      detached: true,",
+    "      windowsHide: true,",
+    "    });",
+    '    child.on("error", finish);',
+    '    child.on("exit", finish);',
+    '    child.on("close", finish);',
+    '    child.stdin.on("error", () => {});',
+    "    child.stdin.end(JSON.stringify(event));",
+    "    child.unref();",
+    "    timer = setTimeout(() => {",
+    "      try {",
+    '        child.kill("SIGKILL");',
+    "      } catch {}",
+    "      finish();",
+    "    }, timeoutMs);",
+    "    timer.unref();",
+    "  } catch {",
+    "    finish();",
+    "  }",
+    "};",
+    "const enqueue = (event, key) => {",
+    "  const waiting = queue[queue.length - 1];",
+    "  if (key && waiting && waiting.key === key) return;",
+    "  queue.push({ event, key });",
+    "  next();",
+    "};",
+    "",
+    "export const DuetStatus = async () => {",
+    '  if (!started && events.has("duet.started")) {',
+    "    started = true;",
+    '    enqueue({ type: "duet.started", properties: {} });',
+    "  }",
     "  return {",
     "    event: async ({ event }) => {",
     "      if (!event) return;",
@@ -690,7 +711,8 @@ end
 ---than 1.1.43, a version of neither product's major, no version at all) while the `skills` option
 ---is on, and one when a v1 older than 1.1.1 gets no status plugin. Then the
 ---config the user gives: an `OPENCODE_CONFIG_CONTENT` in `agents.opencode.env` that duet cannot
----merge (not a JSON object, or a `skills` of another shape) is an error; one only in the editor's
+---merge (not a JSON object, a `skills` of another shape, a `plugin` that is not a list) is an
+---error, with advice for the `skills` and the `plugin` of their own; one only in the editor's
 ---environment is a warning, since duet's replaces it in the sessions it starts.
 function M:health()
   local env = vim.tbl_extend("force", vim.fn.environ(), self.env or {})
@@ -743,6 +765,8 @@ function M:health()
       vim.health.error(err, {
         "Give `skills` as an object of `paths` and `urls`, each a list of strings, or as a list of strings",
       })
+    elseif err and err:find("`plugin`", 1, true) then
+      vim.health.error(err, { "Give `plugin` as a list of strings" })
     elseif err then
       vim.health.error(err, {
         "duet merges it with its own config: write it as plain JSON (no comments), an object",

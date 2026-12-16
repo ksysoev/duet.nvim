@@ -29,8 +29,8 @@ copilot.lua                -- GitHub Copilot CLI: MCP config, skills, hooks (the
 copilot/screen.lua         -- Copilot CLI's screen: the input box, its input rows, dialogs, busy (pure)
 opencode.lua               -- opencode: MCP server, system prompt file and skills dir in
                            --   `OPENCODE_CONFIG_CONTENT`, `skills` shaped by spec.version (v1 or v2); status
-                           --   through a plugin (`plugin/duet.js` in the run dir, v1 only) that runs the
-                           --   status hook; health (product and version, the user's config value)
+                           --   through a plugin (`plugin/duet-nvim-status.js` in the run dir, v1 only) that
+                           --   runs the status hook; health (product and version, the user's config value)
 opencode/screen.lua        -- opencode's screen: the input box, its input rows, dialogs, busy (pure)
 kiro.lua                   -- Kiro CLI: duet's agent file (MCP server, prompt, skills, status hooks), based
                            --   on the user's agent (`read_config`), in a session `KIRO_HOME` that mirrors the

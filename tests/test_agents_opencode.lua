@@ -307,7 +307,7 @@ end
 
 T["launch()"]["the status plugin"] = MiniTest.new_set()
 
-local PLUGIN_FILE = RUN .. "/plugin/duet.js"
+local PLUGIN_FILE = RUN .. "/plugin/duet-nvim-status.js"
 local PLUGIN_URL = "file://" .. PLUGIN_FILE
 local HOOK_CMD = { "/bin/nvim", "-l", "/p/bridge/hook.lua", "status" }
 
@@ -365,8 +365,8 @@ end
 T["launch()"]["the status plugin"]["a file URL, percent-encoded"] = function()
   local run = "/run/my duet/s1"
   local plan = opencode():launch(spec({ run_dir = run, hooks = status_hooks(), version = "1.19.6" }))
-  eq(content(plan).plugin, { "file:///run/my%20duet/s1/plugin/duet.js" })
-  eq(plan.files[1].path, run .. "/plugin/duet.js")
+  eq(content(plan).plugin, { "file:///run/my%20duet/s1/plugin/duet-nvim-status.js" })
+  eq(plan.files[1].path, run .. "/plugin/duet-nvim-status.js")
 end
 
 local user_plugin_cases = {
@@ -406,7 +406,10 @@ T["launch()"]["the status plugin"]["refuses a hook command that is not UTF-8"] =
   hooks[1].command = { "/caf\233/nvim" }
   local ok, err = pcall(opencode().launch, opencode(), spec({ hooks = hooks, version = "1.19.6" }))
   eq(ok, false)
-  eq(err, "opencode: cannot write plugin/duet.js: '/caf\239\191\189/nvim' is not valid UTF-8, which it must be")
+  eq(
+    err,
+    "opencode: cannot write plugin/duet-nvim-status.js: '/caf\239\191\189/nvim' is not valid UTF-8, which it must be"
+  )
 end
 
 T["launch()"]["the status plugin"]["gets what duet.launch offers an opencode v1 session"] = function()
@@ -417,7 +420,7 @@ T["launch()"]["the status plugin"]["gets what duet.launch offers an opencode v1 
   local launch = require("duet.launch")
   local s = launch.spec(opencode(), assert(launch.options(opencode(), "s1", h.tmp_dir())))
   local plan = opencode():launch(s)
-  local path = vim.fs.joinpath(s.run_dir, "plugin", "duet.js")
+  local path = vim.fs.joinpath(s.run_dir, "plugin", "duet-nvim-status.js")
   eq(content(plan).plugin, { vim.uri_from_fname(path) })
   local source = assert(file_at(plan, path), "no plugin file")
   eq(s.hooks[1].command[#s.hooks[1].command], "status")
@@ -433,6 +436,8 @@ T["plugin_source()"]["runs the hook's command for the hook's events, with one ex
   end, opencode().hook_events.status)
   eq(source:find("const command = " .. vim.json.encode(HOOK_CMD) .. ";", 1, true) ~= nil, true)
   eq(source:find("const events = new Set(" .. vim.json.encode(events) .. ");", 1, true) ~= nil, true)
+  -- No console window for the hook on Windows.
+  eq(source:find("windowsHide: true,", 1, true) ~= nil, true)
   local imports, exports = {}, {}
   for line in source:gmatch("[^\n]+") do
     if line:find("^import ") then
@@ -480,8 +485,10 @@ end
 ---log as it starts and `end` as it ends, after a short sleep; a payload with `slow` in it sleeps 5 s
 ---instead and writes no end. `steps` drives it: each step's `send` events go to the plugin's handler
 ---(each awaited, as opencode does not), then the driver waits for `starts` start lines or `ends` end
----lines in the log; at the end it lets 300 ms pass, so a hook started after the last is seen.
----@param steps { send?: table[], starts?: integer, ends?: integer }[]
+---lines in the log; at the end it lets 300 ms pass, so a hook started after the last is seen. A
+---step with `instance` first calls the export again, as opencode does for a new instance in the
+---same process, and its events (and the later steps') go to that instance's handler.
+---@param steps { instance?: boolean, send?: table[], starts?: integer, ends?: integer }[]
 ---@param opts? { timeout_s?: integer, slow?: string }
 ---@return string[] log "start <type> <sessionID> [<status>]" or "end", in the order written
 local function run_under_node(steps, opts)
@@ -521,8 +528,9 @@ local function run_under_node(steps, opts)
     "    await new Promise((r) => setTimeout(r, 10));",
     "  }",
     "};",
-    "const hooks = await DuetStatus({});",
+    "let hooks = await DuetStatus({});",
     "for (const step of " .. vim.json.encode(steps) .. ") {",
+    "  if (step.instance) hooks = await DuetStatus({});",
     "  for (const event of step.send || []) await hooks.event({ event });",
     '  if (step.starts) await until("start", step.starts);',
     '  if (step.ends) await until("end", step.ends);',
@@ -621,6 +629,27 @@ T["plugin_source()"]["under node: kills a hook that outlives its timeout"] = fun
   eq(log, { "start duet.started nil", "start session.status ses_main busy", "end" })
   -- Not after the slow hook's 5 s.
   eq((vim.uv.hrtime() - started) / 1e6 < 4000, true)
+end
+
+-- opencode may call the export again in the same process (a new instance, e.g. an instance reload
+-- mid-turn): no second duet.started (a false idle), and one queue, so no two hooks at once.
+T["plugin_source()"]["under node: a second instance sends no duet.started and shares the queue"] = function()
+  if vim.fn.executable("node") == 0 then
+    MiniTest.skip("no node on PATH")
+  end
+  local log = run_under_node({
+    -- The busy has started and still runs when the new instance sends its idle.
+    { send = { status_event(S, "busy") }, starts = 2 },
+    { instance = true, send = { status_event(S, "idle") }, ends = 3 },
+  })
+  eq(log, {
+    "start duet.started nil",
+    "end",
+    "start session.status ses_main busy",
+    "end",
+    "start session.status ses_main idle",
+    "end",
+  })
 end
 
 T["launch()"]["skills"] = MiniTest.new_set()
@@ -1043,6 +1072,15 @@ T["health()"]["gives the shape of skills for a user skills duet cannot merge"] =
   eq(advice[2], {
     "Give `skills` as an object of `paths` and `urls`, each a list of strings, or as a list of strings",
   })
+end
+
+T["health()"]["gives the shape of plugin for a user plugin duet cannot merge"] = function()
+  local reports, advice = health_reports({ "echo 1.19.6" }, { OPENCODE_CONFIG_CONTENT = '{"plugin":"x"}' })
+  eq(reports, {
+    "ok: opencode v1 (opencode-ai) 1.19.6",
+    "error: opencode: agents.opencode.env.OPENCODE_CONFIG_CONTENT: `plugin` is not a list",
+  })
+  eq(advice[2], { "Give `plugin` as a list of strings" })
 end
 
 T["health()"]["says nothing of a user config duet can merge"] = function()
