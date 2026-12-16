@@ -1663,7 +1663,7 @@ Run `:checkhealth duet` to check:
   off, and no file is checked. For opencode, its product and version from
   `opencode --version`, e.g. `opencode v1 (opencode-ai) 1.19.6` or
   `opencode v2 (@opencode/cli) 2.5.1`; a warning when it gets no skills (a
-  1.x older than 1.1.43, or a version that tells neither) while
+  1.x older than 1.1.43, a version that tells neither, or none) while
   |duet-config-skills| is on; an error when `OPENCODE_CONFIG_CONTENT` in
   |duet-config-agents-env| is not a JSON object duet can merge with its
   own; a warning when only your environment sets it, which duet's replaces

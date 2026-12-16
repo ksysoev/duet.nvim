@@ -412,7 +412,8 @@ end
 ---Report the CLI version: the whole `cmd` (a wrapper such as `npx …` reports the agent's) plus
 ---`--version`, with a short timeout, in the environment a session's agent gets (the editor's, with
 ---`env`), as the product and version (M.product); a warning when it takes no skills (a v1 older
----than 1.1.43, a version of neither product's major) while the `skills` option is on. Then the
+---than 1.1.43, a version of neither product's major, no version at all) while the `skills` option
+---is on. Then the
 ---config the user gives: an `OPENCODE_CONFIG_CONTENT` in `agents.opencode.env` that duet cannot
 ---merge (not a JSON object, or a `skills` of another shape) is an error; one only in the editor's
 ---environment is a warning, since duet's replaces it in the sessions it starts.
@@ -423,15 +424,19 @@ function M:health()
   local ok, result = pcall(function()
     return vim.system(argv, { text = true, env = env, clear_env = true }):wait(3000) -- convention-ok: sync-wait: a health check, 3 s at most
   end)
+  local skills = require("duet.config").get().skills
+  -- Without a version duet gives opencode no skills: say so while the option is on.
+  local no_skills = skills and " (duet gives it no skills)" or ""
   if not ok then
-    vim.health.warn(("%s failed: %s"):format(label, tostring(result)))
+    vim.health.warn(("%s failed: %s%s"):format(label, tostring(result), no_skills))
   elseif result.code ~= 0 then
     local detail = vim.trim(result.stderr or "")
-    vim.health.warn(("%s exited with %d%s"):format(label, result.code, detail ~= "" and (": " .. detail) or ""))
+    vim.health.warn(
+      ("%s exited with %d%s%s"):format(label, result.code, detail ~= "" and (": " .. detail) or "", no_skills)
+    )
   else
     local version = M.parse_version(result.stdout or "")
     local product = M.product(result.stdout or "")
-    local skills = require("duet.config").get().skills
     if product then
       vim.health.ok(("%s %s"):format(product.label, product.version))
       if skills and product.major == 1 and not vim.version.ge(product.version, M.SKILLS_SINCE_V1) then
@@ -446,7 +451,7 @@ function M:health()
         vim.health.warn("cannot tell opencode v1 from v2 by its version: duet gives it no skills")
       end
     else
-      vim.health.warn(label .. " printed no version")
+      vim.health.warn(label .. " printed no version" .. no_skills)
     end
   end
 

@@ -648,6 +648,8 @@ end
 T["health()"]["says when it printed no version"] = function()
   local reports = health_reports({ "echo garbage" })
   eq(#reports, 1)
+  eq(reports[1]:find("^warn: .*/opencode %-%-version printed no version %(duet gives it no skills%)$") ~= nil, true)
+  reports = health_reports({ "echo garbage" }, nil, nil, { skills = false })
   eq(reports[1]:find("^warn: .*/opencode %-%-version printed no version$") ~= nil, true)
 end
 
@@ -667,6 +669,8 @@ end
 T["health()"]["warns when the version check fails"] = function()
   local reports = health_reports({ "echo boom >&2; exit 3" })
   eq(#reports, 1)
+  eq(reports[1]:find("^warn: .*/opencode %-%-version exited with 3: boom %(duet gives it no skills%)$") ~= nil, true)
+  reports = health_reports({ "echo boom >&2; exit 3" }, nil, nil, { skills = false })
   eq(reports[1]:find("^warn: .*/opencode %-%-version exited with 3: boom$") ~= nil, true)
 end
 
