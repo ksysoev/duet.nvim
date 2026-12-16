@@ -1663,7 +1663,8 @@ Run `:checkhealth duet` to check:
   off, and no file is checked. For opencode, its product and version from
   `opencode --version`, e.g. `opencode v1 (opencode-ai) 1.19.6` or
   `opencode v2 (@opencode/cli) 2.5.1`; a warning when it gets no skills (a
-  1.x older than 1.1.43, or a version that tells neither); an error when `OPENCODE_CONFIG_CONTENT` in
+  1.x older than 1.1.43, or a version that tells neither) while
+  |duet-config-skills| is on; an error when `OPENCODE_CONFIG_CONTENT` in
   |duet-config-agents-env| is not a JSON object duet can merge with its
   own; a warning when only your environment sets it, which duet's replaces
   (|duet-agents-opencode|). For GitHub Copilot CLI, its version from
@@ -2188,7 +2189,9 @@ list) come before duet's file, and your `skills` (an object of `paths`
 and `urls`, or a list) before duet's directory, in the shape of the
 opencode that runs (a list given to 1.x: its `http://` and `https://`
 entries go to `urls`, the others to `paths`; an object given to 2.x: its
-paths, then its URLs). It must be a JSON object without comments:
+paths, then its URLs). When duet gives opencode no skills (a version it
+cannot read, a 1.x older than 1.1.43, or |duet-config-skills| off), your
+`skills` goes to opencode as you gave it. It must be a JSON object without comments:
 otherwise the session does not start, duet says why, and
 `:checkhealth duet` reports it as an error. Put a configuration with
 comments in a file, and give its path in `OPENCODE_CONFIG`. An

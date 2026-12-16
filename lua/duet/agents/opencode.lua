@@ -127,21 +127,22 @@ function M.check_user_config(user)
 end
 
 ---@class duet.agents.opencode.Product
----@field major integer 1 (`opencode-ai`) or 2 (`@opencode/cli`, a later major too)
+---@field major integer 1 (`opencode-ai`, a major 0 too) or 2 (`@opencode/cli`, a later major too)
 ---@field version string the version, without a leading `v`: `1.19.6`, `2.5.1`
 ---@field label string `opencode v1 (opencode-ai)` or `opencode v2 (@opencode/cli)`
 
 ---Which opencode printed `output` (what `opencode --version` printed): v1 or v2, by the version's
----major (M.parse_version). nil when it has no version duet can read. Pure.
+---major (M.parse_version); a major 0 is an early v1 (`opencode-ai`). nil when it has no version
+---duet can read. Pure.
 ---@param output string
 ---@return duet.agents.opencode.Product|nil
 function M.product(output)
   local raw = M.parse_version(output)
   local parsed = raw and vim.version.parse(raw)
-  if not parsed or parsed.major < 1 then
+  if not parsed then
     return nil
   end
-  if parsed.major == 1 then
+  if parsed.major < 2 then
     return { major = 1, version = tostring(parsed), label = "opencode v1 (opencode-ai)" }
   end
   return { major = 2, version = tostring(parsed), label = "opencode v2 (@opencode/cli)" }
@@ -221,6 +222,8 @@ local function merge_skills(value, shape, dir)
       return vim.list_extend(vim.list_extend(vim.list_extend({}, paths), urls), { dir })
     end
     object.paths = vim.list_extend(vim.list_extend({}, paths), { dir })
+    -- What v1 reads: a list of strings, or no key (a null is a fatal config error there).
+    object.urls = #urls > 0 and urls or nil
     return object
   end
   if shape == "list" then
@@ -228,7 +231,7 @@ local function merge_skills(value, shape, dir)
   end
   local paths, urls = {}, {}
   for _, entry in ipairs(list) do
-    local into = entry:find("^https?://") and urls or paths
+    local into = entry:lower():find("^https?://") and urls or paths
     into[#into + 1] = entry
   end
   paths[#paths + 1] = dir
@@ -381,27 +384,33 @@ function M:read_screen(lines)
   return { ready = true, input = screen.input(lines, parsed), busy = screen.busy(lines, parsed) }
 end
 
----The version in what `opencode --version` printed: its first non-blank line without escape
----sequences and without a leading `opencode ` (v1 prints `1.19.6`, v2 `opencode v2.5.1`). Pure.
+---The version in what `opencode --version` printed, without escape sequences and without a leading
+---`opencode ` (v1 prints `1.19.6`, v2 `opencode v2.5.1`): its first line that holds a version
+---(`<n>.<n>`), so a notice printed before it is skipped, else its first non-blank line. Pure.
 ---@param output string
 ---@return string|nil
 function M.parse_version(output)
   local text = output:gsub("\27%[[%d;?]*[%a@]", ""):gsub("\27%][^\7]*\7", "")
+  local first
   for line in text:gmatch("[^\r\n]+") do
-    local trimmed = vim.trim(line)
-    if trimmed ~= "" then
-      return (trimmed:gsub("^opencode%s+", ""))
+    local trimmed = vim.trim(line):gsub("^opencode%s+", "")
+    if trimmed:find("%d+%.%d+") then
+      return trimmed
+    end
+    if not first and trimmed ~= "" then
+      first = trimmed
     end
   end
-  return nil
+  return first
 end
 
 ---Report the CLI version: the whole `cmd` (a wrapper such as `npx …` reports the agent's) plus
 ---`--version`, with a short timeout, in the environment a session's agent gets (the editor's, with
 ---`env`), as the product and version (M.product); a warning when it takes no skills (a v1 older
----than 1.1.43, a version that tells neither product). Then the config the user gives: an `OPENCODE_CONFIG_CONTENT` in `agents.opencode.env`
----that duet cannot merge (not a JSON object) is an error; one only in the editor's environment is a
----warning, since duet's replaces it in the sessions it starts.
+---than 1.1.43, a version that tells neither product) while the `skills` option is on. Then the
+---config the user gives: an `OPENCODE_CONFIG_CONTENT` in `agents.opencode.env` that duet cannot
+---merge (not a JSON object, or a `skills` of another shape) is an error; one only in the editor's
+---environment is a warning, since duet's replaces it in the sessions it starts.
 function M:health()
   local env = vim.tbl_extend("force", vim.fn.environ(), self.env or {})
   local argv = vim.list_extend(vim.deepcopy(self.cmd), { "--version" })
@@ -417,9 +426,10 @@ function M:health()
   else
     local version = M.parse_version(result.stdout or "")
     local product = M.product(result.stdout or "")
+    local skills = require("duet.config").get().skills
     if product then
       vim.health.ok(("%s %s"):format(product.label, product.version))
-      if product.major == 1 and not vim.version.ge(product.version, M.SKILLS_SINCE_V1) then
+      if skills and product.major == 1 and not vim.version.ge(product.version, M.SKILLS_SINCE_V1) then
         vim.health.warn(
           ("skills need opencode v1 %s or later: duet gives this one none"):format(M.SKILLS_SINCE_V1),
           { "Update opencode" }
@@ -427,7 +437,9 @@ function M:health()
       end
     elseif version then
       vim.health.ok("opencode version: " .. version)
-      vim.health.warn("cannot tell opencode v1 from v2 by its version: duet gives it no skills")
+      if skills then
+        vim.health.warn("cannot tell opencode v1 from v2 by its version: duet gives it no skills")
+      end
     else
       vim.health.warn(label .. " printed no version")
     end
@@ -436,7 +448,11 @@ function M:health()
   local user = (self.env or {})[M.CONFIG_ENV]
   if type(user) == "string" then
     local err = M.check_user_config(user)
-    if err then
+    if err and err:find("`skills", 1, true) then
+      vim.health.error(err, {
+        "Give `skills` as an object of `paths` and `urls`, each a list of strings, or as a list of strings",
+      })
+    elseif err then
       vim.health.error(err, {
         "duet merges it with its own config: write it as plain JSON (no comments), an object",
         "Or move it to a file and point OPENCODE_CONFIG at it",

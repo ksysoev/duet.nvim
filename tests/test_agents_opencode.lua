@@ -319,6 +319,11 @@ local skills_cases = {
     version = "1.1.42",
     skills_off = "opencode v1 1.1.42 is older than 1.1.43, the first to read skills",
   },
+  {
+    name = "a major 0: a v1 too old, none",
+    version = "0.9.0",
+    skills_off = "opencode v1 0.9.0 is older than 1.1.43, the first to read skills",
+  },
 }
 
 for _, case in ipairs(skills_cases) do
@@ -386,6 +391,30 @@ local user_skills_cases = {
     version = V2,
     want = { "/mine", "https://x", SKILLS_DIR },
   },
+  {
+    name = "a list, under v1: URLs told apart whatever their case",
+    user = { "/mine", "HTTPS://x/skills", "Http://y" },
+    version = V1,
+    want = { paths = { "/mine", SKILLS_DIR }, urls = { "HTTPS://x/skills", "Http://y" } },
+  },
+  {
+    name = "an object of null urls, under v1: no urls key",
+    user = { urls = vim.NIL },
+    version = V1,
+    want = { paths = { SKILLS_DIR } },
+  },
+  {
+    name = "an object of empty urls, under v1: no urls key",
+    user = { urls = {} },
+    version = V1,
+    want = { paths = { SKILLS_DIR } },
+  },
+  {
+    name = "an object of null paths, under v1",
+    user = { paths = vim.NIL, urls = { "https://x" } },
+    version = V1,
+    want = { paths = { SKILLS_DIR }, urls = { "https://x" } },
+  },
   { name = "null, under v2", user = vim.NIL, version = V2, want = { SKILLS_DIR } },
   { name = "null, under v1", user = vim.NIL, version = V1, want = { paths = { SKILLS_DIR } } },
   {
@@ -442,7 +471,12 @@ T["product()"] = MiniTest.new_set({
       { major = 2, version = "2.5.1", label = "opencode v2 (@opencode/cli)" },
     },
     { "a later major", "opencode v3.1.0", { major = 2, version = "3.1.0", label = "opencode v2 (@opencode/cli)" } },
-    { "major 0", "0.9.0", nil },
+    { "major 0: an early v1", "0.9.0", { major = 1, version = "0.9.0", label = "opencode v1 (opencode-ai)" } },
+    {
+      "a notice before the version",
+      "A new version is available\n1.19.6\n",
+      { major = 1, version = "1.19.6", label = "opencode v1 (opencode-ai)" },
+    },
     { "not a version", "garbage", nil },
     { "nothing", "", nil },
   },
@@ -476,6 +510,9 @@ T["parse_version()"] = MiniTest.new_set({
     { "v2", "opencode v2.5.1\n", "v2.5.1" },
     { "v2 with colour", "\27[1mopencode\27[0m v2.5.1\27[0m\n", "v2.5.1" },
     { "blank lines first", "\n  \n1.2.3\n", "1.2.3" },
+    { "a notice before v1's version", "Update available: run opencode upgrade\n1.19.6\n", "1.19.6" },
+    { "a notice before v2's version", "notice: new release\n\27[1mopencode\27[0m v2.5.1\n", "v2.5.1" },
+    { "no version: the first non-blank line", "\n garbage \nmore\n", "garbage" },
     { "nothing", "  \n", nil },
   },
 })
@@ -491,15 +528,18 @@ T["health()"] = MiniTest.new_set()
 ---@param lines string[]
 ---@param env? table<string, string>
 ---@param editor? string the editor's OPENCODE_CONFIG_CONTENT while it runs
+---@param opts? table more of duet's config
 ---@return string[] reports
 ---@return table<integer, any> advice
-local function health_reports(lines, env, editor)
+local function health_reports(lines, env, editor, opts)
   local dir = vim.fn.tempname()
   vim.fn.mkdir(dir, "p")
   local script = dir .. "/opencode"
   vim.fn.writefile(vim.list_extend({ "#!/bin/sh" }, lines), script)
   vim.uv.fs_chmod(script, tonumber("755", 8))
-  require("duet.config").setup({ agents = { opencode = { cmd = { script }, env = env } } })
+  require("duet.config").setup(
+    vim.tbl_extend("force", { agents = { opencode = { cmd = { script }, env = env } } }, opts or {})
+  )
   local reports, advice = {}, {}
   local saved = { ok = vim.health.ok, warn = vim.health.warn, info = vim.health.info, error = vim.health.error }
   for kind in pairs(saved) do
@@ -547,6 +587,19 @@ T["health()"]["warns when it cannot tell v1 from v2"] = function()
   })
 end
 
+T["health()"]["warns of no skills only while the skills option is on"] = MiniTest.new_set({
+  parametrize = {
+    { "a v1 older than 1.1.43", "echo 1.1.42", "ok: opencode v1 (opencode-ai) 1.1.42" },
+    { "a major 0", "echo 0.9.0", "ok: opencode v1 (opencode-ai) 0.9.0" },
+    { "a version that tells neither", "echo garbage", "ok: opencode version: garbage" },
+  },
+})
+
+T["health()"]["warns of no skills only while the skills option is on"]["works"] = function(_, line, ok)
+  eq(#health_reports({ line }), 2)
+  eq(health_reports({ line }, nil, nil, { skills = false }), { ok })
+end
+
 T["health()"]["warns when the version check fails"] = function()
   local reports = health_reports({ "echo boom >&2; exit 3" })
   eq(#reports, 1)
@@ -567,6 +620,17 @@ T["health()"]["says a user config whose mcp duet cannot merge is an error"] = fu
   eq(reports, {
     "ok: opencode v1 (opencode-ai) 1.19.6",
     "error: opencode: agents.opencode.env.OPENCODE_CONFIG_CONTENT: `mcp` is not an object",
+  })
+end
+
+T["health()"]["gives the shape of skills for a user skills duet cannot merge"] = function()
+  local reports, advice = health_reports({ "echo 1.19.6" }, { OPENCODE_CONFIG_CONTENT = '{"skills":"x"}' })
+  eq(reports, {
+    "ok: opencode v1 (opencode-ai) 1.19.6",
+    "error: opencode: agents.opencode.env.OPENCODE_CONFIG_CONTENT: `skills` is not an object or a list",
+  })
+  eq(advice[2], {
+    "Give `skills` as an object of `paths` and `urls`, each a list of strings, or as a list of strings",
   })
 end
 
