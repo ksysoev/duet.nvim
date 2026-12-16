@@ -3,7 +3,7 @@ version: 2.5.1
 source: capture
 size: 120x40
 note: Taken with tmux capture-pane from opencode 2.5.1 (`@opencode/cli`), with XDG dirs of its own, in a scratch git repo, on the free model (Big Pickle).
-note: Shows a session after Esc twice, about a second after the prompt and before the model's first text: opencode stopped the run, took the message out of the transcript and put its text back in the box. The title is still `New session`: opencode names the session a few seconds later.
+note: Shows a session after Esc twice, about a second after the prompt and before the model's first text: opencode stopped the run, took the message out of the transcript and put its text back in the box. Taken about ten seconds after the restore, once opencode had named the session (the title is `New session` until then).
 note: The box holds text: a submitting send waits for the user to clear or submit it.
 ready: true
 input: 35

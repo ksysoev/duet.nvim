@@ -430,8 +430,8 @@ local restored, restored_child = e.new_set({
 })
 T["a prompt opencode put back in the box"] = restored
 
----The box's rows of `lines`, from the bar above its first text row to its edge (`╹▀…`), the
----edge's run of `▀` counted instead of drawn: it is as wide as the terminal.
+---The box's rows of `lines`: the `  ┃` rows right above its edge (`╹▀…`), with no transcript
+---above them; the edge's run of `▀` counted instead of drawn, as it is as wide as the terminal.
 ---@param lines string[]
 ---@return string[] rows
 ---@return integer halves the edge's `▀`
@@ -442,8 +442,10 @@ local function put_back_box(lines)
     local halves = run and select(2, run:gsub("\226\150\128", ""))
     if halves and halves > 0 and #run == halves * 3 then
       local rows = {}
-      for j = math.max(1, i - 4), i - 1 do
-        rows[#rows + 1] = (lines[j]:gsub("%s+$", ""))
+      local j = i - 1
+      while j >= 1 and vim.startswith(lines[j], "  \226\148\131") do
+        table.insert(rows, 1, (lines[j]:gsub("%s+$", "")))
+        j = j - 1
       end
       return rows, halves
     end
@@ -457,10 +459,15 @@ restored["draws the box as opencode 2.5.1 does after the restore"] = function()
   e.wait_for_event(c, "ready")
   wait_for_box(c, RESTORED)
   local rows, halves = put_back_box(e.terminal_lines(c))
+  -- Read before the fake clears the draft (FAKE_AGENT_DRAFT_MS).
+  eq(vim.tbl_contains(e.events(c), "draft cleared"), false)
   local want_rows, want_halves = put_back_box(PUT_BACK.lines)
+  eq(#want_rows, 4)
   eq(rows, want_rows)
-  -- The capture's edge stops five columns short of its 120: the fake's does at its width.
-  eq(want_halves, 120 - 5)
+  -- The edge is `  ╹` and width - 5 of `▀`: it ends two columns short, in the capture and
+  -- in the fake, at its own width.
+  local size = assert(PUT_BACK.size, "the capture has a size")
+  eq(want_halves, assert(tonumber(size:match("^(%d+)x")), "the size's columns") - 5)
   local columns = c.lua_get("require('duet.terminal.screen').pty_size(require('duet.terminal').current())")
   eq(halves, columns - 5)
 end

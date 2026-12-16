@@ -1546,6 +1546,7 @@ if opencode then
         rows[#rows + 1] = model_shown and MODEL or BAR
         -- A session's box ends two columns short of the right edge, as in opencode 2.5.1's
         -- captures (115 of `▀` at 120 columns, tests/captures/opencode/real-2.5.1-prompt-put-back).
+        -- The home screen's box is drawn the same: its centred, narrower box is not modelled.
         local edge = "  " .. CORNER .. HALF:rep(math.max(1, width - 5))
         if dialog == "whats-new" then
           -- The dialog's body is drawn over the edge: it breaks.
