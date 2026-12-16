@@ -933,9 +933,13 @@ T["plan_hook_conflicts()"] = MiniTest.new_set({
     },
     {
       "one of several names",
-      hooks_file("bash, exit_plan_mode", "a"),
-      { { level = "warn", text = 'preToolUse hook "bash, exit_plan_mode": a runs with duet\'s plan review' } },
+      hooks_file("bash|exit_plan_mode", "a"),
+      { { level = "warn", text = 'preToolUse hook "bash|exit_plan_mode": a runs with duet\'s plan review' } },
     },
+    -- Copilot reads a matcher as a regex: a comma separates nothing, so this one matches no tool.
+    { "names with a comma", hooks_file("bash,exit_plan_mode", "a"), {} },
+    -- Copilot's regex must match the whole name.
+    { "a regex that matches part of it", hooks_file("plan.*", "a"), {} },
     { "another tool", hooks_file("bash|edit", "a"), {} },
     {
       "a regex that matches it",

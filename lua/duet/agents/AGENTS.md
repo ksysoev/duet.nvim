@@ -106,7 +106,8 @@ pi.lua                     -- pi: system prompt, skills and an extension that re
   passes their own `--settings` (Claude) or `-c notify` (Codex); `launch.spec()` then leaves the hook out, and the
   adapter's health says so.
 - **Plan review**: `read_plan(payload)` finds the plan (`{ text }` or `{ path }`) and `plan_decision(decision?,
-  reason?, payload?)` answers in the agent's format (allow, deny with the reason, or nil: no decision). Both pure.
+  reason?, payload?)` answers in the agent's format (allow, deny with the reason, or nil: no decision). Both pure:
+  no I/O (reading the editor's environment, as Copilot's `COPILOT_HOME`, is fine).
 - **Status**: `capabilities.status` lists the `duet.StatusEvent`s the agent reports through the hook `status`;
   `read_status(payload)` maps a payload to one, `read_conversation(payload)` gives its conversation id. An event the
   hook cannot see (an interrupt runs no hook) comes from the screen: with `capabilities.screen_busy`, `read_screen`

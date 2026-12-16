@@ -500,9 +500,9 @@ function M:plan_decision(decision, reason)
 end
 
 ---Whether a hook entry's `matcher` runs it for exit_plan_mode: "all" with none (or `*`, `**`),
----"match" when one of its `|`- or `,`-separated names is exit_plan_mode, or when, as a very
----magic, case-sensitive Vim regex (best effort), it matches it; "unknown" when Vim cannot
----compile it.
+---"match" when one of its `|`-separated names is exit_plan_mode, or when, as a very magic,
+---case-sensitive Vim regex that must match the whole name (Copilot anchors a matcher:
+---`^(?:…)$`; best effort), it matches it; "unknown" when Vim cannot compile it.
 ---@param matcher any
 ---@return "all"|"match"|"unknown"|nil
 local function exit_plan_match(matcher)
@@ -512,15 +512,15 @@ local function exit_plan_match(matcher)
   if type(matcher) ~= "string" then
     return nil
   end
-  if matcher:match("^[%w_%-%s,|]+$") then
-    for name in matcher:gmatch("[^|,]+") do
+  if matcher:match("^[%w_|]+$") then
+    for name in matcher:gmatch("[^|]+") do
       if vim.trim(name) == M.PLAN_TOOL then
         return "match"
       end
     end
     return nil
   end
-  local ok, regex = pcall(vim.regex, "\\v\\C" .. matcher)
+  local ok, regex = pcall(vim.regex, "\\v\\C^(" .. matcher .. ")$")
   if not ok then
     return "unknown"
   end

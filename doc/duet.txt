@@ -1098,8 +1098,9 @@ plan ~
         `boolean` (default: `true`)
         Give the agent duet's plan hook (an agent with the `plan_hook`
         capability: Claude Code, GitHub Copilot CLI). `false`: none, and
-        the agent asks for the plan's approval as without duet. Read when a session starts:
-        sessions already running keep theirs (|:Duet-restart|).
+        the agent asks for the plan's approval as without duet. Read when
+        a session starts: sessions already running keep theirs
+        (|:Duet-restart|).
                                                     *duet-config-plan-approve*
     approve ~
         `string` (default: `"prompt"`)
@@ -2608,7 +2609,8 @@ Fields:
                   holds it (absolute, or relative to the project), which duet
                   reads. Return `nil` and a message (`"plan: …"`) when the
                   input has no plan (a blank `text` counts as none): the hook
-                  then gives no decision. Must be pure. Claude Code's adapter
+                  then gives no decision. Must be pure: no I/O (it may read
+                  the editor's environment). Claude Code's adapter
                   reads `tool_input.plan`, else `tool_input.planFilePath`;
                   Copilot CLI's gives the path of the session's `plan.md`.
 - `plan_decision` (required with `plan_hook`)
