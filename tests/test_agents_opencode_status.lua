@@ -386,11 +386,15 @@ end
 ---opencode's `ctx.event.subscribe({ types, signal })`, and each event goes to every live
 ---subscription whose `types` hold its type; a step with `instance` first calls `setup` again (a
 ---second subscription), one with `cleanup` first calls the cleanup the oldest live setup returned
----(ending its subscription).
+---(ending its subscription). v2's `ctx.session.get({ sessionID })` answers from `opts.sessions`
+---(by id: `parent`, its parentID; `delay_ms`, an answer that late; `hang`, none ever) and rejects
+---for a session not in it, as opencode does for an unknown one; with `opts.no_session_api`, `ctx`
+---has no `session`.
 ---@param steps { instance?: boolean, cleanup?: boolean, send?: table[], starts?: integer, ends?: integer }[]
----@param opts? { timeout_s?: integer, slow?: string, major?: 1|2 }
+---@param opts? { timeout_s?: integer, slow?: string, major?: 1|2, sessions?: table<string, { parent?: string, delay_ms?: integer, hang?: boolean }>, no_session_api?: boolean }
 ---@return string[] log "start <type> <sessionID> [<status or reason>]" or "end", in the order written
 ---@return string[]|nil types v2's: the types of each subscription, joined with spaces
+---@return string[]|nil lookups v2's: the session of each `ctx.session.get`, in order
 local function run_under_node(steps, opts)
   opts = opts or {}
   local dir = h.tmp_dir()
@@ -440,7 +444,19 @@ local function run_under_node(steps, opts)
       "    }),",
       "  };",
       "};",
-      "const ctx = { event: { subscribe } };",
+      "const sessions = " .. vim.json.encode(opts.sessions or vim.empty_dict()) .. ";",
+      "const lookups = [];",
+      "const get = async ({ sessionID }) => {",
+      "  lookups.push(sessionID);",
+      "  const session = Object.hasOwn(sessions, sessionID) ? sessions[sessionID] : undefined;",
+      '  if (!session) throw new Error("Session.NotFoundError");',
+      "  if (session.hang) return new Promise(() => {});",
+      "  if (session.delay_ms) await new Promise((r) => setTimeout(r, session.delay_ms));",
+      "  return session.parent ? { id: sessionID, parentID: session.parent } : { id: sessionID };",
+      "};",
+      "const ctx = "
+        .. (opts.no_session_api and "{ event: { subscribe } }" or "{ event: { subscribe }, session: { get } }")
+        .. ";",
       "const cleanups = [await plugin.setup(ctx)];",
       "for (const step of " .. vim.json.encode(steps) .. ") {",
       "  if (step.instance) cleanups.push(await plugin.setup(ctx));",
@@ -453,7 +469,7 @@ local function run_under_node(steps, opts)
       '  if (step.ends) await until("end", step.ends);',
       "}",
       "await new Promise((r) => setTimeout(r, 300));",
-      'process.stdout.write(subs.map((sub) => sub.types.join(" ")).join("\\n"));',
+      'process.stdout.write(JSON.stringify({ types: subs.map((sub) => sub.types.join(" ")), lookups }));',
     }
   else
     drive = {
@@ -506,7 +522,11 @@ local function run_under_node(steps, opts)
       lines[#lines + 1] = line
     end
   end
-  return lines, opts.major == 2 and vim.split(result.stdout, "\n") or nil
+  if opts.major ~= 2 then
+    return lines
+  end
+  local out = vim.json.decode(result.stdout)
+  return lines, out.types, out.lookups
 end
 
 -- What opencode 1.19.6 would send the plugin (its event shapes), and what reaches the hook: one
@@ -628,12 +648,13 @@ end
 
 -- What opencode 2.5.1 would send the plugin (its event shapes), and what reaches the hook: one
 -- hook at a time, in the events' order; a subagent's executions dropped, its permission sent; the
--- types it subscribes to: the hook's events and session.created.
+-- types it subscribes to: the hook's events and session.created. A session it saw created is not
+-- looked up.
 T["plugin_source()"]["under node (v2): one hook at a time, in order, no subagent's executions"] = function()
   if vim.fn.executable("node") == 0 then
     MiniTest.skip("no node on PATH")
   end
-  local log, types = run_under_node({
+  local log, types, lookups = run_under_node({
     {
       send = {
         v2_event("evt_1", "session.created", { sessionID = S }),
@@ -678,6 +699,74 @@ T["plugin_source()"]["under node (v2): one hook at a time, in order, no subagent
       "permission.replied",
     }, " "),
   })
+  eq(lookups, {})
+end
+
+-- A subagent session made in an earlier opencode process (one the subagent tool continues) has no
+-- session.created in this one: the plugin asks opencode for its parent, once, and drops its
+-- executions; the main session, looked up too, has none. The main session's slow lookup holds
+-- back the events after it, so they reach the hook in order.
+T["plugin_source()"]["under node (v2): a subagent from an earlier process, by its parent"] = function()
+  if vim.fn.executable("node") == 0 then
+    MiniTest.skip("no node on PATH")
+  end
+  local log, _, lookups = run_under_node({
+    {
+      send = {
+        execution("evt_1", S, "started"),
+        v2_event("evt_2", "permission.asked", { id = "per_1", sessionID = S, action = "shell" }),
+        execution("evt_3", C, "started"),
+        v2_event("evt_4", "permission.asked", { id = "per_2", sessionID = C, action = "shell" }),
+        execution("evt_5", C, "succeeded"),
+        execution("evt_6", C, "started"),
+        execution("evt_7", C, "interrupted", "user"),
+        execution("evt_8", S, "succeeded"),
+      },
+      ends = 5,
+    },
+  }, { major = 2, sessions = { [S] = { delay_ms = 300 }, [C] = { parent = S } } })
+  eq(log, {
+    "start duet.started nil",
+    "end",
+    "start session.execution.started ses_main",
+    "end",
+    "start permission.asked ses_main",
+    "end",
+    "start permission.asked ses_child",
+    "end",
+    "start session.execution.succeeded ses_main",
+    "end",
+  })
+  eq(lookups, { S, C })
+end
+
+-- Fail open: a session whose parent the plugin cannot learn (opencode rejects the lookup, takes
+-- longer than PARENT_LOOKUP_MS, or has no ctx.session) is taken for the main one, as before, and
+-- is looked up once.
+local fail_open_cases = {
+  { name = "a rejected lookup", opts = {}, lookups = { C } },
+  { name = "a lookup with no answer", opts = { sessions = { [C] = { hang = true } } }, lookups = { C } },
+  { name = "no ctx.session", opts = { no_session_api = true }, lookups = {} },
+}
+
+for _, case in ipairs(fail_open_cases) do
+  T["plugin_source()"]["under node (v2): fails open: " .. case.name] = function()
+    if vim.fn.executable("node") == 0 then
+      MiniTest.skip("no node on PATH")
+    end
+    local log, _, lookups = run_under_node({
+      { send = { execution("evt_1", C, "started"), execution("evt_2", C, "succeeded") }, ends = 3 },
+    }, vim.tbl_extend("force", { major = 2 }, case.opts))
+    eq(log, {
+      "start duet.started nil",
+      "end",
+      "start session.execution.started ses_child",
+      "end",
+      "start session.execution.succeeded ses_child",
+      "end",
+    })
+    eq(lookups, case.lookups)
+  end
 end
 
 -- A busy (started) or an end queued behind one alike still waiting to start is dropped. A

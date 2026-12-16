@@ -90,7 +90,15 @@
 ---   execution follows, so the plugin drops it: queued, it would take the place of that one's
 ---   end) end a turn; `permission.asked`, `permission.replied`, and `form.created`
 ---   (a question: `data.form`), `form.replied`, `form.cancelled` (an `.interrupted` follows). A
----   subagent's `session.created` names a `parentID`: the plugin drops its executions. Its
+---   subagent's `session.created` names a `parentID`: the plugin drops its executions. A subagent
+---   session made in an earlier process (the `subagent` tool continues one by its `sessionID`,
+---   core/src/tool/plugin/subagent.ts; seen with 2.5.1 in a session started with `-s`) has no
+---   `session.created` in this one, and the
+---   executions carry only `sessionID`: for a session it saw no `session.created` of, the plugin
+---   asks opencode for its parent once (`ctx.session.get({ sessionID })`, the session's info with
+---   `parentID` when it has one; in every tag from v2.0.0), each event routed after the one
+---   before so the order holds; a lookup that fails or outlasts M.PARENT_LOOKUP_MS takes the
+---   session for the main one (the status as before). Its
 ---   session and permission hooks (`ctx.session.hook`, `ctx.permission.hook`) are awaited by
 ---   opencode, so the plugin uses none.
 ---   A v1 older than 1.1.1, or a version duet cannot read, gets no plugin, so no status (the
@@ -204,6 +212,10 @@ M.STANDALONE_FLAG = "--standalone"
 
 -- How long duet's plugin lets a status hook without `timeout_s` run, in seconds.
 M.DEFAULT_HOOK_TIMEOUT_S = 30
+
+-- How long v2's plugin waits for opencode to say whether a session it saw no `session.created`
+-- of is a subagent's (`ctx.session.get`), in ms; past it, the session is taken for the main one.
+M.PARENT_LOOKUP_MS = 1000
 
 ---Whether a decoded JSON value is an object: a table that is not a list (`{}` decodes to
 ---vim.empty_dict(), which is not one).
@@ -448,7 +460,9 @@ end
 ---the first time opencode loads the plugin (its state, the flag and the queue, is the module's,
 ---shared by every instance opencode makes), every turn event of the main session (v1's
 ---`session.status`, v2's `session.execution.*`; never one of a subagent's session, whose
----`session.created` names a `parentID`), the others as they come. Its event handler never waits:
+---`session.created` names a `parentID`, or for v2 whose info does: v2 asks `ctx.session.get` for a
+---session it saw no `session.created` of, once, in the events' order, failing open to the main
+---session after M.PARENT_LOOKUP_MS), the others as they come. Its event handler never waits:
 ---it queues the event, and the plugin starts a hook only once the one before has exited, so the
 ---hooks start in the events' order (duet orders reports by each hook's start). A turn event is not
 ---queued when the last event still waiting to start is one of the same session and kind (v1: busy
@@ -548,16 +562,42 @@ function M.plugin_source(spec, major)
       "  if (recent.length > 1000) seen.delete(recent.shift());",
       "  return true;",
       "};",
-      "const handle = (event) => {",
-      "  if (!event || !fresh(event.id)) return;",
+      "// The sessions known to have no parent, beside `children`: each is looked up once at most.",
+      "const roots = new Set();",
+      "// The longest wait for a session's parent, in ms.",
+      "const lookupMs = " .. json(M.PARENT_LOOKUP_MS, file) .. ";",
+      "// The parent of session `id`, asked of opencode (`ctx.session.get`): undefined for none, and",
+      "// when the lookup fails or outlasts lookupMs.",
+      "const parentOf = (ctx, id) =>",
+      "  new Promise((resolve) => {",
+      "    const timer = setTimeout(() => resolve(undefined), lookupMs);",
+      "    timer.unref();",
+      "    const done = (parent) => {",
+      "      clearTimeout(timer);",
+      "      resolve(parent);",
+      "    };",
+      "    Promise.resolve()",
+      "      .then(() => ctx.session.get({ sessionID: id }))",
+      "      .then((info) => done(info && info.parentID ? info.parentID : undefined), () => done(undefined));",
+      "  });",
+      "// Whether session `id` is a subagent's. One created in an earlier process (a continued one) had",
+      "// no session.created in this one: its parent is looked up. No parent known is the main one.",
+      "const isChild = async (ctx, id) => {",
+      "  if (!id || roots.has(id)) return false;",
+      "  if (children.has(id)) return true;",
+      "  const parent = await parentOf(ctx, id);",
+      "  (parent ? children : roots).add(id);",
+      "  return Boolean(parent);",
+      "};",
+      "const route = async (ctx, event) => {",
       "  const d = event.data || {};",
       '  if (event.type === "session.created") {',
-      "    if (d.parentID) children.add(d.sessionID);",
+      "    (d.parentID ? children : roots).add(d.sessionID);",
       "    return;",
       "  }",
       "  if (!events.has(event.type)) return;",
       '  if (event.type.startsWith("session.execution.")) {',
-      "    if (children.has(d.sessionID)) return;",
+      "    if (await isChild(ctx, d.sessionID)) return;",
       "    // A new execution follows; queued, it would take the place of that one's end.",
       '    if (event.type === "session.execution.interrupted" && d.reason === "superseded") return;',
       '    const kind = event.type === "session.execution.started" ? "busy" : "end";',
@@ -565,6 +605,13 @@ function M.plugin_source(spec, major)
       "    return;",
       "  }",
       "  enqueue(event);",
+      "};",
+      "// Each event is routed after the one before it, a lookup included: the hooks still start in",
+      "// the events' order.",
+      "let order = Promise.resolve();",
+      "const handle = (ctx, event) => {",
+      "  if (!event || !fresh(event.id)) return;",
+      "  order = order.then(() => route(ctx, event)).catch(() => {});",
       "};",
       "// The events to subscribe to: each session's start (for its parentID), and the hook's.",
       'const types = ["session.created", ...events].filter((type) => type !== "duet.started");',
@@ -579,7 +626,7 @@ function M.plugin_source(spec, major)
       "    const abort = new AbortController();",
       "    (async () => {",
       "      try {",
-      "        for await (const event of ctx.event.subscribe({ types, signal: abort.signal })) handle(event);",
+      "        for await (const event of ctx.event.subscribe({ types, signal: abort.signal })) handle(ctx, event);",
       "      } catch {}",
       "    })();",
       "    return () => abort.abort();",

@@ -3969,7 +3969,8 @@ permission (`permission.asked`) or asks you a question (`form.created`),
 dismissed question; not when a new message takes over the work, nor
 when opencode exits). Its
 `session.execution` events give the session id; the plugin sends none of a
-subagent's. As with Kiro, duet reads opencode's screen while the status is
+subagent's, nor of one resumed from an earlier opencode run (it asks
+opencode for that session's parent). As with Kiro, duet reads opencode's screen while the status is
 `busy` or `needs you` (|duet-config-status-screen_check_ms|): while it
 works, opencode's footer shows its progress bar or `esc interrupt`, and
 two reads in a row without
