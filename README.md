@@ -58,8 +58,8 @@ annotates a document.
 
 ### Plan review
 
-With Claude Code, a plan the agent wrote in plan mode opens as a review before it starts. Annotate its lines, and `q`
-sends your notes back as its feedback: the agent stays in plan mode and revises the plan.
+With Claude Code or GitHub Copilot CLI, a plan the agent wrote in plan mode opens as a review before it starts.
+Annotate its lines, and `q` sends your notes back as its feedback: the agent stays in plan mode and revises the plan.
 [More in the manual](https://ksysoev.github.io/duet.nvim/review.html#duet-plan)
 
 <details><summary>Watch the demo</summary>

@@ -39,6 +39,8 @@ local function setup_copilot(env, config)
     FAKE_AGENT_EVENTS = e.events_path(child),
     FAKE_AGENT_INFO = e.info_path(child),
     FAKE_AGENT_PROMPTS = e.prompts_path(child),
+    -- duet asks `copilot --version` before a session: the fake answers it as Copilot does.
+    FAKE_AGENT_VERSION_LINE = "GitHub Copilot CLI 1.0.127.",
   }
   child.lua(
     [[
@@ -198,6 +200,154 @@ T["copilot started from a Neovim in tmux does not get TMUX nor TMUX_PANE"] = fun
   setup_copilot()
   local _, info = open()
   eq({ info.env.TMUX, info.env.TMUX_PANE }, { nil, nil })
+end
+
+-- Plan review ------------------------------------------------------------------------------
+
+local PLAN_HEADER =
+  "Please address these review comments. Line refs: (+) new file, (-) old file, ( ) unchanged or document line."
+local PLAN_LINES = { "# Plan", "", "1. Read the config", "2. Parse it", "3. Write the cache" }
+
+---Set up copilot with plan review: its COPILOT_HOME (in agents.copilot.env) holds the plan of
+---Copilot's session `copilot-1`, `session-state/copilot-1/plan.md`; `config` over the review's
+---key guard off (the case types right after the review opens).
+---@param config? table
+---@param env? table<string, string>
+local function setup_plan(config, env)
+  local home = child.home .. "/copilot-home"
+  vim.fn.mkdir(home .. "/session-state/copilot-1", "p")
+  vim.fn.writefile(PLAN_LINES, home .. "/session-state/copilot-1/plan.md")
+  setup_copilot(
+    vim.tbl_extend("force", { COPILOT_HOME = home }, env or {}),
+    vim.tbl_deep_extend("force", { review = { key_guard_ms = 0 } }, config or {})
+  )
+end
+
+---The PreToolUse entries of the plugin's hooks.json that `:Duet` gave the agent.
+---@return table[]|nil
+local function pre_tool_use()
+  local info = e.wait_for_info(child)
+  local plugin = assert(after(info.args, "--plugin-dir"), "no --plugin-dir")
+  return vim.json.decode(table.concat(vim.fn.readfile(plugin .. "/hooks.json"), "\n")).hooks.PreToolUse
+end
+
+---Run the plan hook as Copilot runs it: its `bash` with `sh -c`, the entry's `env`, Copilot's
+---PascalCase PreToolUse input of `tool` (default exit_plan_mode) on stdin.
+---@param tool? string
+---@return duet.e2e.Bridge
+local function run_plan_hook(tool)
+  local entry = assert(assert(pre_tool_use(), "no PreToolUse hook")[1], "no PreToolUse entry")
+  local payload = {
+    hook_event_name = "PreToolUse",
+    session_id = "copilot-1",
+    timestamp = "2026-12-16T10:00:00.000Z",
+    cwd = child.project,
+    tool_name = tool or "exit_plan_mode",
+    tool_input = { summary = table.concat(PLAN_LINES, "\n") },
+  }
+  return e.start_hook(child, nil, vim.json.encode(payload), { command = { "sh", "-c", entry.bash }, env = entry.env })
+end
+
+---The hook's exit code and stdout, decoded (nil when empty), once it has exited.
+---@param hook duet.e2e.Bridge
+---@return table
+local function plan_outcome(hook)
+  local code = hook:wait_exit()
+  return { code = code, stdout = hook.stdout ~= "" and vim.json.decode(hook.stdout) or nil }
+end
+
+---Wait until a review shows the plan; return its name and its lines.
+---@return table
+local function wait_plan_review()
+  local got
+  if
+    not h.wait(function()
+      got = child.lua([[
+        local view = require("duet.review.ui").current()
+        if not view or not view.shown then
+          return vim.NIL
+        end
+        return { view.shown, vim.api.nvim_buf_get_lines(0, 0, -1, false) }
+      ]])
+      return got ~= vim.NIL
+    end, e.TIMEOUT)
+  then
+    error("no review shows the plan", 2)
+  end
+  return got
+end
+
+T["copilot's plan hook: PreToolUse on exit_plan_mode, with plan.timeout"] = function()
+  setup_plan({ plan = { timeout = 120 } })
+  local session = open()
+  local pre = assert(pre_tool_use(), "no PreToolUse hook")
+  eq(#pre, 1)
+  eq({ pre[1].type, pre[1].matcher, pre[1].timeoutSec }, { "command", "exit_plan_mode", 120 })
+  eq(vim.endswith(pre[1].bash, "/bridge/hook.lua plan_review"), true)
+  eq(pre[1].env.DUET_SESSION, session.id)
+end
+
+T["copilot's plan hook: none before 1.0.36, the status hooks stay"] = function()
+  setup_plan(nil, { FAKE_AGENT_VERSION_LINE = "GitHub Copilot CLI 1.0.30." })
+  open()
+  eq(pre_tool_use(), nil)
+  eq(e.copilot_hook(child, "Stop", { stop_reason = "end_turn" }).code, 0)
+end
+
+T["copilot's plan hook: the plan opens; q with a note denies with it in Copilot's format"] = function()
+  setup_plan()
+  open()
+  local hook = run_plan_hook()
+  local shown = wait_plan_review()
+  eq(shown, { "plan.md", PLAN_LINES })
+  eq(hook.code, nil)
+  local before = child.lua_get("require('duet.review.ui').current().store:count()")
+  e.type(child, "4G", "a", "which parser?", "<C-s>")
+  if
+    not h.wait(function()
+      return child.lua_get("require('duet.review.ui').current().store:count()") > before
+    end, e.TIMEOUT)
+  then
+    error("the annotation was not saved")
+  end
+  e.type(child, "q")
+  eq(plan_outcome(hook), {
+    code = 0,
+    stdout = {
+      permissionDecision = "deny",
+      permissionDecisionReason = PLAN_HEADER .. "\n\n## plan.md:4 ( )\nwhich parser?\n",
+    },
+  })
+  eq(e.prompts(child), {})
+end
+
+T["copilot's plan hook: with plan.approve = 'allow' a clean q allows; without it, no decision"] = function()
+  setup_plan({ plan = { approve = "allow" } })
+  open()
+  local hook = run_plan_hook()
+  wait_plan_review()
+  e.type(child, "q")
+  eq(plan_outcome(hook), {
+    code = 0,
+    stdout = {
+      permissionDecision = "allow",
+      permissionDecisionReason = child.lua_get("require('duet.plan').APPROVED"),
+    },
+  })
+
+  setup_plan()
+  hook = run_plan_hook()
+  wait_plan_review()
+  e.type(child, "q")
+  eq(plan_outcome(hook), { code = 0 })
+end
+
+T["copilot's plan hook: another tool gives no decision and opens nothing"] = function()
+  setup_plan()
+  open()
+  eq(plan_outcome(run_plan_hook("bash")), { code = 0 })
+  eq(#child.api.nvim_list_tabpages(), 1)
+  eq(child.lua_get("require('duet.review.ui').current() == nil"), true)
 end
 
 -- #655 -------------------------------------------------------------------------------------
