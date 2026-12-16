@@ -865,4 +865,45 @@ T["mcp_json()"]["refuses a value that is not UTF-8"]["throws"] = function(_, ext
   eq({ ok, err }, { false, want })
 end
 
+T["skill_file()"] = MiniTest.new_set()
+
+T["skill_file()"]["the skill's SKILL.md"] = function()
+  local skill = { name = "tour", description = "A tour.", content = "Look around." }
+  local before = vim.deepcopy(skill)
+  eq(agents().skill_file("x", "skills", skill), agents().skill_md(skill))
+  -- Pure: the skill is left as it was.
+  eq(skill, before)
+end
+
+local skill_file_errors = {
+  {
+    name = "a description that is not UTF-8",
+    adapter = "x",
+    dir = "skills",
+    skill = { name = "tour", description = "caf\233", content = "c" },
+    want = "x: cannot write skills/tour/SKILL.md: the skill's description is not valid UTF-8",
+  },
+  {
+    name = "content that is not UTF-8, under a nested dir",
+    adapter = "other",
+    dir = "plugin/skills",
+    skill = { name = "tour", description = "d", content = "\255" },
+    want = "other: cannot write plugin/skills/tour/SKILL.md: the skill's content is not valid UTF-8",
+  },
+  {
+    name = "a name that is not UTF-8: repaired in the path",
+    adapter = "x",
+    dir = "skills",
+    skill = { name = "t\255r", description = "d", content = "c" },
+    want = "x: cannot write skills/t\239\191\189r/SKILL.md: the skill's name is not valid UTF-8",
+  },
+}
+
+for _, case in ipairs(skill_file_errors) do
+  T["skill_file()"]["throws: " .. case.name] = function()
+    local ok, err = pcall(agents().skill_file, case.adapter, case.dir, case.skill)
+    eq({ ok, err }, { false, case.want })
+  end
+end
+
 return T

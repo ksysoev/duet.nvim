@@ -1684,7 +1684,10 @@ Run `:checkhealth duet` to check:
   own; a warning when only your environment sets it, which duet's
   replaces, and one when your `cmd` or `args` give opencode 2.x
   `--server`, which
-  gets none of duet's configuration (|duet-agents-opencode|). For GitHub
+  gets none of duet's configuration; and, for opencode 1.x from 1.1.43
+  while |duet-config-skills| is on, a warning for each of your opencode
+  configuration files that sets `skills.paths`, which duet's replaces
+  (info when one can't be read or parsed) (|duet-agents-opencode|). For GitHub
   Copilot CLI, its version from `copilot --version` (a warning before
   1.0.21, which reports no agent status, and, while
   |duet-config-plan-enabled|, before 1.0.36, which has no plan review),
@@ -2287,8 +2290,17 @@ for one thing: opencode 1.x merges configurations by replacing lists, so
 duet's `skills.paths` replaces one in your `opencode.json` (global or the
 project's) in the sessions duet starts; opencode's own skill directories
 still load. To keep yours, give them in `OPENCODE_CONFIG_CONTENT` in
-|duet-config-agents-env|, as below: duet adds its own to them. opencode
-2.x joins the lists.
+|duet-config-agents-env|, as below: duet adds its own to them.
+`:checkhealth duet` warns about each file that sets `skills.paths` (or
+`skills` as a list with a path, which opencode 1.x reads as both): the
+`config.json`, `opencode.json` and `opencode.jsonc` of opencode's global
+directory (`$XDG_CONFIG_HOME/opencode`, else `~/.config/opencode`), the
+file `$OPENCODE_CONFIG` names, the `opencode.json`, `opencode.jsonc`
+and `.opencode/opencode.json[c]` of the directory duet starts opencode
+in (the repository root of Neovim's current directory, else that
+directory) and, outside a repository, of each directory above it (none
+with `OPENCODE_DISABLE_PROJECT_CONFIG` set), and
+`~/.opencode/opencode.json[c]`. opencode 2.x joins the lists.
 
 duet starts opencode 2.x with `--standalone`, right after its `cmd`
 (|duet-config-agents-cmd|), so that it runs a server of its own. Without
@@ -2362,7 +2374,9 @@ nothing to `~/.pi` or the project:
   extension reports the agent status (|duet-status|): on pi's events it
   runs duet's hook command in the background, with a small payload of
   duet's own (the event, pi's session id, whether pi is idle; never your
-  prompt) as its last argument.
+  prompt) as its last argument, and the event's time in its environment,
+  so two events close together end in the later one's status even when
+  their hooks reach Neovim in the other order.
 - `--append-system-prompt <run dir>/system-prompt.md`: the system prompt
   (|duet-config-system_prompt|), which pi adds to its own and to your
   `AGENTS.md`.
@@ -3966,10 +3980,11 @@ permission (`permission.asked`) or asks you a question (`form.created`),
 dismissed question; not when a new message takes over the work, nor
 when opencode exits). Its
 `session.execution` events give the session id; the plugin sends none of a
-subagent's. As with Kiro, duet reads opencode's screen while the status is
-`busy` or `needs you` (|duet-config-status-screen_check_ms|): while it
-works, opencode's footer shows its progress bar or `esc interrupt`, and
-two reads in a row without
+subagent's, nor of one continued from an earlier opencode run (it asks
+opencode for that session's parent). As with Kiro, duet reads opencode's
+screen while the status is `busy` or `needs you`
+(|duet-config-status-screen_check_ms|): while it works, opencode's footer
+shows its progress bar or `esc interrupt`, and two reads in a row without
 them turn `busy` into `idle` and end the turn, with no notification.
 
 pi (0.84.4 and later) reports them all through the extension duet gives

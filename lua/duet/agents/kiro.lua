@@ -614,17 +614,6 @@ function M:read_config()
   return found, shorts
 end
 
----The text of a skill's SKILL.md (duet.agents.skill_md()), its error worded as this adapter's.
----@param skill duet.LaunchSkill
----@return string
-local function skill_file(skill)
-  local ok, text = pcall(require("duet.agents").skill_md, skill)
-  if not ok then
-    error(("kiro: cannot write %s/%s/SKILL.md: %s"):format(M.SKILLS_DIR, utf8.repair(skill.name), tostring(text)), 0)
-  end
-  return text --[[@as string]]
-end
-
 ---Build the command line, environment, files and mirrors for a session. Pure: no I/O.
 ---@param spec duet.LaunchSpec
 ---@return duet.LaunchPlan
@@ -646,7 +635,7 @@ function M:launch(spec)
   for _, skill in ipairs(spec.skills or {}) do
     files[#files + 1] = {
       path = vim.fs.joinpath(spec.run_dir, M.SKILLS_DIR, skill.name, "SKILL.md"),
-      content = skill_file(skill),
+      content = require("duet.agents").skill_file("kiro", M.SKILLS_DIR, skill),
     }
   end
   -- The session home first: its `agents/` is a real directory (duet's agent file is in it), so it

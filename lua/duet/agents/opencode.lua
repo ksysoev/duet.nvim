@@ -26,7 +26,9 @@
 ---   1.1.43, or a version of neither (a major other than 1 or 2, or none duet can read), gets no
 ---   skills (logged). v1 merges configs with arrays replaced, only `instructions` joined (packages/opencode/src/config/config.ts), so duet's
 ---   `skills.paths` replaces one in the user's global or project opencode.json (opencode's default
----   skill dirs still load); a `skills` the user gives in `agents.opencode.env` duet merges itself.
+---   skill dirs still load), and health warns about each such file (M.config_files: the files v1
+---   reads, config.ts and paths.ts; JSONC, duet.agents.opencode.jsonc); a `skills` the user gives
+---   in `agents.opencode.env` duet merges itself.
 ---   v2 joins the lists. Both list the skills in `/skills` (v1 1.19.6 makes them no slash commands).
 --- - No plan hook: no plan review (v1's `plan_exit` is experimental, v2 has none).
 --- - v2 runs with `--standalone` (M.STANDALONE_FLAG, a global flag from v2.0.0: "a private server
@@ -88,7 +90,16 @@
 ---   execution follows, so the plugin drops it: queued, it would take the place of that one's
 ---   end) end a turn; `permission.asked`, `permission.replied`, and `form.created`
 ---   (a question: `data.form`), `form.replied`, `form.cancelled` (an `.interrupted` follows). A
----   subagent's `session.created` names a `parentID`: the plugin drops its executions. Its
+---   subagent's `session.created` names a `parentID`: the plugin drops its executions. A subagent
+---   session made in an earlier process (the `subagent` tool continues one by its `sessionID`,
+---   core/src/tool/plugin/subagent.ts; seen with 2.5.1 in a session started with `-s`) has no
+---   `session.created` in this one, and the
+---   executions carry only `sessionID`: for a session it saw no `session.created` of, the plugin
+---   asks opencode for its parent once (`ctx.session.get({ sessionID })`, the session's info with
+---   `parentID` when it has one; in every tag from v2.0.0), each event routed after the one
+---   before so the order holds; a lookup that fails or outlasts M.PARENT_LOOKUP_MS takes the
+---   session for the main one for that event (the status as before); a late answer still counts,
+---   and the session is asked again only once its lookup has ended. Its
 ---   session and permission hooks (`ctx.session.hook`, `ctx.permission.hook`) are awaited by
 ---   opencode, so the plugin uses none.
 ---   A v1 older than 1.1.1, or a version duet cannot read, gets no plugin, so no status (the
@@ -202,6 +213,11 @@ M.STANDALONE_FLAG = "--standalone"
 
 -- How long duet's plugin lets a status hook without `timeout_s` run, in seconds.
 M.DEFAULT_HOOK_TIMEOUT_S = 30
+
+-- How long v2's plugin waits for opencode to say whether a session it saw no `session.created`
+-- of is a subagent's (`ctx.session.get`), in ms; past it, that event is taken for the main
+-- session's.
+M.PARENT_LOOKUP_MS = 1000
 
 ---Whether a decoded JSON value is an object: a table that is not a list (`{}` decodes to
 ---vim.empty_dict(), which is not one).
@@ -446,8 +462,10 @@ end
 ---the first time opencode loads the plugin (its state, the flag and the queue, is the module's,
 ---shared by every instance opencode makes), every turn event of the main session (v1's
 ---`session.status`, v2's `session.execution.*`; never one of a subagent's session, whose
----`session.created` names a `parentID`), the others as they come. Its event handler never waits:
----it queues the event, and the plugin starts a hook only once the one before has exited, so the
+---`session.created` names a `parentID`, or for v2 whose info does: v2 asks `ctx.session.get` for a
+---session it saw no `session.created` of, in the events' order, until it answers; an event whose
+---lookup fails or outlasts M.PARENT_LOOKUP_MS, or comes while a late one is still out, is the main
+---session's), the others as they come. Its event handler never waits: it queues the event, and the plugin starts a hook only once the one before has exited, so the
 ---hooks start in the events' order (duet orders reports by each hook's start). A turn event is not
 ---queued when the last event still waiting to start is one of the same session and kind (v1: busy
 ---for busy and retry, or idle; v2: busy for started, or an end). A hook still running after the
@@ -546,23 +564,75 @@ function M.plugin_source(spec, major)
       "  if (recent.length > 1000) seen.delete(recent.shift());",
       "  return true;",
       "};",
-      "const handle = (event) => {",
-      "  if (!event || !fresh(event.id)) return;",
+      "// The sessions known to have no parent, beside `children`: each is looked up once at most.",
+      "const roots = new Set();",
+      "// The longest wait for a session's parent, in ms.",
+      "const lookupMs = " .. json(M.PARENT_LOOKUP_MS, file) .. ";",
+      "// The sessions whose parent is being asked of opencode: a lookup still out, once timed out,",
+      "// is not asked again nor waited for.",
+      "const asking = new Set();",
+      "// Whether session `id` has a parent, asked of opencode (`ctx.session.get`): true or false, or",
+      "// undefined when the lookup fails, outlasts lookupMs, or one is still out. An answer, even a",
+      "// late one, goes into `children` or `roots`. Never rejects.",
+      "const hasParent = (ctx, id) =>",
+      "  new Promise((resolve) => {",
+      "    if (asking.has(id)) return resolve(undefined);",
+      "    asking.add(id);",
+      "    let timer;",
+      "    const done = (answer) => {",
+      "      clearTimeout(timer);",
+      "      resolve(answer);",
+      "    };",
+      "    try {",
+      "      timer = setTimeout(() => done(undefined), lookupMs);",
+      '      if (typeof timer.unref === "function") timer.unref();',
+      "    } catch {}",
+      "    Promise.resolve()",
+      "      .then(() => ctx.session.get({ sessionID: id }))",
+      "      .then(",
+      "        (info) => {",
+      "          const answer = Boolean(info && info.parentID);",
+      "          (answer ? children : roots).add(id);",
+      "          return answer;",
+      "        },",
+      "        () => undefined,",
+      "      )",
+      "      .then((answer) => {",
+      "        asking.delete(id);",
+      "        done(answer);",
+      "      });",
+      "  });",
+      "// Whether session `id` is a subagent's. One created in an earlier process (a continued one) had",
+      "// no session.created in this one: its parent is looked up, until opencode answers. No parent",
+      "// known is the main one.",
+      "const isChild = async (ctx, id) => {",
+      "  if (!id || roots.has(id)) return false;",
+      "  if (children.has(id)) return true;",
+      "  return (await hasParent(ctx, id)) === true;",
+      "};",
+      "const route = async (ctx, event) => {",
       "  const d = event.data || {};",
       '  if (event.type === "session.created") {',
-      "    if (d.parentID) children.add(d.sessionID);",
+      "    (d.parentID ? children : roots).add(d.sessionID);",
       "    return;",
       "  }",
       "  if (!events.has(event.type)) return;",
       '  if (event.type.startsWith("session.execution.")) {',
-      "    if (children.has(d.sessionID)) return;",
       "    // A new execution follows; queued, it would take the place of that one's end.",
       '    if (event.type === "session.execution.interrupted" && d.reason === "superseded") return;',
+      "    if (await isChild(ctx, d.sessionID)) return;",
       '    const kind = event.type === "session.execution.started" ? "busy" : "end";',
       "    enqueue(event, JSON.stringify([d.sessionID, kind]));",
       "    return;",
       "  }",
       "  enqueue(event);",
+      "};",
+      "// Each event is routed after the one before it, a lookup included: the hooks still start in",
+      "// the events' order.",
+      "let order = Promise.resolve();",
+      "const handle = (ctx, event) => {",
+      "  if (!event || !fresh(event.id)) return;",
+      "  order = order.then(() => route(ctx, event)).catch(() => {});",
       "};",
       "// The events to subscribe to: each session's start (for its parentID), and the hook's.",
       'const types = ["session.created", ...events].filter((type) => type !== "duet.started");',
@@ -577,7 +647,7 @@ function M.plugin_source(spec, major)
       "    const abort = new AbortController();",
       "    (async () => {",
       "      try {",
-      "        for await (const event of ctx.event.subscribe({ types, signal: abort.signal })) handle(event);",
+      "        for await (const event of ctx.event.subscribe({ types, signal: abort.signal })) handle(ctx, event);",
       "      } catch {}",
       "    })();",
       "    return () => abort.abort();",
@@ -751,20 +821,6 @@ function M.config_content(spec, user)
   return vim.json.encode(config)
 end
 
----The text of a skill's SKILL.md (duet.agents.skill_md()), its error worded as this adapter's.
----@param skill duet.LaunchSkill
----@return string
-local function skill_file(skill)
-  local ok, text = pcall(require("duet.agents").skill_md, skill)
-  if not ok then
-    error(
-      ("opencode: cannot write %s/%s/SKILL.md: %s"):format(M.SKILLS_DIR, utf8.repair(skill.name), tostring(text)),
-      0
-    )
-  end
-  return text --[[@as string]]
-end
-
 ---Build the command line, environment and files for a session. Pure: no I/O. The system prompt
 ---goes in a file in the run dir, which the config's `instructions` names; each skill in
 ---`skills/<name>/SKILL.md`, whose dir its `skills` names, when the running opencode takes skills
@@ -796,7 +852,8 @@ function M:launch(spec)
     if shape then
       for _, skill in ipairs(spec.skills) do
         local path = vim.fs.joinpath(spec.run_dir, M.SKILLS_DIR, skill.name, "SKILL.md")
-        files[#files + 1] = { path = path, content = skill_file(skill) }
+        files[#files + 1] =
+          { path = path, content = require("duet.agents").skill_file("opencode", M.SKILLS_DIR, skill) }
       end
     else
       skills_off = why
@@ -950,16 +1007,139 @@ function M.parse_version(output)
   return nil
 end
 
+---A variable of `env` (the agent's environment, where vim.NIL unsets one), or nil when it is unset
+---or empty.
+---@param env table<string, string|vim.NIL>
+---@param name string
+---@return string|nil
+local function env_value(env, name)
+  local value = env[name]
+  return (type(value) == "string" and value ~= "") and value or nil
+end
+
+---The user's opencode v1 config files that may set `skills.paths`, whether or not they exist, in the
+---order v1 merges them (packages/opencode/src/config/config.ts and paths.ts at v1.19.6), for an
+---opencode started in `cwd` (duet starts it in the session's root: duet.terminal.root()): the global
+---config dir's (`$XDG_CONFIG_HOME/opencode`, else `~/.config/opencode`) `config.json`,
+---`opencode.json` and `opencode.jsonc`; the file `$OPENCODE_CONFIG` names; then, from the git root
+---that holds `cwd` (outside a repo, the filesystem's root, as v1's worktree `/`) down to `cwd`, each
+---directory's `opencode.json` and `opencode.jsonc`, then each one's `.opencode/opencode.json` and
+---`.opencode/opencode.jsonc` (none of these with `$OPENCODE_DISABLE_PROJECT_CONFIG` `1` or `true`);
+---last `~/.opencode/opencode.json` and `opencode.jsonc`. Not `OPENCODE_CONFIG_DIR`, a remote or a
+---managed config. Reads no file (only looks for the git root).
+---@param cwd string
+---@param env table<string, string|vim.NIL> the agent's environment
+---@return string[] paths absolute, each once
+function M.config_files(cwd, env)
+  local paths, seen = {}, {}
+  local function add(path)
+    path = vim.fs.normalize(vim.fs.abspath(path), { expand_env = false })
+    if not seen[path] then
+      seen[path] = true
+      paths[#paths + 1] = path
+    end
+  end
+  local home = env_value(env, "HOME") or vim.uv.os_homedir() or "~"
+  local global = vim.fs.joinpath(env_value(env, "XDG_CONFIG_HOME") or vim.fs.joinpath(home, ".config"), "opencode")
+  for _, name in ipairs({ "config.json", "opencode.json", "opencode.jsonc" }) do
+    add(vim.fs.joinpath(global, name))
+  end
+  local custom = env_value(env, "OPENCODE_CONFIG")
+  if custom then
+    add(vim.fn.isabsolutepath(custom) == 1 and custom or vim.fs.joinpath(cwd, custom))
+  end
+  local no_project = (env_value(env, "OPENCODE_DISABLE_PROJECT_CONFIG") or ""):lower()
+  -- From cwd up to the stop (or the root), then turned root first.
+  local dirs = {}
+  if no_project ~= "1" and no_project ~= "true" then
+    local start = vim.fs.normalize(vim.fs.abspath(cwd), { expand_env = false })
+    local stop = util.git_root(start)
+    local dir = start
+    while true do
+      table.insert(dirs, 1, dir)
+      local parent = vim.fs.dirname(dir)
+      if dir == stop or parent == nil or parent == dir then
+        break
+      end
+      dir = parent
+    end
+  end
+  for _, sub in ipairs({ "", ".opencode" }) do
+    for _, each in ipairs(dirs) do
+      for _, name in ipairs({ "opencode.json", "opencode.jsonc" }) do
+        add(vim.fs.joinpath(each, sub, name))
+      end
+    end
+  end
+  for _, name in ipairs({ "opencode.json", "opencode.jsonc" }) do
+    add(vim.fs.joinpath(home, ".opencode", name))
+  end
+  return paths
+end
+
+---Whether a config file's `skills` (decoded) gives v1 paths: a non-empty `paths` list, or a list
+---(the v2 shape, which v1 lowers to `{ paths, urls }` from 1.18.24) with an entry that is not an
+---`http://` or `https://` URL, split as merge_skills splits one.
+---@param skills any
+---@return boolean
+local function file_skill_paths(skills)
+  if type(skills) ~= "table" then
+    return false
+  end
+  if is_object(skills) then
+    local paths = skills.paths
+    return type(paths) == "table" and vim.islist(paths) and #paths > 0
+  end
+  for _, entry in ipairs(skills) do
+    if type(entry) == "string" and not entry:lower():find("^https?://") then
+      return true
+    end
+  end
+  return false
+end
+
+---Report each of the user's opencode v1 config files (M.config_files) that sets a non-empty
+---`skills.paths` (or a list of `skills` with a path: file_skill_paths), which duet's replaces in v1
+---(see the header): a warning each. A missing file is
+---skipped; one that cannot be read or does not parse (as JSONC) is one info line.
+---@param cwd string
+---@param env table<string, string|vim.NIL> the agent's environment
+local function report_skill_paths(cwd, env)
+  local jsonc = require("duet.agents.opencode.jsonc")
+  for _, path in ipairs(M.config_files(cwd, env)) do
+    local text, err, code = require("duet.fsread").read(path)
+    local value
+    if text then
+      value, err = jsonc.decode(text)
+    end
+    if err and code ~= "ENOENT" then
+      vim.health.info(("cannot read the opencode config %s, so not whether it sets skills.paths: %s"):format(path, err))
+    elseif is_object(value) and file_skill_paths(value.skills) then
+      vim.health.warn(
+        ("%s sets skills.paths: opencode 1.x replaces them with duet's, so those skills don't load in duet sessions"):format(
+          path
+        ),
+        {
+          ("List them in agents.opencode.env.%s's skills.paths: duet adds its own to them"):format(M.CONFIG_ENV),
+        }
+      )
+    end
+  end
+end
+
 ---Report the CLI version: the whole `cmd` (a wrapper such as `npx …` reports the agent's) plus
 ---`--version`, with a short timeout, in the environment a session's agent gets (the editor's, with
 ---`env`), as the product and version (M.product); a warning when it takes no skills (a v1 older
 ---than 1.1.43, a version of neither product's major, no version at all) while the `skills` option
 ---is on, one when a v1 older than 1.1.1 gets no status plugin, and one when a v2 runs with the
----user's `--server` (server_choice), which gets none of duet's config. Then the config the user
----gives: an `OPENCODE_CONFIG_CONTENT` in `agents.opencode.env` that duet cannot merge (not a JSON
----object, a `skills` of another shape, a `plugin` or `plugins` that is not a list) is an error,
----with advice for the `skills`, the `plugin` and the `plugins` of their own; one only in the
----editor's environment is a warning, since duet's replaces it in the sessions it starts.
+---user's `--server` (server_choice), which gets none of duet's config. With a v1 that takes skills
+---and the `skills` option on, a warning for each of the user's config files (M.config_files, from
+---the session's root and the agent's environment) that sets `skills.paths`, which duet's replaces
+---(report_skill_paths). Then the config the user gives: an `OPENCODE_CONFIG_CONTENT` in
+---`agents.opencode.env` that duet cannot merge (not a JSON object, a `skills` of another shape, a
+---`plugin` or `plugins` that is not a list) is an error, with advice for the `skills`, the `plugin`
+---and the `plugins` of their own; one only in the editor's environment is a warning, since duet's
+---replaces it in the sessions it starts.
 function M:health()
   local env = vim.tbl_extend("force", vim.fn.environ(), self.env or {})
   local argv = vim.list_extend(vim.deepcopy(self.cmd), { "--version" })
@@ -1012,6 +1192,12 @@ function M:health()
     else
       vim.health.warn(label .. " printed no version" .. no_skills)
     end
+  end
+
+  -- Only a v1 that takes skills gets duet's `skills.paths`, which replaces the user's own.
+  if skills and product and product.major == 1 and vim.version.ge(product.version, M.SKILLS_SINCE_V1) then
+    -- From where duet starts opencode: the session's root.
+    report_skill_paths(require("duet.terminal").root(), env)
   end
 
   local user = (self.env or {})[M.CONFIG_ENV]

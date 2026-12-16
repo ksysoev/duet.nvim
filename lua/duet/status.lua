@@ -57,8 +57,9 @@ local M = {}
 ---@field source? "agent"|"send" what started a turn (turn_started only): the agent's report, or a send
 
 ---@class duet.StatusReportOpts
----@field at? number when the report's hook started (vim.uv.hrtime(): the hook bridge's start, the
----request's `started`); a report older than the last one applied is dropped. Nil: applied.
+---@field at? number when the report's hook started (vim.uv.hrtime(): the request's `started`, the
+---event's time from its spawner or the hook bridge's start, bridge/hook_time.lua); a report older
+---than the last one applied is dropped. Nil: applied.
 ---@field turn? string the agent's turn the report belongs to (duet.agents.read_turn()): a done of
 ---the turn whose done applied last is dropped. Nil: applied.
 
