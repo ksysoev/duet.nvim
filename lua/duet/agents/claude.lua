@@ -143,18 +143,6 @@ end
 -- The name of the plugin that holds duet's skills: Claude Code shows them as `/duet:<skill>`.
 M.PLUGIN = "duet"
 
----The text of a skill's SKILL.md (duet.agents.skill_md()), its error worded as this adapter's: it
----names the file and the field, not its text (the content can be long).
----@param skill duet.LaunchSkill
----@return string
-local function skill_file(skill)
-  local ok, text = pcall(require("duet.agents").skill_md, skill)
-  if not ok then
-    error(("claude: cannot write plugin/skills/%s/SKILL.md: %s"):format(utf8.repair(skill.name), tostring(text)), 0)
-  end
-  return text --[[@as string]]
-end
-
 ---The session's mcp.json: the standard config (duet.agents.mcp_json()), its error worded as this
 ---adapter's.
 ---@param spec duet.LaunchSpec
@@ -269,7 +257,10 @@ function M:launch(spec)
       json_file("plugin.json", { name = M.PLUGIN, description = "duet.nvim's skills for this session" })
     )
     for _, skill in ipairs(spec.skills) do
-      add_file(("plugin/skills/%s/SKILL.md"):format(skill.name), skill_file(skill))
+      add_file(
+        ("plugin/skills/%s/SKILL.md"):format(skill.name),
+        require("duet.agents").skill_file("claude", "plugin/skills", skill)
+      )
     end
     vim.list_extend(argv, { "--plugin-dir", plugin })
   end
