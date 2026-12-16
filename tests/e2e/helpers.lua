@@ -1252,6 +1252,52 @@ function E.copilot_hook(child, event, fields)
   return { code = code, stdout = hook.stdout, stderr = hook.stderr }
 end
 
+---Run the hook of `event` that duet gave Codex (the `-c hooks.<event>=[…]` in the Codex-like
+---fake's arguments, see `E.agent_info`) as Codex runs it: its `command` with `sh -c` (Codex runs
+---the user's shell with `-c`), Codex's input (codex-cli 0.178.0's shape) with `fields` on stdin,
+---with the agent's `NVIM`, `DUET_SESSION` and `DUET_LUA_DIR`. Fails the case when the agent has no
+---such hook or it is not async. Waits until it has exited and returns its exit code, stdout and
+---stderr.
+---@param child table
+---@param event string e.g. "UserPromptSubmit"
+---@param fields? table over the payload's session_id, transcript_path, cwd, hook_event_name, model,
+---  permission_mode and turn_id
+---@return { code: integer, stdout: string, stderr: string }
+function E.codex_hook(child, event, fields)
+  local info = E.wait_for_info(child)
+  local value
+  for i = 1, #info.args - 1 do
+    if info.args[i] == "-c" and vim.startswith(info.args[i + 1], "hooks." .. event .. "=") then
+      value = info.args[i + 1]:sub(#("hooks." .. event .. "=") + 1)
+    end
+  end
+  if not value then
+    error(("the agent has no -c hooks.%s: %s"):format(event, vim.inspect(info.args)), 2)
+  end
+  if not value:find("async = true", 1, true) then
+    error(("the hook of %s is not async: %s"):format(event, value), 2)
+  end
+  -- duet's TOML strings use JSON's escapes: the command decodes as JSON.
+  local quoted = assert(value:match('command = (".-"), timeout = '), value)
+  local command = vim.json.decode(quoted)
+  local payload = vim.tbl_extend("force", {
+    session_id = "019b-thread",
+    transcript_path = vim.NIL,
+    cwd = child.project,
+    hook_event_name = event,
+    model = "gpt-5.5",
+    permission_mode = "default",
+    turn_id = "turn-1",
+  }, fields or {})
+  local env = info.env
+  local hook = E.start_hook(child, nil, vim.json.encode(payload), {
+    command = { "sh", "-c", command },
+    env = { NVIM = env.NVIM, DUET_SESSION = env.DUET_SESSION, DUET_LUA_DIR = env.DUET_LUA_DIR },
+  })
+  local code = hook:wait_exit()
+  return { code = code, stdout = hook.stdout, stderr = hook.stderr }
+end
+
 ---Run the `notify` program duet gave Codex (the `-c notify=[…]` in the Codex-like fake's
 ---arguments, see `E.agent_info`) as Codex runs it at the end of a turn: `payload` as JSON in
 ---the last argument, stdin closed, with the agent's `NVIM`, `DUET_SESSION` and `DUET_LUA_DIR`.

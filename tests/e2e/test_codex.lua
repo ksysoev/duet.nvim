@@ -365,6 +365,122 @@ status_set["the session keeps the thread id of Codex's last notification"] = fun
   eq(vim.tbl_contains(vim.split(child.cmd_capture("Duet info"), "\n"), "conv id: T2"), true)
 end
 
+-- #702: Codex's hooks -------------------------------------------------------------------------
+
+local hooks_set, hooks_child = e.new_set({
+  codex = true,
+  agent_env = { FAKE_AGENT_WORK = "work", FAKE_AGENT_VERSION_LINE = "codex-cli 0.178.0" },
+})
+T["Codex's agent status through its hooks"] = hooks_set
+
+---The messages of the child's notifications.
+---@param child table
+---@return string[]
+local function messages(child)
+  return vim.tbl_map(function(note)
+    return note.msg
+  end, e.notes(child))
+end
+
+---Run duet's hook of `event` as Codex does, for the turn `turn`; it exits 0 and prints nothing.
+---@param child table
+---@param event string
+---@param turn string
+---@param fields? table
+local function hook(child, event, turn, fields)
+  eq(e.codex_hook(child, event, vim.tbl_extend("force", { turn_id = turn }, fields or {})), {
+    code = 0,
+    stdout = "",
+    stderr = "",
+  })
+end
+
+-- Criterion 3
+hooks_set["a prompt, a permission request, the turn's end and an interrupt: busy, needs you, done, idle"] = function()
+  local child = hooks_child
+  e.open_codex(child)
+  -- The fake works on it: its status row keeps a busy, so the screen check ends none.
+  e.cmd(child, "Duet send work")
+  e.wait_for_event(child, "working")
+  hook(child, "UserPromptSubmit", "t1", { prompt = "work" })
+  wait_status(child, "busy")
+  -- Hidden: a needs you and the done notify.
+  e.cmd(child, "Duet close")
+  hook(child, "PermissionRequest", "t1", { tool_name = "shell", tool_input = { command = { "ls" } } })
+  wait_status(child, "needs you")
+  hook(child, "PostToolUse", "t1", { tool_name = "shell", tool_input = {}, tool_response = "", tool_use_id = "c1" })
+  wait_status(child, "busy")
+  hook(child, "Stop", "t1", { stop_hook_active = false, last_assistant_message = "Done." })
+  wait_status(child, "done")
+  -- Codex's notify after its Stop hook, of the same turn: no second done.
+  local done = vim.tbl_extend("force", turn_complete("019b-thread"), { ["turn-id"] = "t1" })
+  eq(e.codex_notify(child, done), 0)
+  h.settle(200)
+  eq(status(child), "done")
+  eq(messages(child), { "[duet] codex: needs your input", "[duet] codex: done" })
+  eq(e.session(child).conversation_id, "019b-thread")
+  -- Shown, it is seen; the next turn, interrupted (Esc): idle, with no notification.
+  e.cmd(child, "Duet open")
+  wait_status(child, "idle")
+  hook(child, "UserPromptSubmit", "t2", { prompt = "more" })
+  wait_status(child, "busy")
+  hook(child, "Interrupt", "t2")
+  wait_status(child, "idle")
+  eq(#e.notes(child), 2)
+end
+
+-- Criteria 1 and 4
+hooks_set["Codex gets duet's hooks, one per event, and :checkhealth duet says they are on"] = function()
+  local child = hooks_child
+  e.open_codex(child)
+  local args = e.wait_for_info(child).args
+  local command = ("%s -l %s status"):format(
+    child.lua_get("vim.v.progpath"),
+    vim.fn.fnamemodify("bridge/hook.lua", ":p")
+  )
+  for _, event in ipairs({ "UserPromptSubmit", "PermissionRequest", "PostToolUse", "Stop", "Interrupt" }) do
+    eq({ event, override(args, "hooks." .. event) }, {
+      event,
+      ("[{ hooks = [{ type = %s, command = %s, timeout = 30, async = true }] }]"):format(
+        quoted("command"),
+        vim.json.encode(command)
+      ),
+    })
+  end
+  -- No session id in them (it is in the agent's env): Codex trusts them once.
+  eq(e.wait_for_info(child).env.DUET_SESSION, e.session(child).id)
+  for _, event in ipairs({ "UserPromptSubmit", "Stop" }) do
+    eq((override(args, "hooks." .. event) or ""):find(e.session(child).id, 1, true), nil)
+  end
+  eq(override(args, "notify") ~= nil, true)
+  e.cmd(child, "checkhealth duet")
+  local report = table.concat(child.api.nvim_buf_get_lines(0, 0, -1, false), "\n")
+  eq(report:find("busy, needs you, done and idle through duet's Codex hooks", 1, true) ~= nil, true)
+  eq(report:find('answer "Trust all and continue"', 1, true) ~= nil, true)
+end
+
+local old_set, old_child = e.new_set({ codex = true, agent_env = { FAKE_AGENT_VERSION_LINE = "codex-cli 0.149.0" } })
+T["Codex before 0.150.0"] = old_set
+
+-- Criteria 1 and 4
+old_set["gets no hooks: busy from a send, done from its notify; :checkhealth duet says so"] = function()
+  local child = old_child
+  e.open_codex(child)
+  local args = e.wait_for_info(child).args
+  local hooks = vim.tbl_filter(function(word)
+    return vim.startswith(word, "hooks.")
+  end, args)
+  eq(hooks, {})
+  e.cmd(child, "Duet close")
+  e.cmd(child, "Duet send hello")
+  wait_status(child, "busy")
+  eq(e.codex_notify(child, turn_complete("T1")), 0)
+  wait_status(child, "done")
+  e.cmd(child, "checkhealth duet")
+  local report = table.concat(child.api.nvim_buf_get_lines(0, 0, -1, false), "\n")
+  eq(report:find("duet's hooks need Codex 0.150.0 or later", 1, true) ~= nil, true)
+end
+
 -- #484 ----------------------------------------------------------------------------------------
 
 ---Record the turn events in the child's `_G.turns`.
