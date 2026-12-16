@@ -722,40 +722,64 @@ T["health()"]["warns when it cannot tell v1 from v2"] = MiniTest.new_set({
   },
 })
 
+-- What health says when it cannot tell v1 from v2, with the `skills` option on and off.
+local UNKNOWN = {
+  [true] = "warn: cannot tell opencode v1 from v2 by its version: duet starts it without --standalone, so opencode 2.x attaches to its background service and gets none of duet's config (MCP server, prompt, skills, status); 1.x gets no skills and no agent status",
+  [false] = "warn: cannot tell opencode v1 from v2 by its version: duet starts it without --standalone, so opencode 2.x attaches to its background service and gets none of duet's config (MCP server, prompt, skills, status); 1.x gets no agent status",
+}
+local UNKNOWN_ADVICE = {
+  "If it is opencode 2.x, add --standalone to agents.opencode.args",
+  "Or make your cmd print opencode's own `--version` answer",
+}
+
 T["health()"]["warns when it cannot tell v1 from v2"]["works"] = function(_, line, version)
-  eq(health_reports({ line }), {
-    "ok: opencode version: " .. version,
-    "warn: cannot tell opencode v1 from v2 by its version: duet gives it no skills",
-  })
+  for _, skills in ipairs({ true, false }) do
+    local reports, advice = health_reports({ line }, nil, nil, { skills = skills })
+    eq(reports, { "ok: opencode version: " .. version, UNKNOWN[skills] })
+    eq(advice[2], UNKNOWN_ADVICE)
+  end
 end
 
-T["health()"]["says when it printed no version"] = function()
-  local reports = health_reports({ "echo garbage" })
-  eq(#reports, 1)
-  eq(reports[1]:find("^warn: .*/opencode %-%-version printed no version %(duet gives it no skills%)$") ~= nil, true)
-  reports = health_reports({ "echo garbage" }, nil, nil, { skills = false })
-  eq(reports[1]:find("^warn: .*/opencode %-%-version printed no version$") ~= nil, true)
-end
-
-T["health()"]["warns of no skills only while the skills option is on"] = MiniTest.new_set({
+T["health()"]["warns that a version it cannot read leaves opencode 2.x without duet's config"] = MiniTest.new_set({
   parametrize = {
-    { "a v1 older than 1.1.43", "echo 1.1.42", "ok: opencode v1 (opencode-ai) 1.1.42" },
-    { "a major 0", "echo 0.9.0", "ok: opencode version: 0.9.0" },
-    { "a version that tells neither", "echo 3.0.0", "ok: opencode version: 3.0.0" },
+    { "no version", { "echo garbage" }, "^warn: .*/opencode %-%-version printed no version$" },
+    { "a failed check", { "echo boom >&2; exit 3" }, "^warn: .*/opencode %-%-version exited with 3: boom$" },
   },
 })
 
-T["health()"]["warns of no skills only while the skills option is on"]["works"] = function(_, line, ok)
-  eq(#health_reports({ line }), 2)
-  eq(health_reports({ line }, nil, nil, { skills = false }), { ok })
+T["health()"]["warns that a version it cannot read leaves opencode 2.x without duet's config"]["works"] = function(
+  _,
+  lines,
+  first
+)
+  for _, skills in ipairs({ true, false }) do
+    local reports, advice = health_reports(lines, nil, nil, { skills = skills })
+    eq(#reports, 2)
+    eq(reports[1]:find(first) ~= nil, true)
+    eq(reports[2], UNKNOWN[skills])
+    eq(advice[2], UNKNOWN_ADVICE)
+  end
 end
 
-T["health()"]["warns when the version check fails"] = function()
-  local reports = health_reports({ "echo boom >&2; exit 3" })
-  eq(#reports, 1)
-  eq(reports[1]:find("^warn: .*/opencode %-%-version exited with 3: boom %(duet gives it no skills%)$") ~= nil, true)
-  reports = health_reports({ "echo boom >&2; exit 3" }, nil, nil, { skills = false })
-  eq(reports[1]:find("^warn: .*/opencode %-%-version exited with 3: boom$") ~= nil, true)
+T["health()"]["gives no --standalone advice when cmd or args pick the server"] = MiniTest.new_set({
+  parametrize = { { "--standalone" }, { "--server" }, { "--server=http://127.0.0.1:4096" } },
+})
+
+T["health()"]["gives no --standalone advice when cmd or args pick the server"]["works"] = function(flag)
+  local args = { agents = { opencode = { args = { flag } } } }
+  local reports, advice = health_reports({ "echo 3.0.0" }, nil, nil, args)
+  eq(reports, {
+    "ok: opencode version: 3.0.0",
+    "warn: cannot tell opencode v1 from v2 by its version: duet gives it no skills and no agent status",
+  })
+  eq(advice[2], nil)
+  reports = health_reports({ "echo garbage" }, nil, nil, vim.tbl_extend("force", args, { skills = false }))
+  eq(reports[2], "warn: cannot tell opencode v1 from v2 by its version: duet gives it no agent status")
+end
+
+T["health()"]["warns of no skills only while the skills option is on"] = function()
+  eq(#health_reports({ "echo 1.1.42" }), 2)
+  eq(health_reports({ "echo 1.1.42" }, nil, nil, { skills = false }), { "ok: opencode v1 (opencode-ai) 1.1.42" })
 end
 
 T["health()"]["says a user config duet cannot merge is an error"] = function()
