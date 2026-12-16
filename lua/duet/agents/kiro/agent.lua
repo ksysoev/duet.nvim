@@ -40,21 +40,9 @@ local DEFAULT_SETTING = "chat.defaultAgent"
 ---@param path string
 ---@return string|nil text
 ---@return string|nil err why, without the path (the caller's message names it)
+---@return string|nil code see `duet.fsread`
 local function read_file(path)
-  local file, err = io.open(path, "rb")
-  if not file then
-    err = tostring(err)
-    if vim.startswith(err, path .. ": ") then
-      err = err:sub(#path + 3)
-    end
-    return nil, err
-  end
-  local text = file:read("*a")
-  file:close()
-  if not text then
-    return nil, "cannot read it"
-  end
-  return text
+  return require("duet.fsread").read(path)
 end
 
 ---The JSON object in `text`.
@@ -78,10 +66,10 @@ end
 ---@return string[] warnings
 function M.default_name(user_home)
   local path = vim.fs.joinpath(user_home, "settings", "cli.json")
-  if not vim.uv.fs_stat(path) then
+  local text, err, code = read_file(path)
+  if code == "ENOENT" then
     return nil, {}
   end
-  local text, err = read_file(path)
   local settings
   if text then
     settings, err = json_object(text)
