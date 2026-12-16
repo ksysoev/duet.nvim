@@ -2073,7 +2073,8 @@ on its command line, after |duet-config-agents-args|, and writes no file:
   not read that file);
 - `hooks.UserPromptSubmit`, `hooks.PermissionRequest`, `hooks.PostToolUse`,
   `hooks.Stop` and `hooks.Interrupt`: the hook bridge's command of `status`
-  as a Codex hook (`type = "command"`, `async = true`, `timeout = 30`), the
+  as a Codex hook (`type = "command"`, `async = true`, `timeout = 30`; 3
+  for `Interrupt`, the most Codex takes), the
   rest of the agent status (|duet-status|), from Codex 0.150.0 on (duet
   asks `codex --version`; an older or unknown version gets `notify` only).
   The command is the same in every session (the session's id is in its

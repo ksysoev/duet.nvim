@@ -319,9 +319,14 @@ local NOTIFY = 'notify=["/bin/nvim", "-l", "/p/bridge/hook.lua", "status"]'
 ---@param event string
 ---@return string
 local function hook_override(event)
-  return "hooks."
-    .. event
-    .. '=[{ hooks = [{ type = "command", command = "/bin/nvim -l /p/bridge/hook.lua status", timeout = 30, async = true }] }]'
+  -- Codex clamps an Interrupt hook's timeout to 3 s (and warns): duet gives it 3.
+  local timeout = event == "Interrupt" and 3 or 30
+  return ("hooks.%s=[{ hooks = [{ type = %q, command = %q, timeout = %d, async = true }] }]"):format(
+    event,
+    "command",
+    "/bin/nvim -l /p/bridge/hook.lua status",
+    timeout
+  )
 end
 
 local ALL_HOOKS = { "notify" }

@@ -250,16 +250,26 @@ function toml.table(map)
   return "{ " .. table.concat(items, ", ") .. " }"
 end
 
+-- The longest timeout Codex takes for an Interrupt hook, in seconds: it clamps a longer one to
+-- this and warns in every session ("clamping Interrupt hook timeout to 3s",
+-- codex-rs/hooks/src/engine/discovery.rs; seen with codex-cli 0.178.0).
+M.INTERRUPT_TIMEOUT_S = 3
+
 ---A Codex hook's TOML value: one matcher group (no matcher: every event) with one command handler,
 ---`[{ hooks = [{ type = "command", command = "…", timeout = 30, async = true }] }]`. The command is
 ---a shell string (Codex runs it with the user's shell and `-c`), the same in every session: the
----session's id reaches the hook in `$DUET_SESSION`, so the hash Codex trusts stays.
+---session's id reaches the hook in `$DUET_SESSION`, so the hash Codex trusts stays. Interrupt's
+---timeout is M.INTERRUPT_TIMEOUT_S at most.
 ---@param hook duet.HookSpec
 ---@return string
 local function toml_hook(hook)
   local handler = { 'type = "command"', "command = " .. toml.string(util.shell_join(hook.command)) }
-  if hook.timeout_s then
-    handler[#handler + 1] = ("timeout = %d"):format(hook.timeout_s)
+  local timeout = hook.timeout_s
+  if timeout then
+    if hook.event == "Interrupt" then
+      timeout = math.min(timeout, M.INTERRUPT_TIMEOUT_S)
+    end
+    handler[#handler + 1] = ("timeout = %d"):format(timeout)
   end
   if hook.async then
     handler[#handler + 1] = "async = true"
