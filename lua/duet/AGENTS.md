@@ -17,6 +17,7 @@ commands.lua               -- the :Duet dispatcher and subcommand registry
 health.lua                 -- :checkhealth duet, with a check registry
 util.lua                   -- notify, error lines, paths, git root, code windows, focus, util.poll
 log.lua                    -- file logger, shared with the bridges
+fsread.lua                 -- read a regular file as text without blocking; a text as a buffer's lines
 buf.lua                    -- duet's own buffers: unique names, scratch buffers, word wrap, loading a file's buffer
 utf8.lua                   -- UTF-8 for the JSON duet writes (pure; the bridge loads it too)
 version.lua                -- duet's version, read from the install path (the bridge loads it too)

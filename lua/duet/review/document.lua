@@ -145,22 +145,18 @@ function M.read(path, root, prefix)
   if vim.fn.isabsolutepath(path) == 0 then
     path = vim.fs.normalize(vim.fs.joinpath(root, path), { expand_env = false })
   end
-  local stat = vim.uv.fs_stat(path)
-  if not stat then
+  local fsread = require("duet.fsread")
+  local text, err, code = fsread.read(path)
+  if code == "ENOENT" then
     return nil, ("%s: no such file: %s"):format(prefix, path)
-  elseif stat.type == "directory" then
+  elseif code == "EISDIR" then
     return nil, ("%s: %s is a directory, not a file"):format(prefix, path)
-  elseif stat.type ~= "file" then
-    -- A FIFO would block the read, a device such as /dev/zero would never end it.
+  elseif code == "ENOTFILE" then
     return nil, ("%s: %s is not a regular file"):format(prefix, path)
+  elseif not text then
+    return nil, ("%s: cannot read %s: %s"):format(prefix, path, err)
   end
-  local fd, open_err = io.open(path, "rb")
-  if not fd then
-    return nil, ("%s: cannot read %s: %s"):format(prefix, path, open_err)
-  end
-  local content = fd:read("*a") or ""
-  fd:close()
-  return M.text_lines(content), path
+  return fsread.text_lines(text), path
 end
 
 ---The lines of `text` as a buffer reads them: without a UTF-8 BOM, and without the "\r"s of a

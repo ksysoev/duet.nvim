@@ -781,18 +781,14 @@ end
 ---@return integer|nil buf
 ---@return string|nil err
 local function show_copy(path, title, reuse, focus, listed)
-  local fd, open_err = io.open(path, "rb")
-  if not fd then
-    return nil, ("show: cannot read %s: %s"):format(path, open_err)
+  local fsread = require("duet.fsread")
+  local text, err = fsread.read(path)
+  if not text then
+    return nil, ("show: cannot read %s: %s"):format(path, err)
   end
-  local content = fd:read("*a") or ""
-  fd:close()
-  -- As a buffer reads it: without a UTF-8 BOM, and without the "\r"s of a dos file.
-  content = content:gsub("^\239\187\191", "")
-  if content:find("\r\n", 1, true) and not content:gsub("\r\n", ""):find("\n", 1, true) then
-    content = content:gsub("\r\n", "\n")
-  end
-  local ok, ft = pcall(vim.filetype.match, { filename = path, contents = require("duet.buf").lines(content) })
+  local lines = fsread.text_lines(text)
+  local content = table.concat(lines, "\n")
+  local ok, ft = pcall(vim.filetype.match, { filename = path, contents = lines })
   local buf, show_err = show_content(title, content, ok and ft or "", reuse, focus, listed)
   if buf then
     require("duet.util").notify(

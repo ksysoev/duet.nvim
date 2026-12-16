@@ -558,31 +558,17 @@ local function settings_files(env)
 end
 
 ---Read a settings file: its text, or nil and why it cannot be read (nil, nil for a missing
----file: ENOENT or ENOTDIR, a dangling symlink too; any other stat error, such as EACCES on a
----parent directory, is a file duet could not check). Only a regular file is opened, after
----following symlinks: a FIFO would block the read, a device such as /dev/zero would never end it.
+---file: ENOENT or ENOTDIR, a dangling symlink too; any other error, such as EACCES on a parent
+---directory, is a file duet could not check). Only a regular file is read (see `duet.fsread`).
 ---@param path string
 ---@return string|nil text
 ---@return string|nil err
 local function read_settings(path)
-  local stat, stat_err, code = vim.uv.fs_stat(path)
-  if not stat then
-    if code == "ENOENT" or code == "ENOTDIR" then
-      return nil, nil
-    end
-    -- luv's message ends with the path, which the warning shows already.
-    local msg, suffix = tostring(stat_err), ": " .. path
-    return nil, vim.endswith(msg, suffix) and msg:sub(1, -#suffix - 1) or msg
-  elseif stat.type ~= "file" then
-    return nil, "not a regular file"
+  local text, err, code = require("duet.fsread").read(path)
+  if code == "ENOENT" then
+    return nil, nil
   end
-  local fd, open_err = io.open(path, "rb")
-  if not fd then
-    return nil, open_err
-  end
-  local text, read_err = fd:read("*a")
-  fd:close()
-  return text, read_err
+  return text, err
 end
 
 ---Report other ExitPlanMode hooks in Claude Code's settings files (read only): they run with
