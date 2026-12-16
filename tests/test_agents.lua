@@ -62,12 +62,12 @@ T["get()"]["returns the built-in codex adapter"] = function()
 end
 
 -- get() registers a built-in, so its status passes register()'s pairing checks.
-T["get()"]["returns the built-in copilot adapter, with its status"] = function()
+T["get()"]["returns the built-in copilot adapter, with its status and plan hook"] = function()
   local agent = assert(agents().get("copilot"))
   eq(agent.name, "copilot")
   eq(agent.capabilities, {
     mcp = true,
-    plan_hook = false,
+    plan_hook = true,
     system_prompt = true,
     skills = true,
     status = { "busy", "done", "needs_you", "idle" },
@@ -75,6 +75,8 @@ T["get()"]["returns the built-in copilot adapter, with its status"] = function()
   })
   eq(type(agent.read_status), "function")
   eq(#agent.hook_events.status, 6)
+  eq(agent.hook_events.plan_review, { { event = "PreToolUse", matcher = "exit_plan_mode" } })
+  eq({ type(agent.read_plan), type(agent.plan_decision) }, { "function", "function" })
 end
 
 T["get()"]["follows the agent option"] = function()
