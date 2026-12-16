@@ -602,28 +602,17 @@ local function hooks_files(env)
   return vim.list_extend(files, found)
 end
 
----Read a hooks file: its text, or nil and why it cannot be read (nil, nil for a missing file).
----Only a regular file is opened, after following symlinks: a FIFO would block the read.
+---Read a hooks file: its text, or nil and why it cannot be read (nil, nil for a missing file:
+---ENOENT or ENOTDIR, a dangling symlink too). Only a regular file is read (see `duet.fsread`).
 ---@param path string
 ---@return string|nil text
 ---@return string|nil err
 local function read_file(path)
-  local stat, stat_err, code = vim.uv.fs_stat(path)
-  if not stat then
-    if code == "ENOENT" or code == "ENOTDIR" then
-      return nil, nil
-    end
-    return nil, tostring(stat_err)
-  elseif stat.type ~= "file" then
-    return nil, "not a regular file"
+  local text, err, code = require("duet.fsread").read(path)
+  if code == "ENOENT" then
+    return nil, nil
   end
-  local fd, open_err = io.open(path, "rb")
-  if not fd then
-    return nil, open_err
-  end
-  local text, read_err = fd:read("*a")
-  fd:close()
-  return text, read_err
+  return text, err
 end
 
 ---Report other exit_plan_mode hooks in the hooks files Copilot CLI loads (read only): they run
