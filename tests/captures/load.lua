@@ -1,13 +1,14 @@
 -- Capture files: agent screens, one per file, with what the adapter should read from them.
 -- Read by the adapter tests and the fake agent (under `nvim -l`, from any working
 -- directory: the files are found relative to this one). tests/test_agents_claude.lua,
--- tests/test_agents_codex.lua, tests/test_agents_opencode.lua, tests/test_agents_copilot.lua and
--- tests/test_agents_kiro.lua run every capture of their agent through the adapter's
--- read_screen; every ready capture of theirs must have a busy line. A capture taken from the
--- real CLI is named `real-<version>-<what>` (tests/captures/capture.lua writes one of Claude
--- Code's; opencode's were taken with tmux capture-pane, Copilot CLI's and Kiro CLI's with
--- duet.terminal.screen.snapshot). Codex's are variants built from Codex's own TUI snapshot tests
--- (codex-rs/tui/src/**/snapshots), each naming its snapshot in a note. The opencode and Copilot
+-- tests/test_agents_codex.lua, tests/test_agents_opencode.lua, tests/test_agents_copilot.lua,
+-- tests/test_agents_kiro.lua and tests/test_agents_pi.lua run every capture of their agent
+-- through the adapter's read_screen; every ready capture of theirs must have a busy line. A
+-- capture taken from the real CLI is named `real-<version>-<what>` (tests/captures/capture.lua
+-- writes one of Claude Code's; opencode's and pi's were taken with tmux capture-pane, Copilot
+-- CLI's and Kiro CLI's with duet.terminal.screen.snapshot). Codex's are variants built from
+-- Codex's own TUI snapshot tests (codex-rs/tui/src/**/snapshots), each naming its snapshot in a
+-- note. The opencode and Copilot
 -- adapters read the input without the box's `┃` margin, the Kiro adapter without the `› ` of its
 -- first row and the two spaces of the others: their tests drop it from the expected input. The
 -- Kiro adapter reads a placeholder in the prompt row (`›` and two spaces) as the empty input "":

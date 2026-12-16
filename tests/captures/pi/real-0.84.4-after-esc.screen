@@ -1,0 +1,51 @@
+name: real 0.84.4 after esc
+version: 0.84.4
+source: capture
+size: 120x40
+cwd: ~/projects/duet-sample/work/old084
+note: Taken with tmux capture-pane (120x40, trailing spaces dropped) from pi 0.84.4, in a scratch git repo, with the model openai-codex/gpt-5.6-terra; personal paths replaced with ones of the same length.
+note: Esc mid-turn: `Operation aborted` above the box, no indicator.
+ready: true
+input: 37
+busy: false
+screen:
+| 3. Gray clouds lower their lanterns.
+| 4. Streets become dark mirrors.
+| 5. Windows gather silver beads.
+| 6. Leaves bow beneath soft weight.
+| 7. The gutters begin their songs.
+| 8. Sparrows vanish into eaves.
+| 9. Puddles widen like small seas.
+| 10. The air tastes clean and green.
+| 11. Rain writes cursive on glass.
+| 12. Each drop forgets its name.
+| 13. The garden drinks in silence.
+| 14. Thirst loosens from the soil.
+| 15. Worms rise toward the weather.
+| 16. Moss brightens on old stone.
+| 17. A bicycle shines at rest.
+| 18. Distant cars hiss through water.
+| 19. Umbrellas bloom along the street.
+| 20. Their colors challenge the sky.
+| 21. Rain cools the heated pavement.
+| 22. Steam lifts like pale breath.
+| 23. Thunder clears its ancient throat.
+| 24. The horizon listens closely.
+| 25. Lightning opens one white eye.
+| 26. Then darkness closes around it.
+| 27. A child presses hands to glass.
+| 28. A dog distrusts the thunder.
+| 29. Someone runs without a coat.
+| 30. Someone else walks more slowly.
+| 31. Rain makes strangers look alike.
+| 32. All heads bend toward home.
+| 33. The river receives its tribute.
+| 34. Dr
+|
+| Operation aborted
+|
+|────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+|
+|────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+|~/projects/duet-sample/work/old084 (main)
+|$0.000 (sub) 0.1%/272k (auto)                                                         (openai-codex) gpt-5.6-terra • low

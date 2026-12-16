@@ -1,0 +1,51 @@
+name: real 1.10.0 startup
+version: 1.10.0
+source: capture
+size: 120x40
+cwd: ~/projects/duet-sample/work/scratch
+note: Taken with tmux capture-pane (120x40, trailing spaces dropped) from pi 1.10.0 (`@earendil-works/pi-coding-agent`), in a scratch git repo, with the model openai-codex/gpt-5.6-terra; personal paths and names replaced with ones of the same length.
+note: The next frame of the start-up: the header and the empty box at once. pi's example extensions confirm-destructive.ts, permission-gate.ts, question.ts and working-indicator.ts loaded (its status row `Indicator: custom spinner`).
+ready: true
+input: 36
+busy: false
+screen:
+|
+| ▀▀█  v1.10.0
+| █▀ █ escape interrupt · ctrl+c/ctrl+d clear/exit · / commands · ! bash · ctrl+o more
+| Press ctrl+o to show full startup help and loaded resources.
+|
+| Pi can explain its own features and look up its docs. Ask it how to use or extend Pi.
+|
+|
+|[Context]
+|  ~/project/AGENTS.md
+|
+|[Skills]
+|  write-tests, fix-lint-errors, update-changelog, cut-release
+|
+|[Extensions]
+|  confirm-destructive.ts, permission-gate.ts, question.ts, working-indicator.ts
+|
+|
+| Warning: tmux extended-keys-format is xterm. Pi works best with csi-u. Add `set -g extended-keys-format csi-u` to
+| ~/.tmux.conf and restart tmux.
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+|
+|────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+|~/projects/duet-sample/work/scratch (main)
+|$0.000 (sub) 0.0%/272k (auto)                                                         (openai-codex) gpt-5.6-terra • low
+|Indicator: custom spinner

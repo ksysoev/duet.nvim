@@ -1,0 +1,51 @@
+name: real 1.10.0 compacting
+version: 1.10.0
+source: capture
+size: 120x40
+cwd: ~/projects/duet-sample/work/scratch
+note: Taken with tmux capture-pane (120x40, trailing spaces dropped) from pi 1.10.0 (`@earendil-works/pi-coding-agent`), in a scratch git repo, with the model openai-codex/gpt-5.6-terra; personal paths and names replaced with ones of the same length.
+note: `/compact`: `Compacting context... (escape to cancel)` in the top rule.
+ready: true
+input: 37
+busy: true
+screen:
+| bramble patch too dense for Rowan to enter.
+|
+| Rowan stopped, panting.
+|
+| Behind him, the wolf watched.
+|
+| “You missed,” she said.
+|
+| “I did.”
+|
+| The wolf limped closer. “Still hungry?”
+|
+| Rowan nodded.
+|
+| She nudged a frozen fish from a crack in the river ice. It was not large, but it was enough for both of them.
+| Together, fox and wolf ate beside the silver river while morning brightened the forest.
+|
+| When they finished, the wolf turned north.
+|
+| “My name is Mara,” she said.
+|
+| “Rowan.”
+|
+| Mara nodded once. “The northern ridge is dangerous.”
+|
+| “So is the river,” Rowan replied.
+|
+| For the first time, the wolf’s stern face softened.
+|
+| Then she disappeared among the pines, leaving only her tracks in the snow.
+|
+| Rowan watched until the forest swallowed them. Afterward, he returned to his ash tree, full enough to sleep. And
+| whenever he crossed the riverbank, he looked for wide pawprints beside his own—reminders that even in winter, kindness
+| could leave a trail.
+|
+|── ⠇ Compacting context... (escape to cancel) ──────────────────────────────────────────────────────────────────────────
+|
+|────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+|~/projects/duet-sample/work/scratch (main)
+|↑2.3k ↓987 $0.016 (sub) 1.2%/272k (auto)                                              (openai-codex) gpt-5.6-terra • low
