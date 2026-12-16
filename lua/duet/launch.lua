@@ -613,8 +613,52 @@ function M.spec(agent, opts)
   return spec
 end
 
+---Check a plan's files, mirrors and dirs (see M.check). Pure.
+---@param plan table
+---@param run_dir string
+---@return string|nil err
+local function check_paths(plan, run_dir)
+  if plan.files ~= nil and type(plan.files) ~= "table" then
+    return "launch: plan files must be a list"
+  end
+  for _, file in ipairs(plan.files or {}) do
+    if type(file) ~= "table" or type(file.path) ~= "string" or type(file.content) ~= "string" then
+      return "launch: plan has a malformed file entry"
+    end
+    if not is_inside(file.path, run_dir) then
+      return ("launch: file '%s' is outside the run dir %s"):format(file.path, run_dir)
+    end
+  end
+  if plan.mirrors ~= nil and type(plan.mirrors) ~= "table" then
+    return "launch: plan mirrors must be a list"
+  end
+  for _, mirror in ipairs(plan.mirrors or {}) do
+    if type(mirror) ~= "table" or type(mirror.path) ~= "string" or type(mirror.source) ~= "string" then
+      return "launch: plan has a malformed mirror entry"
+    end
+    if not is_inside(mirror.path, run_dir) then
+      return ("launch: mirror '%s' is outside the run dir %s"):format(mirror.path, run_dir)
+    end
+    if not vim.startswith(mirror.source, "/") then
+      return ("launch: mirror source '%s' is not an absolute path"):format(mirror.source)
+    end
+  end
+  if plan.dirs ~= nil and type(plan.dirs) ~= "table" then
+    return "launch: plan dirs must be a list"
+  end
+  for _, dir in ipairs(plan.dirs or {}) do
+    if type(dir) ~= "string" then
+      return "launch: plan has a malformed dir entry"
+    end
+    if not is_inside(dir, run_dir) then
+      return ("launch: dir '%s' is outside the run dir %s"):format(dir, run_dir)
+    end
+  end
+  return nil
+end
+
 ---Check an adapter's launch plan. Pure. Every file, mirror and dir's `path` must be strictly
----inside `run_dir`, and a mirror's `source` an absolute path.
+---inside `run_dir`, a mirror's `source` an absolute path, and `skills_off` a non-empty string.
 ---@param plan any what the adapter's `launch` returned
 ---@param run_dir string
 ---@return duet.LaunchPlan|nil plan a new plan, with `env`, `files`, `mirrors` and `dirs` defaulting
@@ -640,41 +684,12 @@ function M.check(plan, run_dir)
       return nil, "launch: plan env must map names to strings or vim.NIL"
     end
   end
-  if plan.files ~= nil and type(plan.files) ~= "table" then
-    return nil, "launch: plan files must be a list"
+  local paths_err = check_paths(plan, run_dir)
+  if paths_err then
+    return nil, paths_err
   end
-  for _, file in ipairs(plan.files or {}) do
-    if type(file) ~= "table" or type(file.path) ~= "string" or type(file.content) ~= "string" then
-      return nil, "launch: plan has a malformed file entry"
-    end
-    if not is_inside(file.path, run_dir) then
-      return nil, ("launch: file '%s' is outside the run dir %s"):format(file.path, run_dir)
-    end
-  end
-  if plan.mirrors ~= nil and type(plan.mirrors) ~= "table" then
-    return nil, "launch: plan mirrors must be a list"
-  end
-  for _, mirror in ipairs(plan.mirrors or {}) do
-    if type(mirror) ~= "table" or type(mirror.path) ~= "string" or type(mirror.source) ~= "string" then
-      return nil, "launch: plan has a malformed mirror entry"
-    end
-    if not is_inside(mirror.path, run_dir) then
-      return nil, ("launch: mirror '%s' is outside the run dir %s"):format(mirror.path, run_dir)
-    end
-    if not vim.startswith(mirror.source, "/") then
-      return nil, ("launch: mirror source '%s' is not an absolute path"):format(mirror.source)
-    end
-  end
-  if plan.dirs ~= nil and type(plan.dirs) ~= "table" then
-    return nil, "launch: plan dirs must be a list"
-  end
-  for _, dir in ipairs(plan.dirs or {}) do
-    if type(dir) ~= "string" then
-      return nil, "launch: plan has a malformed dir entry"
-    end
-    if not is_inside(dir, run_dir) then
-      return nil, ("launch: dir '%s' is outside the run dir %s"):format(dir, run_dir)
-    end
+  if plan.skills_off ~= nil and (type(plan.skills_off) ~= "string" or plan.skills_off == "") then
+    return nil, "launch: plan skills_off must be a string"
   end
   return {
     argv = vim.list_extend({}, plan.argv),
@@ -682,6 +697,7 @@ function M.check(plan, run_dir)
     files = vim.list_extend({}, plan.files or {}),
     mirrors = vim.list_extend({}, plan.mirrors or {}),
     dirs = vim.list_extend({}, plan.dirs or {}),
+    skills_off = plan.skills_off,
   }
 end
 
@@ -856,6 +872,9 @@ function M.prepare(agent, spec)
   local plan, err = M.check(result, spec.run_dir)
   if not plan then
     return nil, err
+  end
+  if plan.skills_off and spec.skills and #spec.skills > 0 then
+    require("duet.log").debug("launch: %s takes no skills: %s", agent.name, plan.skills_off)
   end
   -- Before the files are written, so a failure here leaves no run dir behind.
   local address, server_err = server()

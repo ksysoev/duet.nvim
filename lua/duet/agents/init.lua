@@ -75,6 +75,8 @@ local M = {}
 ---@field dirs? string[] absolute paths of empty directories inside `spec.run_dir` that the core
 ---  makes (mode 0700) before the files, where a mirror would otherwise link the source's entry of
 ---  that name (an agent that refuses a link there). Missing means none
+---@field skills_off? string why the agent takes none of `spec.skills` (e.g. its version is unknown): the
+---  session then records no skills, so duet's MCP prompts of those names stay listed. Missing: it takes them all
 
 ---@class duet.Capabilities
 ---@field mcp boolean the agent can attach duet's MCP server
