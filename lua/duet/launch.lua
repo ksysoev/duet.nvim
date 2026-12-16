@@ -141,19 +141,89 @@ end
 -- How long M.agent_version() waits for the agent's CLI to say its version, in milliseconds.
 M.VERSION_TIMEOUT_MS = 1000
 
+-- How long a probe that missed M.VERSION_TIMEOUT_MS may go on in the background before it is
+-- killed and its key kept as no version, in milliseconds.
+M.VERSION_LATE_TIMEOUT_MS = 10000
+
+---What M.agent_version() knows for one key: the version once the probe said it, the reason
+---there is none once it failed, or neither while the probe still runs (`proc`).
+---@class duet.launch.VersionEntry
+---@field ident string the agent's command, version arguments and env (M.version_misses())
+---@field cwd string the root the probe runs in
+---@field version? string what it printed, trimmed
+---@field reason? string why there is no version: "exit 3", "printed nothing", …
+---@field proc? vim.SystemObj the probe, while it runs in the background
+
 -- What each agent CLI said for its version (M.agent_version()), by its command, version
--- arguments, env and directory; false when it said nothing (in time).
----@type table<string, string|false>
+-- arguments, env and directory.
+---@type table<string, duet.launch.VersionEntry>
 local versions = {}
+
+-- Whether the VimLeavePre autocmd that kills the probes still running is set.
+local leave_set = false
+
+---The cache's identity of `agent`'s probe, without the root: its command, version arguments
+---and env.
+---@param agent duet.Agent
+---@return string
+local function version_ident(agent)
+  return vim.inspect({ agent.cmd, agent.version_args, agent.env or {} })
+end
+
+---Kill each probe still running when the editor exits, so none outlives it.
+local function kill_probes_on_leave()
+  if leave_set then
+    return
+  end
+  leave_set = true
+  vim.api.nvim_create_autocmd("VimLeavePre", {
+    group = vim.api.nvim_create_augroup("duet.launch.version", { clear = true }),
+    callback = function()
+      for _, entry in pairs(versions) do
+        if entry.proc then
+          pcall(entry.proc.kill, entry.proc, "sigkill")
+        end
+      end
+    end,
+  })
+end
+
+---Store what a probe gave in `entry`, once: a later call (the scheduled one after the session
+---start stored it, or the exit of a probe the bound killed) changes nothing.
+---@param entry duet.launch.VersionEntry
+---@param result vim.SystemCompleted|nil the probe's result; nil when the bound killed it
+---@param argv string[] the probe's command, for the log
+local function settle(entry, result, argv)
+  if entry.version or entry.reason then
+    return
+  end
+  entry.proc = nil
+  local out = result and result.code == 0 and vim.trim(result.stdout or "") or ""
+  if out ~= "" then
+    entry.version = out
+    return
+  end
+  if not result then
+    entry.reason = ("no answer in %g s"):format(M.VERSION_LATE_TIMEOUT_MS / 1000)
+  elseif result.code ~= 0 then
+    entry.reason = ("exit %d"):format(result.code)
+  else
+    entry.reason = "printed nothing"
+  end
+  require("duet.log").debug("launch: no version from %s: %s", table.concat(argv, " "), entry.reason)
+end
 
 ---What `agent.cmd` plus the adapter's `version_args` prints, trimmed (e.g. Claude Code's
 ---"2.1.337 (Claude Code)"), for `spec.version`; nil for an adapter without `version_args`, and
----when the command fails, prints nothing or takes longer than M.VERSION_TIMEOUT_MS (killed then;
----the wait ends at twice that when a process it started keeps its output open). It runs in
----`cwd`, the session's root, as the agent does (a version manager's shim may pick the CLI by
----directory), at most once per editor for a command, its version arguments, `agent.env` and
----`cwd` (the user's `args` are left out: they don't change the version), synchronously, before
----the first session there starts: the result, a failure too, is kept until Neovim exits.
+---when the command fails or prints nothing. It runs in `cwd`, the session's root, as the agent
+---does (a version manager's shim may pick the CLI by directory), at most once per editor for a
+---command, its version arguments, `agent.env` and `cwd` (the user's `args` are left out: they
+---don't change the version), before the first session there starts, which waits for it at most
+---M.VERSION_TIMEOUT_MS. A probe that takes longer is not killed then: that session goes without
+---the version, and the probe goes on in the background, so a later session for the key gets its
+---late answer without waiting (while it runs, a start neither waits nor asks again). A failure,
+---early or late, or no exit within M.VERSION_LATE_TIMEOUT_MS (killed then), is kept as no
+---version until Neovim exits, as an answer is; M.version_misses() lists them.
 ---@param agent duet.Agent
 ---@param cwd string the session's root
 ---@return string|nil version
@@ -162,26 +232,75 @@ function M.agent_version(agent, cwd)
   if type(version_args) ~= "table" then
     return nil
   end
-  local key = vim.inspect({ agent.cmd, version_args, agent.env or {}, cwd })
-  if versions[key] == nil then
-    local argv = vim.list_extend(vim.deepcopy(agent.cmd), vim.deepcopy(version_args))
-    local log = require("duet.log")
-    local ok, result = pcall(function()
-      -- A session start waits for it once: the CLI must answer at once, or is left without the
-      -- parts that need its version.
-      local opts = { text = true, env = agent.env, cwd = cwd }
-      return vim.system(argv, opts):wait(M.VERSION_TIMEOUT_MS) -- convention-ok: sync-wait: once per agent, 1 s at most
-    end)
-    -- No result: killed after the timeout, its output still open (a child of a wrapper holds it).
-    local done = ok and result ~= nil
-    local out = done and result.code == 0 and vim.trim(result.stdout or "") or ""
-    if out == "" then
-      local why = not ok and tostring(result) or not done and "no answer in time" or ("exit %d"):format(result.code)
-      log.debug("launch: no version from %s: %s", table.concat(argv, " "), why)
-    end
-    versions[key] = out ~= "" and out or false
+  local ident = version_ident(agent)
+  local key = vim.inspect({ ident, cwd })
+  local entry = versions[key]
+  if entry then
+    return entry.version
   end
-  return versions[key] or nil
+  entry = { ident = ident, cwd = cwd }
+  versions[key] = entry
+  local argv = vim.list_extend(vim.deepcopy(agent.cmd), vim.deepcopy(version_args))
+  -- The probe's result, set by its exit callback (a fast event), which ends the wait below; the
+  -- entry itself is settled on the main loop.
+  local exited
+  local ok, proc = pcall(vim.system, argv, { text = true, env = agent.env, cwd = cwd }, function(result)
+    exited = result
+    vim.schedule(function()
+      settle(entry, result, argv)
+    end)
+  end)
+  if not ok then
+    entry.reason = "could not run: " .. tostring(proc)
+    require("duet.log").debug("launch: no version from %s: %s", table.concat(argv, " "), entry.reason)
+    return nil
+  end
+  entry.proc = proc
+  -- The session start waits once, at most M.VERSION_TIMEOUT_MS, running fast events only (as
+  -- SystemObj:wait() does), and never kills the probe.
+  vim.wait(M.VERSION_TIMEOUT_MS, function()
+    return exited ~= nil
+  end, nil, true)
+  if exited then
+    settle(entry, exited, argv)
+    return entry.version
+  end
+  require("duet.log").debug("launch: no version from %s in time, still asking", table.concat(argv, " "))
+  kill_probes_on_leave()
+  vim.defer_fn(function()
+    if entry.proc then
+      pcall(entry.proc.kill, entry.proc, "sigkill")
+      settle(entry, nil, argv)
+    end
+  end, M.VERSION_LATE_TIMEOUT_MS)
+  return nil
+end
+
+---@class duet.launch.VersionMiss
+---@field cwd string the root a session started in
+---@field reason string why there is no version there: "still answering after 1 s", "exit 3", …
+---@field pending boolean whether the probe still runs: its answer comes to the next session
+
+---The roots where M.agent_version() holds no version for `agent` (its command, version
+---arguments and env), each with the reason, sorted by root: for `:checkhealth duet`.
+---@param agent duet.Agent
+---@return duet.launch.VersionMiss[]
+function M.version_misses(agent)
+  if type(agent.version_args) ~= "table" then
+    return {}
+  end
+  local ident = version_ident(agent)
+  local misses = {}
+  for _, entry in pairs(versions) do
+    if entry.ident == ident and not entry.version then
+      local reason = entry.reason or ("still answering after %g s"):format(M.VERSION_TIMEOUT_MS / 1000)
+      misses[#misses + 1] = { cwd = entry.cwd, reason = reason, pending = entry.proc ~= nil }
+    end
+  end
+  table.sort(misses, function(a, b)
+    return a.cwd < b.cwd
+  end)
+  return misses
 end
 
 ---What the adapter's `read_config(cwd)` reads from the user's files, for `spec.config`; nil

@@ -126,7 +126,8 @@ deliberately, and update that `AGENTS.md` when you do.
 - **Don't block the editor.** Run git and other subprocesses through `vim.system` with callbacks; schedule UI work
   with `vim.schedule`. Sync wrappers are for tests only. The exceptions, each bounded by a timeout: health checks
   (e.g. `claude --version`), the terminal's BufWinLeave waiting for a just-started agent to run exec
-  (`terminal/exec.lua`), and `launch.agent_version()` (once per command and root, cached).
+  (`terminal/exec.lua`), and `launch.agent_version()` (once per command and root, at most 1 s; a later answer is
+  cached from the background for the next session).
 - **Registries and lazy loading.** Nothing under `duet.*` loads at startup, so never rely on a module registering
   itself when it loads: built-ins are registered from a registry's built-in section (`lua/duet/AGENTS.md`).
 - **Buffers, windows and subcommands**: ask the one function for each question about a buffer or window, and give a
