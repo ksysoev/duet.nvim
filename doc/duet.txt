@@ -58,7 +58,7 @@ with GitHub Copilot CLI (|duet-agents-copilot|) they work the same, with
 Codex CLI (|duet-agents-codex|), Kiro CLI (|duet-agents-kiro|) and pi
 (|duet-agents-pi|) all but plan review, and with opencode
 (|duet-agents-opencode|) all but plan review (the agent status needs
-opencode 1.x from 1.1.1 on).
+opencode 1.x from 1.1.1 on, or 2.x).
 
 Install ~
 You need Neovim >= 0.11, `git`, and the agent's CLI (`claude`) on your
@@ -1678,13 +1678,16 @@ Run `:checkhealth duet` to check:
   1.x older than 1.1.43, a version that tells neither, or none) while
   |duet-config-skills| is on; an error when `OPENCODE_CONFIG_CONTENT` in
   |duet-config-agents-env| is not a JSON object duet can merge with its
-  own; a warning when only your environment sets it, which duet's replaces
-  (|duet-agents-opencode|). For GitHub Copilot CLI, its version from
-  `copilot --version` (a warning before 1.0.21, which reports no agent
-  status, and, while |duet-config-plan-enabled|, before 1.0.36, which has
-  no plan review), that its sign-in is not checked, and a warning when
-  only your environment sets `COPILOT_CUSTOM_INSTRUCTIONS_DIRS`, which
-  duet's replaces while sessions get a system prompt
+  own; a warning when only your environment sets it, which duet's
+  replaces, and one when your `cmd` or `args` give opencode 2.x
+  `--server`, which
+  gets none of duet's configuration (|duet-agents-opencode|). For GitHub
+  Copilot CLI, its version from `copilot --version` (a warning before
+  1.0.21, which reports no agent status, and, while
+  |duet-config-plan-enabled|, before 1.0.36, which has no plan review),
+  that its sign-in is not checked, and a warning when only your
+  environment sets `COPILOT_CUSTOM_INSTRUCTIONS_DIRS`, which duet's
+  replaces while sessions get a system prompt
   (|duet-agents-copilot|). While |duet-config-plan-enabled|, a warning for
   each other PreToolUse hook whose `matcher` names `exit_plan_mode` (a
   list of names such as `bash|exit_plan_mode`) or, as a regular
@@ -2042,8 +2045,8 @@ duet only talks to adapters. Built-in adapters:
               skills and the agent status (|duet-status|)
               (|duet-agents-copilot|).
   `opencode`  opencode (https://opencode.ai). Supports the MCP server,
-              the system prompt, the skills and, with opencode 1.x, the
-              agent status (|duet-status|); not plan review
+              the system prompt, the skills and the agent status
+              (|duet-status|); not plan review
               (|duet-agents-opencode|).
   `pi`        pi (https://github.com/earendil-works/pi). Supports the MCP
               server, the system prompt, the skills and the agent status
@@ -2263,10 +2266,14 @@ configuration files, and writes nothing outside the session's run dir:
   duet's that reports the agent status (|duet-status|). It goes after the
   plugins of your configurations (opencode 1.19.6 loads a `file://` plugin
   once, by its whole URL). A 1.x older than 1.1.1 (`:checkhealth duet`
-  warns), opencode 2.x, or a version duet cannot read gets none. With any
-  plugin listed, opencode 1.x waits at start for its own background
-  install of `@opencode-ai/plugin` in its configuration directories, so
-  the first start, or one without network, can be slower.
+  warns), or a version duet cannot read, gets none. With any plugin
+  listed, opencode 1.x waits at start for its own background install of
+  `@opencode-ai/plugin` in its configuration directories, so the first
+  start, or one without network, can be slower;
+- `plugins`: with opencode 2.x, the path of the session's
+  `plugins/duet-nvim-status` directory in its run dir, which holds the
+  same plugin for 2.x (`index.js`). It goes after the plugins of your
+  configurations.
 The rest of your opencode configuration stays as it is and applies, but
 for one thing: opencode 1.x merges configurations by replacing lists, so
 duet's `skills.paths` replaces one in your `opencode.json` (global or the
@@ -2274,6 +2281,16 @@ project's) in the sessions duet starts; opencode's own skill directories
 still load. To keep yours, give them in `OPENCODE_CONFIG_CONTENT` in
 |duet-config-agents-env|, as below: duet adds its own to them. opencode
 2.x joins the lists.
+
+duet starts opencode 2.x with `--standalone`, right after its `cmd`
+(|duet-config-agents-cmd|), so that it runs a server of its own. Without
+it, opencode 2.x attaches to a background server it shares with the
+other opencode 2.x processes, started by the first of them with that
+one's configuration, and duet's (its MCP server, system prompt, skills
+and plugin) would not reach the session. When your `cmd` or `args` give
+`--standalone` or `--server`, duet adds none; with `--server`, opencode
+uses that server, which gets none of duet's configuration
+(`:checkhealth duet` warns).
 
 To give opencode a configuration of your own in `OPENCODE_CONFIG_CONTENT`,
 set it in |duet-config-agents-env|: >lua
@@ -2283,8 +2300,8 @@ set it in |duet-config-agents-env|: >lua
 <
 duet merges it with its own: your keys stay, your MCP servers stay but one
 named `duet`, which duet's replaces, your `instructions` (a string or a
-list) come before duet's file, your `plugin` list before duet's plugin,
-and your `skills` (an object of `paths`
+list) come before duet's file, your `plugin` list (1.x) or `plugins`
+list (2.x) before duet's plugin, and your `skills` (an object of `paths`
 and `urls`, or a list) before duet's directory, in the shape of the
 opencode that runs (a list given to 1.x: its `http://` and `https://`
 entries go to `urls`, the others to `paths`; an object given to 2.x: its
@@ -2298,9 +2315,7 @@ comments in a file, and give its path in `OPENCODE_CONFIG`. An
 sessions duet starts; `:checkhealth duet` warns about it.
 
 Plan review (|duet-plan|) is not supported: the plan tool of 1.x is
-experimental, and 2.x has none. Nor is the agent status (|duet-status|)
-of opencode 2.x, which shows only `starting`, `running` and `exited`.
-File references (|duet-context|) are
+experimental, and 2.x has none. File references (|duet-context|) are
 plain paths, `path (line 10)` or `path (lines 10-20)`: an `@` in
 opencode's input opens its file search. duet reads opencode's screen (1.x
 and 2.x), as it does Claude Code's. A send waits until opencode's input
@@ -3901,12 +3916,12 @@ typed in the box (a slash command, a prompt), where Kiro shows nothing of
 its work, makes duet take the `needs you` for one with no dialog: it
 stays until Kiro's next report.
 
-opencode 1.x (1.1.1 and later) reports them all through the plugin duet
-gives it (|duet-agents-opencode|), which runs duet's hook `status` for its
-events, in the background (opencode waits for none), one at a time in
-their order, each stopped after 30 seconds: `idle` once opencode
-has loaded the plugin, at its start (once per opencode process, not again
-when opencode reloads its instance), `busy` while its session works
+opencode 1.x (1.1.1 and later) and 2.x report them all through the plugin
+duet gives them (|duet-agents-opencode|), which runs duet's hook `status`
+for its events, in the background (opencode waits for none), one at a time
+in their order, each stopped after 30 seconds: `idle` once opencode has
+loaded the plugin, at its start (once per opencode process, not again when
+opencode reloads its instance). With 1.x: `busy` while its session works
 (`session.status` busy, or retry after an API error), `needs you` when it
 asks for a permission (`permission.asked`) or asks you a question
 (`question.asked`, 1.1.10 and later), `busy` again once you have answered
@@ -3918,12 +3933,21 @@ session opencode's session id (`session.conversation_id`, shown by
 |:Duet-info|). A subagent (the task tool) runs in a session of its own:
 the plugin sends none of its `session.status`, as its end would end the
 main session's turn while that still works; its permission requests and
-questions show `needs you`. As with Kiro, duet reads opencode's screen
-while the status is `busy` or `needs you`
-(|duet-config-status-screen_check_ms|): while it works, opencode's footer
-shows its progress bar or `esc interrupt`, and two reads in a row without
+questions show `needs you`. With 2.x: `busy` when its session starts to
+work (`session.execution.started`), `needs you` when it asks for a
+permission (`permission.asked`) or asks you a question (`form.created`),
+`busy` again once you have answered (`permission.replied`, `form.replied`,
+`form.cancelled`), and `done` when the work ends
+(`session.execution.succeeded`, `session.execution.failed`, or
+`session.execution.interrupted`: an interrupt, a rejected permission or a
+dismissed question; not when a new message takes over the work, nor
+when opencode exits). Its
+`session.execution` events give the session id; the plugin sends none of a
+subagent's. As with Kiro, duet reads opencode's screen while the status is
+`busy` or `needs you` (|duet-config-status-screen_check_ms|): while it
+works, opencode's footer shows its progress bar or `esc interrupt`, and
+two reads in a row without
 them turn `busy` into `idle` and end the turn, with no notification.
-opencode 2.x reports no status: duet gives it no plugin.
 
 pi (0.84.4 and later) reports them all through the extension duet gives
 it (|duet-agents-pi|): `busy` when it takes a prompt (`input`), `done`
