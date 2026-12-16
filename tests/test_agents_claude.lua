@@ -1261,7 +1261,7 @@ local function typed(box)
       rows[i] = row:gsub("^  ", "")
     end
   end
-  local placeholder = rows[1]:find('^Try "') or rows[1] == "Press up to edit queued messages"
+  local placeholder = rows[1]:find('^Try ".*"$') or rows[1] == "Press up to edit queued messages"
   if prompt and placeholder and not table.concat(rows, "", 2):find("%S") then
     return ""
   end
@@ -1302,7 +1302,34 @@ end
 -- input; `❯` and the space or no-break space after it go, shell mode's `!` stays.
 local typed_cases = {
   { name = "the placeholder", row = '❯ Try "how do I log an error?"', want = "" },
-  { name = "the placeholder cut to the width", row = '❯ Try "write a test for', want = "" },
+  { name = "the placeholder shortened", row = '❯ Try "create a util logging.py that…"', want = "" },
+  {
+    name = "the placeholder wrapped",
+    row = '❯ Try "write a test for',
+    more = { '  <filepath>"' },
+    want = "",
+  },
+  -- Claude Code wraps its placeholder rather than cut it: without a closing quote or a `…`
+  -- it is typed text, on one row or more.
+  { name = "a start of the placeholder is typed", row = '❯ Try "write a test for', want = 'Try "write a test for' },
+  {
+    name = "a draft that starts like the placeholder",
+    row = '❯ Try "the fix in a.lua',
+    more = { "  then run the tests" },
+    want = 'Try "the fix in a.lua\nthen run the tests',
+  },
+  {
+    name = "a placeholder-like paragraph, a blank row, then more",
+    row = '❯ Try "a"',
+    more = { "", '  "b"' },
+    want = 'Try "a"\n\n"b"',
+  },
+  {
+    name = "more rows than a placeholder wraps over",
+    row = '❯ Try "one',
+    more = { "  two", "  three", '  four"' },
+    want = 'Try "one\ntwo\nthree\nfour"',
+  },
   { name = "an empty box", row = "❯", want = "" },
   { name = "typed text after a no-break space", row = "❯\194\160fix it", want = "fix it" },
   { name = "typed text after a space", row = "❯ fix it", want = "fix it" },
@@ -1327,6 +1354,10 @@ local typed_cases = {
   { name = "a message to a teammate", row = "❯\194\160Message @researcher…", want = "" },
   { name = "the start screen's suggestion", row = "❯\194\160Describe something to build, change, or fix", want = "" },
   { name = "a short start of a placeholder is typed", row = "❯ Press up", want = "Press up" },
+  -- A start of a placeholder counts only when shortened with a `…`.
+  { name = "a draft that starts a placeholder", row = "❯ Describe something", want = "Describe something" },
+  { name = "a longer draft that starts one", row = "❯ Press up to edit queued", want = "Press up to edit queued" },
+  { name = "a short start with a `…` is typed", row = "❯ Press up…", want = "Press up…" },
   {
     name = "more than a placeholder is typed",
     row = "❯ Press up to edit queued messages now",

@@ -418,6 +418,9 @@ T["readiness"]["a timeout's error names the adapter's last reason"] = MiniTest.n
     { vim.NIL, "" },
     -- A long one is cut in the error (cb gets it whole).
     { ("é"):rep(150), ": " .. ("é"):rep(99) .. "…" },
+    -- An adapter's own reason that reads like duet's for a box holding text still asks to
+    -- answer the prompt: the hint follows what the wait saw, not the reason's words.
+    { 'its input box holds text: "x"', ': its input box holds text: "x"' },
   },
 })
 

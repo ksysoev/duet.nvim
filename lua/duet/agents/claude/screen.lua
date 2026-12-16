@@ -479,37 +479,58 @@ M.PLACEHOLDERS = {
   "Describe something to build, change, or fix",
 }
 
--- A shorter start of a placeholder is typed text, not one cut at the width.
+-- A shorter start of a placeholder, even with a `…`, is typed text.
 local CUT_MIN = 12
 
+-- The most rows a placeholder wraps over (the longest, at the narrowest box).
+local PLACEHOLDER_ROWS = 3
+
 ---Whether `text`, the box's text without its chrome (rows joined with a space: a placeholder
----may wrap), is Claude Code's placeholder: `Try "…"` (`Try "fix typecheck errors"`, `Try
----"create a util logging.py that…"`, or one cut by the width with no closing quote),
----`Message @<agent>…` (while the user writes to a teammate agent; 2.1.337's binary), or one
----of M.PLACEHOLDERS, whole or cut at the width (its start, at least CUT_MIN bytes, with or
----without a `…`). The screen has no colours: a typed text that looks like one reads as a
----placeholder too.
+---may wrap), is Claude Code's placeholder: `Try "…"` (`Try "fix typecheck errors"`, or one
+---Claude Code shortens itself, `Try "create a util logging.py that…"`, so it ends with `"` or
+---`…`), `Message @<agent>…` (while the user writes to a teammate agent; 2.1.337's binary), or
+---one of M.PLACEHOLDERS, whole or shortened with a `…` (its start, at least CUT_MIN bytes).
+---Claude Code wraps a long text rather than cut it at the width: a start of a placeholder
+---without a `…` is typed text. The screen has no colours: a typed text that looks like one
+---reads as a placeholder too.
 ---@param text string
 ---@return boolean
 local function is_placeholder(text)
-  if text:match('^Try ".*"$') or text:match('^Try "[^"]*$') or text:match("^Message @%S.*…$") then
+  if text:match('^Try ".*"$') or text:match('^Try ".*…$') or text:match("^Message @%S.*…$") then
     return true
   end
-  local start = text:gsub("…$", "")
+  local start, cut = text:gsub("…$", "")
   for _, placeholder in ipairs(M.PLACEHOLDERS) do
-    if text == placeholder or (#start >= CUT_MIN and vim.startswith(placeholder, start)) then
+    if text == placeholder or (cut > 0 and #start >= CUT_MIN and vim.startswith(placeholder, start)) then
       return true
     end
   end
   return false
 end
 
+---Whether `rows`, the box's rows without their chrome, show a placeholder (is_placeholder):
+---one paragraph of at most PLACEHOLDER_ROWS rows from the first row on, then only blank rows.
+---@param rows string[]
+---@return boolean
+local function shows_placeholder(rows)
+  local filled = 0
+  for i, row in ipairs(rows) do
+    if row:find("%S") then
+      if filled < i - 1 then
+        return false -- a blank row before it: more than one paragraph
+      end
+      filled = i
+    end
+  end
+  return filled >= 1 and filled <= PLACEHOLDER_ROWS and is_placeholder(table.concat(rows, " ", 1, filled))
+end
+
 ---The text typed in the input box (duet.ScreenState's `input`): the rows of M.box_text
 ---without the box's chrome, the prompt row's `❯` and the space after it (a plain one or a
 ---no-break space), and the two-space indent of the other rows. Shell mode's `!` stays: the
 ---user typed it, and the text runs as a shell command. A placeholder from the prompt row on
----(see is_placeholder; it may wrap over the next rows, and blank rows may follow it) is the
----empty input "".
+---(see shows_placeholder: one paragraph of at most PLACEHOLDER_ROWS rows, then blank rows) is
+---the empty input "".
 ---@param raw string[] the screen's lines
 ---@param box duet.claude.Box
 ---@return string
@@ -527,13 +548,8 @@ function M.typed_text(raw, box)
       rows[i] = (row:gsub("^  ", ""))
     end
   end
-  if prompt and rows[1] ~= "" then
-    local filled = vim.tbl_filter(function(row)
-      return row:find("%S") ~= nil
-    end, rows)
-    if is_placeholder(table.concat(filled, " ")) then
-      return ""
-    end
+  if prompt and shows_placeholder(rows) then
+    return ""
   end
   return table.concat(rows, "\n")
 end

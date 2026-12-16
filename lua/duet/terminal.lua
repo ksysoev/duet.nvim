@@ -903,16 +903,20 @@ end
 function Session:when_ready(timeout_ms, cb, opts)
   local box = require("duet.send.box")
   local empty_input = opts and opts.empty_input
-  local last, reason
+  -- holds_text: the last read was ready but its box held text, so the reason is duet's own,
+  -- not the adapter's; it picks the error's hint.
+  local last, reason, holds_text
   return self:poll(timeout_ms, function()
     local state, err = self:read_once()
     last = state
+    holds_text = false
     if not state then
       return nil, err
     end
     reason = not state.ready and state.reason or nil
     if state.ready and empty_input and box.holds_text(state.input) then
       reason = box.holds_text_reason(state.input)
+      holds_text = true
       return false
     end
     return state.ready
@@ -927,7 +931,6 @@ function Session:when_ready(timeout_ms, cb, opts)
         screen.rows,
         screen.lines
       )
-      local holds_text = reason ~= nil and vim.startswith(reason, box.INPUT_HOLDS_TEXT)
       local hint = holds_text and "clear or submit it in the terminal, then try again"
         or "answer its prompt in the terminal, then try again"
       err = ("terminal: %s is not ready for input after %d ms%s (%s)"):format(

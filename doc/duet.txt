@@ -4209,10 +4209,12 @@ after it are dropped. A send without submit (|:Duet-send| with `!`) is
 pasted after the text, as you would type it. A placeholder, such as Claude
 Code's `Try "…"` or its `Press up to edit queued messages` during a turn,
 counts as an empty box; the screen has no colours, so text you typed that
-looks just like one counts as empty too. The same goes for duet's own text:
-if the agent didn't take an earlier send in (a menu or dialog took its
-<Enter>), that text stays in the box, and the next submitting send waits for
-it too.
+looks just like one counts as empty too. Claude Code's shell mode counts as
+text even with nothing typed after its `!`: duet's text would run as a shell
+command. Leave shell mode (<BS> on the empty `!`) and the send goes
+in. A submitting send waits for duet's own text too: if the agent didn't
+take an earlier send in (a menu or dialog took its <Enter>), that text stays
+in the box, and the next submitting send waits for it.
 
 Claude Code marks a dialog's selected choice with `❯`, with only spaces,
 borders or other symbols before it. A custom `statusLine` may hold a `❯`

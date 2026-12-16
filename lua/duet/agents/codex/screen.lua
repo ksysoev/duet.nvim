@@ -263,14 +263,40 @@ M.PLACEHOLDERS = {
 -- A shorter start of a placeholder is typed text, not one cut at the width.
 local CUT_MIN = 12
 
----Whether `text`, one row of the composer without its `› `, is a placeholder (M.PLACEHOLDERS),
----whole or cut at the width (its start, at least CUT_MIN bytes). The screen has no colours: a
----typed text that looks like one reads as one too.
----@param text string
+-- How many characters short of the widest other row a cut placeholder's row may end: the
+-- composer's right margin, and a space the cut left at the end (trimmed).
+local CUT_SLACK = 2
+
+---Whether the composer's row `row` (trailing spaces removed) reaches the screen's width, as a
+---placeholder cut there does. The screen's lines come without the terminal's width: the widest
+---of the other rows (`skip_first`..`skip_last` are the composer's) stands for it, counted in
+---characters ('ambiwidth' aside). With no row wider than it, a row is not taken as cut.
+---@param lines string[]
+---@param row string
+---@param skip_first integer
+---@param skip_last integer
 ---@return boolean
-local function is_placeholder(text)
+local function reaches_width(lines, row, skip_first, skip_last)
+  local widest = 0
+  for k, line in ipairs(lines) do
+    if k < skip_first or k > skip_last then
+      widest = math.max(widest, vim.fn.strchars((line:gsub("%s+$", ""))))
+    end
+  end
+  local chars = vim.fn.strchars(row)
+  return widest > chars and chars >= widest - CUT_SLACK
+end
+
+---Whether `text`, one row of the composer without its `› `, is a placeholder (M.PLACEHOLDERS),
+---whole or, when `cut` (the row reaches the screen's width, see reaches_width), cut there (its
+---start, at least CUT_MIN bytes). A start of one that does not reach the width is typed text.
+---The screen has no colours: a typed text that looks like one reads as one too.
+---@param text string
+---@param cut boolean
+---@return boolean
+local function is_placeholder(text, cut)
   for _, placeholder in ipairs(M.PLACEHOLDERS) do
-    if text == placeholder or (#text >= CUT_MIN and vim.startswith(placeholder, text)) then
+    if text == placeholder or (cut and #text >= CUT_MIN and vim.startswith(placeholder, text)) then
       return true
     end
   end
@@ -279,7 +305,7 @@ end
 
 ---The text typed in the composer (duet.ScreenState's `input`): its rows, trailing spaces
 ---removed, without the `› ` of the first row and the two-space indent of the others, joined
----with "\n"; "" for a placeholder (see is_placeholder).
+---with "\n"; "" for a placeholder on one row (see is_placeholder and reaches_width).
 ---@param lines string[]
 ---@param parsed duet.codex.Screen with a composer
 ---@return string
@@ -294,8 +320,11 @@ function M.input(lines, parsed)
     end
     rows[#rows + 1] = row
   end
-  if #rows == 1 and is_placeholder(rows[1]) then
-    return ""
+  if #rows == 1 then
+    local row = lines[parsed.first]:gsub("%s+$", "")
+    if is_placeholder(rows[1], reaches_width(lines, row, parsed.first, parsed.last)) then
+      return ""
+    end
   end
   return table.concat(rows, "\n")
 end
