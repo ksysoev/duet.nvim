@@ -15,7 +15,8 @@ local M = {}
 ---@field skills? duet.LaunchSkill[] skills the agent loads for this session (duet.launch.register_skill())
 ---@field tool_timeout_ms? integer how long the agent waits for a tool call
 ---@field version? string what `cmd` plus the adapter's `version_args` printed, trimmed (duet.launch.agent_version());
----  nil without `version_args` or a bridge, or when the CLI said nothing within a second
+---  nil without `version_args` or a bridge, or when the CLI has not said it (within a second at the first
+---  session of a root; a later answer comes to the next session there)
 ---@field config? any what the adapter's `read_config(cwd)` returned for this session; nil without
 ---  `read_config`, when it returned nil or when it threw
 
@@ -667,6 +668,56 @@ local FEATURES = {
   { key = "status", desc = "agent status" },
 }
 
+-- How long the health check waits for `cmd` plus `version_args`, in milliseconds.
+local HEALTH_VERSION_TIMEOUT_MS = 3000
+
+---The advice of check_launch_version()'s warning about `miss`.
+---@param miss duet.launch.VersionMiss
+---@return string
+local function version_advice(miss)
+  if miss.pending then
+    return "It is still answering: the next session there gets the version once it has"
+  end
+  if vim.startswith(miss.reason, "no answer") then
+    return "A CLI slow on its first run (a cold npm shim, a version manager) does this: duet asks "
+      .. "again after Neovim restarts"
+  end
+  return "duet keeps the failure until Neovim restarts, then asks again"
+end
+
+---Warn about each root where a session of `agent` started without its version (the launch's
+---probe timed out, is still answering, or failed: duet.launch.version_misses()) while the CLI
+---answers health's own probe there: those sessions lacked the parts that need the version. No
+---warning when health's probe gets none either: the adapter's own check reports a CLI that does
+---not answer.
+---@param name string
+---@param agent duet.Agent
+local function check_launch_version(name, agent)
+  local misses = require("duet.launch").version_misses(agent)
+  if #misses == 0 then
+    return
+  end
+  local argv = vim.list_extend(vim.deepcopy(agent.cmd), vim.deepcopy(agent.version_args or {}))
+  local label = require("duet.util").shell_join(argv)
+  for _, miss in ipairs(misses) do
+    local ok, result = pcall(function()
+      local opts = { text = true, env = agent.env, cwd = miss.cwd }
+      return vim.system(argv, opts):wait(HEALTH_VERSION_TIMEOUT_MS) -- convention-ok: sync-wait: a health check, 3 s at most
+    end)
+    if ok and result and result.code == 0 and vim.trim(result.stdout or "") ~= "" then
+      vim.health.warn(
+        ("%s: no version from `%s` when a session started in %s (%s), though it answers now: "):format(
+          name,
+          label,
+          miss.cwd,
+          miss.reason
+        ) .. "sessions started there lacked the parts that need the version",
+        { version_advice(miss) }
+      )
+    end
+  end
+end
+
 ---Report one agent: its binary, its own checks and its capabilities.
 ---@param name string
 ---@param is_default boolean
@@ -702,6 +753,7 @@ local function check_agent(name, is_default)
       vim.health.error(("%s: check failed: %s"):format(name, msg))
     end
   end
+  check_launch_version(name, agent)
   local missing = {}
   for _, feature in ipairs(FEATURES) do
     if not agent.capabilities[feature.key] then

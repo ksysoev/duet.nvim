@@ -229,6 +229,76 @@ T["agents"]["runs the whole cmd for the version, without args"] = function()
   eq(has(checkhealth(), "OK claude version: 9.9.9 (Claude Code)"), true)
 end
 
+---Ask the launch's version probe for claude in `cwd`, as a session start there does.
+---@param cwd string
+---@return string|nil version
+local function launch_version(cwd)
+  local version =
+    child.lua_get("require('duet.launch').agent_version(require('duet.agents').get('claude'), ...)", { cwd })
+  return version ~= vim.NIL and version or nil
+end
+
+T["agents"]["warns about a root whose sessions started without the version the CLI says now"] = function()
+  -- The first `--version` fails (as a slow first run does), the next ones answer.
+  local marker = h.tmp_dir() .. "/asked"
+  local bin = script({
+    ("if [ ! -e %s ]; then touch %s; exit 1; fi"):format(marker, marker),
+    "echo '9.9.9 (Claude Code)'",
+  })
+  setup_child({ agents = { claude = { cmd = { bin } } } })
+  local root = h.tmp_dir()
+  eq(launch_version(root), nil)
+  local report = checkhealth()
+  eq(
+    has(
+      report,
+      ("WARNING claude: no version from `%s --version` when a session started in %s (exit 1), though it answers now: "):format(
+        bin,
+        root
+      ) .. "sessions started there lacked the parts that need the version"
+    ),
+    true
+  )
+  eq(has(report, "duet keeps the failure until Neovim restarts, then asks again"), true)
+end
+
+T["agents"]["warns about a probe still answering, and not about a root with the version"] = function()
+  -- The first `--version` in `slow` (the launch's) answers late; the others at once.
+  local slow = h.tmp_dir()
+  local marker = h.tmp_dir() .. "/asked"
+  local bin = script({
+    ('if [ "$(pwd -P)" = "%s" ] && [ ! -e %s ]; then touch %s; sleep 30; fi'):format(
+      assert(vim.uv.fs_realpath(slow)),
+      marker,
+      marker
+    ),
+    "echo '9.9.9 (Claude Code)'",
+  })
+  setup_child({ agents = { claude = { cmd = { bin } } } })
+  local fast = h.tmp_dir()
+  eq(launch_version(fast), "9.9.9 (Claude Code)")
+  child.lua("require('duet.launch').VERSION_TIMEOUT_MS = 100")
+  eq(launch_version(slow), nil)
+  -- The launch's probe is the first in `slow`, so health's own answers at once.
+  eq(
+    h.wait(function()
+      return vim.uv.fs_stat(marker) ~= nil
+    end, 2000),
+    true
+  )
+  local report = checkhealth()
+  eq(has(report, ("when a session started in %s (still answering after 0.1 s)"):format(slow)), true)
+  eq(has(report, "It is still answering: the next session there gets the version once it has"), true)
+  eq(has(report, "when a session started in " .. fast), false)
+end
+
+T["agents"]["gives no warning when every root has the version"] = function()
+  local bin = fake_bin("9.9.9 (Claude Code)")
+  setup_child({ agents = { claude = { cmd = { bin } } } })
+  eq(launch_version(h.tmp_dir()), "9.9.9 (Claude Code)")
+  eq(has(checkhealth(), "no version from"), false)
+end
+
 -- #319: `claude auth status` (JSON), run as the agent runs: the whole cmd, with its env.
 T["agents"]["says whether claude is signed in, never the account"] = function()
   local bin = script({
