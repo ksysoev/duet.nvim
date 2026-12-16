@@ -1705,7 +1705,12 @@ Run `:checkhealth duet` to check:
   (a warning before 3.0, a note before 3.4 that it reports no
   `needs you`, as duet gives it no `PermissionRequest` hook), its sign-in
   from `kiro-cli whoami` (the method, never the account), and the Kiro
-  home sessions mirror (|duet-agents-kiro|).
+  home sessions mirror (|duet-agents-kiro|). For each of these agents, a
+  warning for each root where a session started without the agent's version
+  (|duet-launch|: the CLI did not answer within a second and is still
+  answering, failed, or never answered) while the CLI says it now: it
+  names the root and the reason, as sessions started there lacked what
+  needs the version (for Claude Code, its newer hook events).
 - reloading changed files (|duet-watch|): whether it is disabled, whether
   duet or Neovim itself (0.13 and later) watches, and while an agent
   session runs how many directories are watched, with a warning for each
@@ -2903,8 +2908,15 @@ capabilities allow it:
   arguments printed (Claude Code: `claude --version`), run in the session's
   root and asked once per editor for a command, its
   |duet-config-agents-env| and a root, before the first session there
-  starts: duet waits for it, a second at most. None when it fails or does
-  not answer in time, until Neovim restarts. None without a bridge either. The Claude adapter gives the `StopFailure` hook
+  starts: duet waits for it, a second at most. A CLI that answers later
+  (slow on its first run: a cold npm shim, a version manager) is not
+  stopped then: that session goes without the version, and the next one
+  there gets the late answer without waiting (one that starts while the
+  answer is still coming goes without it, and duet does not ask again).
+  None when it fails, prints nothing or has not answered after 10
+  seconds (stopped then), until Neovim restarts; `:checkhealth duet`
+  warns about it (|duet-health|). None without a bridge either. The
+  Claude adapter gives the `StopFailure` hook
   (|duet-status|) only from version 2.1.78 on, and the `PostToolUseFailure`
   hook only from 2.1.119 on.
 - `config`: for an adapter with `read_config`, what it read from your
