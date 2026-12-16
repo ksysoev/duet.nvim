@@ -2335,18 +2335,18 @@ Plan review (|duet-plan|) is not supported (pi has no plan mode). File
 references (|duet-context|) are
 plain paths, `path (line 10)` or `path (lines 10-20)`: an `@` in pi's
 input opens its file search, which inserts a plain path. duet reads pi's
-screen (pi 1.10), as it does Claude Code's. A send waits until pi's input
-box shows (pi's screen is blank for a moment at its start), and is not
-typed into a dialog in its place (the folder trust, a selector such as
-`/model`, an extension's select, confirm, input or own dialog): it waits
-until you close or answer it (|duet-config-send-ready_timeout_ms|). Known
+screen (checked with pi 0.84.4 and 1.10), as it does Claude Code's. A send
+waits until pi's input box shows (pi's screen is blank for a moment at its
+start), and is not typed into a dialog in its place (the folder trust, a
+selector such as `/model`, an extension's select, confirm, input or own
+dialog): it waits until you close or answer it (|duet-config-send-ready_timeout_ms|). Known
 limits: an input whose last line reads like a dialog's key hint
 (`Esc to cancel`) looks like a dialog to duet, so a send waits until you
 clear it; an extension's dialog without such a hint as its last line looks
 like the input box, so a send is typed into it; an extension that hides
-pi's working indicator, or draws an input box of its own without it,
-makes pi look idle to the agent status (|duet-status|). Set up pi (a model and its sign-in,
-`/login`) before you use it from duet.
+pi's working indicator, or shows it above the input box with a spinner of
+its own, makes pi look idle to the agent status (|duet-status|). Set up pi
+(a model and its sign-in, `/login`) before you use it from duet.
 
 Kiro CLI                                                    *duet-agents-kiro*
 

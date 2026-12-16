@@ -2,9 +2,10 @@
 --- reason there is none, and whether a turn runs (M.busy). No I/O and no other duet modules, so
 --- the adapter tests can load it on their own.
 ---
---- pi's TUI, as 1.10.0 draws it (real runs in tmux, December 2026; tests/captures/pi holds them;
---- sources: pi-tui's Editor, pi-coding-agent's CustomEditor.renderTopBorder, its working status
---- indicator and its selectors):
+--- pi's TUI, as 1.10.0 draws it, and 0.84.4 but for the working indicator (real runs in tmux,
+--- December 2026; tests/captures/pi holds them; sources: pi-tui's Editor, pi-coding-agent's
+--- CustomEditor.renderTopBorder, its working status indicator and its selectors, its CHANGELOG:
+--- 0.85.0 moved the indicator into the top rule, 0.86.0 the retry and compaction spinners):
 --- - The input box, at the bottom above the footer, full width, with no side borders: a rule of
 ---   `─` (U+2500) from the first column across the width, the input rows (the text from the first
 ---   column, wrapped; at most max(5, floor(rows * 0.3)) of them show; the empty box is one blank
@@ -18,17 +19,21 @@
 ---   spinner and a message: `Retrying (1/3) in 1s... (escape to cancel)`, `Compacting
 ---   context... (escape to cancel)`, …), with ` ↑ N more ` further right when the input scrolls.
 ---   An extension can change the spinner and the message: still text in the rule. Esc ends the
----   turn: `Operation aborted` in the transcript, a plain rule.
+---   turn: `Operation aborted` in the transcript, a plain rule. Before 0.85 the indicator is a
+---   loader row above the box instead (` ⠧ Working...`: a space, a braille spinner frame, a
+---   space, the message), then a blank row, then a plain top rule; an extension's editor that
+---   does not embed the indicator draws it the same way.
 --- - Dialogs take the box's place, between two rules too, the footer below, and end with a key
 ---   hint as their last row: the folder trust at start, an extension's select, confirm and input
 ---   (`↑↓ navigate  enter select  escape/ctrl+c cancel`, `enter submit  escape/ctrl+c cancel`),
 ---   the built-in selectors (`/model`: `… Escape/Ctrl+C to cancel`), an extension's custom UI
 ---   (the `question.ts` example: `↑↓ navigate • Enter to select • Esc to cancel`).
 --- - At start the screen is blank for a moment, then the header and the box show at once.
---- Limits: an extension that hides the working indicator (`setWorkingVisible(false)`), or draws
---- an editor of its own without it in the rule, reads as not working. An input whose last line
---- reads as a key hint (`↑↓ …`, or `esc` and `cancel` in it) reads as a dialog; a dialog without
---- such a hint as its last row reads as the input box. Only 1.10.0 is checked.
+--- Limits: an extension that hides the working indicator (`setWorkingVisible(false)`), or shows
+--- it on a row above the box with spinner frames of its own (not braille), reads as not working.
+--- An input whose last line reads as a key hint (`↑↓ …`, or `esc` and `cancel` in it) reads as a
+--- dialog; a dialog without such a hint as its last row reads as the input box. 0.84.4 and
+--- 1.10.0 are checked.
 
 local M = {}
 
@@ -51,7 +56,8 @@ local NOT_PARSED = "pi screen: no input box parsed"
 ---@class duet.pi.Screen
 ---@field top? integer the box's top rule; nil when there is no box
 ---@field bottom? integer its bottom rule
----@field status? string the working indicator's text in the top rule (spinner and message)
+---@field status? string the working indicator's text (spinner and message), in the top rule or
+---on a loader row above it
 ---@field reason? string why there is no input box; set when `top` is nil
 
 ---@param line string
@@ -166,6 +172,34 @@ local function dialog_reason(lines, from, to)
   return DIALOG
 end
 
+---The working indicator's text on a loader row (` ⠇ Working...`: one space, a braille spinner
+---frame U+2800-U+28FF, a space and text): the spinner and the message, trimmed; nil for another
+---row (a lone frame without text too).
+---@param line string
+---@return string|nil
+local function loader_of(line)
+  local frame, text = line:match("^ (\226[\160-\163][\128-\191]) (.*)$")
+  if not frame or blank(text) then
+    return nil
+  end
+  return frame .. " " .. vim.trim(text)
+end
+
+---The working indicator on a row above the top rule at `top` (pi before 0.85): a loader row right
+---above it, or one row higher with a blank row between; nil when there is none.
+---@param lines string[]
+---@param top integer
+---@return string|nil
+local function loader_above(lines, top)
+  local above = lines[top - 1]
+  if not above then
+    return nil
+  elseif not blank(above) then
+    return loader_of(above)
+  end
+  return lines[top - 2] and loader_of(lines[top - 2])
+end
+
 ---Whether `line` is as wide as `rule` (both with trailing spaces trimmed): the same display
 ---width, or the same number of characters. pi counts `─` and a spinner such as `●` one cell
 ---each, which 'ambiwidth' "double" makes two; a wide character in the indicator's message is
@@ -182,10 +216,13 @@ end
 --- - The bottom rule: the last row that is a plain rule or a `↓ N more` scroll rule. None: no
 ---   box (all rows blank: pi is starting up).
 --- - The top rule: the nearest row above it, as wide as it (see as_wide), that is a plain
----   rule, a `↑ N more` scroll rule or a rule with the working indicator; a narrower `─` row (`──────────`, `── Summary ──` in the input) is input. None,
----   or no row between the two: no box.
+---   rule, a `↑ N more` scroll rule or a rule with the working indicator; a narrower `─` row
+---   (`──────────`, `── Summary ──` in the input) is input. None, or no row between the two: no
+---   box.
 --- - The rows between them are a dialog (see dialog_reason), with its first text as its title;
 ---   else the input box.
+--- - The status: the working indicator in the top rule, else on a loader row above it (see
+---   loader_above).
 ---@param lines string[]
 ---@return duet.pi.Screen
 function M.parse(lines)
@@ -221,7 +258,7 @@ function M.parse(lines)
   if reason then
     return { reason = reason }
   end
-  return { top = top, bottom = bottom, status = status }
+  return { top = top, bottom = bottom, status = status or loader_above(lines, top) }
 end
 
 ---The input rows as shown (between the rules), trailing spaces removed, joined with "\n"; ""
@@ -238,7 +275,7 @@ function M.input(lines, parsed)
   return table.concat(rows, "\n")
 end
 
----Whether a turn runs: the box's top rule holds the working indicator.
+---Whether a turn runs: the working indicator shows, in the box's top rule or above it.
 ---@param _ string[] the screen's lines
 ---@param parsed duet.pi.Screen with a box
 ---@return boolean

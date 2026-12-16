@@ -32,14 +32,16 @@
 --- - `pi --version` prints `1.10.0`.
 --- - The TUI: Enter submits, Shift+Enter adds a line. `@` opens a file search that inserts a plain
 ---   path, so a file reference is a plain path.
---- - The screen (M:read_screen, duet.agents.pi.screen; 1.10.0 in tmux): a send waits for the
----   input box between its two rules, not the blank screen of the start-up nor a dialog in the
----   box's place (the folder trust, a selector such as `/model`, an extension's select, confirm,
----   input or custom UI); `busy` (`capabilities.screen_busy`) from the working indicator in the
----   box's top rule, so a busy no report ends (Esc mid-turn, an `input` another extension
----   handles) ends once the screen shows no work. Limits: an extension that hides the
----   indicator, or draws its own editor without it, reads as not working; an input whose first
----   line is blank, or with a line like a key hint, reads as a dialog.
+--- - The screen (M:read_screen, duet.agents.pi.screen; read the same from 0.84.4, checked with
+---   0.84.4 and 1.10.0 in tmux): a send waits for the input box between its two rules, not the
+---   blank screen of the start-up nor a dialog in the box's place (the folder trust, a selector
+---   such as `/model`, an extension's select, confirm, input or custom UI); `busy`
+---   (`capabilities.screen_busy`) from the working indicator in the box's top rule (0.85.0 on)
+---   or on a row above it (before), so a busy no report ends (Esc mid-turn, an `input` another
+---   extension handles) ends once the screen shows no work. Limits: an extension that hides the
+---   indicator, or shows it above the box with spinner frames of its own, reads as not working;
+---   an input whose last line reads as a key hint reads as a dialog; a dialog without such a
+---   hint as its last line reads as the input box.
 --- - Status (|duet-status|): the same extension subscribes (`pi.on`) to `input` (busy: a prompt
 ---   taken, before pi expands it), `agent_settled` (0.80.4, the run's last event: done, or idle
 ---   when `event.aborted`, 1.1.0: the user pressed Esc), `ui_prompt_start` and `ui_prompt_end`

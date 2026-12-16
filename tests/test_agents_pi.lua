@@ -532,6 +532,26 @@ T["read_screen()"]["rows"] = MiniTest.new_set({
       },
     },
     { "an empty screen", {}, { ready = false, reason = "no input box on screen: starting up" } },
+    {
+      "a loader row right above the rule",
+      { " \226\160\135 Working...", "-", "", "-" },
+      { ready = true, input = "", busy = true },
+    },
+    {
+      "a loader row, a blank row, the rule",
+      { " \226\160\139 Retrying (1/3) in 1s...", "", "-", "", "-" },
+      { ready = true, input = "", busy = true },
+    },
+    {
+      "a loader row two blank rows above the rule",
+      { " \226\160\135 Working...", "", "", "-", "", "-" },
+      { ready = true, input = "", busy = false },
+    },
+    {
+      "a spinner frame without text above the rule",
+      { " \226\160\135 ", "-", "", "-" },
+      { ready = true, input = "", busy = false },
+    },
   },
 })
 
@@ -580,6 +600,7 @@ T["read_screen()"]["the status in the top rule"] = function()
   local working = captures.get("pi", "real-1.10.0-working-scrolled")
   eq(screen.parse(working.lines).status, "\226\160\166 Working") -- `⠦ Working`
   eq(screen.parse(captures.get("pi", "real-1.10.0-after-esc").lines).status, nil)
+  eq(screen.parse(captures.get("pi", "real-0.84.4-working").lines).status, "\226\160\167 Working...") -- `⠧ Working...`
 end
 
 T["read_status()"] = MiniTest.new_set()
