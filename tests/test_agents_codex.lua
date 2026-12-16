@@ -1036,12 +1036,12 @@ T["health()"]["says, last, that the agent status is off when args set notify and
   )
 end
 
-T["health()"]["says the status is off without duet's hooks when the user's notify runs"] = function()
+T["health()"]["says the status is busy from sends only without duet's hooks when the user's notify runs"] = function()
   local reports, advice = health_reports({
     'if [ "$1 $2" = "login status" ]; then echo "Logged in using ChatGPT" >&2; exit 0; fi',
     'echo "codex-cli 0.149.9"',
   }, nil, { "-c", 'notify=["x"]' })
-  eq(reports[#reports], "warn: agent status: off: duet's hooks need Codex 0.150.0 or later")
+  eq(reports[#reports], "warn: agent status: busy from duet's sends only: duet's hooks need Codex 0.150.0 or later")
   eq(advice[#reports], { "Update Codex for busy, needs you and idle" })
 end
 
@@ -1422,9 +1422,9 @@ end
 
 -- What health() says, last, when the user's -c notify runs instead of duet's and the hooks are on.
 local OWN_NOTIFY = {
-  "info: agents.codex.cmd or args set notify with -c: yours runs instead of duet's, so the agent status "
-    .. "comes from duet's Codex hooks alone",
-  (HOOKS_ON:gsub("leaves done only, through notify$", "leaves it off")),
+  "info: agents.codex.cmd or args set notify with -c: yours runs instead of duet's, so duet's Codex hooks "
+    .. "alone report the agent status",
+  (HOOKS_ON:gsub("leaves done only, through notify$", "leaves busy from duet's sends only")),
 }
 
 T["health()"]["checks no config file when args set notify"] = function()

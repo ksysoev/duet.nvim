@@ -360,7 +360,7 @@ own["gets no notify of duet's but its hooks, which report the status; :checkheal
   wait_status(child, "done")
   e.cmd(child, "checkhealth duet")
   local report = table.concat(child.api.nvim_buf_get_lines(0, 0, -1, false), "\n")
-  eq(report:find("args set notify with -c: yours runs instead of duet's", 1, true) ~= nil, true)
+  eq(report:find("args set notify with -c: yours runs instead of duet's, so duet's Codex hooks", 1, true) ~= nil, true)
   eq(report:find("agent status is off", 1, true), nil)
 end
 

@@ -2757,8 +2757,9 @@ Fields:
                   the user set them) cannot run duet's hook `name`, or
                   `nil` (or `false`) when it can. duet then does not give
                   the agent that hook. Must be pure. Codex's adapter says
-                  so for `status` when the user's `args` set `notify`
-                  and turn its hooks off;
+                  so for `status` when the user's `cmd` or `args` set
+                  `notify` and duet's hooks are left out (their `args`,
+                  or Windows);
                   Claude Code's for every hook when they pass
                   `--settings`.
 - `read_conversation` (optional) `fun(self, payload): string|nil`: the
@@ -3966,8 +3967,9 @@ while it streams a message into its transcript, its answer or one between
 tool calls: a message that streams for more than a few seconds can turn the
 status `idle` before the turn ends, and it stays `idle` until the turn's
 `done`.
-A `notify` of yours in |duet-config-agents-args| turns Codex's status off
-(its hooks too).
+A `notify` of yours in |duet-config-agents-args| replaces duet's: duet's
+hooks then report the status alone (|duet-agents-codex|), and it is off only
+when your `args` or `cmd` turn the hooks off too.
 A `notify` duet does not see, such as one a wrapper script in
 |duet-config-agents-cmd| passes to Codex, may replace duet's: a turn then
 ends as `idle`, not `done`, and gives no notification. Set it in

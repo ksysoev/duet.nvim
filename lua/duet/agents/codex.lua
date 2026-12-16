@@ -65,8 +65,9 @@
 ---   `input-messages` and `last-assistant-message` (codex-rs/hooks/src/legacy_notify.rs). It is not
 ---   a hook of Codex's hooks engine, so it runs without trust. duet's `-c notify` replaces a
 ---   `notify` in the user's config.toml; one in `agents.codex.args` wins: duet gives none, and its
----   hooks report the status alone (off without them: M:hook_off()). Codex runs its Stop hooks, then the notify, for the same turn (`turn_id`,
----   `turn-id`: M:read_turn()), so duet takes one done. Without its hooks (an older Codex, hooks
+---   hooks report the status alone (off when the args keep them out: M:hook_off()). Codex runs its
+---   Stop hooks, then the notify, for the same turn (`turn_id`, `turn-id`: M:read_turn()), so duet
+---   takes one done. Without its hooks (an older Codex, hooks
 ---   not trusted), Codex reports done only: busy comes from duet's sends. A turn that runs no
 ---   notify (an interrupt, a slash command, an API error, a payload over the OS's argument limit,
 ---   a wrapper that replaces the notify) and no hook ends as idle from the screen: read_screen's `busy`
@@ -846,7 +847,7 @@ local function check_notify(env, hooks_on)
           lnum
         ),
         {
-          "To keep yours, set it in agents.codex.args (`-c notify=[…]`): duet's agent status of Codex is then off",
+          "To keep yours, set it in agents.codex.args (`-c notify=[…]`): duet's notify is then left out, and duet's Codex hooks report the agent status alone",
         }
       )
     end
@@ -873,8 +874,8 @@ end
 ---what `codex --version` printed: on from M.HOOKS_SINCE, with what Codex asks (to trust them);
 ---off on Windows or for the user's `cmd` or `args` (hooks_kept_out(), info), for Codex's
 ---configuration (`features_off`, info), an older Codex (a warning) or a version duet cannot read
----(info). Without them the status has done only, through duet's notify, or nothing when the
----user's own notify runs instead (own_notify()).
+---(info). Without them the status has done only, through duet's notify, or, when the user's own
+---notify runs instead (own_notify()), busy from duet's sends only (until the screen shows Codex idle).
 ---@param agent duet.Agent this Codex instance
 ---@param version string what `codex --version` printed, trimmed
 ---@param features_off string|nil why Codex's configuration turns its hooks feature off, nil when it doesn't
@@ -882,7 +883,7 @@ local function check_hooks(agent, version, features_off)
   local since = table.concat(M.HOOKS_SINCE, ".")
   local off = hooks_kept_out(agent)
   local has = M.has_hooks(version)
-  local without = own_notify(agent) and "off" or "done only, through notify"
+  local without = own_notify(agent) and "busy from duet's sends only" or "done only, through notify"
   if off then
     vim.health.info(("agent status: %s: duet's Codex hooks are off: %s"):format(without, off))
   elseif features_off then
@@ -899,7 +900,7 @@ local function check_hooks(agent, version, features_off)
         .. '("Hooks need review": answer "Trust all and continue"), and again whenever the hook command changes '
         .. "(Neovim updated or installed elsewhere, duet moved, a Neovim whose path changes on every start such "
         .. 'as an AppImage); "Continue without trusting" leaves '
-        .. (own_notify(agent) and "it off" or "done only, through notify")
+        .. (own_notify(agent) and "busy from duet's sends only" or "done only, through notify")
     )
   elseif has == false then
     vim.health.warn(
@@ -970,8 +971,8 @@ function M:health()
   end
   if own_notify(self) then
     vim.health.info(
-      "agents.codex.cmd or args set notify with -c: yours runs instead of duet's, so the agent status "
-        .. "comes from duet's Codex hooks alone"
+      "agents.codex.cmd or args set notify with -c: yours runs instead of duet's, so duet's Codex hooks "
+        .. "alone report the agent status"
     )
   end
   local hooks_on = version_ok and M.has_hooks(version_out) == true and not hooks_kept_out(self)
@@ -1004,7 +1005,8 @@ function M:health()
       end
     end
   end
-  -- The user's -c notify replaces the one of Codex's config files, not duet's.
+  -- duet gives no notify then: one of Codex's config files replaces none of duet's. (A managed
+  -- config's notify replaces the user's -c notify, which is not reported.)
   if not own_notify(self) then
     check_notify(env, hooks_on)
   end
