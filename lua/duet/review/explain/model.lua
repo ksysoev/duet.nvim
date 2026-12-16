@@ -7,6 +7,8 @@
 --- heading() gives a group's line above its first step on code; uncovered() the changes no step
 --- covers, which add_uncovered() lists as a last group. The controller is duet.review.explain.
 
+local util = require("duet.util")
+
 local M = {}
 
 ---@alias duet.explain.Attention "focus"|"skim"
@@ -51,16 +53,6 @@ M.REASON_MAX = 40
 -- The sides a step may name, and the diff's side of each.
 local SIDES = { new = "+", old = "-" }
 
----A value as given, with JSON null (vim.NIL) as missing.
----@param value any
----@return any
-local function arg(value)
-  if value == vim.NIL then
-    return nil
-  end
-  return value
-end
-
 ---Whether `value` is a non-empty array (a JSON array).
 ---@param value any
 ---@return boolean
@@ -101,7 +93,7 @@ end
 ---@param name string
 ---@return string|nil
 local function title_of(problems, where, t, name)
-  local value = arg(t[name])
+  local value = util.arg(t[name])
   if value == nil or (type(value) == "string" and vim.trim(value) == "") then
     problems:add(where, "missing " .. name)
     return nil
@@ -122,7 +114,7 @@ end
 ---@param required boolean
 ---@return string|nil
 local function text_of(problems, where, t, name, required)
-  local value = arg(t[name])
+  local value = util.arg(t[name])
   if value == nil then
     if required then
       problems:add(where, "missing " .. name)
@@ -142,7 +134,7 @@ end
 ---@param t table
 ---@return duet.explain.Attention|nil
 local function attention_of(problems, where, t)
-  local value = arg(t.attention)
+  local value = util.arg(t.attention)
   if value == nil then
     return nil
   end
@@ -160,7 +152,7 @@ end
 ---@param t table
 ---@return string|nil
 local function reason_of(problems, where, t)
-  local value = arg(t.reason)
+  local value = util.arg(t.reason)
   if value == nil then
     return nil
   end
@@ -204,7 +196,7 @@ local function parse_step(problems, where, t, group, index)
     group = group,
     index = index,
   }
-  local file, side, line, end_line = arg(t.file), arg(t.side), arg(t.line), arg(t.end_line)
+  local file, side, line, end_line = util.arg(t.file), util.arg(t.side), util.arg(t.line), util.arg(t.end_line)
   if file ~= nil then
     if type(file) ~= "string" or vim.trim(file) == "" then
       problems:add(where, "file must be a non-empty string")
@@ -266,7 +258,7 @@ local function parse_group(problems, t, i)
   if group.summary and vim.trim(group.summary) == "" then
     group.summary = nil
   end
-  local steps = arg(t.steps)
+  local steps = util.arg(t.steps)
   if steps == nil or (type(steps) == "table" and next(steps) == nil) then
     problems:add(where, "no steps")
   elseif not is_array(steps) then
@@ -286,7 +278,7 @@ end
 ---@return duet.explain.Explanation|nil walk
 ---@return string|nil err "explain: <problem>; <problem>…"
 function M.parse(args)
-  args = arg(args) or {}
+  args = util.arg(args) or {}
   local problems = setmetatable({ list = {} }, Problems)
   if not is_object(args) then
     return nil, "explain: the arguments must be an object"
@@ -296,7 +288,7 @@ function M.parse(args)
     overview = text_of(problems, "", args, "overview", true) or "",
     groups = {},
   }
-  local groups = arg(args.groups)
+  local groups = util.arg(args.groups)
   if groups == nil or (type(groups) == "table" and next(groups) == nil) then
     problems:add("", "no groups")
   elseif not is_array(groups) then

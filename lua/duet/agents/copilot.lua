@@ -55,6 +55,8 @@
 local screen = require("duet.agents.copilot.screen")
 local utf8 = require("duet.utf8")
 
+local util = require("duet.util")
+
 local M = {}
 
 M.name = "copilot"
@@ -109,23 +111,6 @@ M.PLUGIN_DIR = "plugin"
 M.HOOKS_FILE = "hooks.json"
 M.INSTRUCTIONS_DIR = "instructions"
 M.INSTRUCTIONS_FILE = ".github/instructions/duet.instructions.md"
-
----Quote a word for a POSIX shell: Copilot runs a hook's `bash` string with bash, and duet labels
----a command with it.
----@param word string
----@return string
-local function shell_quote(word)
-  if word:match("^[%w%%%+,%-%./:=@_]+$") then
-    return word
-  end
-  return "'" .. word:gsub("'", [['\'']]) .. "'"
-end
-
----@param argv string[]
----@return string
-local function shell_join(argv)
-  return table.concat(vim.tbl_map(shell_quote, argv), " ")
-end
 
 ---The JSON text of the file `name`. Its strings are paths, commands and environment values that
 ---must stay byte-exact, so one that is not valid UTF-8 (which JSON text must be) is refused rather
@@ -183,7 +168,7 @@ function M.hooks_config(hooks, env)
     by_event[hook.event] = by_event[hook.event] or {}
     table.insert(by_event[hook.event], {
       type = "command",
-      bash = shell_join(hook.command),
+      bash = util.shell_join(hook.command),
       timeoutSec = hook.timeout_s,
       env = hook_env and vim.deepcopy(hook_env),
     })
@@ -308,16 +293,6 @@ function M:read_screen(lines)
   return { ready = true, input = screen.input(lines, parsed), busy = screen.busy(lines, parsed) }
 end
 
----A payload's value, nil for JSON's null.
----@param v any
----@return any
-local function arg(v)
-  if v == vim.NIL then
-    return nil
-  end
-  return v
-end
-
 -- The status event of each Notification type the hook `status` reports; the others (the end of
 -- a background agent or shell) say nothing of the main agent's turn.
 local NOTIFICATION_STATUS = {
@@ -345,7 +320,7 @@ local TOOL_EVENTS = { PostToolUse = true, PostToolUseFailure = true }
 ---@return any
 local function field(payload, keys)
   for _, key in ipairs(keys) do
-    local v = arg(payload[key])
+    local v = util.arg(payload[key])
     if v ~= nil then
       return v
     end
@@ -373,7 +348,7 @@ end
 ---@return duet.StatusEvent|nil
 ---@return string|nil err "status: …"
 function M:read_status(payload)
-  payload = arg(payload)
+  payload = util.arg(payload)
   if type(payload) ~= "table" then
     return nil, "status: the payload is not an object"
   end
@@ -401,7 +376,7 @@ end
 ---@param payload any the hook's input
 ---@return string|nil
 function M:read_conversation(payload)
-  payload = arg(payload)
+  payload = util.arg(payload)
   if type(payload) ~= "table" then
     return nil
   end
@@ -445,7 +420,7 @@ function M:health()
   end
   env = vim.tbl_extend("force", env, self.env or {})
   local argv = vim.list_extend(vim.deepcopy(self.cmd), { "--version" })
-  local label = shell_join(argv)
+  local label = util.shell_join(argv)
   local ok, result = pcall(function()
     return vim.system(argv, { text = true, env = env, clear_env = true }):wait(5000) -- convention-ok: sync-wait: a health check, 5 s at most
   end)

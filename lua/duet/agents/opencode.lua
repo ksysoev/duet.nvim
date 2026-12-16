@@ -27,6 +27,8 @@
 local screen = require("duet.agents.opencode.screen")
 local utf8 = require("duet.utf8")
 
+local util = require("duet.util")
+
 local M = {}
 
 M.name = "opencode"
@@ -204,16 +206,6 @@ function M:read_screen(lines)
   return { ready = true, input = screen.input(lines, parsed), busy = screen.busy(lines, parsed) }
 end
 
----Quote a word for a POSIX shell, for the label of a command.
----@param word string
----@return string
-local function shell_quote(word)
-  if word:match("^[%w%%%+,%-%./:=@_]+$") then
-    return word
-  end
-  return "'" .. word:gsub("'", [['\'']]) .. "'"
-end
-
 ---The version in what `opencode --version` printed: its first non-blank line without escape
 ---sequences and without a leading `opencode ` (v1 prints `1.19.6`, v2 `opencode v2.5.1`). Pure.
 ---@param output string
@@ -237,7 +229,7 @@ end
 function M:health()
   local env = vim.tbl_extend("force", vim.fn.environ(), self.env or {})
   local argv = vim.list_extend(vim.deepcopy(self.cmd), { "--version" })
-  local label = table.concat(vim.tbl_map(shell_quote, argv), " ")
+  local label = util.shell_join(argv)
   local ok, result = pcall(function()
     return vim.system(argv, { text = true, env = env, clear_env = true }):wait(3000) -- convention-ok: sync-wait: a health check, 3 s at most
   end)

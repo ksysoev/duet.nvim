@@ -47,6 +47,8 @@
 local screen = require("duet.agents.codex.screen")
 local utf8 = require("duet.utf8")
 
+local util = require("duet.util")
+
 local M = {}
 
 M.name = "codex"
@@ -284,27 +286,17 @@ function M:hook_off(name)
   return nil
 end
 
----A payload's value, JSON null as nil.
----@param v any
----@return any
-local function arg(v)
-  if v == vim.NIL then
-    return nil
-  end
-  return v
-end
-
 ---The status event in a payload of Codex's `notify` (the hook `status`): done at the end of a
 ---turn (`type` "agent-turn-complete").
 ---@param payload any the notification, decoded
 ---@return duet.StatusEvent|nil
 ---@return string|nil err "status: …"
 function M:read_status(payload)
-  payload = arg(payload)
+  payload = util.arg(payload)
   if type(payload) ~= "table" then
     return nil, "status: the payload is not an object"
   end
-  local kind = arg(payload.type)
+  local kind = util.arg(payload.type)
   if kind ~= "agent-turn-complete" then
     return nil, ("status: no status for the notification %s"):format(vim.inspect(kind))
   end
@@ -315,7 +307,7 @@ end
 ---@param payload any the notification, decoded
 ---@return string|nil
 function M:read_conversation(payload)
-  payload = arg(payload)
+  payload = util.arg(payload)
   if type(payload) ~= "table" then
     return nil
   end
@@ -357,29 +349,6 @@ function M:read_screen(lines)
   return { ready = true, input = screen.input(lines, parsed), busy = screen.busy(lines, parsed) }
 end
 
----Quote a word for a POSIX shell, for the label of a command.
----@param word string
----@return string
-local function shell_quote(word)
-  if word:match("^[%w%%%+,%-%./:=@_]+$") then
-    return word
-  end
-  return "'" .. word:gsub("'", [['\'']]) .. "'"
-end
-
----The first non-blank line of `text`, trimmed, or nil.
----@param text string|nil
----@return string|nil
-local function first_line(text)
-  for line in (text or ""):gmatch("[^\r\n]+") do
-    local trimmed = vim.trim(line)
-    if trimmed ~= "" then
-      return trimmed
-    end
-  end
-  return nil
-end
-
 ---Say whether Codex is signed in, from what `codex login status` gave (codex-cli 0.173.0:
 ---"Logged in using ChatGPT" and exit 0, or "Not logged in" and exit 1, both on stderr; stdout is
 ---read too). Signed in only when the first line of stdout, else of stderr, starts with "Logged
@@ -392,7 +361,7 @@ function M.auth_report(result)
     return { level = "info", message = "could not tell whether codex is signed in: " .. detail }
   end
   if type(result) ~= "table" then
-    return unknown(first_line(tostring(result)) or "the command failed")
+    return unknown(util.first_line(tostring(result)) or "the command failed")
   end
   if result.code == 124 and result.signal == 9 then
     return unknown("`codex login status` did not answer in time")
@@ -403,12 +372,12 @@ function M.auth_report(result)
   end
   -- Never its other stdout, which may name the account: the exit code and stderr's first line.
   if result.code ~= 0 then
-    local detail = first_line(result.stderr)
+    local detail = util.first_line(result.stderr)
     return unknown(("`codex login status` exited with %d%s"):format(result.code, detail and (": " .. detail) or ""))
   end
   -- codex-cli 0.173.0 prints its status on stderr.
   local status
-  for _, line in ipairs({ first_line(result.stdout) or "", first_line(result.stderr) or "" }) do
+  for _, line in ipairs({ util.first_line(result.stdout) or "", util.first_line(result.stderr) or "" }) do
     if vim.startswith(line, "Logged in") then
       status = line
       break
@@ -584,7 +553,7 @@ local function file_notify(path, shown)
     end
   end
   if read_err then
-    vim.health.warn(require("duet.util").error_line("cannot read " .. shown, read_err))
+    vim.health.warn(util.error_line("cannot read " .. shown, read_err))
     return nil
   end
   return text and M.root_notify(text)
@@ -650,7 +619,7 @@ function M:health()
       return vim.system(argv, { text = true, env = env, clear_env = true }):wait(3000) -- convention-ok: sync-wait: a health check, 3 s at most
     end)
   end
-  local label = table.concat(vim.tbl_map(shell_quote, vim.list_extend(vim.deepcopy(self.cmd), { "--version" })), " ")
+  local label = util.shell_join(vim.list_extend(vim.deepcopy(self.cmd), { "--version" }))
   local ok, result = run({ "--version" })
   local version_ok = false
   if not ok then
