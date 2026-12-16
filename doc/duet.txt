@@ -1304,8 +1304,9 @@ diagrams ~
     spaces included, except that placeholders such as `{file}` or
     `{selection}` are replaced with editor context (see |duet-context|);
     [range] is the lines they use. With `!`, only paste it, so you can
-    edit it in the agent before you submit it. Starts the agent if it is
-    not running. See |duet-send|. >vim
+    edit it in the agent before you submit it; a later send with `!` adds
+    to it, while one without waits until you submit or clear it. Starts
+    the agent if it is not running. See |duet-send|. >vim
         :'<,'>Duet send Refactor {selection}
 <
     Without {text}, ask for it with |vim.ui.input()| (prompt `duet> `)
