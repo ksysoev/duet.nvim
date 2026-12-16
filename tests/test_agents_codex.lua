@@ -450,6 +450,23 @@ T["launch()"]["hooks: the same command line in two sessions, the session's id in
   )
 end
 
+T["launch()"]["hooks: none on Windows, notify only"] = function()
+  local has = vim.fn.has
+  -- selene: allow(incorrect_standard_library_use)
+  ---@diagnostic disable-next-line: duplicate-set-field -- a stub, restored below
+  vim.fn.has = function(feature)
+    if feature == "win32" then
+      return 1
+    end
+    return has(feature)
+  end
+  local ok, plan = pcall(codex().launch, codex(), spec({ version = "codex-cli 0.178.0", hooks = status_hooks() }))
+  -- selene: allow(incorrect_standard_library_use)
+  vim.fn.has = has
+  eq(ok, true)
+  eq(overrides(plan.argv), { "notify" })
+end
+
 T["has_hooks()"] = MiniTest.new_set()
 
 local has_hooks_cases = {
@@ -458,6 +475,12 @@ local has_hooks_cases = {
   { "codex-cli 0.150.1", true },
   { "codex-cli 1.0.0", true },
   { "codex-cli 0.149.9", false },
+  { "codex-cli 0.150.0-alpha.2", false },
+  { "codex-cli 0.150.1-alpha.1", true },
+  { "codex-cli 0.150.0+build.7", true },
+  { "codex-cli v0.150.0", true },
+  { "built 1.2.3 codex-cli 0.149.0", false },
+  { "0.178.0", true },
   { "codex-cli 0.99.0", false },
   { "codex-cli", nil },
   { "", nil },
@@ -566,6 +589,26 @@ local read_status_cases = {
     want = "done",
   },
   { name = "Interrupt: idle", payload = hook_input("Interrupt"), want = "idle" },
+  {
+    name = "a sub-agent's UserPromptSubmit: none",
+    payload = hook_input("UserPromptSubmit", { prompt = "hi", agent_id = "019b-child", agent_type = "default" }),
+    err = "status: a sub-agent's hook",
+  },
+  {
+    name = "a sub-agent's PermissionRequest: none",
+    payload = hook_input("PermissionRequest", { tool_name = "shell", agent_id = "019b-child" }),
+    err = "status: a sub-agent's hook",
+  },
+  {
+    name = "a sub-agent's PostToolUse: none",
+    payload = hook_input("PostToolUse", { tool_name = "shell", agent_id = "019b-child" }),
+    err = "status: a sub-agent's hook",
+  },
+  {
+    name = "an empty agent_id: the root thread's",
+    payload = hook_input("UserPromptSubmit", { prompt = "hi", agent_id = "" }),
+    want = "busy",
+  },
   {
     name = "another hook event",
     payload = hook_input("SessionStart", { source = "startup" }),
@@ -880,8 +923,9 @@ end
 
 -- What health() says, last, of duet's Codex hooks on a Codex of M.HOOKS_SINCE or later.
 local HOOKS_ON = "ok: agent status: busy, needs you, done and idle through duet's Codex hooks. Codex asks once "
-  .. 'to trust them ("Hooks need review": answer "Trust all and continue"), and again after an update of Neovim '
-  .. 'or a move of duet; "Continue without trusting" leaves done only, through notify'
+  .. 'to trust them ("Hooks need review": answer "Trust all and continue"), and again whenever the hook command '
+  .. "changes (Neovim updated or installed elsewhere, duet moved, a Neovim whose path changes on every start such "
+  .. 'as an AppImage); "Continue without trusting" leaves done only, through notify'
 
 T["health()"]["reports the version and the sign-in (duet.agents reports plan review)"] = function()
   local reports = health_reports({
@@ -1138,7 +1182,7 @@ T["health()"]["warns about a notify in Codex's managed config that replaces duet
   eq(reports[3]:find("^warn: .*/home/config%.toml:1 sets notify: duet's own notify") ~= nil, true)
   eq(
     reports[4]:find(
-      "^warn: .*/managed%.toml:3 sets notify: Codex's managed config replaces duet's own notify %(the agent status%), so Codex's status will not report done$"
+      "^warn: .*/managed%.toml:3 sets notify: Codex's managed config replaces duet's own notify %(the agent status%), so Codex reports done only through its Stop hook, once you trust duet's hooks$"
     ) ~= nil,
     true
   )
@@ -1191,7 +1235,12 @@ T["health()"]["reads no managed config on Windows"] = function()
   -- selene: allow(incorrect_standard_library_use)
   vim.fn.has = has
   eq(ok, true)
-  eq(reports, { "ok: codex version: codex-cli 9.9.9", "ok: codex: signed in (ChatGPT)", HOOKS_ON })
+  eq(reports, {
+    "ok: codex version: codex-cli 9.9.9",
+    "ok: codex: signed in (ChatGPT)",
+    "info: agent status: done only, through notify: duet's Codex hooks are off: on Windows, Codex runs a hook's "
+      .. "command through PowerShell or cmd, and duet's is quoted for a POSIX shell",
+  })
 end
 
 T["health()"]["warns about a config file it cannot read"] = function()

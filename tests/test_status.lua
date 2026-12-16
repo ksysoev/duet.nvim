@@ -640,6 +640,27 @@ T["report()"]["a done of the turn whose done applied last is dropped; another tu
   })
 end
 
+T["report()"]["a done of the turn whose done applied last applies again after a busy or a needs you"] = function()
+  start()
+  local got = child.lua([[
+    local st = require("duet.status")
+    local out = {}
+    _G.s:hide()
+    st.report(_G.s, "busy")
+    st.report(_G.s, "done", { turn = "t1" })
+    -- The turn goes on (a busy or a needs you after its done): its next done is no repeat.
+    st.report(_G.s, "busy")
+    st.report(_G.s, "done", { turn = "t1" })
+    out.busy = { st.get(_G.s), #_G.notes }
+    st.report(_G.s, "needs_you")
+    local notes = #_G.notes
+    st.report(_G.s, "done", { turn = "t1" })
+    out.needs_you = { st.get(_G.s), #_G.notes - notes }
+    return out
+  ]])
+  eq(got, { busy = { "done", 2 }, needs_you = { "done", 1 } })
+end
+
 T["hook"]["passes the payload's turn: a done of the same turn twice notifies once"] = function()
   start()
   local got = child.lua([[

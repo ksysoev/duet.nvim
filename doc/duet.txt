@@ -1653,16 +1653,17 @@ Run `:checkhealth duet` to check:
   and,
   except on Windows, a warning when Codex's managed configuration
   `/etc/codex/managed_config.toml` sets `notify` in its root table, which
-  Codex applies above duet's `-c notify`: Codex's status then never
-  reports `done`, and only an administrator can change that file (read
+  Codex applies above duet's `-c notify`: Codex then reports `done` only
+  through its `Stop` hook, once you trust duet's hooks, and only an
+  administrator can change that file (read
   and never written; one that cannot be read, or is not a regular file,
   is a warning too). Or, when
   `agents.codex.args` or `cmd` set `notify`, info that the agent status is
   off, and no file is checked. Else, last, whether duet's Codex hooks are
-  on, with what Codex asks (to trust them, once, and again after an update
-  of Neovim or a move of duet); a warning for a Codex older than 0.150.0,
-  info when your `args` or `cmd` turn them off or the version can't be
-  read. For opencode, its version from
+  on, with what Codex asks (to trust them, once, and again whenever the
+  hook command changes); a warning for a Codex older than 0.150.0, info
+  when they are off on Windows, when your `args` or `cmd` turn them off,
+  or when the version can't be read. For opencode, its version from
   `opencode --version`; an error when `OPENCODE_CONFIG_CONTENT` in
   |duet-config-agents-env| is not a JSON object duet can merge with its
   own; a warning when only your environment sets it, which duet's replaces
@@ -2066,8 +2067,8 @@ on its command line, after |duet-config-agents-args|, and writes no file:
   agent status of Codex shows only `starting`, `running` and `exited`, and
   `:checkhealth duet` says so. A `notify` in Codex's managed configuration
   (`/etc/codex/managed_config.toml`, set by an administrator) wins over
-  duet's too: Codex's status then never reports `done`, and
-  `:checkhealth duet` warns about it (except on Windows, where Codex does
+  duet's too: Codex then reports `done` only through its `Stop` hook, once
+  you trust duet's hooks, and `:checkhealth duet` warns about it (except on Windows, where Codex does
   not read that file);
 - `hooks.UserPromptSubmit`, `hooks.PermissionRequest`, `hooks.PostToolUse`,
   `hooks.Stop` and `hooks.Interrupt`: the hook bridge's command of `status`
@@ -2078,17 +2079,21 @@ on its command line, after |duet-config-agents-args|, and writes no file:
   environment). A `-c hooks…` of yours (but `hooks.state`),
   `-c features.hooks=false` (or `features.codex_hooks`) or
   `--disable hooks` in |duet-config-agents-args| or
-  |duet-config-agents-cmd| leaves duet's hooks out; its `notify` stays. `:checkhealth duet` says whether they are
-  on.
+  |duet-config-agents-cmd| leaves duet's hooks out; its `notify` stays.
+  On Windows duet sets no hooks: Codex runs a hook's command through
+  PowerShell or cmd there, and duet's command is quoted for a POSIX shell.
+  `:checkhealth duet` says whether they are on.
 The rest of your `~/.codex/config.toml` stays as it is and applies.
 
 Codex runs a hook only once you trust it. At the start of a session that
 gives duet's hooks a new command, Codex shows "Hooks need review" with the
 count of new hooks: answer "Trust all and continue" ("Review hooks" lists
 them first). Codex then keeps their hashes in your `~/.codex/config.toml`
-(`hooks.state`), and asks nothing in the next sessions. It asks again when
-the command changes: after an update of Neovim (the command runs
-`vim.v.progpath`) or a move of duet (its `bridge/hook.lua`). "Continue
+(`hooks.state`), and asks nothing in the next sessions. It asks again
+whenever the command changes, as the command names Neovim's binary
+(`vim.v.progpath`) and duet's `bridge/hook.lua`: after an update of Neovim
+or an install of it elsewhere, a move of duet, or with each start of a
+Neovim whose path changes every time (an AppImage). "Continue
 without trusting" starts Codex without duet's hooks: the status then has
 `done` only, from `notify`, which needs no trust, and Codex asks again in
 the next session. duet never trusts its hooks for you, nor passes
@@ -3788,10 +3793,12 @@ tool's end (`PostToolUse`) give `busy`, a permission request
 (`PermissionRequest`) `needs you`, the turn's end (`Stop`) `done`, and an
 interrupt (`Interrupt`, <Esc>) `idle`. Codex may answer a permission request
 with its auto-reviewer rather than ask you, which shows as `needs you` all
-the same, until the tool's end. Its `notify` program, which it runs at the
-end of each turn after its `Stop` hooks, gives `done` too: one `done` (and
-one notification) per turn, as both name the same turn. Without its hooks
-(an older Codex, or "Continue without trusting"), Codex reports only
+the same, until the tool's end. A sub-agent Codex spawns runs the prompt,
+tool and permission hooks too, with its `agent_id`, but no `Stop`: duet
+ignores them. Its `notify` program, which it runs at the end of each turn
+after its `Stop` hooks, gives `done` too: one `done` (and one notification)
+per turn, as both name the same turn. Without its hooks (an older Codex,
+Windows, or "Continue without trusting"), Codex reports only
 `done`, through `notify`, and `busy` comes from duet: a send through duet
 (|duet-send|) makes Codex `busy` until its `done`. That holds until Codex
 reports a `busy` of its own in the session; a turn you start by typing in

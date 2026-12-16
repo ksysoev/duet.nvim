@@ -28,7 +28,10 @@
 ---   runs only once the user trusts it: Codex keeps a hash of its event, command, timeout and
 ---   async in the user's config.toml (`hooks.state`), and asks at start-up ("Hooks need review")
 ---   for a hook it has no hash of. duet's command has no session id in it, so Codex asks once,
----   and again when Neovim's or duet's path changes. duet never pre-trusts its hooks (`-c
+---   and again whenever the command changes: a Neovim updated or installed elsewhere, duet moved,
+---   or a Neovim whose path changes on every start (an AppImage). On Windows duet sets no hooks:
+---   Codex runs a hook's command through PowerShell or cmd there, and duet's is quoted for a POSIX
+---   shell (hooks_kept_out()). duet never pre-trusts its hooks (`-c
 ---   hooks.state`) nor passes `--dangerously-bypass-hook-trust`. SessionStart is not used: Codex
 ---   runs it at the start of the first turn, not at launch, and async hooks run in no order, so its
 ---   idle could land after that turn's busy. Plan review is not offered (capabilities.plan_hook is
@@ -43,7 +46,8 @@
 --- - Status (|duet-status|): the hooks UserPromptSubmit and PostToolUse (busy), PermissionRequest
 ---   (needs you), Stop (done) and Interrupt (idle), from M.HOOKS_SINCE, unless the user's args
 ---   turn them off (M:hooks_off()); their payload: `session_id` (the root thread's id), `turn_id`,
----   `hook_event_name`, `cwd`, …; and `notify`, an argv array (`-c notify=["nvim", "-l", ".../hook.lua",
+---   `hook_event_name`, `cwd`, …, and `agent_id` in a spawned sub-agent's (its prompt, tool and
+---   permission hooks run; Stop and Interrupt do not), which duet ignores; and `notify`, an argv array (`-c notify=["nvim", "-l", ".../hook.lua",
 ---   "status"]`), which Codex runs at the end of each turn with the JSON payload appended as the
 ---   last argument, stdin, stdout and stderr null, and Codex's own environment (its process's, with
 ---   its credentials scrubbed: `$NVIM`, `$DUET_SESSION` and `$DUET_LUA_DIR` reach the hook). The
@@ -120,22 +124,23 @@ local HOOK_STATUS = {
 -- from 0.129.0.
 M.HOOKS_SINCE = { 0, 150, 0 }
 
+-- A semantic version in `--version`'s output: `<major>.<minor>.<patch>`, then a prerelease
+-- (`-alpha.2`) or build (`+abc`) when there is one.
+local VERSION = "%d+%.%d+%.%d+[%w%.%-+]*"
+
 ---Whether the Codex of `--version`'s output (`codex-cli 0.178.0`) runs duet's hooks
----(M.HOOKS_SINCE or later), from the first `<major>.<minor>.<patch>` in it. Pure.
+---(M.HOOKS_SINCE or later), from the version after `codex-cli`, else the first one in it. A
+---prerelease of a version is older than it (semver): `0.150.0-alpha.2` is before 0.150.0. Pure.
 ---@param output string|nil what `codex --version` printed (`spec.version`)
 ---@return boolean|nil has true or false, nil when the output has no version
 function M.has_hooks(output)
-  local major, minor, patch = (output or ""):match("(%d+)%.(%d+)%.(%d+)")
-  if not major then
+  output = output or ""
+  local found = output:match("codex%-cli%s+v?(" .. VERSION .. ")") or output:match(VERSION)
+  local version = found and vim.version.parse(found)
+  if not version then
     return nil
   end
-  local version = { tonumber(major), tonumber(minor), tonumber(patch) }
-  for i, part in ipairs(M.HOOKS_SINCE) do
-    if version[i] ~= part then
-      return version[i] > part
-    end
-  end
-  return true
+  return not vim.version.lt(version, M.HOOKS_SINCE)
 end
 
 -- The variables an outer Codex session sets in the commands it runs, which a Neovim started by
@@ -277,6 +282,18 @@ local function override(key, value, raw)
 end
 
 ---Build the command line and environment for a session. Pure: no I/O, no files.
+---Why duet's Codex hooks are left out, nil when they aren't: on Windows, Codex runs a hook's
+---command through PowerShell or cmd, and duet's is quoted for a POSIX shell; else the user's
+---`cmd` or `args` (M:hooks_off(), called when this runs). duet's `notify` (an argv, no shell) stays.
+---@param agent duet.Agent this Codex instance
+---@return string|nil reason
+local function hooks_kept_out(agent)
+  if vim.fn.has("win32") == 1 then
+    return "on Windows, Codex runs a hook's command through PowerShell or cmd, and duet's is quoted for a POSIX shell"
+  end
+  return M.hooks_off(agent)
+end
+
 ---@param spec duet.LaunchSpec
 ---@return duet.LaunchPlan
 function M:launch(spec)
@@ -317,7 +334,7 @@ function M:launch(spec)
   -- Codex runs one notify program: the command of the first status entry of its event. The
   -- other status entries are hooks, from M.HOOKS_SINCE and unless the user's args turn them off.
   local notify = false
-  local hooks_on = M.has_hooks(spec.version) == true and not self:hooks_off()
+  local hooks_on = M.has_hooks(spec.version) == true and not hooks_kept_out(self)
   for _, hook in ipairs(spec.hooks or {}) do
     if hook.name == "status" and hook.event == NOTIFY_EVENT then
       if not notify then
@@ -431,32 +448,6 @@ function M:hook_off(name)
   return nil
 end
 
----The status event in a payload of the hook `status`: of a Codex hook (`hook_event_name`): busy
----on UserPromptSubmit and PostToolUse, needs you on PermissionRequest, done on Stop and idle on
----Interrupt; of Codex's `notify`: done at the end of a turn (`type` "agent-turn-complete").
----@param payload any the hook's input or the notification, decoded
----@return duet.StatusEvent|nil
----@return string|nil err "status: …"
-function M:read_status(payload)
-  payload = util.arg(payload)
-  if type(payload) ~= "table" then
-    return nil, "status: the payload is not an object"
-  end
-  local event = util.arg(payload.hook_event_name)
-  if event ~= nil then
-    local status = type(event) == "string" and HOOK_STATUS[event] or nil
-    if not status then
-      return nil, ("status: no status for the hook event %s"):format(vim.inspect(event))
-    end
-    return status
-  end
-  local kind = util.arg(payload.type)
-  if kind ~= NOTIFY_EVENT then
-    return nil, ("status: no status for the notification %s"):format(vim.inspect(kind))
-  end
-  return "done"
-end
-
 ---The string field `key` of a payload, nil when it is not an object or the field is not a
 ---non-empty string.
 ---@param payload any
@@ -472,6 +463,38 @@ local function field(payload, key)
     return value
   end
   return nil
+end
+
+---The status event in a payload of the hook `status`: of a Codex hook (`hook_event_name`): busy
+---on UserPromptSubmit and PostToolUse, needs you on PermissionRequest, done on Stop and idle on
+---Interrupt; of Codex's `notify`: done at the end of a turn (`type` "agent-turn-complete"). A
+---sub-agent's hook (a non-empty `agent_id`) gives none.
+---@param payload any the hook's input or the notification, decoded
+---@return duet.StatusEvent|nil
+---@return string|nil err "status: …"
+function M:read_status(payload)
+  payload = util.arg(payload)
+  if type(payload) ~= "table" then
+    return nil, "status: the payload is not an object"
+  end
+  local event = util.arg(payload.hook_event_name)
+  if event ~= nil then
+    -- A spawned sub-agent's prompt, tool and permission hooks run too, with its thread's
+    -- `agent_id` (absent on the root thread's): its busy would start a turn that no Stop ends.
+    if field(payload, "agent_id") then
+      return nil, "status: a sub-agent's hook"
+    end
+    local status = type(event) == "string" and HOOK_STATUS[event] or nil
+    if not status then
+      return nil, ("status: no status for the hook event %s"):format(vim.inspect(event))
+    end
+    return status
+  end
+  local kind = util.arg(payload.type)
+  if kind ~= NOTIFY_EVENT then
+    return nil, ("status: no status for the notification %s"):format(vim.inspect(kind))
+  end
+  return "done"
 end
 
 ---The thread id in a payload of the hook `status`: a hook's `session_id` (the root thread's id),
@@ -734,7 +757,7 @@ end
 ---Report a `notify` in Codex's config files (read only), which duet's `-c notify` replaces in
 ---the sessions it starts: that program no longer runs at the end of a turn there. Then, except
 ---on Windows (Codex does not read it there), one in Codex's managed config, which replaces
----duet's: Codex's agent status then never reports done.
+---duet's: Codex then reports done only through its Stop hook, once the user trusts duet's hooks.
 ---@param env table<string, any> the agent's environment
 local function check_notify(env)
   for _, path in ipairs(config_files(env)) do
@@ -759,7 +782,7 @@ local function check_notify(env)
   local lnum = file_notify(M.MANAGED_CONFIG, shown)
   if lnum then
     vim.health.warn(
-      ("%s:%d sets notify: Codex's managed config replaces duet's own notify (the agent status), so Codex's status will not report done"):format(
+      ("%s:%d sets notify: Codex's managed config replaces duet's own notify (the agent status), so Codex reports done only through its Stop hook, once you trust duet's hooks"):format(
         shown,
         lnum
       ),
@@ -770,21 +793,22 @@ end
 
 ---Report whether duet's Codex hooks are on (busy, needs you and idle besides notify's done), from
 ---what `codex --version` printed: on from M.HOOKS_SINCE, with what Codex asks (to trust them);
----off for the user's `cmd` or `args` (M:hooks_off(), info: their choice), an older Codex (a
+---off on Windows or for the user's `cmd` or `args` (hooks_kept_out(), info), an older Codex (a
 ---warning) or a version duet cannot read (info).
 ---@param agent duet.Agent this Codex instance
 ---@param version string what `codex --version` printed, trimmed
 local function check_hooks(agent, version)
   local since = table.concat(M.HOOKS_SINCE, ".")
-  local off = M.hooks_off(agent)
+  local off = hooks_kept_out(agent)
   local has = M.has_hooks(version)
   if off then
     vim.health.info("agent status: done only, through notify: duet's Codex hooks are off: " .. off)
   elseif has == true then
     vim.health.ok(
       "agent status: busy, needs you, done and idle through duet's Codex hooks. Codex asks once to trust them "
-        .. '("Hooks need review": answer "Trust all and continue"), and again after an update of Neovim or a '
-        .. 'move of duet; "Continue without trusting" leaves done only, through notify'
+        .. '("Hooks need review": answer "Trust all and continue"), and again whenever the hook command changes '
+        .. "(Neovim updated or installed elsewhere, duet moved, a Neovim whose path changes on every start such "
+        .. 'as an AppImage); "Continue without trusting" leaves done only, through notify'
     )
   elseif has == false then
     vim.health.warn(

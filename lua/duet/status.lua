@@ -504,7 +504,7 @@ end
 
 ---Whether a report is dropped (logged): a busy or needs you whose hook started before the screen
 ---ended the status (`stale_at`), a report whose hook started before the last applied one's, and a
----done of the turn whose done applied last (`done_turn`).
+---done of the turn whose done applied last (`done_turn`), with no busy or needs you applied since.
 ---@param session duet.Session
 ---@param state duet.status.State
 ---@param event duet.StatusEvent
@@ -545,7 +545,7 @@ end
 ---terminal is not shown in the current tab. An event the agent does not report (its
 ---`capabilities.status`) is ignored, and so is a report whose `opts.at` is before the last applied one's: a hook that started
 ---earlier but arrived later (each runs in a process of its own), and a done whose `opts.turn` is
----the last applied done's (dropped()).
+---the last applied done's, with no busy or needs you applied since (dropped()).
 ---@param session duet.Session
 ---@param event duet.StatusEvent
 ---@param opts? duet.StatusReportOpts
@@ -565,6 +565,9 @@ function M.report(session, event, opts)
   end
   if event == "done" and opts and opts.turn then
     state.done_turn = opts.turn
+  elseif event == "busy" or event == "needs_you" then
+    -- The turn goes on: a done after this one is the turn's again, not a repeat.
+    state.done_turn = nil
   end
   if event == "busy" then
     state.busy_reported = true

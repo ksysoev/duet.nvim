@@ -1,0 +1,19 @@
+name: real 0.178.0 hooks need review
+version: 0.178.0
+source: capture
+size: 120x40
+note: Taken with tmux capture-pane from `codex -c model_provider=ollama` with duet's `-c hooks.<Event>=[…]`, in a throwaway CODEX_HOME that trusts no hook: the picker Codex shows at start-up for a hook it has no hash of, with no composer. The blank rows at the bottom are dropped.
+ready: false
+reason: a dialog is open: 1. Review hooks
+screen:
+|
+|  Hooks need review
+|  1 hook is new or changed.
+|  Hooks can run outside the sandbox after you trust them.
+|
+|
+|› 1. Review hooks
+|  2. Trust all and continue
+|  3. Continue without trusting (hooks won't run)
+|
+|  enter confirm · esc skip
