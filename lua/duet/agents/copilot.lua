@@ -208,20 +208,6 @@ function M.hooks_config(hooks, env)
   return json_file(M.HOOKS_FILE, { version = 1, hooks = by_event }, { hooks, env })
 end
 
----The text of a skill's SKILL.md (duet.agents.skill_md()), its error worded as this adapter's.
----@param skill duet.LaunchSkill
----@return string
-local function skill_file(skill)
-  local ok, text = pcall(require("duet.agents").skill_md, skill)
-  if not ok then
-    error(
-      ("copilot: cannot write %s/skills/%s/SKILL.md: %s"):format(M.PLUGIN_DIR, utf8.repair(skill.name), tostring(text)),
-      0
-    )
-  end
-  return text --[[@as string]]
-end
-
 ---The value of `COPILOT_CUSTOM_INSTRUCTIONS_DIRS`: the user's (from `agents.copilot.env`), then
 ---duet's directory. Pure.
 ---@param dir string duet's instructions directory
@@ -291,7 +277,10 @@ function M:launch(spec)
       json_file("plugin.json", { name = M.PLUGIN, description = "duet.nvim's skills and hooks for this session" })
     )
     for _, skill in ipairs(skills) do
-      add_file(("%s/skills/%s/SKILL.md"):format(M.PLUGIN_DIR, skill.name), skill_file(skill))
+      add_file(
+        ("%s/skills/%s/SKILL.md"):format(M.PLUGIN_DIR, skill.name),
+        require("duet.agents").skill_file("copilot", M.PLUGIN_DIR .. "/skills", skill)
+      )
     end
     if #hooks > 0 then
       -- Each hook gets the MCP server's variables too: Copilot may clean the environment of what

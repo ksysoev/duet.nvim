@@ -753,20 +753,6 @@ function M.config_content(spec, user)
   return vim.json.encode(config)
 end
 
----The text of a skill's SKILL.md (duet.agents.skill_md()), its error worded as this adapter's.
----@param skill duet.LaunchSkill
----@return string
-local function skill_file(skill)
-  local ok, text = pcall(require("duet.agents").skill_md, skill)
-  if not ok then
-    error(
-      ("opencode: cannot write %s/%s/SKILL.md: %s"):format(M.SKILLS_DIR, utf8.repair(skill.name), tostring(text)),
-      0
-    )
-  end
-  return text --[[@as string]]
-end
-
 ---Build the command line, environment and files for a session. Pure: no I/O. The system prompt
 ---goes in a file in the run dir, which the config's `instructions` names; each skill in
 ---`skills/<name>/SKILL.md`, whose dir its `skills` names, when the running opencode takes skills
@@ -798,7 +784,8 @@ function M:launch(spec)
     if shape then
       for _, skill in ipairs(spec.skills) do
         local path = vim.fs.joinpath(spec.run_dir, M.SKILLS_DIR, skill.name, "SKILL.md")
-        files[#files + 1] = { path = path, content = skill_file(skill) }
+        files[#files + 1] =
+          { path = path, content = require("duet.agents").skill_file("opencode", M.SKILLS_DIR, skill) }
       end
     else
       skills_off = why

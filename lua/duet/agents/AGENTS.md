@@ -1,13 +1,12 @@
 # lua/duet/agents/AGENTS.md
 
 The agent adapters: how duet launches an agent CLI, what the agent supports, and how duet reads its screen and its hook
-payloads. Read the root `AGENTS.md` (architecture, conventions) and `lua/duet/AGENTS.md` (launch, status, broker) first;
-this file holds the rules of this directory. The contract itself is the LuaLS annotations at the top of `init.lua`
-(`duet.Agent`, `duet.Capabilities`, `duet.LaunchSpec`, `duet.LaunchPlan`, `duet.HookEvent`, `duet.HookSpec`,
-`duet.HookPlan`, `duet.ScreenState`, …): read them before you change an adapter, and change the contract there. Each
-adapter's header comment says what it verified against its CLI (versions, flags, file formats, docs). The user's side,
-built-in adapters and the recipe for a new one, is the manual's `*duet-agents*` (`doc/duet.txt`): point to it rather
-than restate it.
+payloads. Read the root `AGENTS.md` (architecture, conventions) and `lua/duet/AGENTS.md` (launch, status, broker)
+first. The contract itself is the LuaLS annotations at the top of `init.lua` (`duet.Agent`, `duet.Capabilities`,
+`duet.LaunchSpec`, `duet.LaunchPlan`, `duet.HookEvent`, `duet.HookSpec`, `duet.HookPlan`, `duet.ScreenState`, …): read
+them before you change an adapter, and change the contract there. Each adapter's header comment says what it verified
+against its CLI (versions, flags, file formats, docs). The user's side, built-in adapters and the recipe for a new one,
+is the manual's `*duet-agents*` (`doc/duet.txt`): point to it rather than restate it.
 
 ## Module map
 
@@ -16,7 +15,7 @@ Paths are relative to `lua/duet/agents/`, checked by `tests/test_doc.lua` as the
 ```
 init.lua                   -- the adapter contract (annotations), registry, user overrides (get), the wrappers the
                            --   core calls (read_screen, read_plan, plan_decision, read_status, hook_off, …);
-                           --   mcp_json and skill_md (pure: files several adapters write)
+                           --   mcp_json, skill_md, skill_file (pure: files several adapters write)
 claude.lua                 -- Claude Code: MCP config, hooks and skills as files in the run dir; plan hook; status
                            --   hooks gated on spec.version; health (sign-in, plugin dir, other plan hooks)
 claude/screen.lua          -- Claude Code's screen: line kinds, the input box, busy (pure)
@@ -103,7 +102,7 @@ pi/screen.lua              -- pi's screen: the input box between its rules, dial
   wrap its escapes for tmux inside Neovim's terminal (`TERMINAL_ENV`); a variable the user sets in `agents.<name>.env`
   wins.
 - An adapter that writes the MCP server as the common `mcpServers` JSON uses `agents.mcp_json(spec)`, and skills as
-  `SKILL.md` files `agents.skill_md(skill)`, so the formats stay in one place.
+  `SKILL.md` files `agents.skill_file(adapter, dir, skill)`, so the formats stay in one place.
 
 ### Hooks and status
 
