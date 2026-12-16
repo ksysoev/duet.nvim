@@ -57,7 +57,8 @@ chapter with the details. The steps use Claude Code, the default agent;
 with GitHub Copilot CLI (|duet-agents-copilot|) they work the same, with
 Codex CLI (|duet-agents-codex|), Kiro CLI (|duet-agents-kiro|) and pi
 (|duet-agents-pi|) all but plan review, and with opencode
-(|duet-agents-opencode|) all but plan review and the agent status.
+(|duet-agents-opencode|) all but plan review (the agent status needs
+opencode 1.x from 1.1.1 on).
 
 Install ~
 You need Neovim >= 0.11, `git`, and the agent's CLI (`claude`) on your
@@ -2039,8 +2040,9 @@ duet only talks to adapters. Built-in adapters:
               skills and the agent status (|duet-status|)
               (|duet-agents-copilot|).
   `opencode`  opencode (https://opencode.ai). Supports the MCP server,
-              the system prompt and the skills; not plan review, nor the
-              agent status (|duet-agents-opencode|).
+              the system prompt, the skills and, with opencode 1.x, the
+              agent status (|duet-status|); not plan review
+              (|duet-agents-opencode|).
   `pi`        pi (https://github.com/earendil-works/pi). Supports the MCP
               server, the system prompt, the skills and the agent status
               (|duet-status|); not plan review (|duet-agents-pi|).
@@ -2238,7 +2240,16 @@ configuration files, and writes nothing outside the session's run dir:
   1.1.43 on, and duet's directory goes in `paths`; opencode 2.x takes a
   list. A 1.x older than 1.1.43, or a version that is neither 1.x nor 2.x
   (or that duet cannot read), gets no skills (`:checkhealth duet` warns).
-  Both list the skills in `/skills`.
+  Both list the skills in `/skills`;
+- `plugin`: with opencode 1.x from 1.1.1 on, the `file://` URL of the
+  session's `plugin/duet-nvim-status.js` in its run dir, a plugin of
+  duet's that reports the agent status (|duet-status|). It goes after the
+  plugins of your configurations (opencode 1.19.6 loads a `file://` plugin
+  once, by its whole URL). A 1.x older than 1.1.1 (`:checkhealth duet`
+  warns), opencode 2.x, or a version duet cannot read gets none. With any
+  plugin listed, opencode 1.x waits at start for its own background
+  install of `@opencode-ai/plugin` in its configuration directories, so
+  the first start, or one without network, can be slower.
 The rest of your opencode configuration stays as it is and applies, but
 for one thing: opencode 1.x merges configurations by replacing lists, so
 duet's `skills.paths` replaces one in your `opencode.json` (global or the
@@ -2255,7 +2266,8 @@ set it in |duet-config-agents-env|: >lua
 <
 duet merges it with its own: your keys stay, your MCP servers stay but one
 named `duet`, which duet's replaces, your `instructions` (a string or a
-list) come before duet's file, and your `skills` (an object of `paths`
+list) come before duet's file, your `plugin` list before duet's plugin,
+and your `skills` (an object of `paths`
 and `urls`, or a list) before duet's directory, in the shape of the
 opencode that runs (a list given to 1.x: its `http://` and `https://`
 entries go to `urls`, the others to `paths`; an object given to 2.x: its
@@ -2268,10 +2280,10 @@ comments in a file, and give its path in `OPENCODE_CONFIG`. An
 `OPENCODE_CONFIG_CONTENT` only in Neovim's environment is replaced in the
 sessions duet starts; `:checkhealth duet` warns about it.
 
-Plan review (|duet-plan|) and the agent status (|duet-status|) are not
-supported: duet gives opencode no hooks (the plan tool of 1.x is
-experimental, 2.x has none), and the agent status of opencode shows only
-`starting`, `running` and `exited`. File references (|duet-context|) are
+Plan review (|duet-plan|) is not supported: the plan tool of 1.x is
+experimental, and 2.x has none. Nor is the agent status (|duet-status|)
+of opencode 2.x, which shows only `starting`, `running` and `exited`.
+File references (|duet-context|) are
 plain paths, `path (line 10)` or `path (lines 10-20)`: an `@` in
 opencode's input opens its file search. duet reads opencode's screen (1.x
 and 2.x), as it does Claude Code's. A send waits until opencode's input
@@ -3861,6 +3873,30 @@ the `needs you` `busy` before the dialog shows, and the status stays
 typed in the box (a slash command, a prompt), where Kiro shows nothing of
 its work, makes duet take the `needs you` for one with no dialog: it
 stays until Kiro's next report.
+
+opencode 1.x (1.1.1 and later) reports them all through the plugin duet
+gives it (|duet-agents-opencode|), which runs duet's hook `status` for its
+events, in the background (opencode waits for none), one at a time in
+their order, each stopped after 30 seconds: `idle` once opencode
+has loaded the plugin, at its start (once per opencode process, not again
+when opencode reloads its instance), `busy` while its session works
+(`session.status` busy, or retry after an API error), `needs you` when it
+asks for a permission (`permission.asked`) or asks you a question
+(`question.asked`, 1.1.10 and later), `busy` again once you have answered
+(`permission.replied`, `question.replied`, `question.rejected`), and
+`done` when the session is idle again (`session.status` idle): at the end
+of its turn, and after an interrupt (<Esc>), a rejected permission or a
+dismissed question, which end the turn. A `session.status` gives the
+session opencode's session id (`session.conversation_id`, shown by
+|:Duet-info|). A subagent (the task tool) runs in a session of its own:
+the plugin sends none of its `session.status`, as its end would end the
+main session's turn while that still works; its permission requests and
+questions show `needs you`. As with Kiro, duet reads opencode's screen
+while the status is `busy` or `needs you`
+(|duet-config-status-screen_check_ms|): while it works, opencode's footer
+shows its progress bar or `esc interrupt`, and two reads in a row without
+them turn `busy` into `idle` and end the turn, with no notification.
+opencode 2.x reports no status: duet gives it no plugin.
 
 pi (0.84.4 and later) reports them all through the extension duet gives
 it (|duet-agents-pi|): `busy` when it takes a prompt (`input`), `done`

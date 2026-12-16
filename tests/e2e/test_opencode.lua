@@ -7,6 +7,8 @@
 -- #699: duet's skills, their dir in the config's `skills` in the shape of the version the fake
 -- prints for `--version` (FAKE_AGENT_VERSION_LINE): v1 `{ paths }`, v2 a list; one it cannot read
 -- gets none, and its MCP prompt `explain` stays listed.
+-- #700: opencode v1's status, through duet's plugin in the run dir, named in the config's
+-- `plugin`: its hook command, run with opencode's events, moves the status; v2 gets no plugin.
 
 local MiniTest = require("mini.test")
 local e = dofile("tests/e2e/helpers.lua")
@@ -40,9 +42,11 @@ local config_set, child = e.new_set({
 })
 T["its config"] = config_set
 
----Set duet up with opencode as the agent, its `cmd` the fake agent's, and `env` over the fake's.
+---Set duet up with opencode as the agent, its `cmd` the fake agent's, and `env` over the fake's;
+---`config` over duet's.
 ---@param env? table<string, string>
-local function setup_opencode(env)
+---@param config? table
+local function setup_opencode(env, config)
   local fake_env = {
     FAKE_AGENT_MODE = "opencode",
     FAKE_AGENT_RECORD = e.record_path(child),
@@ -53,11 +57,14 @@ local function setup_opencode(env)
   }
   child.lua(
     [[
-    local env = ...
+    local env, config = ...
     local cmd = require("duet.agents").get("fake").cmd
-    require("duet").setup({ agent = "opencode", agents = { opencode = { cmd = cmd, env = env } } })
+    require("duet").setup(vim.tbl_deep_extend("force", {
+      agent = "opencode",
+      agents = { opencode = { cmd = cmd, env = env } },
+    }, config))
   ]],
-    { vim.tbl_extend("force", fake_env, env or {}) }
+    { vim.tbl_extend("force", fake_env, env or {}), config or vim.empty_dict() }
   )
 end
 
@@ -204,6 +211,100 @@ config_set["a user OPENCODE_CONFIG_CONTENT duet cannot merge stops the start, wi
     end
   end
   eq(found, true)
+end
+
+-- #700 ----------------------------------------------------------------------------------------
+-- The status of opencode v1: duet's plugin, named in the config's `plugin`, runs the hook
+-- `status` with each event on stdin, as opencode 1.19.6 gives it the events.
+
+---Run the status hook as duet's plugin runs it: its command (the one the plugin file holds),
+---in the agent's environment, `payload` (an opencode event) on stdin. Waits until it has exited.
+---@param command string[]
+---@param env table<string, string> the agent's environment
+---@param payload table
+---@return { code: integer, stdout: string, stderr: string }
+local function plugin_hook(command, env, payload)
+  local hook = e.start_hook(child, nil, vim.json.encode(payload), {
+    command = command,
+    env = { NVIM = env.NVIM, DUET_SESSION = env.DUET_SESSION, DUET_LUA_DIR = env.DUET_LUA_DIR },
+  })
+  local code = hook:wait_exit()
+  return { code = code, stdout = hook.stdout, stderr = hook.stderr }
+end
+
+config_set["opencode v1's plugin reports its status: idle, busy, needs you, busy, done"] = function()
+  -- No screen check within the case: the fake shows an idle box, which would end the busy.
+  setup_opencode(nil, { status = { screen_check_ms = 3600 * 1000 } })
+  local session, config = open()
+  local info = e.wait_for_info(child)
+  local path = session.run_dir .. "/plugin/duet-nvim-status.js"
+  eq(config.plugin, { vim.uri_from_fname(path) })
+  eq(assert(vim.uv.fs_stat(path)).mode % 512, tonumber("600", 8))
+  eq(vim.uv.fs_stat(session.run_dir .. "/plugin/package.json"), nil)
+  local source = table.concat(vim.fn.readfile(path), "\n")
+  local line = assert(source:match("\nconst command = (%b[]);\n"), "no command in the plugin")
+  local command = vim.json.decode(line)
+  -- The hook command duet.launch gives the session: the hook bridge, hook `status`.
+  eq({ command[2], command[#command] }, { "-l", "status" })
+  e.wait_for_event(child, "ready")
+
+  local function status()
+    return child.lua_get([[require("duet").status({ icons = false })]])
+  end
+  local function wait_status(want)
+    local got
+    if not h.wait(function()
+      got = status()
+      return got == want
+    end, e.TIMEOUT) then
+      error(("the status is %q, not %q"):format(got, want), 2)
+    end
+  end
+  local OK = { code = 0, stdout = "", stderr = "" }
+  local SES = "ses_d82aac84dffetcrxU53hrP8uNt"
+  local function session_status(kind)
+    return { id = "evt_1", type = "session.status", properties = { sessionID = SES, status = { type = kind } } }
+  end
+
+  -- What the plugin sends once opencode loads it.
+  eq(plugin_hook(command, info.env, { type = "duet.started", properties = vim.empty_dict() }), OK)
+  wait_status("idle")
+  -- Hidden, so the turn's end stays done.
+  e.cmd(child, "Duet close")
+  eq(plugin_hook(command, info.env, session_status("busy")), OK)
+  wait_status("busy")
+  eq(e.session(child).conversation_id, SES)
+  eq(
+    plugin_hook(command, info.env, {
+      id = "evt_2",
+      type = "permission.asked",
+      properties = { id = "per_1", sessionID = SES, permission = "bash", patterns = { "touch x.txt" } },
+    }),
+    OK
+  )
+  wait_status("needs you")
+  eq(
+    plugin_hook(command, info.env, {
+      id = "evt_3",
+      type = "permission.replied",
+      properties = { sessionID = SES, requestID = "per_1", reply = "once" },
+    }),
+    OK
+  )
+  wait_status("busy")
+  eq(plugin_hook(command, info.env, session_status("idle")), OK)
+  wait_status("done")
+end
+
+config_set["opencode v2, or a v1 before 1.1.1, gets no status plugin"] = MiniTest.new_set({
+  parametrize = { { "opencode v2.5.1" }, { "1.0.100" } },
+})
+
+config_set["opencode v2, or a v1 before 1.1.1, gets no status plugin"]["works"] = function(version)
+  setup_opencode({ FAKE_AGENT_VERSION_LINE = version })
+  local session, config = open()
+  eq(config.plugin, nil)
+  eq(vim.uv.fs_stat(session.run_dir .. "/plugin"), nil)
 end
 
 local PLACEHOLDER = 'Ask anything… "Fix broken tests"'
