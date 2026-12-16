@@ -40,8 +40,9 @@ kiro/screen.lua            -- Kiro CLI's screen: the input box, its input rows, 
 kiro/agent.lua             -- Kiro: the user's agent, from the Kiro home only: which one, its file
 kiro/front_matter.lua      -- Kiro: a Markdown agent's YAML front matter, a strict subset (pure)
 pi.lua                     -- pi: system prompt, skills and an extension that registers the MCP server
-                           --   (`pi.registerMcpServer`) as files in the run dir; no read_screen, no hooks;
-                           --   health (version, MCP from 0.99)
+                           --   (`pi.registerMcpServer`) and runs the status hooks (spawned on pi's events,
+                           --   gated on spec.version) as files in the run dir; no read_screen;
+                           --   health (version, MCP from 0.99, status from 0.84.4)
 ```
 
 ## Rules
