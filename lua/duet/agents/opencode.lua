@@ -23,11 +23,11 @@
 ---   `skills = { paths = [...], urls = [...] }` from 1.1.43 (packages/core/src/v1/config/skills.ts;
 ---   another shape is a fatal config error before 1.18.24), v2 a list of paths or URLs
 ---   (packages/schema/src/config.ts). Each path is scanned for `**/SKILL.md`. A v1 older than
----   1.1.43, or a version duet cannot read, gets no skills (logged). v1 merges configs with arrays
----   replaced, only `instructions` joined (packages/opencode/src/config/config.ts), so duet's
+---   1.1.43, or a version of neither (a major other than 1 or 2, or none duet can read), gets no
+---   skills (logged). v1 merges configs with arrays replaced, only `instructions` joined (packages/opencode/src/config/config.ts), so duet's
 ---   `skills.paths` replaces one in the user's global or project opencode.json (opencode's default
 ---   skill dirs still load); a `skills` the user gives in `agents.opencode.env` duet merges itself.
----   v2 joins the lists. v1 makes each skill a slash command (`/explain`), v2 lists them in `/skills`.
+---   v2 joins the lists. Both list the skills in `/skills` (v1 1.19.6 makes them no slash commands).
 --- - No hooks: no plan review (v1's `plan_exit` is experimental, v2 has none), no status.
 --- - The screen (M:read_screen, duet.agents.opencode.screen; v1 1.19.6 and v2 2.5.1 in tmux): a
 ---   send waits for the input box, not a dialog drawn over it (the command palette, the model
@@ -108,14 +108,17 @@ function M.check_user_config(user)
   if user == nil or vim.trim(user) == "" then
     return nil
   end
-  -- A spec that offers everything, so every check of the merge runs, for each product's shape of
-  -- `skills`.
-  for _, version in ipairs({ "1.19.6", "opencode v2.5.1" }) do
+  -- A spec that offers everything a session would, so every check of the merge it runs runs: with
+  -- skills (for each product's shape of `skills`) only while the `skills` option is on, since
+  -- without them duet passes the user's `skills` as it is.
+  local skills = require("duet.config").get().skills
+  local versions = skills and { "1.19.6", "opencode v2.5.1" } or { "1.19.6" }
+  for _, version in ipairs(versions) do
     local probe = {
       run_dir = "/",
       mcp = { name = "duet", command = { "nvim" } },
       system_prompt = ".",
-      skills = { { name = "x", description = "x", content = "x" } },
+      skills = skills and { { name = "x", description = "x", content = "x" } } or nil,
       version = version,
     }
     local ok, err = pcall(M.config_content, probe, user)
@@ -127,13 +130,13 @@ function M.check_user_config(user)
 end
 
 ---@class duet.agents.opencode.Product
----@field major integer 1 (`opencode-ai`, a major 0 too) or 2 (`@opencode/cli`, a later major too)
+---@field major integer 1 (`opencode-ai`) or 2 (`@opencode/cli`)
 ---@field version string the version, without a leading `v`: `1.19.6`, `2.5.1`
 ---@field label string `opencode v1 (opencode-ai)` or `opencode v2 (@opencode/cli)`
 
 ---Which opencode printed `output` (what `opencode --version` printed): v1 or v2, by the version's
----major (M.parse_version); a major 0 is an early v1 (`opencode-ai`). nil when it has no version
----duet can read. Pure.
+---major (M.parse_version): 1 or 2. nil when it has no version duet can read, or another major (a
+---0, such as a dev build's `0.0.0-…`, or one later than 2), which tells neither product. Pure.
 ---@param output string
 ---@return duet.agents.opencode.Product|nil
 function M.product(output)
@@ -142,14 +145,18 @@ function M.product(output)
   if not parsed then
     return nil
   end
-  if parsed.major < 2 then
+  if parsed.major == 1 then
     return { major = 1, version = tostring(parsed), label = "opencode v1 (opencode-ai)" }
   end
-  return { major = 2, version = tostring(parsed), label = "opencode v2 (@opencode/cli)" }
+  if parsed.major == 2 then
+    return { major = 2, version = tostring(parsed), label = "opencode v2 (@opencode/cli)" }
+  end
+  return nil
 end
 
 ---The shape of `skills` the running opencode takes: `"list"` (v2), `"paths"` (v1 from 1.1.43:
----`{ paths, urls }`), or nil and why it takes none (no version, one duet cannot read, a v1 too old).
+---`{ paths, urls }`), or nil and why it takes none (no version, one that tells neither product, a
+---v1 too old).
 ---@param spec duet.LaunchSpec
 ---@return "list"|"paths"|nil shape
 ---@return string|nil why
@@ -161,7 +168,7 @@ local function skills_shape(spec)
   if not product then
     return nil, ("cannot tell opencode v1 from v2 by its version '%s'"):format(spec.version)
   end
-  if product.major >= 2 then
+  if product.major == 2 then
     return "list"
   end
   if not vim.version.ge(product.version, M.SKILLS_SINCE_V1) then
@@ -385,29 +392,27 @@ function M:read_screen(lines)
 end
 
 ---The version in what `opencode --version` printed, without escape sequences and without a leading
----`opencode ` (v1 prints `1.19.6`, v2 `opencode v2.5.1`): its first line that holds a version
----(`<n>.<n>`), so a notice printed before it is skipped, else its first non-blank line. Pure.
+---`opencode ` (v1 prints `1.19.6`, v2 `opencode v2.5.1`): its first line that is just a version
+---(`<n>.<n>.<n>`, a leading `v` and a prerelease or build suffix allowed), so a notice printed
+---before it is skipped, even one that holds a version. nil when no line is one. Pure.
 ---@param output string
 ---@return string|nil
 function M.parse_version(output)
   local text = output:gsub("\27%[[%d;?]*[%a@]", ""):gsub("\27%][^\7]*\7", "")
-  local first
   for line in text:gmatch("[^\r\n]+") do
     local trimmed = vim.trim(line):gsub("^opencode%s+", "")
-    if trimmed:find("%d+%.%d+") then
+    local rest = trimmed:match("^v?%d+%.%d+%.%d+(.*)$")
+    if rest and (rest == "" or rest:find("^[-+][%w%.%-]*$")) then
       return trimmed
     end
-    if not first and trimmed ~= "" then
-      first = trimmed
-    end
   end
-  return first
+  return nil
 end
 
 ---Report the CLI version: the whole `cmd` (a wrapper such as `npx …` reports the agent's) plus
 ---`--version`, with a short timeout, in the environment a session's agent gets (the editor's, with
 ---`env`), as the product and version (M.product); a warning when it takes no skills (a v1 older
----than 1.1.43, a version that tells neither product) while the `skills` option is on. Then the
+---than 1.1.43, a version of neither product's major) while the `skills` option is on. Then the
 ---config the user gives: an `OPENCODE_CONFIG_CONTENT` in `agents.opencode.env` that duet cannot
 ---merge (not a JSON object, or a `skills` of another shape) is an error; one only in the editor's
 ---environment is a warning, since duet's replaces it in the sessions it starts.

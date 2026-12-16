@@ -307,7 +307,16 @@ local skills_cases = {
   { name = "v1 1.1.43, the first with skills", version = "1.1.43", skills = { paths = { SKILLS_DIR } } },
   { name = "v2: a list", version = "opencode v2.5.1", skills = { SKILLS_DIR } },
   { name = "v2 with colour", version = "\27[1mopencode\27[0m v2.5.1", skills = { SKILLS_DIR } },
-  { name = "a later major: as v2", version = "opencode v3.0.0", skills = { SKILLS_DIR } },
+  {
+    name = "a later major: none",
+    version = "opencode v3.0.0",
+    skills_off = "cannot tell opencode v1 from v2 by its version 'opencode v3.0.0'",
+  },
+  {
+    name = "a notice holding a version before v1's",
+    version = "Update available: 2.0.0\n1.19.6\n",
+    skills = { paths = { SKILLS_DIR } },
+  },
   { name = "no version: none", version = nil, skills_off = "no version from opencode" },
   {
     name = "a version duet cannot read: none",
@@ -320,9 +329,14 @@ local skills_cases = {
     skills_off = "opencode v1 1.1.42 is older than 1.1.43, the first to read skills",
   },
   {
-    name = "a major 0: a v1 too old, none",
+    name = "a major 0: none, not a v1 too old",
     version = "0.9.0",
-    skills_off = "opencode v1 0.9.0 is older than 1.1.43, the first to read skills",
+    skills_off = "cannot tell opencode v1 from v2 by its version '0.9.0'",
+  },
+  {
+    name = "a dev build's 0.0.0: none",
+    version = "0.0.0-dev-202612151200",
+    skills_off = "cannot tell opencode v1 from v2 by its version '0.0.0-dev-202612151200'",
   },
 }
 
@@ -461,6 +475,28 @@ T["launch()"]["skills"]["refuses user skills duet cannot merge"]["works"] = func
   eq(require("duet.agents.opencode").check_user_config(user), want)
 end
 
+T["check_user_config()"] = MiniTest.new_set()
+
+local check_cases = {
+  { name = "a bad skills, skills on: an error", user = '{"skills":"x"}', skills = true, bad = "skills" },
+  { name = "a bad skills, skills off: passed as it is", user = '{"skills":"x"}', skills = false, bad = nil },
+  { name = "a bad mcp, skills off: still an error", user = '{"mcp":[]}', skills = false, bad = "mcp" },
+  { name = "a good config, skills on", user = '{"skills":["/mine"]}', skills = true, bad = nil },
+  { name = "nothing", user = " ", skills = true, bad = nil },
+}
+
+for _, case in ipairs(check_cases) do
+  T["check_user_config()"][case.name] = function()
+    require("duet.config").setup({ skills = case.skills })
+    local want = case.bad
+      and ("opencode: agents.opencode.env.OPENCODE_CONFIG_CONTENT: `%s` is not an object%s"):format(
+        case.bad,
+        case.bad == "skills" and " or a list" or ""
+      )
+    eq(require("duet.agents.opencode").check_user_config(case.user), want or nil)
+  end
+end
+
 T["product()"] = MiniTest.new_set({
   parametrize = {
     { "v1", "1.19.6\n", { major = 1, version = "1.19.6", label = "opencode v1 (opencode-ai)" } },
@@ -470,8 +506,15 @@ T["product()"] = MiniTest.new_set({
       "\27[1mopencode\27[0m v2.5.1\27[0m\n",
       { major = 2, version = "2.5.1", label = "opencode v2 (@opencode/cli)" },
     },
-    { "a later major", "opencode v3.1.0", { major = 2, version = "3.1.0", label = "opencode v2 (@opencode/cli)" } },
-    { "major 0: an early v1", "0.9.0", { major = 1, version = "0.9.0", label = "opencode v1 (opencode-ai)" } },
+    { "a later major: neither", "opencode v3.1.0", nil },
+    { "major 3: neither", "3.0.0", nil },
+    { "major 0: neither", "0.9.0", nil },
+    { "a dev build's 0.0.0: neither", "0.0.0-dev-202612151200", nil },
+    {
+      "a notice holding a version before the version",
+      "Update available: 2.0.0\n1.19.6",
+      { major = 1, version = "1.19.6", label = "opencode v1 (opencode-ai)" },
+    },
     {
       "a notice before the version",
       "A new version is available\n1.19.6\n",
@@ -512,7 +555,15 @@ T["parse_version()"] = MiniTest.new_set({
     { "blank lines first", "\n  \n1.2.3\n", "1.2.3" },
     { "a notice before v1's version", "Update available: run opencode upgrade\n1.19.6\n", "1.19.6" },
     { "a notice before v2's version", "notice: new release\n\27[1mopencode\27[0m v2.5.1\n", "v2.5.1" },
-    { "no version: the first non-blank line", "\n garbage \nmore\n", "garbage" },
+    { "a notice holding a version first", "Update available: 2.0.0\n1.19.6", "1.19.6" },
+    { "a prerelease", "0.0.0-dev-202612151200\n", "0.0.0-dev-202612151200" },
+    { "a build suffix", "opencode v2.5.1+abc.1\n", "v2.5.1+abc.1" },
+    { "a later major", "3.0.0\n", "3.0.0" },
+    { "CRLF", "1.19.6\r\n", "1.19.6" },
+    { "only two parts: none", "1.19\n", nil },
+    { "text after the version: none", "1.19.6 (beta)\n", nil },
+    { "no version: none", "\n garbage \nmore\n", nil },
+    { "an error with a number: none", "error 404", nil },
     { "nothing", "  \n", nil },
   },
 })
@@ -580,18 +631,31 @@ T["health()"]["warns that a v1 older than 1.1.43 gets no skills"] = function()
   eq(advice[2], { "Update opencode" })
 end
 
-T["health()"]["warns when it cannot tell v1 from v2"] = function()
-  eq(health_reports({ "echo garbage" }), {
-    "ok: opencode version: garbage",
+T["health()"]["warns when it cannot tell v1 from v2"] = MiniTest.new_set({
+  parametrize = {
+    { "a later major", "echo 3.0.0", "3.0.0" },
+    { "a dev build's 0.0.0", "echo 0.0.0-dev-202612151200", "0.0.0-dev-202612151200" },
+  },
+})
+
+T["health()"]["warns when it cannot tell v1 from v2"]["works"] = function(_, line, version)
+  eq(health_reports({ line }), {
+    "ok: opencode version: " .. version,
     "warn: cannot tell opencode v1 from v2 by its version: duet gives it no skills",
   })
+end
+
+T["health()"]["says when it printed no version"] = function()
+  local reports = health_reports({ "echo garbage" })
+  eq(#reports, 1)
+  eq(reports[1]:find("^warn: .*/opencode %-%-version printed no version$") ~= nil, true)
 end
 
 T["health()"]["warns of no skills only while the skills option is on"] = MiniTest.new_set({
   parametrize = {
     { "a v1 older than 1.1.43", "echo 1.1.42", "ok: opencode v1 (opencode-ai) 1.1.42" },
-    { "a major 0", "echo 0.9.0", "ok: opencode v1 (opencode-ai) 0.9.0" },
-    { "a version that tells neither", "echo garbage", "ok: opencode version: garbage" },
+    { "a major 0", "echo 0.9.0", "ok: opencode version: 0.9.0" },
+    { "a version that tells neither", "echo 3.0.0", "ok: opencode version: 3.0.0" },
   },
 })
 

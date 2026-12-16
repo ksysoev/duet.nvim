@@ -2165,10 +2165,9 @@ configuration files, and writes nothing outside the session's run dir:
   while |duet-config-skills| is on. duet tells the two products apart by
   `opencode --version`: opencode 1.x takes `skills = { paths, urls }` from
   1.1.43 on, and duet's directory goes in `paths`; opencode 2.x takes a
-  list. A 1.x older than 1.1.43, or a version duet cannot read, gets no
-  skills (`:checkhealth duet` warns). opencode 1.x makes each skill a slash
-  command, e.g. `/explain`, and lists them in `/skills`; 2.x lists them in
-  `/skills`.
+  list. A 1.x older than 1.1.43, or a version that is neither 1.x nor 2.x
+  (or that duet cannot read), gets no skills (`:checkhealth duet` warns).
+  Both list the skills in `/skills`.
 The rest of your opencode configuration stays as it is and applies, but
 for one thing: opencode 1.x merges configurations by replacing lists, so
 duet's `skills.paths` replaces one in your `opencode.json` (global or the
@@ -2190,10 +2189,10 @@ and `urls`, or a list) before duet's directory, in the shape of the
 opencode that runs (a list given to 1.x: its `http://` and `https://`
 entries go to `urls`, the others to `paths`; an object given to 2.x: its
 paths, then its URLs). When duet gives opencode no skills (a version it
-cannot read, a 1.x older than 1.1.43, or |duet-config-skills| off), your
-`skills` goes to opencode as you gave it. It must be a JSON object without comments:
-otherwise the session does not start, duet says why, and
-`:checkhealth duet` reports it as an error. Put a configuration with
+cannot tell, a 1.x older than 1.1.43, or |duet-config-skills| off), your
+`skills` goes to opencode as you gave it. It must be a JSON object
+without comments: otherwise the session does not start, duet says why,
+and `:checkhealth duet` reports it as an error. Put a configuration with
 comments in a file, and give its path in `OPENCODE_CONFIG`. An
 `OPENCODE_CONFIG_CONTENT` only in Neovim's environment is replaced in the
 sessions duet starts; `:checkhealth duet` warns about it.
@@ -2201,13 +2200,13 @@ sessions duet starts; `:checkhealth duet` warns about it.
 Plan review (|duet-plan|) and the agent status (|duet-status|) are not
 supported: duet gives opencode no hooks (the plan tool of 1.x is
 experimental, 2.x has none), and the agent status of opencode shows only
-`starting`, `running` and `exited`. File references (|duet-context|) are plain paths,
-`path (line 10)` or `path (lines 10-20)`: an `@` in opencode's input opens
-its file search. duet reads opencode's screen (1.x and 2.x), as it does
-Claude Code's. A send waits until opencode's input box shows, and is not
-typed into a dialog (the command palette, the model picker, What's new at
-the start of opencode 2.x), a permission request or a question of the
-agent: it waits until you close or answer it
+`starting`, `running` and `exited`. File references (|duet-context|) are
+plain paths, `path (line 10)` or `path (lines 10-20)`: an `@` in
+opencode's input opens its file search. duet reads opencode's screen (1.x
+and 2.x), as it does Claude Code's. A send waits until opencode's input
+box shows, and is not typed into a dialog (the command palette, the model
+picker, What's new at the start of opencode 2.x), a permission request or
+a question of the agent: it waits until you close or answer it
 (|duet-config-send-ready_timeout_ms|). Each send waits until opencode has
 taken the one before in, so two quick sends arrive as two messages.
 Set up opencode (its provider and sign-in) before you use it from duet:
@@ -3431,8 +3430,8 @@ commands such as `/duet:explain` (|duet-agents-copilot|). For pi,
 (|duet-agents-pi|). For Kiro CLI, the same files,
 each a `skill://` resource of duet's agent (|duet-agents-kiro|). For
 opencode, the same files, the `skills` directory named in its
-configuration's `skills`, in the shape of its version: opencode 1.x lists
-them as `/explain`, 2.x in `/skills` (|duet-agents-opencode|).
+configuration's `skills`, in the shape of its version; opencode lists
+them in `/skills` (|duet-agents-opencode|).
 See the plugin dir with |:Duet-info|.
 
                                                 *duet.launch.register_skill()*
