@@ -140,8 +140,9 @@ end
 ---@param env table<string, string> the agent's environment
 ---@param event string
 ---@param fields? table
+---@param time? string the event's time, as the extension gives it (`DUET_HOOK_TIME`)
 ---@return integer code
-local function pi_hook(source, env, event, fields)
+local function pi_hook(source, env, event, fields, time)
   local hooks = vim.json.decode((assert(source:match("\nconst hooks = ([^\n]*);\n"), "no `const hooks`")))
   local found
   for _, hook in ipairs(hooks) do
@@ -151,9 +152,13 @@ local function pi_hook(source, env, event, fields)
   end
   assert(found, "no hook of " .. event)
   local payload = vim.tbl_extend("force", { hook_event_name = event, session_id = "pi-1" }, fields or {})
+  local hook_env = { NVIM = env.NVIM, DUET_SESSION = env.DUET_SESSION, DUET_LUA_DIR = env.DUET_LUA_DIR }
+  if time then
+    hook_env.DUET_HOOK_TIME = time
+  end
   local hook = e.start_hook(child, nil, nil, {
     command = vim.list_extend(vim.deepcopy(found.command), { vim.json.encode(payload) }),
-    env = { NVIM = env.NVIM, DUET_SESSION = env.DUET_SESSION, DUET_LUA_DIR = env.DUET_LUA_DIR },
+    env = hook_env,
   })
   return hook:wait_exit()
 end
@@ -205,6 +210,50 @@ T["pi's extension reports its status: busy, needs you, busy, done, idle"] = func
   wait_status("busy")
   eq(pi_hook(source, info.env, "agent_settled", { idle = true, aborted = true }), 0)
   wait_status("idle")
+end
+
+-- Each event's hook runs in a process of its own, and two close together may boot in the other
+-- order: the extension's DUET_HOOK_TIME orders their reports by the events (#710). Here the later
+-- event's hook reaches the editor first; the earlier one, which then arrives, is dropped.
+local out_of_order_cases = {
+  {
+    name = "busy then needs you ends in needs you",
+    first = { "input", { idle = false } },
+    later = { "ui_prompt_start", { idle = false, reason = "ui_prompt", kind = "confirm" } },
+    want = "needs you",
+  },
+  {
+    name = "a prompt that fails at once (input then agent_settled) ends in done",
+    first = { "input", { idle = false } },
+    later = { "agent_settled", { idle = true, aborted = false } },
+    want = "done",
+  },
+}
+
+for _, case in ipairs(out_of_order_cases) do
+  T["two pi events whose hooks arrive in the other order: " .. case.name] = function()
+    setup_pi({ config = { status = { screen_check_ms = 3600 * 1000 } } })
+    e.cmd(child, "Duet")
+    local session = assert(e.session(child))
+    local info = e.wait_for_info(child)
+    local source = read(session.run_dir .. "/pi/duet.ts")
+    -- Hidden, so a done stays done.
+    e.cmd(child, "Duet close")
+    -- The events a ms apart, both before either hook process starts (one machine, one clock).
+    local now = vim.uv.hrtime()
+    local first_at, later_at = ("%d"):format(now - 2e6), ("%d"):format(now - 1e6)
+
+    local function status()
+      return child.lua_get([[require("duet").status({ icons = false })]])
+    end
+
+    -- A hook exits once its report is handled.
+    eq(pi_hook(source, info.env, case.later[1], case.later[2], later_at), 0)
+    eq(status(), case.want)
+    -- The earlier event's report, whose process started after the later one's: dropped.
+    eq(pi_hook(source, info.env, case.first[1], case.first[2], first_at), 0)
+    eq(status(), case.want)
+  end
 end
 
 -- #705 -------------------------------------------------------------------------------------

@@ -15,6 +15,9 @@
 --   DUET_LOG_LEVEL  the level of stdpath("log")/duet.log, where it logs as "bridge:<pid>"
 --   DUET_LUA_DIR    the directory of duet's Lua modules, when <plugin>/lua has none (bridge/boot.lua)
 --   DUET_RPC_TIMEOUT_MS  how long the editor gets to answer each RPC call (default 5000)
+--   DUET_HOOK_TIME  when the hook's event happened (bridge/hook_time.lua): set not by duet in the
+--                   agent's environment but per hook process by a spawner duet writes (pi's
+--                   extension; any other whose hook processes can run at once should too)
 --
 -- Fail open: whatever goes wrong (no editor, no hook name, a payload that is not a JSON object,
 -- an unknown hook, a handler that fails, a request cancelled or timed out, a result that is not a
@@ -25,10 +28,12 @@
 -- only, written with `io.stdout` and flushed.
 
 -- When the process started, before anything else: the agent starts a hook's process when its event
--- happens, so this orders the hooks of one agent (bridge and editor share the machine's clock).
--- Passed with the submit as `started` (duet.broker.SubmitOpts): an async hook, e.g. `status`, may
--- reach the editor after a later one.
-local started = vim.uv.hrtime()
+-- happens, so this is close to the event (bridge and editor share the machine's clock). The submit
+-- passes `started` (duet.broker.SubmitOpts), so the editor can order the hooks of one agent: an
+-- async hook, e.g. `status`, may reach the editor after a later one. Two events a few ms apart can
+-- boot their processes in the other order, though, so `$DUET_HOOK_TIME`, the event's own time from
+-- a spawner duet writes, wins when it is valid (bridge/hook_time.lua).
+local own_start = vim.uv.hrtime()
 
 -- <plugin>/bridge, absolute, so the bridge runs from any cwd.
 local dir = vim.fs.dirname(vim.fs.normalize(vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p")))
@@ -59,6 +64,7 @@ local function main()
   -- boot.lua next: it puts duet's Lua modules on package.path.
   local boot = dofile(dir .. "/boot.lua")
   local call = dofile(dir .. "/call.lua")
+  local hook_time = dofile(dir .. "/hook_time.lua")
   local log = require("duet.log")
 
   local bridge = boot.start({ fail_open = true })
@@ -124,6 +130,11 @@ local function main()
       end
     end
     bridge:shutdown(result.exit_code, key .. " settled")
+  end
+
+  local started, time_err = hook_time.started(os.getenv("DUET_HOOK_TIME"), own_start)
+  if time_err then
+    log.debug("bridge: %s: %s; the bridge's start orders it", key, time_err)
   end
 
   local c, err = call.submit(bridge, key, payload, {

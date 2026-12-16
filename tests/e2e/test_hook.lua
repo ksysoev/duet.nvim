@@ -217,6 +217,47 @@ T["the request carries the hook's start: after the agent ran it, before the hand
   eq({ started > before, started < child.lua_get("_G.handled_at") }, { true, true })
 end
 
+-- $DUET_HOOK_TIME, the event's time from a spawner duet writes, is the request's `started` when
+-- it is valid; anything else leaves the hook's own start, with a debug line in the log.
+local hook_time_cases = {
+  { name = "a time before the hook started: used", value = "before", used = true },
+  { name = "unset: the hook's start", value = nil },
+  { name = "empty: the hook's start", value = "", log = "is empty" },
+  { name = "not an integer: the hook's start", value = "12.5", log = "not a decimal integer" },
+  { name = "later than the hook's start: the hook's start", value = "later", log = "later than the bridge's start" },
+}
+
+for _, case in ipairs(hook_time_cases) do
+  T["$DUET_HOOK_TIME: " .. case.name] = function()
+    register_hook("probe", "return { exit_code = 0 }")
+    local before = vim.uv.hrtime()
+    local value = case.value
+    if value == "before" then
+      value = ("%d"):format(before - 1e9)
+    elseif value == "later" then
+      value = ("%d"):format(before + 3600 * 1e9)
+    end
+    local env = value and { DUET_HOOK_TIME = value } or nil
+    eq(outcome(e.start_hook(child, "probe", "{}", { env = env })), FAIL_OPEN)
+    local started = child.lua_get("_G.reqs.probe.started")
+    if case.used then
+      eq(("%d"):format(started), value)
+    else
+      eq(started > before, true)
+    end
+    local log = table.concat(vim.fn.readfile(child.lua_get("require('duet.log').path()")), "\n")
+    if case.log then
+      local line = log:match("[^\n]*hook:probe: %$DUET_HOOK_TIME[^\n]*") or ""
+      eq({ line:find(case.log, 1, true) ~= nil, line:find("the bridge's start orders it", 1, true) ~= nil }, {
+        true,
+        true,
+      })
+    else
+      eq(log:find("$DUET_HOOK_TIME", 1, true), nil)
+    end
+  end
+end
+
 T["the agent's environment reaches the editor: hook_command() run with it gets to the handler"] = function()
   register_hook("probe", "return { stdout = req.session_id, exit_code = 0 }")
   e.cmd(child, "Duet")

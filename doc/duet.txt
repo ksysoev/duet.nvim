@@ -2359,7 +2359,9 @@ nothing to `~/.pi` or the project:
   extension reports the agent status (|duet-status|): on pi's events it
   runs duet's hook command in the background, with a small payload of
   duet's own (the event, pi's session id, whether pi is idle; never your
-  prompt) as its last argument.
+  prompt) as its last argument, and the event's time in its environment,
+  so two events close together end in the later one's status even when
+  their hooks reach Neovim in the other order.
 - `--append-system-prompt <run dir>/system-prompt.md`: the system prompt
   (|duet-config-system_prompt|), which pi adds to its own and to your
   `AGENTS.md`.
