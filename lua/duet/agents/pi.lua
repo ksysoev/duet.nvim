@@ -46,7 +46,8 @@
 ---   0.84.4 (M.STATUS_VERSION, from `pi --version`), kept when the version is unknown (CHANGELOG
 ---   0.80.4, 0.84.4, 1.1.0); a pi before 1.1.0 has no `aborted`, so its Esc reads as done. pi
 ---   asks no permission itself: needs you comes only from an extension's dialog. Limits: an `input` another extension handles (`action: "handled"`) starts
----   no run, so busy stays until the next report; no plan review (pi has no plan mode). duet does
+---   no run, so busy stays until the next report, and the end of a dialog reads busy until a run
+---   settles; no plan review (pi has no plan mode). duet does
 ---   not read its screen (no read_screen): a send waits only for its start-up (its output going
 ---   quiet), not for a dialog (|duet-agents-example|).
 

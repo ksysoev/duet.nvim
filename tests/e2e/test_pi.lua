@@ -176,7 +176,7 @@ T["pi's extension reports its status: busy, needs you, busy, done, idle"] = func
 
   -- Hidden, so the turn's end stays done.
   e.cmd(child, "Duet close")
-  eq(pi_hook(source, info.env, "input", { idle = true }), 0)
+  eq(pi_hook(source, info.env, "input", { idle = false }), 0)
   wait_status("busy")
   eq(e.session(child).conversation_id, "pi-1")
   eq(pi_hook(source, info.env, "ui_prompt_start", { idle = false, reason = "ui_prompt", kind = "confirm" }), 0)
@@ -189,7 +189,7 @@ T["pi's extension reports its status: busy, needs you, busy, done, idle"] = func
   wait_status("idle")
 
   -- An aborted run (Esc) and a new session: idle.
-  eq(pi_hook(source, info.env, "input", { idle = true }), 0)
+  eq(pi_hook(source, info.env, "input", { idle = false }), 0)
   wait_status("busy")
   eq(pi_hook(source, info.env, "agent_settled", { idle = true, aborted = true }), 0)
   wait_status("idle")

@@ -3752,7 +3752,8 @@ gives the session pi's session id (`session.conversation_id`, shown by
 |:Duet-info|). The extension runs each hook in the background, and pi does
 not wait for it. duet does not read pi's screen, so a known limit: a
 prompt another extension handles itself (it starts no run) leaves `busy`
-until pi's next report.
+until pi's next report, and a dialog that closes shows `busy` until a run
+ends.
 
 Codex reports only `done`, through its `notify` program, which it runs at
 the end of each turn (|duet-agents-codex|). `busy` comes from duet: a send
