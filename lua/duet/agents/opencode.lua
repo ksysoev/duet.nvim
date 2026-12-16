@@ -90,7 +90,16 @@
 ---   execution follows, so the plugin drops it: queued, it would take the place of that one's
 ---   end) end a turn; `permission.asked`, `permission.replied`, and `form.created`
 ---   (a question: `data.form`), `form.replied`, `form.cancelled` (an `.interrupted` follows). A
----   subagent's `session.created` names a `parentID`: the plugin drops its executions. Its
+---   subagent's `session.created` names a `parentID`: the plugin drops its executions. A subagent
+---   session made in an earlier process (the `subagent` tool continues one by its `sessionID`,
+---   core/src/tool/plugin/subagent.ts; seen with 2.5.1 in a session started with `-s`) has no
+---   `session.created` in this one, and the
+---   executions carry only `sessionID`: for a session it saw no `session.created` of, the plugin
+---   asks opencode for its parent once (`ctx.session.get({ sessionID })`, the session's info with
+---   `parentID` when it has one; in every tag from v2.0.0), each event routed after the one
+---   before so the order holds; a lookup that fails or outlasts M.PARENT_LOOKUP_MS takes the
+---   session for the main one for that event (the status as before); a late answer still counts,
+---   and the session is asked again only once its lookup has ended. Its
 ---   session and permission hooks (`ctx.session.hook`, `ctx.permission.hook`) are awaited by
 ---   opencode, so the plugin uses none.
 ---   A v1 older than 1.1.1, or a version duet cannot read, gets no plugin, so no status (the
@@ -204,6 +213,11 @@ M.STANDALONE_FLAG = "--standalone"
 
 -- How long duet's plugin lets a status hook without `timeout_s` run, in seconds.
 M.DEFAULT_HOOK_TIMEOUT_S = 30
+
+-- How long v2's plugin waits for opencode to say whether a session it saw no `session.created`
+-- of is a subagent's (`ctx.session.get`), in ms; past it, that event is taken for the main
+-- session's.
+M.PARENT_LOOKUP_MS = 1000
 
 ---Whether a decoded JSON value is an object: a table that is not a list (`{}` decodes to
 ---vim.empty_dict(), which is not one).
@@ -448,8 +462,10 @@ end
 ---the first time opencode loads the plugin (its state, the flag and the queue, is the module's,
 ---shared by every instance opencode makes), every turn event of the main session (v1's
 ---`session.status`, v2's `session.execution.*`; never one of a subagent's session, whose
----`session.created` names a `parentID`), the others as they come. Its event handler never waits:
----it queues the event, and the plugin starts a hook only once the one before has exited, so the
+---`session.created` names a `parentID`, or for v2 whose info does: v2 asks `ctx.session.get` for a
+---session it saw no `session.created` of, in the events' order, until it answers; an event whose
+---lookup fails or outlasts M.PARENT_LOOKUP_MS, or comes while a late one is still out, is the main
+---session's), the others as they come. Its event handler never waits: it queues the event, and the plugin starts a hook only once the one before has exited, so the
 ---hooks start in the events' order (duet orders reports by each hook's start). A turn event is not
 ---queued when the last event still waiting to start is one of the same session and kind (v1: busy
 ---for busy and retry, or idle; v2: busy for started, or an end). A hook still running after the
@@ -548,23 +564,75 @@ function M.plugin_source(spec, major)
       "  if (recent.length > 1000) seen.delete(recent.shift());",
       "  return true;",
       "};",
-      "const handle = (event) => {",
-      "  if (!event || !fresh(event.id)) return;",
+      "// The sessions known to have no parent, beside `children`: each is looked up once at most.",
+      "const roots = new Set();",
+      "// The longest wait for a session's parent, in ms.",
+      "const lookupMs = " .. json(M.PARENT_LOOKUP_MS, file) .. ";",
+      "// The sessions whose parent is being asked of opencode: a lookup still out, once timed out,",
+      "// is not asked again nor waited for.",
+      "const asking = new Set();",
+      "// Whether session `id` has a parent, asked of opencode (`ctx.session.get`): true or false, or",
+      "// undefined when the lookup fails, outlasts lookupMs, or one is still out. An answer, even a",
+      "// late one, goes into `children` or `roots`. Never rejects.",
+      "const hasParent = (ctx, id) =>",
+      "  new Promise((resolve) => {",
+      "    if (asking.has(id)) return resolve(undefined);",
+      "    asking.add(id);",
+      "    let timer;",
+      "    const done = (answer) => {",
+      "      clearTimeout(timer);",
+      "      resolve(answer);",
+      "    };",
+      "    try {",
+      "      timer = setTimeout(() => done(undefined), lookupMs);",
+      '      if (typeof timer.unref === "function") timer.unref();',
+      "    } catch {}",
+      "    Promise.resolve()",
+      "      .then(() => ctx.session.get({ sessionID: id }))",
+      "      .then(",
+      "        (info) => {",
+      "          const answer = Boolean(info && info.parentID);",
+      "          (answer ? children : roots).add(id);",
+      "          return answer;",
+      "        },",
+      "        () => undefined,",
+      "      )",
+      "      .then((answer) => {",
+      "        asking.delete(id);",
+      "        done(answer);",
+      "      });",
+      "  });",
+      "// Whether session `id` is a subagent's. One created in an earlier process (a continued one) had",
+      "// no session.created in this one: its parent is looked up, until opencode answers. No parent",
+      "// known is the main one.",
+      "const isChild = async (ctx, id) => {",
+      "  if (!id || roots.has(id)) return false;",
+      "  if (children.has(id)) return true;",
+      "  return (await hasParent(ctx, id)) === true;",
+      "};",
+      "const route = async (ctx, event) => {",
       "  const d = event.data || {};",
       '  if (event.type === "session.created") {',
-      "    if (d.parentID) children.add(d.sessionID);",
+      "    (d.parentID ? children : roots).add(d.sessionID);",
       "    return;",
       "  }",
       "  if (!events.has(event.type)) return;",
       '  if (event.type.startsWith("session.execution.")) {',
-      "    if (children.has(d.sessionID)) return;",
       "    // A new execution follows; queued, it would take the place of that one's end.",
       '    if (event.type === "session.execution.interrupted" && d.reason === "superseded") return;',
+      "    if (await isChild(ctx, d.sessionID)) return;",
       '    const kind = event.type === "session.execution.started" ? "busy" : "end";',
       "    enqueue(event, JSON.stringify([d.sessionID, kind]));",
       "    return;",
       "  }",
       "  enqueue(event);",
+      "};",
+      "// Each event is routed after the one before it, a lookup included: the hooks still start in",
+      "// the events' order.",
+      "let order = Promise.resolve();",
+      "const handle = (ctx, event) => {",
+      "  if (!event || !fresh(event.id)) return;",
+      "  order = order.then(() => route(ctx, event)).catch(() => {});",
       "};",
       "// The events to subscribe to: each session's start (for its parentID), and the hook's.",
       'const types = ["session.created", ...events].filter((type) => type !== "duet.started");',
@@ -579,7 +647,7 @@ function M.plugin_source(spec, major)
       "    const abort = new AbortController();",
       "    (async () => {",
       "      try {",
-      "        for await (const event of ctx.event.subscribe({ types, signal: abort.signal })) handle(event);",
+      "        for await (const event of ctx.event.subscribe({ types, signal: abort.signal })) handle(ctx, event);",
       "      } catch {}",
       "    })();",
       "    return () => abort.abort();",
