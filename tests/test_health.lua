@@ -267,7 +267,7 @@ T["agents"]["warns about a probe still answering, and not about a root with the 
   local slow = h.tmp_dir()
   local marker = h.tmp_dir() .. "/asked"
   local bin = script({
-    ('if [ "$(pwd -P)" = "%s" ] && [ ! -e %s ]; then touch %s; sleep 5; fi'):format(
+    ('if [ "$(pwd -P)" = "%s" ] && [ ! -e %s ]; then touch %s; sleep 30; fi'):format(
       assert(vim.uv.fs_realpath(slow)),
       marker,
       marker

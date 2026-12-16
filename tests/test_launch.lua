@@ -1896,9 +1896,26 @@ T["agent_version()"]["none, and not asked again, when it fails or prints nothing
   eq(#calls_of(calls), 1)
 end
 
+---The reason version_misses() gives for a probe the bound killed.
+---@return string
+local function no_answer()
+  return ("no answer in %g s"):format(launch().VERSION_LATE_TIMEOUT_MS / 1000)
+end
+
+T["agent_version()"]["keeps the version a wrapper printed before its child held the output past the bound"] = function()
+  launch().VERSION_TIMEOUT_MS = 100
+  launch().VERSION_LATE_TIMEOUT_MS = h.timeout(500)
+  -- It answers and exits, but a background child (an update check) keeps its output open.
+  local a = versioned("echo 1.2.3; sleep 60 &")
+  eq(launch().agent_version(a, CWD), nil)
+  wait_settled(a)
+  eq(launch().agent_version(a, CWD), "1.2.3")
+end
+
 T["agent_version()"]["kills a probe that never answers after the bound, and keeps none"] = function()
   launch().VERSION_TIMEOUT_MS = 100
-  launch().VERSION_LATE_TIMEOUT_MS = 300
+  -- Long enough for the shell to write its pids on a slow runner.
+  launch().VERSION_LATE_TIMEOUT_MS = h.timeout(500)
   local dir = h.tmp_dir()
   local pid_file = dir .. "/pid"
   local a = versioned(("echo $$ > %s; exec sleep 60"):format(vim.fn.shellescape(pid_file)))
@@ -1911,7 +1928,7 @@ T["agent_version()"]["kills a probe that never answers after the bound, and keep
   )
   local pid = assert(tonumber(calls_of(pid_file)[1]))
   wait_settled(a)
-  eq(launch().version_misses(a), { { cwd = CWD, reason = "no answer in 0.3 s", pending = false } })
+  eq(launch().version_misses(a), { { cwd = CWD, reason = no_answer(), pending = false } })
   -- The process is gone (killed, then reaped).
   eq(
     h.wait(function()
@@ -1924,7 +1941,8 @@ end
 
 T["agent_version()"]["kills the children of a wrapper that never answers too"] = function()
   launch().VERSION_TIMEOUT_MS = 100
-  launch().VERSION_LATE_TIMEOUT_MS = 300
+  -- Long enough for the shell to write its pids on a slow runner.
+  launch().VERSION_LATE_TIMEOUT_MS = h.timeout(500)
   local pids_file = h.tmp_dir() .. "/pids"
   -- A shim that runs the CLI without exec: its child holds the output open.
   local a = versioned(("sleep 60 & echo $$ $! > %s; wait"):format(vim.fn.shellescape(pids_file)))
@@ -1937,7 +1955,7 @@ T["agent_version()"]["kills the children of a wrapper that never answers too"] =
   )
   local pids = vim.split(calls_of(pids_file)[1], " ")
   wait_settled(a)
-  eq(launch().version_misses(a), { { cwd = CWD, reason = "no answer in 0.3 s", pending = false } })
+  eq(launch().version_misses(a), { { cwd = CWD, reason = no_answer(), pending = false } })
   for _, pid in ipairs(pids) do
     eq(
       h.wait(function()

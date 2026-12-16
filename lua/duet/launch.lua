@@ -152,7 +152,9 @@ M.VERSION_LATE_TIMEOUT_MS = 10000
 ---@field cwd string the root the probe runs in
 ---@field version? string what it printed, trimmed
 ---@field reason? string why there is no version: "exit 3", "printed nothing", …
----@field proc? vim.SystemObj the probe, while it runs in the background
+---@field proc? vim.SystemObj the probe, while it runs in the background (cleared when it exits)
+---@field killed? boolean the bound killed it: whatever it gives then is no answer, unless it printed
+---  its version and exited cleanly before (a child of a wrapper held its output open)
 
 -- What each agent CLI said for its version (M.agent_version()), by its command, version
 -- arguments, env and directory.
@@ -172,7 +174,9 @@ end
 
 ---Kill a probe and every process it started: it runs in a process group of its own (`detach`),
 ---so a wrapper that runs the CLI without exec (an npm or version manager shim) leaves no child,
----which would also hold its output open and the probe's exit with it.
+---which would also hold its output open and the probe's exit with it. The cost of its own session:
+---no SIGHUP reaches it when the terminal goes, so an editor that dies without VimLeavePre (a
+---crash, SIGKILL) leaves a probe that never exits running.
 ---@param proc vim.SystemObj
 local function kill_probe(proc)
   if not vim.uv.kill(-proc.pid, "sigkill") then
@@ -201,22 +205,28 @@ end
 ---Store what a probe gave in `entry`, once: a later call (the scheduled one after the session
 ---start stored it, or the exit of a probe the bound killed) changes nothing.
 ---@param entry duet.launch.VersionEntry
----@param result vim.SystemCompleted|nil the probe's result; nil when the bound killed it
+---@param result vim.SystemCompleted|nil the probe's result; nil when the bound killed it and it
+---  gave none in a grace period
 ---@param argv string[] the probe's command, for the log
 local function settle(entry, result, argv)
   if entry.version or entry.reason then
     return
   end
   entry.proc = nil
-  local out = result and result.code == 0 and vim.trim(result.stdout or "") or ""
+  local out = ""
+  if result and result.code == 0 and result.signal == 0 then
+    out = vim.trim(result.stdout or "")
+  end
   if out ~= "" then
     entry.version = out
     return
   end
-  if not result then
+  if not result or entry.killed then
     entry.reason = ("no answer in %g s"):format(M.VERSION_LATE_TIMEOUT_MS / 1000)
   elseif result.code ~= 0 then
     entry.reason = ("exit %d"):format(result.code)
+  elseif result.signal ~= 0 then
+    entry.reason = ("killed by signal %d"):format(result.signal)
   else
     entry.reason = "printed nothing"
   end
@@ -257,6 +267,8 @@ function M.agent_version(agent, cwd)
   local opts = { text = true, env = agent.env, cwd = cwd, detach = true }
   local ok, proc = pcall(vim.system, argv, opts, function(result)
     exited = result
+    -- Reaped: nothing may signal its pid (or group) any more.
+    entry.proc = nil
     vim.schedule(function()
       settle(entry, result, argv)
     end)
@@ -284,8 +296,14 @@ function M.agent_version(agent, cwd)
       -- It exited just before the bound; its scheduled settle has not run yet.
       settle(entry, exited, argv)
     elseif entry.proc then
+      -- Killing its group closes the output a wrapper's child held, so its exit callback settles
+      -- it (with the version it printed before, if it exited cleanly); a probe that still gives
+      -- nothing is settled a second later.
+      entry.killed = true
       kill_probe(entry.proc)
-      settle(entry, nil, argv)
+      vim.defer_fn(function()
+        settle(entry, nil, argv)
+      end, 1000)
     end
   end, M.VERSION_LATE_TIMEOUT_MS)
   return nil
@@ -309,7 +327,7 @@ function M.version_misses(agent)
   for _, entry in pairs(versions) do
     if entry.ident == ident and not entry.version then
       local reason = entry.reason or ("still answering after %g s"):format(M.VERSION_TIMEOUT_MS / 1000)
-      misses[#misses + 1] = { cwd = entry.cwd, reason = reason, pending = entry.proc ~= nil }
+      misses[#misses + 1] = { cwd = entry.cwd, reason = reason, pending = entry.reason == nil }
     end
   end
   table.sort(misses, function(a, b)

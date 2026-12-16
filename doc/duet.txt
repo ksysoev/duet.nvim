@@ -1700,8 +1700,8 @@ Run `:checkhealth duet` to check:
   (a warning before 3.0, a note before 3.4 that it reports no
   `needs you`, as duet gives it no `PermissionRequest` hook), its sign-in
   from `kiro-cli whoami` (the method, never the account), and the Kiro
-  home sessions mirror (|duet-agents-kiro|). For every agent, a warning
-  for each root where a session started without the agent's version
+  home sessions mirror (|duet-agents-kiro|). For each of these agents, a
+  warning for each root where a session started without the agent's version
   (|duet-launch|: the CLI did not answer within a second and is still
   answering, failed, or never answered) while the CLI says it now: it
   names the root and the reason, as sessions started there lacked what
