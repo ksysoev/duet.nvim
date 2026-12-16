@@ -1675,8 +1675,11 @@ Run `:checkhealth duet` to check:
   or when the version can't be read. For opencode, its product and version
   from `opencode --version`, e.g. `opencode v1 (opencode-ai) 1.19.6` or
   `opencode v2 (@opencode/cli) 2.5.1`; a warning when it gets no skills (a
-  1.x older than 1.1.43, a version that tells neither, or none) while
-  |duet-config-skills| is on; an error when `OPENCODE_CONFIG_CONTENT` in
+  1.x older than 1.1.43) while |duet-config-skills| is on; a warning when
+  the version tells neither 1.x nor 2.x (or there is none), that duet then
+  gives it no skills or agent status and, unless your `cmd` or `args`
+  give `--standalone`, that an opencode 2.x gets none of duet's
+  configuration; an error when `OPENCODE_CONFIG_CONTENT` in
   |duet-config-agents-env| is not a JSON object duet can merge with its
   own; a warning when only your environment sets it, which duet's
   replaces, and one when your `cmd` or `args` give opencode 2.x
@@ -2307,7 +2310,14 @@ one's configuration, and duet's (its MCP server, system prompt, skills
 and plugin) would not reach the session. When your `cmd` or `args` give
 `--standalone` or `--server`, duet adds none; with `--server`, opencode
 uses that server, which gets none of duet's configuration
-(`:checkhealth duet` warns).
+(`:checkhealth duet` warns). duet tells 2.x from 1.x by what
+`opencode --version` prints: when it can't (the command fails, or a
+wrapper in your `cmd` prints something else), it adds no `--standalone`,
+which 1.x may not take, so an opencode 2.x gets none of duet's
+configuration (`:checkhealth duet` warns). Add `--standalone` to
+|duet-config-agents-args| then: >lua
+    agents = { opencode = { args = { "--standalone" } } }
+<
 
 To give opencode a configuration of your own in `OPENCODE_CONFIG_CONTENT`,
 set it in |duet-config-agents-env|: >lua

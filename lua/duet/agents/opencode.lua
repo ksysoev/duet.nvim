@@ -38,7 +38,9 @@
 ---   (packages/cli/src/server-process.ts): duet's config (MCP server, prompt, skills, plugin) would
 ---   not reach the session. Not added when the user's `cmd` or `args` give `--standalone` or
 ---   `--server` (the two cannot be combined); with `--server` none of duet's config reaches the
----   agent (health warns).
+---   agent (health warns). Nor added when the version tells neither product (a v1 may take no such
+---   flag): a v2 whose `--version` duet cannot read then gets none of duet's config, and health
+---   warns of it, advising `--standalone` in `args`.
 --- - Status (|duet-status|), v1 from 1.1.1 and any v2, through a plugin of duet's that runs the
 ---   status hook. v1 (checked against the source of opencode-ai
 ---   1.19.6, packages/opencode/src/plugin/ and src/session/, and its binary with a plugin that
@@ -1126,12 +1128,49 @@ local function report_skill_paths(cwd, env)
   end
 end
 
+---Warn that duet cannot tell v1 from v2 (`opencode --version` failed, or printed no version or one
+---of neither product's major): it gives the agent no skills and no status plugin, and starts it
+---without M.STANDALONE_FLAG, so a v2 attaches to opencode's background service and gets none of
+---duet's config. When `flags` (the user's `cmd` and `args`) pick v2's server already
+---(server_choice): with `--standalone`, only what duet gives none of; with `--server`, that a v2
+---then gets none of duet's config either.
+---@param flags string[]
+---@param skills boolean the `skills` option
+local function report_unknown_product(flags, skills)
+  local none = skills and "no skills and no agent status" or "no agent status"
+  local choice = server_choice(flags)
+  if choice == "standalone" then
+    vim.health.warn(("cannot tell opencode v1 from v2 by its version: duet gives it %s"):format(none))
+    return
+  end
+  if choice == "server" then
+    vim.health.warn(
+      ("cannot tell opencode v1 from v2 by its version: duet gives it %s, and opencode 2.x with --server gets none of duet's config (MCP server, prompt, skills, status)"):format(
+        none
+      ),
+      { ("Drop --server from agents.opencode: duet runs opencode 2.x with %s"):format(M.STANDALONE_FLAG) }
+    )
+    return
+  end
+  vim.health.warn(
+    ("cannot tell opencode v1 from v2 by its version: duet starts it without %s, so opencode 2.x attaches to its background service and gets none of duet's config (MCP server, prompt, skills, status); 1.x gets %s"):format(
+      M.STANDALONE_FLAG,
+      none
+    ),
+    {
+      ("If it is opencode 2.x, add %s to agents.opencode.args"):format(M.STANDALONE_FLAG),
+      "Or make your cmd print opencode's own `--version` answer",
+    }
+  )
+end
+
 ---Report the CLI version: the whole `cmd` (a wrapper such as `npx …` reports the agent's) plus
 ---`--version`, with a short timeout, in the environment a session's agent gets (the editor's, with
 ---`env`), as the product and version (M.product); a warning when it takes no skills (a v1 older
----than 1.1.43, a version of neither product's major, no version at all) while the `skills` option
----is on, one when a v1 older than 1.1.1 gets no status plugin, and one when a v2 runs with the
----user's `--server` (server_choice), which gets none of duet's config. With a v1 that takes skills
+---than 1.1.43) while the `skills` option is on, one when a v1 older than 1.1.1 gets no status
+---plugin, one when a v2 runs with the user's `--server` (server_choice), which gets none of duet's
+---config, and one, whatever the `skills` option, when duet cannot tell v1 from v2 (the check
+---failed, no version, one of neither major: report_unknown_product). With a v1 that takes skills
 ---and the `skills` option on, a warning for each of the user's config files (M.config_files, from
 ---the session's root and the agent's environment) that sets `skills.paths`, which duet's replaces
 ---(report_skill_paths). Then the config the user gives: an `OPENCODE_CONFIG_CONTENT` in
@@ -1147,18 +1186,15 @@ function M:health()
     return vim.system(argv, { text = true, env = env, clear_env = true }):wait(3000) -- convention-ok: sync-wait: a health check, 3 s at most
   end)
   local skills = require("duet.config").get().skills
-  -- Without a version duet gives opencode no skills: say so while the option is on.
-  local no_skills = skills and " (duet gives it no skills)" or ""
+  local flags = vim.list_extend(vim.deepcopy(self.cmd), self.args or {})
   -- The product that runs, when its version tells: the user's config is checked for it alone.
   ---@type duet.agents.opencode.Product|nil
   local product
   if not ok then
-    vim.health.warn(("%s failed: %s%s"):format(label, tostring(result), no_skills))
+    vim.health.warn(("%s failed: %s"):format(label, tostring(result)))
   elseif result.code ~= 0 then
     local detail = vim.trim(result.stderr or "")
-    vim.health.warn(
-      ("%s exited with %d%s%s"):format(label, result.code, detail ~= "" and (": " .. detail) or "", no_skills)
-    )
+    vim.health.warn(("%s exited with %d%s"):format(label, result.code, detail ~= "" and (": " .. detail) or ""))
   else
     local version = M.parse_version(result.stdout or "")
     product = M.product(result.stdout or "")
@@ -1176,7 +1212,6 @@ function M:health()
           { "Update opencode" }
         )
       end
-      local flags = vim.list_extend(vim.deepcopy(self.cmd), self.args or {})
       if product.major == 2 and server_choice(flags) == "server" then
         vim.health.warn(
           "opencode 2.x with --server gets none of duet's config (MCP server, prompt, skills, status)",
@@ -1185,12 +1220,12 @@ function M:health()
       end
     elseif version then
       vim.health.ok("opencode version: " .. version)
-      if skills then
-        vim.health.warn("cannot tell opencode v1 from v2 by its version: duet gives it no skills")
-      end
     else
-      vim.health.warn(label .. " printed no version" .. no_skills)
+      vim.health.warn(label .. " printed no version")
     end
+  end
+  if not product then
+    report_unknown_product(flags, skills)
   end
 
   -- Only a v1 that takes skills gets duet's `skills.paths`, which replaces the user's own.
