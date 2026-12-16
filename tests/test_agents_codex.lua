@@ -1149,7 +1149,7 @@ T["health()"]["says it could not ask features list when it exits non-zero, with 
   eq(reports[#reports - 1]:match(" features list exited with 2: error: bad flag$") ~= nil, true)
 end
 
-T["health()"]["passes features list the args' -c, --enable and --disable only, in the project's root"] = function()
+T["health()"]["passes features list the args' -c, --enable, --disable and -C only, in the project's root"] = function()
   local calls = vim.fn.tempname()
   local root = vim.fn.resolve(vim.fn.tempname())
   vim.fn.mkdir(root .. "/.git", "p")
@@ -1170,6 +1170,9 @@ T["health()"]["passes features list the args' -c, --enable and --disable only, i
     "--disable=apps",
     "-c=b=2",
     "--enable=apps",
+    "-C",
+    "other",
+    "--cd=more",
     "--search",
     "-c",
   })
@@ -1179,10 +1182,17 @@ T["health()"]["passes features list the args' -c, --enable and --disable only, i
   vim.fn.delete(root, "rf")
   eq(ok, true)
   eq(reports[#reports], HOOKS_ON)
+  -- The profile's file is not checked, and health says so.
+  eq(
+    reports[#reports - 1],
+    "info: agents.codex.args choose a profile (-p): its file is not checked for the hooks feature "
+      .. "(`codex features list` takes no profile)"
+  )
   -- The calls: --version, login status, features list; each with its cwd.
   eq(
     lines[5],
-    "-c features.hooks=true --enable hooks -cmodel=o3 --config=a=1 --disable=apps -c=b=2 --enable=apps features list"
+    "-c features.hooks=true --enable hooks -cmodel=o3 --config=a=1 --disable=apps -c=b=2 --enable=apps "
+      .. "-C other --cd=more features list"
   )
   -- The git root, not the editor's cwd below it.
   eq(lines[6], root)

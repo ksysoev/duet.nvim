@@ -2111,9 +2111,10 @@ on its command line, after |duet-config-agents-args|, and writes no file:
   system's, a trusted project's `.codex/config.toml` or the managed config
   turns Codex's hooks off, duet's too, so the status has `done` only:
   `:checkhealth duet` asks Codex (`codex features list`, with the `-c`,
-  `--enable` and `--disable` of |duet-config-agents-args|, in the
+  `--enable`, `--disable` and `-C` of |duet-config-agents-args|, in the
   project's root) and says so. A profile's file (`--profile`) is not
-  seen: `codex features list` takes no profile. A `features list` that
+  seen: `codex features list` takes no profile, and `:checkhealth duet`
+  says so for a `--profile` in |duet-config-agents-args|. A `features list` that
   fails (a `-p` in |duet-config-agents-cmd|, an option it rejects) leaves
   the check out, and `:checkhealth duet` says so.
 The rest of your `~/.codex/config.toml` stays as it is and applies.
