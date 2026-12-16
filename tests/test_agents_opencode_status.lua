@@ -680,8 +680,8 @@ T["plugin_source()"]["under node (v2): one hook at a time, in order, no subagent
   })
 end
 
--- A busy (started) or an end queued behind one alike still waiting to start is dropped; a
--- superseded interrupt and the start that follows it are both sent.
+-- A busy (started) or an end queued behind one alike still waiting to start is dropped. A
+-- superseded interrupt is never sent: queued, it would take the place of the next execution's end.
 T["plugin_source()"]["under node (v2): a repeated start, sent unless one alike waits"] = function()
   if vim.fn.executable("node") == 0 then
     MiniTest.skip("no node on PATH")
@@ -689,8 +689,14 @@ T["plugin_source()"]["under node (v2): a repeated start, sent unless one alike w
   local log = run_under_node({
     -- duet.started runs, the first start waits: the second is dropped.
     { send = { execution("evt_1", S, "started"), execution("evt_2", S, "started") }, starts = 2 },
+    -- The started runs: a superseded interrupt, the next start and its end all arrive meanwhile;
+    -- the end is sent.
     {
-      send = { execution("evt_3", S, "interrupted", "superseded"), execution("evt_4", S, "started") },
+      send = {
+        execution("evt_3", S, "interrupted", "superseded"),
+        execution("evt_4", S, "started"),
+        execution("evt_5", S, "succeeded"),
+      },
       ends = 4,
     },
   }, { major = 2 })
@@ -699,9 +705,9 @@ T["plugin_source()"]["under node (v2): a repeated start, sent unless one alike w
     "end",
     "start session.execution.started ses_main",
     "end",
-    "start session.execution.interrupted ses_main superseded",
-    "end",
     "start session.execution.started ses_main",
+    "end",
+    "start session.execution.succeeded ses_main",
     "end",
   })
 end

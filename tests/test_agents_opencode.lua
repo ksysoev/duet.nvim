@@ -534,6 +534,22 @@ T["check_user_config()"]["a plugins that is not a list: an error, v2's status pl
   )
 end
 
+-- With the product that runs known (as health knows it), only its merge is checked: v1 reads no
+-- `plugins`, v2 takes the `plugin` it reads as it is.
+T["check_user_config()"]["checks only the product that runs, when known"] = MiniTest.new_set({
+  parametrize = {
+    { '{"plugins":"x"}', 1, nil },
+    { '{"plugins":"x"}', 2, "`plugins`" },
+    { '{"plugin":"x"}', 2, nil },
+    { '{"plugin":"x"}', 1, "`plugin`" },
+  },
+})
+
+T["check_user_config()"]["checks only the product that runs, when known"]["works"] = function(user, major, key)
+  local want = key and ("opencode: agents.opencode.env.OPENCODE_CONFIG_CONTENT: %s is not a list"):format(key)
+  eq(require("duet.agents.opencode").check_user_config(user, major), want or nil)
+end
+
 T["product()"] = MiniTest.new_set({
   parametrize = {
     { "v1", "1.19.6\n", { major = 1, version = "1.19.6", label = "opencode v1 (opencode-ai)" } },
@@ -758,12 +774,18 @@ T["health()"]["gives the shape of plugin for a user plugin duet cannot merge"] =
 end
 
 T["health()"]["gives the shape of plugins for a user plugins duet cannot merge"] = function()
-  local reports, advice = health_reports({ "echo 1.19.6" }, { OPENCODE_CONFIG_CONTENT = '{"plugins":"x"}' })
+  local reports, advice = health_reports({ 'echo "opencode v2.5.1"' }, { OPENCODE_CONFIG_CONTENT = '{"plugins":"x"}' })
   eq(reports, {
-    "ok: opencode v1 (opencode-ai) 1.19.6",
+    "ok: opencode v2 (@opencode/cli) 2.5.1",
     "error: opencode: agents.opencode.env.OPENCODE_CONFIG_CONTENT: `plugins` is not a list",
   })
   eq(advice[2], { "Give `plugins` as a list" })
+end
+
+-- Only the product that runs is checked: v1 reads no `plugins`, so a bad one is no error there.
+T["health()"]["says nothing of a bad plugins for opencode v1, which reads none"] = function()
+  local reports = health_reports({ "echo 1.19.6" }, { OPENCODE_CONFIG_CONTENT = '{"plugins":"x"}' })
+  eq(reports, { "ok: opencode v1 (opencode-ai) 1.19.6" })
 end
 
 -- v2 with the user's --server attaches to that server, which has none of duet's config.

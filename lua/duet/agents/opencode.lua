@@ -85,7 +85,8 @@
 ---   (by its `id`); `duet.started` once per process, as v1's. The same queue sends them. v2 has
 ---   no `session.status`: `session.execution.started` (busy), `.succeeded`, `.failed` and
 ---   `.interrupted` (`reason = user|shutdown|superseded|inactivity`; after superseded a new
----   execution follows) end a turn; `permission.asked`, `permission.replied`, and `form.created`
+---   execution follows, so the plugin drops it: queued, it would take the place of that one's
+---   end) end a turn; `permission.asked`, `permission.replied`, and `form.created`
 ---   (a question: `data.form`), `form.replied`, `form.cancelled` (an `.interrupted` follows). A
 ---   subagent's `session.created` names a `parentID`: the plugin drops its executions. Its
 ---   session and permission hooks (`ctx.session.hook`, `ctx.permission.hook`) are awaited by
@@ -239,17 +240,19 @@ end
 ---Why the user's config cannot be merged with duet's, or nil when it can (or when there is none):
 ---what launch would throw. For :checkhealth.
 ---@param user? string
+---@param major? integer the product that runs (1 or 2), when known: only its merge is checked
 ---@return string|nil
-function M.check_user_config(user)
+function M.check_user_config(user, major)
   if user == nil or vim.trim(user) == "" then
     return nil
   end
-  -- A spec that offers everything a session would, for each product, so every check of the merge
-  -- it runs runs: with skills (each product's shape of `skills`) only while the `skills` option
-  -- is on, since without them duet passes the user's `skills` as it is; with the status hook, for
-  -- each product's plugin (v1's `plugin`, v2's `plugins`).
+  -- A spec that offers everything a session would, for each product (or the one that runs), so
+  -- every check of the merge it runs runs: with skills (each product's shape of `skills`) only
+  -- while the `skills` option is on, since without them duet passes the user's `skills` as it is;
+  -- with the status hook, for each product's plugin (v1's `plugin`, v2's `plugins`).
   local skills = require("duet.config").get().skills
-  for _, version in ipairs({ "1.19.6", "opencode v2.5.1" }) do
+  local versions = ({ { "1.19.6" }, { "opencode v2.5.1" } })[major] or { "1.19.6", "opencode v2.5.1" }
+  for _, version in ipairs(versions) do
     local probe = {
       run_dir = "/",
       mcp = { name = "duet", command = { "nvim" } },
@@ -553,6 +556,8 @@ function M.plugin_source(spec, major)
       "  if (!events.has(event.type)) return;",
       '  if (event.type.startsWith("session.execution.")) {',
       "    if (children.has(d.sessionID)) return;",
+      "    // A new execution follows; queued, it would take the place of that one's end.",
+      '    if (event.type === "session.execution.interrupted" && d.reason === "superseded") return;',
       '    const kind = event.type === "session.execution.started" ? "busy" : "end";',
       "    enqueue(event, JSON.stringify([d.sessionID, kind]));",
       "    return;",
@@ -961,6 +966,9 @@ function M:health()
   local skills = require("duet.config").get().skills
   -- Without a version duet gives opencode no skills: say so while the option is on.
   local no_skills = skills and " (duet gives it no skills)" or ""
+  -- The product that runs, when its version tells: the user's config is checked for it alone.
+  ---@type duet.agents.opencode.Product|nil
+  local product
   if not ok then
     vim.health.warn(("%s failed: %s%s"):format(label, tostring(result), no_skills))
   elseif result.code ~= 0 then
@@ -970,7 +978,7 @@ function M:health()
     )
   else
     local version = M.parse_version(result.stdout or "")
-    local product = M.product(result.stdout or "")
+    product = M.product(result.stdout or "")
     if product then
       vim.health.ok(("%s %s"):format(product.label, product.version))
       if skills and product.major == 1 and not vim.version.ge(product.version, M.SKILLS_SINCE_V1) then
@@ -1004,7 +1012,7 @@ function M:health()
 
   local user = (self.env or {})[M.CONFIG_ENV]
   if type(user) == "string" then
-    local err = M.check_user_config(user)
+    local err = M.check_user_config(user, product and product.major)
     if err and err:find("`skills", 1, true) then
       vim.health.error(err, {
         "Give `skills` as an object of `paths` and `urls`, each a list of strings, or as a list of strings",

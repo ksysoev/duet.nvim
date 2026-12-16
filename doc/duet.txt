@@ -1676,14 +1676,15 @@ Run `:checkhealth duet` to check:
   1.x older than 1.1.43, a version that tells neither, or none) while
   |duet-config-skills| is on; an error when `OPENCODE_CONFIG_CONTENT` in
   |duet-config-agents-env| is not a JSON object duet can merge with its
-  own; a warning when only your environment sets it, which duet's replaces,
-  and one when your `args` give opencode 2.x `--server`, which gets none
-  of duet's configuration (|duet-agents-opencode|). For GitHub Copilot CLI, its version from
-  `copilot --version` (a warning before 1.0.21, which reports no agent
-  status, and, while |duet-config-plan-enabled|, before 1.0.36, which has
-  no plan review), that its sign-in is not checked, and a warning when
-  only your environment sets `COPILOT_CUSTOM_INSTRUCTIONS_DIRS`, which
-  duet's replaces while sessions get a system prompt
+  own; a warning when only your environment sets it, which duet's
+  replaces, and one when your `args` give opencode 2.x `--server`, which
+  gets none of duet's configuration (|duet-agents-opencode|). For GitHub
+  Copilot CLI, its version from `copilot --version` (a warning before
+  1.0.21, which reports no agent status, and, while
+  |duet-config-plan-enabled|, before 1.0.36, which has no plan review),
+  that its sign-in is not checked, and a warning when only your
+  environment sets `COPILOT_CUSTOM_INSTRUCTIONS_DIRS`, which duet's
+  replaces while sessions get a system prompt
   (|duet-agents-copilot|). While |duet-config-plan-enabled|, a warning for
   each other PreToolUse hook whose `matcher` names `exit_plan_mode` (a
   list of names such as `bash|exit_plan_mode`) or, as a regular
@@ -3897,12 +3898,12 @@ typed in the box (a slash command, a prompt), where Kiro shows nothing of
 its work, makes duet take the `needs you` for one with no dialog: it
 stays until Kiro's next report.
 
-opencode 1.x (1.1.1 and later) and 2.x report them all through the
-plugin duet gives them (|duet-agents-opencode|), which runs duet's hook `status` for its
-events, in the background (opencode waits for none), one at a time in
-their order, each stopped after 30 seconds: `idle` once opencode
-has loaded the plugin, at its start (once per opencode process, not again
-when opencode reloads its instance). With 1.x: `busy` while its session works
+opencode 1.x (1.1.1 and later) and 2.x report them all through the plugin
+duet gives them (|duet-agents-opencode|), which runs duet's hook `status`
+for its events, in the background (opencode waits for none), one at a time
+in their order, each stopped after 30 seconds: `idle` once opencode has
+loaded the plugin, at its start (once per opencode process, not again when
+opencode reloads its instance). With 1.x: `busy` while its session works
 (`session.status` busy, or retry after an API error), `needs you` when it
 asks for a permission (`permission.asked`) or asks you a question
 (`question.asked`, 1.1.10 and later), `busy` again once you have answered
@@ -3917,16 +3918,16 @@ main session's turn while that still works; its permission requests and
 questions show `needs you`. With 2.x: `busy` when its session starts to
 work (`session.execution.started`), `needs you` when it asks for a
 permission (`permission.asked`) or asks you a question (`form.created`),
-`busy` again once you have answered (`permission.replied`,
-`form.replied`, `form.cancelled`), and `done` when the work ends
+`busy` again once you have answered (`permission.replied`, `form.replied`,
+`form.cancelled`), and `done` when the work ends
 (`session.execution.succeeded`, `session.execution.failed`, or
-`session.execution.interrupted`: an interrupt, a rejected permission or
-a dismissed question; not when a new message takes over the work). Its
-`session.execution` events give the session id; the plugin sends none of
-a subagent's. As with Kiro, duet reads opencode's screen
-while the status is `busy` or `needs you`
-(|duet-config-status-screen_check_ms|): while it works, opencode's footer
-shows its progress bar or `esc interrupt`, and two reads in a row without
+`session.execution.interrupted`: an interrupt, a rejected permission or a
+dismissed question; not when a new message takes over the work). Its
+`session.execution` events give the session id; the plugin sends none of a
+subagent's. As with Kiro, duet reads opencode's screen while the status is
+`busy` or `needs you` (|duet-config-status-screen_check_ms|): while it
+works, opencode's footer shows its progress bar or `esc interrupt`, and
+two reads in a row without
 them turn `busy` into `idle` and end the turn, with no notification.
 
 pi (0.84.4 and later) reports them all through the extension duet gives
