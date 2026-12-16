@@ -161,6 +161,8 @@
 -- with each ESC doubled, `ESC \`) when its own env has a non-empty `TMUX` or `TMUX_PANE`
 -- (codex-rs/tui/src/notifications/osc.rs, terminal_capabilities.rs). Nothing redraws over it
 -- until the next change. Event `notified` once written (`notified tmux` when wrapped).
+-- `--version` (the first argument) prints FAKE_AGENT_VERSION_LINE, default `codex-cli 0.173.0`
+-- (duet turns its Codex hooks on from 0.150.0), and exits 0.
 --
 -- opencode-like mode (FAKE_AGENT_MODE=opencode): it draws a screen like opencode 1.19.6's (see
 -- lua/duet/agents/opencode/screen.lua and tests/captures/opencode), so the real opencode adapter
@@ -297,6 +299,12 @@ end
 -- selene: allow(global_usage)
 if not claude and env.FAKE_AGENT_VERSION_LINE and (_G.arg or {})[1] == "--version" then
   io.write(env.FAKE_AGENT_VERSION_LINE .. "\n")
+  os.exit(0)
+end
+-- In the Codex-like mode, always (Codex CLI's `codex-cli 0.173.0`).
+-- selene: allow(global_usage)
+if env.FAKE_AGENT_MODE == "codex" and (_G.arg or {})[1] == "--version" then
+  io.write("codex-cli 0.173.0\n")
   os.exit(0)
 end
 

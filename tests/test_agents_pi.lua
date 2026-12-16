@@ -59,6 +59,27 @@ local function registered(source)
   return vim.json.decode(value)
 end
 
+local HOOK = { "/bin/nvim", "-l", "/p/bridge/hook.lua", "status" }
+
+-- The hook `status` as duet.launch offers it, one per event of the adapter's hook_events.
+local HOOKS = vim.tbl_map(function(event)
+  return { name = "status", event = event, command = HOOK, timeout_s = 30, async = true }
+end, { "input", "agent_settled", "ui_prompt_start", "ui_prompt_end", "session_start" })
+
+-- What the extension runs of HOOKS.
+local EXTENSION_HOOKS = vim.tbl_map(function(hook)
+  return { event = hook.event, command = HOOK }
+end, HOOKS)
+
+---The hooks in an extension's source (its `const hooks = <json>;` line), decoded.
+---@param source string
+---@return table
+local function hooks_of(source)
+  local value = source:match("\nconst hooks = ([^\n]*);\n")
+  assert(value, "no `const hooks = …;` line in the extension")
+  return vim.json.decode(value)
+end
+
 T["launch()"] = MiniTest.new_set()
 
 local launch_cases = {
@@ -216,7 +237,18 @@ end
 T["launch()"]["gets what duet.launch offers a pi session"] = function()
   local launch = require("duet.launch")
   local s = launch.spec(pi(), assert(launch.options(pi(), "s1", "/work")))
-  eq(s.hooks, nil)
+  eq(
+    vim.tbl_map(function(hook)
+      return { hook.name, hook.event }
+    end, s.hooks or {}),
+    {
+      { "status", "input" },
+      { "status", "agent_settled" },
+      { "status", "ui_prompt_start" },
+      { "status", "ui_prompt_end" },
+      { "status", "session_start" },
+    }
+  )
   local names = vim.tbl_map(function(skill)
     return skill.name
   end, s.skills or {})
@@ -231,6 +263,263 @@ T["launch()"]["gets what duet.launch offers a pi session"] = function()
   eq(config.exposure, "direct")
   eq(by_path[vim.fs.joinpath(s.run_dir, "system-prompt.md")], s.system_prompt)
   eq(by_path[vim.fs.joinpath(s.run_dir, "skills/explain/SKILL.md")] ~= nil, true)
+  eq(
+    hooks_of(by_path[vim.fs.joinpath(s.run_dir, "pi/duet.ts")]),
+    vim.tbl_map(function(hook)
+      return { event = hook.event, command = hook.command }
+    end, s.hooks)
+  )
+end
+
+T["launch()"]["status hooks"] = MiniTest.new_set()
+
+local status_cases = {
+  { name = "unknown version: kept", spec = {} },
+  { name = "0.84.4: kept", spec = { version = "0.84.4" } },
+  { name = "a later version with a prefix: kept", spec = { version = "pi v1.10.0\n" } },
+  { name = "a version that does not parse: kept", spec = { version = "dev build" } },
+  { name = "0.84.3: left out, no extension", spec = { version = "0.84.3" }, dropped = true },
+  { name = "0.84.3 with mcp: the server alone", spec = { version = "0.84.3", mcp = MCP }, dropped = true },
+  { name = "with mcp: both", spec = { mcp = MCP } },
+}
+
+for _, case in ipairs(status_cases) do
+  T["launch()"]["status hooks"][case.name] = function()
+    local plan = pi():launch(spec(vim.tbl_extend("force", { hooks = HOOKS }, case.spec)))
+    local source = files(plan)[EXTENSION]
+    local has_extension = not case.dropped or case.spec.mcp ~= nil
+    eq(plan.argv, has_extension and { "pi", "-e", EXTENSION } or { "pi" })
+    if not has_extension then
+      eq(source, nil)
+      return
+    end
+    assert(source, "no extension")
+    eq(source:find("\nconst hooks = ", 1, true) ~= nil, not case.dropped)
+    eq(source:find("node:child_process", 1, true) ~= nil, not case.dropped)
+    if not case.dropped then
+      eq(hooks_of(source), EXTENSION_HOOKS)
+      eq(source:find("\n    pi.on(hook.event, (event, ctx) => {\n", 1, true) ~= nil, true)
+      eq(source:find("spawn(command[0], [...command.slice(1), JSON.stringify(payload)], {", 1, true) ~= nil, true)
+      eq(source:find("detached: true,", 1, true) ~= nil, true)
+      eq(source:find("child.unref();", 1, true) ~= nil, true)
+    end
+    eq(source:find("pi.registerMcpServer(name, server);", 1, true) ~= nil, case.spec.mcp ~= nil)
+    eq(source:find("\nconst server = ", 1, true) ~= nil, case.spec.mcp ~= nil)
+  end
+end
+
+T["launch()"]["status hooks"]["leaves out hooks other than status"] = function()
+  local hooks = { { name = "plan_review", event = "input", command = { "x" } } }
+  eq(pi():launch(spec({ hooks = hooks })).argv, { "pi" })
+end
+
+---Write the extension `source` and a runner to a temporary directory, and run it with Node: the
+---runner calls the extension's default export with a fake `pi`, then each handler of `events`
+---(`{ name, event, ctx? }`) with a ctx whose `getSessionId()` gives `pi-1` and `isIdle()` false (for
+---`ctx` "idle", true; for "bare", a ctx with neither). Gives what the runner printed (the events
+---subscribed to, and whether every handler returned undefined).
+---@param source string
+---@param events { [1]: string, [2]: table, [3]: "idle"|"bare"|nil }[]
+---@return { events: string[], undefined: boolean }
+local function run_extension(source, events)
+  local dir = h.tmp_dir()
+  local ext = dir .. "/duet.mjs"
+  local runner = dir .. "/runner.mjs"
+  vim.fn.writefile(vim.split(source, "\n"), ext)
+  vim.fn.writefile({
+    "const mod = await import(process.argv[2]);",
+    "const handlers = {};",
+    "mod.default({ on: (name, fn) => (handlers[name] ??= []).push(fn) });",
+    "const ctx = { sessionManager: { getSessionId: () => 'pi-1' }, isIdle: () => false };",
+    "let undef = true;",
+    "for (const [name, event, mode] of JSON.parse(process.argv[3])) {",
+    "  const c = mode === 'bare' ? {} : { ...ctx, isIdle: () => mode === 'idle' };",
+    "  for (const fn of handlers[name]) undef = fn(event, c) === undefined && undef;",
+    "}",
+    "console.log(JSON.stringify({ events: Object.keys(handlers), undefined: undef }));",
+  }, runner)
+  local args = vim.tbl_map(function(e)
+    return { e[1], e[2], e[3] or vim.NIL }
+  end, events)
+  local result = vim.system({ "node", runner, ext, vim.json.encode(args) }, { text = true }):wait(h.timeout(10000))
+  eq({ result.code, result.stderr }, { 0, "" })
+  return vim.json.decode(result.stdout)
+end
+
+T["launch()"]["status hooks"]["the extension runs each hook command with duet's payload (node)"] = function()
+  if vim.fn.executable("node") ~= 1 then
+    MiniTest.skip("node is not executable")
+  end
+  local out = h.tmp_dir() .. "/payloads"
+  -- `sh -c` with the output file as $0: the payload, the last argument, is $1.
+  local command = { "sh", "-c", 'printf "%s\\n" "$1" >> "$0"', out }
+  local hooks = vim.tbl_map(function(hook)
+    return vim.tbl_extend("force", hook, { command = command })
+  end, HOOKS)
+  local source = require("duet.agents.pi").extension_source(spec({ hooks = hooks }))
+  local ran = run_extension(source, {
+    { "input", { type = "input", text = "a secret prompt", source = "interactive" } },
+    { "ui_prompt_start", { type = "ui_prompt_start", reason = "ui_prompt", kind = "confirm", title = "Allow?" } },
+    { "ui_prompt_end", { type = "ui_prompt_end", reason = "ui_prompt", kind = "confirm" } },
+    { "agent_settled", { type = "agent_settled", aborted = true } },
+    { "session_start", { type = "session_start", reason = "startup" }, "bare" },
+  })
+  eq(ran, {
+    events = { "input", "agent_settled", "ui_prompt_start", "ui_prompt_end", "session_start" },
+    undefined = true,
+  })
+  local lines
+  h.wait(function()
+    lines = vim.fn.filereadable(out) == 1 and vim.fn.readfile(out) or {}
+    return #lines == 5
+  end, 5000)
+  local payloads = vim.tbl_map(vim.json.decode, lines)
+  table.sort(payloads, function(a, b)
+    return a.hook_event_name < b.hook_event_name
+  end)
+  eq(payloads, {
+    { hook_event_name = "agent_settled", session_id = "pi-1", idle = false, aborted = true },
+    { hook_event_name = "input", session_id = "pi-1", idle = false },
+    { hook_event_name = "session_start", reason = "startup" },
+    { hook_event_name = "ui_prompt_end", session_id = "pi-1", idle = false, reason = "ui_prompt", kind = "confirm" },
+    { hook_event_name = "ui_prompt_start", session_id = "pi-1", idle = false, reason = "ui_prompt", kind = "confirm" },
+  })
+end
+
+T["launch()"]["status hooks"]["a prompt taken is not idle until its run settles (node)"] = function()
+  if vim.fn.executable("node") ~= 1 then
+    MiniTest.skip("node is not executable")
+  end
+  local out = h.tmp_dir() .. "/payloads"
+  local command = { "sh", "-c", 'printf "%s\\n" "$1" >> "$0"', out }
+  local hooks = vim.tbl_map(function(hook)
+    return vim.tbl_extend("force", hook, { command = command })
+  end, HOOKS)
+  -- pi idle throughout: another extension's input handler asks before the run starts.
+  run_extension(require("duet.agents.pi").extension_source(spec({ hooks = hooks })), {
+    { "input", { type = "input", text = "go" }, "idle" },
+    { "ui_prompt_start", { type = "ui_prompt_start", kind = "confirm" }, "idle" },
+    { "ui_prompt_end", { type = "ui_prompt_end", kind = "confirm" }, "idle" },
+    { "agent_settled", { type = "agent_settled", aborted = false }, "idle" },
+    { "ui_prompt_start", { type = "ui_prompt_start", kind = "select" }, "idle" },
+    { "ui_prompt_end", { type = "ui_prompt_end", kind = "select" }, "idle" },
+  })
+  local lines
+  h.wait(function()
+    lines = vim.fn.filereadable(out) == 1 and vim.fn.readfile(out) or {}
+    return #lines == 6
+  end, 5000)
+  local got = vim.tbl_map(function(line)
+    local p = vim.json.decode(line)
+    return ("%s %s %s"):format(p.hook_event_name, p.kind or "-", tostring(p.idle))
+  end, lines)
+  table.sort(got)
+  eq(got, {
+    "agent_settled - true",
+    "input - false",
+    "ui_prompt_end confirm false",
+    "ui_prompt_end select true",
+    "ui_prompt_start confirm false",
+    "ui_prompt_start select true",
+  })
+end
+
+T["launch()"]["status hooks"]["a hook command that cannot start does not reach pi (node)"] = function()
+  if vim.fn.executable("node") ~= 1 then
+    MiniTest.skip("node is not executable")
+  end
+  local hooks = { { name = "status", event = "input", command = { h.tmp_dir() .. "/no-such-command" } } }
+  local ran = run_extension(
+    require("duet.agents.pi").extension_source(spec({ hooks = hooks })),
+    { { "input", { type = "input" } } }
+  )
+  eq(ran, { events = { "input" }, undefined = true })
+end
+
+T["capabilities"] = function()
+  local agent = pi()
+  eq(agent.capabilities.status, { "busy", "done", "needs_you", "idle" })
+  eq(agent.version_args, { "--version" })
+  eq(agent.hook_events, {
+    status = {
+      { event = "input" },
+      { event = "agent_settled" },
+      { event = "ui_prompt_start" },
+      { event = "ui_prompt_end" },
+      { event = "session_start" },
+    },
+  })
+end
+
+T["read_status()"] = MiniTest.new_set()
+
+local read_status_cases = {
+  { name = "input: busy", payload = { hook_event_name = "input", idle = true }, want = "busy" },
+  { name = "agent_settled: done", payload = { hook_event_name = "agent_settled", aborted = false }, want = "done" },
+  { name = "agent_settled without aborted: done", payload = { hook_event_name = "agent_settled" }, want = "done" },
+  {
+    name = "aborted agent_settled: idle",
+    payload = { hook_event_name = "agent_settled", aborted = true },
+    want = "idle",
+  },
+  {
+    name = "ui_prompt_start: needs you",
+    payload = { hook_event_name = "ui_prompt_start", kind = "confirm" },
+    want = "needs_you",
+  },
+  {
+    name = "ui_prompt_end in a run: busy",
+    payload = { hook_event_name = "ui_prompt_end", idle = false },
+    want = "busy",
+  },
+  {
+    name = "ui_prompt_end when idle: idle",
+    payload = { hook_event_name = "ui_prompt_end", idle = true },
+    want = "idle",
+  },
+  {
+    name = "ui_prompt_end without idle: nothing",
+    payload = { hook_event_name = "ui_prompt_end" },
+    err = "status: ui_prompt_end without idle: no status",
+  },
+  { name = "session_start: idle", payload = { hook_event_name = "session_start", reason = "new" }, want = "idle" },
+  {
+    name = "another event",
+    payload = { hook_event_name = "turn_end" },
+    err = 'status: no status for the pi event "turn_end"',
+  },
+  { name = "no event", payload = {}, err = "status: no status for the pi event nil" },
+  {
+    name = "a JSON null event",
+    payload = { hook_event_name = vim.NIL },
+    err = "status: no status for the pi event nil",
+  },
+  { name = "not an object", payload = "input", err = "status: the payload is not an object" },
+}
+
+for _, case in ipairs(read_status_cases) do
+  T["read_status()"][case.name] = function()
+    local event, err = pi():read_status(case.payload)
+    eq({ event, err }, { case.want, case.err })
+  end
+end
+
+T["read_status()"]["goes through duet.agents.read_status"] = function()
+  eq({ require("duet.agents").read_status(pi(), { hook_event_name = "input" }) }, { "busy" })
+end
+
+T["read_conversation()"] = MiniTest.new_set({
+  parametrize = {
+    { "the session id", { hook_event_name = "input", session_id = "0193-abc" }, "0193-abc" },
+    { "an empty id", { session_id = "" }, nil },
+    { "not a string", { session_id = 7 }, nil },
+    { "none", {}, nil },
+    { "not an object", "x", nil },
+  },
+})
+
+T["read_conversation()"]["works"] = function(_, payload, want)
+  eq(pi():read_conversation(payload), want)
 end
 
 T["format_ref()"] = MiniTest.new_set({
@@ -313,6 +602,16 @@ local health_cases = {
       "warn: pi 0.98.3 has no MCP support: duet's tools are off in its sessions (it needs 0.99.0)",
     },
     advice = { [2] = { "Update pi (`pi update`)" } },
+  },
+  {
+    name = "warns about a version without the status events",
+    lines = { "echo 0.84.3" },
+    reports = {
+      "ok: pi version: 0.84.3",
+      "warn: pi 0.84.3 has no MCP support: duet's tools are off in its sessions (it needs 0.99.0)",
+      "warn: pi 0.84.3 reports no agent status: duet leaves its status hooks out (it needs 0.84.4)",
+    },
+    advice = { [2] = { "Update pi (`pi update`)" }, [3] = { "Update pi (`pi update`)" } },
   },
   { name = "warns when it prints no version", lines = { "true" } },
 }
