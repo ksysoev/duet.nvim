@@ -317,6 +317,16 @@ local check_errors = {
     plan = { argv = { "fake" }, dirs = { RUN } },
     err = ("launch: dir '%s' is outside the run dir %s"):format(RUN, RUN),
   },
+  {
+    name = "skills_off not a string",
+    plan = { argv = { "fake" }, skills_off = true },
+    err = "launch: plan skills_off must be a string",
+  },
+  {
+    name = "skills_off empty",
+    plan = { argv = { "fake" }, skills_off = "" },
+    err = "launch: plan skills_off must be a string",
+  },
 }
 
 for _, case in ipairs(check_errors) do
@@ -359,6 +369,10 @@ T["check()"]["returns a new plan and leaves the adapter's alone"] = function()
   table.insert(checked.argv, "--more")
   table.insert(checked.files, { path = RUN .. "/b", content = "b" })
   eq(plan, copy)
+end
+
+T["check()"]["keeps skills_off"] = function()
+  eq(launch().check({ argv = { "fake" }, skills_off = "too old" }, RUN).skills_off, "too old")
 end
 
 T["check()"]["keeps vim.NIL in env"] = function()
@@ -784,6 +798,34 @@ T["prepare()"]["$DUET_LOG_LEVEL: the agent env's, else the editor's, unless the 
     a.env = case.env
     local plan = assert(launch().prepare(a, spec_in_tmp()))
     eq({ case.name, plan.env.DUET_LOG_LEVEL }, { case.name, case.want })
+  end
+end
+
+T["prepare()"]["logs a plan's skills_off, once, when the spec offers skills"] = function()
+  local a = agent(nil, function()
+    return { argv = { "fake" }, skills_off = "too old" }
+  end)
+  local cases = {
+    { name = "skills offered", skills = { { name = "explain", description = "d", content = "c" } }, want = 1 },
+    { name = "none offered", skills = nil, want = 0 },
+  }
+  local log = require("duet.log")
+  for _, case in ipairs(cases) do
+    local debug, debugged = log.debug, {}
+    ---@diagnostic disable-next-line: duplicate-set-field -- a stub, restored below
+    log.debug = function(fmt, ...)
+      debugged[#debugged + 1] = fmt:format(...)
+    end
+    local spec = spec_in_tmp()
+    spec.skills = case.skills
+    local ok, plan = pcall(launch().prepare, a, spec)
+    log.debug = debug
+    assert(ok, plan)
+    eq({ case.name, assert(plan).skills_off }, { case.name, "too old" })
+    local found = vim.tbl_filter(function(line)
+      return line == "launch: fake takes no skills: too old"
+    end, debugged)
+    eq({ case.name, #found }, { case.name, case.want })
   end
 end
 

@@ -24,7 +24,8 @@ local windows = require("duet.terminal.windows")
 ---@field run_dir string absolute path of the per-session directory
 ---@field argv string[] the command line the agent was started with (see |:Duet-info|)
 ---@field files string[] paths of the files written into the run dir for the agent
----@field skills string[] names of the skills the agent was given when it started (`spec.skills`), in order
+---@field skills string[] names of the skills the agent was given when it started (`spec.skills`), in order;
+---  empty when the plan has `skills_off` (the agent takes none)
 ---@field hooks string[] names of the duet hooks the agent was given when it started (`spec.hooks`), each
 ---  once, in order
 ---@field conversation_id string|nil the agent's conversation id, from its last payload of the hook
@@ -533,7 +534,8 @@ function Session.new(agent, opts)
     files = vim.tbl_map(function(file)
       return file.path
     end, plan.files),
-    skills = vim.tbl_map(function(skill)
+    -- None when the agent takes none of them (plan.skills_off), so their MCP prompts stay listed.
+    skills = plan.skills_off and {} or vim.tbl_map(function(skill)
       return skill.name
     end, spec.skills or {}),
     hooks = hook_names(spec.hooks),

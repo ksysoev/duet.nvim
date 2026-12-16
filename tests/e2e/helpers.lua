@@ -233,6 +233,8 @@ function E.setup_agent(child)
       envs.opencode = vim.tbl_extend("force", agent_env, {
         FAKE_AGENT_MODE = "opencode",
         FAKE_AGENT_PROMPTS = E.prompts_path(child),
+        -- `--version`, which duet asks before the session starts, prints opencode v1's.
+        FAKE_AGENT_VERSION_LINE = "1.19.6",
       }, opts.agent_env or {})
     end
     if opts.claude then
