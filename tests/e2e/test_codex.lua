@@ -461,6 +461,31 @@ hooks_set["Codex gets duet's hooks, one per event, and :checkhealth duet says th
   eq(report:find('answer "Trust all and continue"', 1, true) ~= nil, true)
 end
 
+local features_set, features_child = e.new_set({
+  codex = true,
+  agent_env = {
+    FAKE_AGENT_VERSION_LINE = "codex-cli 0.178.0",
+    FAKE_AGENT_FEATURES = "codex_hooks  removed  false\nhooks  stable  false",
+  },
+})
+T["Codex whose configuration turns its hooks feature off"] = features_set
+
+-- #711: `[features] hooks = false` in a Codex config file, as `codex features list` says it.
+features_set[":checkhealth duet says the status is done only, through notify"] = function()
+  local child = features_child
+  e.cmd(child, "checkhealth duet")
+  local report = table.concat(child.api.nvim_buf_get_lines(0, 0, -1, false), "\n")
+  eq(
+    report:find(
+      "done only, through notify: duet's Codex hooks are off: Codex's configuration turns its hooks feature off",
+      1,
+      true
+    ) ~= nil,
+    true
+  )
+  eq(report:find("busy, needs you, done and idle through duet's Codex hooks", 1, true), nil)
+end
+
 local old_set, old_child = e.new_set({ codex = true, agent_env = { FAKE_AGENT_VERSION_LINE = "codex-cli 0.149.0" } })
 T["Codex before 0.150.0"] = old_set
 
