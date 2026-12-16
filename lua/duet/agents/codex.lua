@@ -64,9 +64,10 @@
 ---   payload: `type` ("agent-turn-complete"), `thread-id`, `turn-id`, `cwd`, `client`,
 ---   `input-messages` and `last-assistant-message` (codex-rs/hooks/src/legacy_notify.rs). It is not
 ---   a hook of Codex's hooks engine, so it runs without trust. duet's `-c notify` replaces a
----   `notify` in the user's config.toml; one in `agents.codex.args` wins, and the status is off
----   (M:hook_off()). Codex runs its Stop hooks, then the notify, for the same turn (`turn_id`,
----   `turn-id`: M:read_turn()), so duet takes one done. Without its hooks (an older Codex, hooks
+---   `notify` in the user's config.toml; one in `agents.codex.args` wins: duet gives none, and its
+---   hooks report the status alone (off when the args keep them out: M:hook_off()). Codex runs its
+---   Stop hooks, then the notify, for the same turn (`turn_id`, `turn-id`: M:read_turn()), so duet
+---   takes one done. Without its hooks (an older Codex, hooks
 ---   not trusted), Codex reports done only: busy comes from duet's sends. A turn that runs no
 ---   notify (an interrupt, a slash command, an API error, a payload over the OS's argument limit,
 ---   a wrapper that replaces the notify) and no hook ends as idle from the screen: read_screen's `busy`
@@ -301,6 +302,54 @@ local function override(key, value, raw)
   return key .. "=" .. value
 end
 
+---The key a `-c` override's word sets: before its first `=`, trimmed (nil without one).
+---@param word string
+---@return string|nil
+local function override_key(word)
+  local key = word:match("^([^=]*)=")
+  return key and vim.trim(key) or nil
+end
+
+---Whether `words` have a `-c` override for which `pred(key, value)` holds: `-c key=…` (or
+---`--config`), `-ckey=…`, `-c=key=…` or `--config=key=…`; `key` and `value` trimmed.
+---@param words string[]
+---@param pred fun(key: string, value: string): boolean
+---@return boolean
+local function sets_key(words, pred)
+  for i, word in ipairs(words) do
+    local value
+    if (word == "-c" or word == "--config") and words[i + 1] then
+      value = words[i + 1]
+    elseif vim.startswith(word, "--config=") then
+      value = word:sub(#"--config=" + 1)
+    elseif vim.startswith(word, "-c") and #word > 2 and word:sub(3, 3) ~= "-" then
+      value = (word:sub(3):gsub("^=", ""))
+    end
+    local key = value and override_key(value)
+    if key and pred(key, vim.trim(value:match("^[^=]*=(.*)$"))) then
+      return true
+    end
+  end
+  return false
+end
+
+---Whether `words` set `notify` with a `-c` override.
+---@param words string[]
+---@return boolean
+local function sets_notify(words)
+  return sets_key(words, function(key)
+    return key == "notify"
+  end)
+end
+
+---Whether the user's `cmd` or `args` set their own `notify` with a `-c` override, which runs
+---instead of duet's: duet then gives no `notify` of its own, and its hooks report the status alone.
+---@param agent duet.Agent this Codex instance
+---@return boolean
+local function own_notify(agent)
+  return sets_notify(agent.cmd or {}) or sets_notify(agent.args or {})
+end
+
 ---Why duet's Codex hooks are left out, nil when they aren't: on Windows, Codex runs a hook's
 ---command through PowerShell or cmd, and duet's is quoted for a POSIX shell; else the user's
 ---`cmd` or `args` (M:hooks_off(), called when this runs). duet's `notify` (an argv, no shell) stays.
@@ -351,9 +400,10 @@ function M:launch(spec)
   if spec.system_prompt then
     add("developer_instructions", toml.string(spec.system_prompt), spec.system_prompt)
   end
-  -- Codex runs one notify program: the command of the first status entry of its event. The
-  -- other status entries are hooks, from M.HOOKS_SINCE and unless the user's args turn them off.
-  local notify = false
+  -- Codex runs one notify program: the command of the first status entry of its event, unless the
+  -- user's cmd or args set their own (it wins: duet gives none). The other status entries are
+  -- hooks, from M.HOOKS_SINCE and unless the user's args turn them off.
+  local notify = own_notify(self)
   local hooks_on = M.has_hooks(spec.version) == true and not hooks_kept_out(self)
   for _, hook in ipairs(spec.hooks or {}) do
     if hook.name == "status" and hook.event == NOTIFY_EVENT then
@@ -371,46 +421,6 @@ function M:launch(spec)
     env = vim.tbl_extend("force", env, self.env or {}),
     files = {},
   }
-end
-
----The key a `-c` override's word sets: before its first `=`, trimmed (nil without one).
----@param word string
----@return string|nil
-local function override_key(word)
-  local key = word:match("^([^=]*)=")
-  return key and vim.trim(key) or nil
-end
-
----Whether `words` have a `-c` override for which `pred(key, value)` holds: `-c key=…` (or
----`--config`), `-ckey=…`, `-c=key=…` or `--config=key=…`; `key` and `value` trimmed.
----@param words string[]
----@param pred fun(key: string, value: string): boolean
----@return boolean
-local function sets_key(words, pred)
-  for i, word in ipairs(words) do
-    local value
-    if (word == "-c" or word == "--config") and words[i + 1] then
-      value = words[i + 1]
-    elseif vim.startswith(word, "--config=") then
-      value = word:sub(#"--config=" + 1)
-    elseif vim.startswith(word, "-c") and #word > 2 and word:sub(3, 3) ~= "-" then
-      value = (word:sub(3):gsub("^=", ""))
-    end
-    local key = value and override_key(value)
-    if key and pred(key, vim.trim(value:match("^[^=]*=(.*)$"))) then
-      return true
-    end
-  end
-  return false
-end
-
----Whether `words` set `notify` with a `-c` override.
----@param words string[]
----@return boolean
-local function sets_notify(words)
-  return sets_key(words, function(key)
-    return key == "notify"
-  end)
 end
 
 -- The names of Codex's hooks feature: `hooks`, and its old name `codex_hooks`.
@@ -512,16 +522,20 @@ local function sets_profile(words)
 end
 
 ---Why this instance cannot run the duet hook `name`, nil when it can: the hook `status` is
----Codex's `notify`, and a `-c notify=…` in `cmd` or `args` would replace duet's (or duet's
----theirs). Pure.
+---Codex's `notify` and its hooks; a `-c notify=…` in `cmd` or `args` runs instead of duet's
+---`notify` (M:launch() gives none then), so the status is off only when duet's hooks are left out
+---too (hooks_kept_out()): nothing would report it. Pure. An older Codex, without the hooks duet
+---uses (M.HOOKS_SINCE), is not seen here (no version): its sessions get the status but no hook.
 ---@param name string
 ---@return string|nil
 function M:hook_off(name)
-  if name ~= "status" then
+  if name ~= "status" or not own_notify(self) then
     return nil
   end
-  if sets_notify(self.cmd or {}) or sets_notify(self.args or {}) then
-    return "agents.codex.cmd or args set notify with -c, which duet's own -c notify would replace"
+  local off = hooks_kept_out(self)
+  if off then
+    return "agents.codex.cmd or args set notify with -c, which runs instead of duet's, and duet's Codex hooks are off: "
+      .. off
   end
   return nil
 end
@@ -833,7 +847,7 @@ local function check_notify(env, hooks_on)
           lnum
         ),
         {
-          "To keep yours, set it in agents.codex.args (`-c notify=[…]`): duet's agent status of Codex is then off",
+          "To keep yours, set it in agents.codex.args (`-c notify=[…]`): duet's notify is then left out, and duet's Codex hooks report the agent status alone",
         }
       )
     end
@@ -860,7 +874,8 @@ end
 ---what `codex --version` printed: on from M.HOOKS_SINCE, with what Codex asks (to trust them);
 ---off on Windows or for the user's `cmd` or `args` (hooks_kept_out(), info), for Codex's
 ---configuration (`features_off`, info), an older Codex (a warning) or a version duet cannot read
----(info).
+---(info). Without them the status has done only, through duet's notify, or, when the user's own
+---notify runs instead (own_notify()), busy from duet's sends only (until the screen shows Codex idle).
 ---@param agent duet.Agent this Codex instance
 ---@param version string what `codex --version` printed, trimmed
 ---@param features_off string|nil why Codex's configuration turns its hooks feature off, nil when it doesn't
@@ -868,12 +883,13 @@ local function check_hooks(agent, version, features_off)
   local since = table.concat(M.HOOKS_SINCE, ".")
   local off = hooks_kept_out(agent)
   local has = M.has_hooks(version)
+  local without = own_notify(agent) and "busy from duet's sends only" or "done only, through notify"
   if off then
-    vim.health.info("agent status: done only, through notify: duet's Codex hooks are off: " .. off)
+    vim.health.info(("agent status: %s: duet's Codex hooks are off: %s"):format(without, off))
   elseif features_off then
     -- Info, as for the args (vim.health.info takes no advice): the hint is in the message.
     vim.health.info(
-      "agent status: done only, through notify: duet's Codex hooks are off: "
+      ("agent status: %s: duet's Codex hooks are off: "):format(without)
         .. features_off
         .. "; turn the feature on (`[features] hooks = true`, or `--enable hooks` in agents.codex.args) "
         .. "for busy, needs you and idle"
@@ -883,16 +899,17 @@ local function check_hooks(agent, version, features_off)
       "agent status: busy, needs you, done and idle through duet's Codex hooks. Codex asks once to trust them "
         .. '("Hooks need review": answer "Trust all and continue"), and again whenever the hook command changes '
         .. "(Neovim updated or installed elsewhere, duet moved, a Neovim whose path changes on every start such "
-        .. 'as an AppImage); "Continue without trusting" leaves done only, through notify'
+        .. 'as an AppImage); "Continue without trusting" leaves '
+        .. (own_notify(agent) and "busy from duet's sends only" or "done only, through notify")
     )
   elseif has == false then
     vim.health.warn(
-      ("agent status: done only, through notify: duet's hooks need Codex %s or later"):format(since),
+      ("agent status: %s: duet's hooks need Codex %s or later"):format(without, since),
       { "Update Codex for busy, needs you and idle" }
     )
   else
     vim.health.info(
-      ("agent status: done only, through notify: cannot read Codex's version for its hooks (%s or later)"):format(since)
+      ("agent status: %s: cannot read Codex's version for its hooks (%s or later)"):format(without, since)
     )
   end
 end
@@ -902,9 +919,10 @@ end
 ---`args` are left out: they don't affect the version. Then, once that worked, whether Codex
 ---is signed in: `cmd` plus `login status` (see M.auth_report). Both run in the environment
 ---a session's agent gets: the editor's without M.SESSION_ENV and M.TERMINAL_ENV (unless `env` sets them), with `env`. (duet.agents reports that plan review is off.)
----Last, that the agent status is off when `cmd` or `args` set `notify` (M:hook_off()), or else
----a `notify` in Codex's config files that duet's replaces, or in its managed config, which
----replaces duet's (read only, never written), then whether duet's Codex hooks are on (check_hooks).
+---Last, that the agent status is off when `cmd` or `args` set `notify` and duet's hooks are left
+---out (M:hook_off()); or that their `notify` runs instead of duet's; or else a `notify` in Codex's
+---config files that duet's replaces, or in its managed config, which replaces duet's (read only,
+---never written); then whether duet's Codex hooks are on (check_hooks).
 ---Once the version and the user's `cmd` and `args` allow them, `cmd` plus the args' `-c`,
 ---`--enable`, `--disable` and `-C` (config_words()) plus `features list`, run in the project's root,
 ---says whether Codex's configuration turns its hooks feature off (M.features_hooks); the managed
@@ -981,7 +999,17 @@ function M:health()
       end
     end
   end
-  check_notify(env, hooks_on)
+  if own_notify(self) then
+    -- Said once the hooks are known: without them, check_hooks says what is left.
+    vim.health.info(
+      "agents.codex.cmd or args set notify with -c: yours runs instead of duet's"
+        .. (hooks_on and ", so duet's Codex hooks alone report the agent status" or "")
+    )
+  else
+    -- With the user's notify, duet gives none: one of Codex's config files replaces none of duet's.
+    -- (A managed config's notify replaces the user's -c notify, which is not reported.)
+    check_notify(env, hooks_on)
+  end
   if hooks_on and sets_profile(self.args or {}) then
     vim.health.info(
       "agents.codex.args choose a profile (-p): its file is not checked for the hooks feature "

@@ -1665,8 +1665,10 @@ Run `:checkhealth duet` to check:
   never), and only an administrator can change that file (read
   and never written; one that cannot be read, or is not a regular file,
   is a warning too). Or, when
-  `agents.codex.args` or `cmd` set `notify`, info that the agent status is
-  off, and no file is checked. Else, last, whether duet's Codex hooks are
+  `agents.codex.args` or `cmd` set `notify`, info that yours runs instead
+  of duet's and the agent status comes from duet's hooks alone (that it is
+  off when your `args` or `cmd` turn the hooks off too), and no file is
+  checked. Else, last, whether duet's Codex hooks are
   on, with what Codex asks (to trust them, once, and again whenever the
   hook command changes); a warning for a Codex older than 0.150.0, info
   when they are off on Windows, when your `args` or `cmd` turn them off,
@@ -2087,13 +2089,17 @@ on its command line, after |duet-config-agents-args|, and writes no file:
   `/etc/codex/config.toml`, for sessions duet starts: `:checkhealth duet`
   warns about one it finds there (it reads the files, never writes them).
   A `-c notify=…` (or `--config`) in |duet-config-agents-args| or
-  |duet-config-agents-cmd| wins instead: duet then gives no `notify`, the
-  agent status of Codex shows only `starting`, `running` and `exited`, and
-  `:checkhealth duet` says so. A `notify` in Codex's managed configuration
-  (`/etc/codex/managed_config.toml`, set by an administrator) wins over
-  duet's too: Codex then reports `done` only through its `Stop` hook, once
-  you trust duet's hooks (without them, never), and `:checkhealth duet`
-  warns about it (except on Windows, where Codex does
+  |duet-config-agents-cmd| wins instead: duet then gives no `notify`, and
+  the agent status comes from duet's hooks alone (below; `done` from the
+  `Stop` hook), once you trust them. Without them (a Codex older than
+  0.150.0, hooks not trusted) a send through duet makes the status `busy`
+  until the screen shows Codex idle; when your `args` or `cmd` turn duet's
+  hooks off too, the status shows only `starting`, `running` and
+  `exited`. `:checkhealth duet` says which. A `notify` in Codex's managed
+  configuration (`/etc/codex/managed_config.toml`, set by an administrator)
+  wins over duet's too: Codex then reports `done` only through its `Stop`
+  hook, once you trust duet's hooks (without them, never), and
+  `:checkhealth duet` warns about it (except on Windows, where Codex does
   not read that file);
 - `hooks.UserPromptSubmit`, `hooks.PermissionRequest`, `hooks.PostToolUse`,
   `hooks.Stop` and `hooks.Interrupt`: the hook bridge's command of `status`
@@ -2131,9 +2137,10 @@ whenever the command changes, as the command names Neovim's binary
 or an install of it elsewhere, a move of duet, or with each start of a
 Neovim whose path changes every time (an AppImage). "Continue
 without trusting" starts Codex without duet's hooks: the status then has
-`done` only, from `notify`, which needs no trust, and Codex asks again in
-the next session. duet never trusts its hooks for you, nor passes
-`--dangerously-bypass-hook-trust`.
+`done` only, from `notify`, which needs no trust (with a `notify` of yours,
+none: `busy` from a send until the screen shows Codex idle), and Codex
+asks again in the next session. duet never trusts its hooks for you, nor
+passes `--dangerously-bypass-hook-trust`.
 
 Plan review (|duet-plan|) is not supported: Codex has no tool that leaves
 plan mode (its plan is a `<proposed_plan>` block in a message), so there is
@@ -2758,7 +2765,9 @@ Fields:
                   the user set them) cannot run duet's hook `name`, or
                   `nil` (or `false`) when it can. duet then does not give
                   the agent that hook. Must be pure. Codex's adapter says
-                  so for `status` when the user's `args` set `notify`;
+                  so for `status` when the user's `cmd` or `args` set
+                  `notify` and duet's hooks are left out (their `cmd` or
+                  `args`, or Windows);
                   Claude Code's for every hook when they pass
                   `--settings`.
 - `read_conversation` (optional) `fun(self, payload): string|nil`: the
@@ -3970,8 +3979,9 @@ while it streams a message into its transcript, its answer or one between
 tool calls: a message that streams for more than a few seconds can turn the
 status `idle` before the turn ends, and it stays `idle` until the turn's
 `done`.
-A `notify` of yours in |duet-config-agents-args| turns Codex's status off
-(its hooks too).
+A `notify` of yours in |duet-config-agents-args| replaces duet's: duet's
+hooks then report the status alone (|duet-agents-codex|), and it is off only
+when your `args` or `cmd` turn the hooks off too.
 A `notify` duet does not see, such as one a wrapper script in
 |duet-config-agents-cmd| passes to Codex, may replace duet's: a turn then
 ends as `idle`, not `done`, and gives no notification. Set it in
