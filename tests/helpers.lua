@@ -108,7 +108,7 @@ end
 ---@field env? table<string, string> launch env, default {}
 ---@field files? string[] files the launch plan writes: names in the run dir, or absolute paths;
 ---  each holds "content of <name>"
----@field capabilities? { mcp: boolean, plan_hook: boolean, system_prompt: boolean, skills?: boolean, status?: duet.StatusEvent[], screen_busy?: boolean } default all false
+---@field capabilities? { mcp: boolean, plan_hook: boolean, system_prompt: boolean, skills?: boolean, status?: duet.StatusEvent[], screen_busy?: boolean, status_trust?: boolean } default all false
 ---@field launch? fun(self: duet.Agent, spec: duet.LaunchSpec): duet.LaunchPlan replaces the default launch
 ---@field read_screen? fun(self: duet.Agent, lines: string[]): duet.ScreenState
 ---@field hook_events? table<string, duet.HookEvent[]> default: `plan_review` on an event "plan" with `plan_hook`,
@@ -119,6 +119,8 @@ end
 ---  `capabilities.status`: the payload's `status`
 ---@field read_conversation? fun(self: duet.Agent, payload: any): string|nil default with
 ---  `capabilities.status`: the payload's `conversation`
+---@field read_turn? fun(self: duet.Agent, payload: any): string|nil default with `capabilities.status`:
+---  the payload's `turn`
 ---@field hook_off? fun(self: duet.Agent, name: string): string|false|nil
 
 ---Register a fake agent adapter. Its default launch runs `cmd` and the user's `args`, with
@@ -153,6 +155,12 @@ function H.fake_agent(spec)
       return type(payload) == "table" and payload.conversation or nil
     end
   end
+  local read_turn = spec.read_turn
+  if read_turn == nil and capabilities.status then
+    read_turn = function(_, payload)
+      return type(payload) == "table" and payload.turn or nil
+    end
+  end
   require("duet.agents").register({
     name = spec.name or "fake",
     cmd = spec.cmd or { "sh", "-c", spec.script },
@@ -173,6 +181,7 @@ function H.fake_agent(spec)
     plan_decision = spec.plan_decision,
     read_status = read_status,
     read_conversation = read_conversation,
+    read_turn = read_turn,
     hook_off = spec.hook_off,
   })
 end

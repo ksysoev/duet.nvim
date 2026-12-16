@@ -21,7 +21,8 @@ claude.lua                 -- Claude Code: MCP config, hooks and skills as files
                            --   hooks gated on spec.version; health (sign-in, plugin dir, other plan hooks)
 claude/screen.lua          -- Claude Code's screen: line kinds, the input box, busy (pure)
 codex.lua                  -- Codex CLI: every setting as a `-c` TOML override, no files; status through `notify`
-                           --   (done only); health (sign-in)
+                           --   and Codex hooks (`-c hooks.<Event>`, gated on spec.version, run once trusted);
+                           --   health (sign-in, hooks)
 codex/screen.lua           -- Codex's screen: the composer, its input rows, dialogs, busy (pure)
 copilot.lua                -- GitHub Copilot CLI: MCP config, skills, hooks (the plugin's hooks.json) and
                            --   system prompt as files in the run dir; plan hook; status and plan hooks gated
@@ -52,7 +53,7 @@ pi.lua                     -- pi: system prompt, skills and an extension that re
   A feature that only some agents support gets a capability (or an optional adapter function) and the core asks it.
 - **The core calls adapters through `init.lua`'s wrappers** where one exists: `agents.read_screen`,
   `agents.submit_text`, `agents.read_plan`, `agents.plan_decision`, `agents.read_status`, `agents.reports`,
-  `agents.reads_busy`, `agents.hook_off`, `agents.read_conversation`. Any other call of an adapter function
+  `agents.reads_busy`, `agents.hook_off`, `agents.read_conversation`, `agents.read_turn`. Any other call of an adapter function
   (`launch` and `read_config` in `duet.launch`, `format_ref` in the context, `health` in `agents.health()`) is under pcall. The wrappers guard the call,
   check the result and give the core a value it can trust: an adapter that throws or returns nonsense is logged and fails open (no
   decision, the text as it was, nil and why), never an error in the editor or a hung agent.
@@ -112,7 +113,9 @@ pi.lua                     -- pi: system prompt, skills and an extension that re
   reason?, payload?)` answers in the agent's format (allow, deny with the reason, or nil: no decision). Both pure:
   no I/O (reading the editor's environment, as Copilot's `COPILOT_HOME`, is fine).
 - **Status**: `capabilities.status` lists the `duet.StatusEvent`s the agent reports through the hook `status`;
-  `read_status(payload)` maps a payload to one, `read_conversation(payload)` gives its conversation id. An event the
+  `read_status(payload)` maps a payload to one, `read_conversation(payload)` gives its conversation id and
+  `read_turn(payload)` its turn (one done per turn for an agent that reports a turn's end twice). An agent whose
+  busy needs the user's trust (`capabilities.status_trust`: Codex's hooks) is busy from a send until one comes. An event the
   hook cannot see (an interrupt runs no hook) comes from the screen: with `capabilities.screen_busy`, `read_screen`
   gives `busy`, and `duet.status` turns a busy or needs-you status the screen no longer shows idle.
 
