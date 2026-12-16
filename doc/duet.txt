@@ -2152,8 +2152,9 @@ The plan is the file Copilot keeps in its session's state,
 reason, and Copilot revises the plan. An allow
 (|duet-config-plan-approve| `"allow"`) does not skip Copilot's own plan
 dialog: it still asks you how to go on. The agent status (|duet-status|)
-comes from the plugin's hooks, from Copilot 1.0.21; in a folder you have
-not trusted, from 1.0.119, as an older Copilot runs no plugin hooks there.
+comes from the plugin's hooks, from Copilot 1.0.21. In a folder you have
+not trusted, both need 1.0.119, as an older Copilot runs no plugin hooks
+there.
 duet asks `copilot --version` before a session and leaves out each hook
 the version is too old for; it keeps both when it cannot tell the
 version. `:checkhealth duet` warns about a version before 1.0.21, and

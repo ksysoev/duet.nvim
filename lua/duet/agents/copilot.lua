@@ -727,9 +727,12 @@ function M:health()
           { "Update Copilot CLI" }
         )
       elseif parsed and vim.version.lt(parsed, M.UNTRUSTED_STATUS_VERSION) then
+        -- The plan hook is a plugin hook too: an untrusted folder skips it as well.
+        local plan = plan_enabled and not vim.version.lt(parsed, M.PLAN_VERSION)
         vim.health.info(
-          ("copilot %s reports the agent status only in a folder you trust: in another it needs %s"):format(
+          ("copilot %s %s only in a folder you trust: in another it needs %s"):format(
             version,
+            plan and "reports the agent status and reviews plans" or "reports the agent status",
             M.UNTRUSTED_STATUS_VERSION
           )
         )

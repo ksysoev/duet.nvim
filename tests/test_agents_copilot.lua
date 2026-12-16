@@ -781,6 +781,8 @@ end
 
 local OLD = "warn: copilot %s reports no agent status: it needs 1.0.21 (1.0.119 in a folder you have not trusted)"
 local TRUSTED = "info: copilot %s reports the agent status only in a folder you trust: in another it needs 1.0.119"
+local TRUSTED_PLAN =
+  "info: copilot %s reports the agent status and reviews plans only in a folder you trust: in another it needs 1.0.119"
 local NO_PLAN = "warn: copilot %s has no plan review: it needs 1.0.36"
 
 T["health()"]["tells a version too old for the agent status or plan review"] = MiniTest.new_set({
@@ -808,12 +810,12 @@ T["health()"]["tells a version too old for the agent status or plan review"] = M
     {
       "1.0.36: a folder you trust, plan review",
       "GitHub Copilot CLI 1.0.36.",
-      { "ok: copilot version: 1.0.36", TRUSTED:format("1.0.36"), SIGN_IN, PLAN_OK },
+      { "ok: copilot version: 1.0.36", TRUSTED_PLAN:format("1.0.36"), SIGN_IN, PLAN_OK },
     },
     {
       "1.0.118: a folder you trust",
       "GitHub Copilot CLI 1.0.118.",
-      { "ok: copilot version: 1.0.118", TRUSTED:format("1.0.118"), SIGN_IN, PLAN_OK },
+      { "ok: copilot version: 1.0.118", TRUSTED_PLAN:format("1.0.118"), SIGN_IN, PLAN_OK },
     },
     { "1.0.119: nothing", "GitHub Copilot CLI 1.0.119.", { "ok: copilot version: 1.0.119", SIGN_IN, PLAN_OK } },
     { "a later one: nothing", "GitHub Copilot CLI 2.0.0.", { "ok: copilot version: 2.0.0", SIGN_IN, PLAN_OK } },
