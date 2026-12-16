@@ -24,6 +24,7 @@ mcp.lua                    -- the MCP entry point (`nvim -l bridge/mcp.lua`): st
                            --   providers over boot, rpc and call
 hook.lua                   -- the hook entry point (`nvim -l bridge/hook.lua <name> [<payload>]`): payload →
                            --   broker hook → its stdout and exit code; fails open
+hook_time.lua              -- a hook's `started`: $DUET_HOOK_TIME when valid, else the bridge's start (pure)
 ```
 
 ## Rules
@@ -69,10 +70,15 @@ Details: `rpc.lua`, `call.lua`.
   fails that call with `duet: the editor is not responding`; the bridge goes on.
 - **Tools only over MCP.** A tool name with the hook prefix `hook:` is refused before any submit, as an unknown tool:
   hooks run through `hook.lua` only.
-- **The hook's order**: `hook.lua` takes its hrtime first, before it reads the payload, and passes it as `started`,
-  so the editor sees the agent's order even when async hooks arrive out of it.
+- **The hook's order**: `hook.lua` passes a time as `started`, so the editor can order the hooks of one agent when
+  async hooks arrive out of order. By default it is the bridge's own hrtime, taken first, before it reads the
+  payload; that is the process's start, not the event's, and two events a few ms apart can boot their processes in
+  the other order. So a spawner duet writes (pi's extension, duet's opencode plugins) sets `DUET_HOOK_TIME` in each
+  hook process's environment only: the event's time on `vim.uv.hrtime()`'s clock (Node's `process.hrtime.bigint()`),
+  taken when the event fires. The bridge uses it when it is valid and not later than its own start, else its start
+  (`hook_time.lua`). Hooks the agent runs itself (Claude, Codex, Copilot, Kiro) have none.
 
-Details: `boot.lua`, `mcp.lua`, `hook.lua`.
+Details: `boot.lua`, `mcp.lua`, `hook.lua`, `hook_time.lua`.
 
 ### MCP protocol
 
@@ -96,7 +102,8 @@ Details: `lua/duet/utf8.lua` (header: who repairs, who refuses).
 
 ## Testing
 
-- Unit tests: `tests/test_protocol.lua` (pure), `tests/test_bridge_rpc.lua`, `tests/test_utf8.lua`. The real
+- Unit tests: `tests/test_protocol.lua` (pure), `tests/test_hook_time.lua` (pure), `tests/test_bridge_rpc.lua`,
+  `tests/test_utf8.lua`. The real
   bridges against a child editor: `tests/e2e/test_bridge.lua` and `tests/e2e/test_hook.lua`, through
   `e.start_bridge()` and `e.start_hook()` (`tests/e2e/helpers.lua`); `bridge:assert_clean()` fails on a stdout line
   that is not JSON-RPC.

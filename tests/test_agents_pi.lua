@@ -303,6 +303,10 @@ for _, case in ipairs(status_cases) do
       eq(source:find("spawn(command[0], [...command.slice(1), JSON.stringify(payload)], {", 1, true) ~= nil, true)
       eq(source:find("detached: true,", 1, true) ~= nil, true)
       eq(source:find("child.unref();", 1, true) ~= nil, true)
+      -- The event's time, taken in the handler, in the child's environment only.
+      eq(source:find("const at = process.hrtime.bigint();", 1, true) ~= nil, true)
+      eq(source:find("env: { ...process.env, DUET_HOOK_TIME: String(at) },", 1, true) ~= nil, true)
+      eq(source:find("process.env.DUET_HOOK_TIME", 1, true), nil)
     end
     eq(source:find("pi.registerMcpServer(name, server);", 1, true) ~= nil, case.spec.mcp ~= nil)
     eq(source:find("\nconst server = ", 1, true) ~= nil, case.spec.mcp ~= nil)
@@ -318,10 +322,11 @@ end
 ---runner calls the extension's default export with a fake `pi`, then each handler of `events`
 ---(`{ name, event, ctx? }`) with a ctx whose `getSessionId()` gives `pi-1` and `isIdle()` false (for
 ---`ctx` "idle", true; for "bare", a ctx with neither). Gives what the runner printed (the events
----subscribed to, and whether every handler returned undefined).
+---subscribed to, whether every handler returned undefined, and whether its own environment got
+---`DUET_HOOK_TIME`).
 ---@param source string
 ---@param events { [1]: string, [2]: table, [3]: "idle"|"bare"|nil }[]
----@return { events: string[], undefined: boolean }
+---@return { events: string[], undefined: boolean, leaked: boolean }
 local function run_extension(source, events)
   local dir = h.tmp_dir()
   local ext = dir .. "/duet.mjs"
@@ -337,7 +342,7 @@ local function run_extension(source, events)
     "  const c = mode === 'bare' ? {} : { ...ctx, isIdle: () => mode === 'idle' };",
     "  for (const fn of handlers[name]) undef = fn(event, c) === undefined && undef;",
     "}",
-    "console.log(JSON.stringify({ events: Object.keys(handlers), undefined: undef }));",
+    "console.log(JSON.stringify({ events: Object.keys(handlers), undefined: undef, leaked: 'DUET_HOOK_TIME' in process.env }));",
   }, runner)
   local args = vim.tbl_map(function(e)
     return { e[1], e[2], e[3] or vim.NIL }
@@ -368,6 +373,7 @@ T["launch()"]["status hooks"]["the extension runs each hook command with duet's 
   eq(ran, {
     events = { "input", "agent_settled", "ui_prompt_start", "ui_prompt_end", "session_start" },
     undefined = true,
+    leaked = false,
   })
   local lines
   h.wait(function()
@@ -385,6 +391,50 @@ T["launch()"]["status hooks"]["the extension runs each hook command with duet's 
     { hook_event_name = "ui_prompt_end", session_id = "pi-1", idle = false, reason = "ui_prompt", kind = "confirm" },
     { hook_event_name = "ui_prompt_start", session_id = "pi-1", idle = false, reason = "ui_prompt", kind = "confirm" },
   })
+end
+
+T["launch()"]["status hooks"]["each hook gets its event's time as DUET_HOOK_TIME (node)"] = function()
+  if vim.fn.executable("node") ~= 1 then
+    MiniTest.skip("node is not executable")
+  end
+  local out = h.tmp_dir() .. "/times"
+  local command = { "sh", "-c", 'printf "%s %s\\n" "${DUET_HOOK_TIME-unset}" "$1" >> "$0"', out }
+  local hooks = vim.tbl_map(function(hook)
+    return vim.tbl_extend("force", hook, { command = command })
+  end, HOOKS)
+  local before = vim.uv.hrtime()
+  local ran = run_extension(require("duet.agents.pi").extension_source(spec({ hooks = hooks })), {
+    { "input", { type = "input" } },
+    { "ui_prompt_start", { type = "ui_prompt_start", kind = "confirm" } },
+    { "agent_settled", { type = "agent_settled" } },
+  })
+  local after = vim.uv.hrtime()
+  -- The runner's own environment never got it, so a later spawn does not inherit one.
+  eq(ran.leaked, false)
+  local lines
+  h.wait(function()
+    lines = vim.fn.filereadable(out) == 1 and vim.fn.readfile(out) or {}
+    return #lines == 3
+  end, 5000)
+  local events = {}
+  for _, line in ipairs(lines) do
+    local time, payload = line:match("^(%S+) (.*)$")
+    -- A decimal integer on the editor's clock (libuv's uv_hrtime), taken while the runner ran.
+    eq(time:match("^%d+$") ~= nil, true)
+    local at = assert(tonumber(time))
+    eq({ at >= before, at <= after }, { true, true })
+    events[#events + 1] = { at = at, name = vim.json.decode(payload).hook_event_name }
+  end
+  -- The hooks may run in any order; their times are the events' order.
+  table.sort(events, function(a, b)
+    return a.at < b.at
+  end)
+  eq(
+    vim.tbl_map(function(ev)
+      return ev.name
+    end, events),
+    { "input", "ui_prompt_start", "agent_settled" }
+  )
 end
 
 T["launch()"]["status hooks"]["a prompt taken is not idle until its run settles (node)"] = function()
@@ -434,7 +484,7 @@ T["launch()"]["status hooks"]["a hook command that cannot start does not reach p
     require("duet.agents.pi").extension_source(spec({ hooks = hooks })),
     { { "input", { type = "input" } } }
   )
-  eq(ran, { events = { "input" }, undefined = true })
+  eq(ran, { events = { "input" }, undefined = true, leaked = false })
 end
 
 T["capabilities"] = function()

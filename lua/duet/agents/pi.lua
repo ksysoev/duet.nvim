@@ -52,8 +52,12 @@
 ---   duet's own payload as its last argument, `{ hook_event_name, session_id, idle, aborted?,
 ---   reason?, kind? }` (`ctx.sessionManager.getSessionId()`, `ctx.isIdle()`; no prompt text):
 ---   `child_process.spawn`, detached, stdio ignored, unref'd, errors swallowed, so pi never waits
----   for it or fails with it (`pi.exec` would await it). The hooks are left out of a pi before
----   0.84.4 (M.STATUS_VERSION, from `pi --version`), kept when the version is unknown (CHANGELOG
+---   for it or fails with it (`pi.exec` would await it). The handler first takes
+---   `process.hrtime.bigint()` (libuv's monotonic clock, as `vim.uv.hrtime()`) and gives it in
+---   that child's environment only, as `DUET_HOOK_TIME` (bridge/hook_time.lua), so two events
+---   whose hook processes boot in the other order still end in the later one's status. The
+---   hooks are left out of a pi before 0.84.4 (M.STATUS_VERSION, from `pi --version`), kept
+---   when the version is unknown (CHANGELOG
 ---   0.80.4, 0.84.4, 1.1.0); a pi before 1.1.0 has no `aborted`, so its Esc reads as done. pi
 ---   asks no permission itself: needs you comes only from an extension's dialog. An `input`
 ---   another extension handles (`action: "handled"`) starts no run, and the end of a dialog reads
@@ -178,10 +182,13 @@ end
 local REPORT = {
   "",
   "// Run duet's hook command with the payload as its last argument, in the background: pi never",
-  "// waits for it, and nothing it does reaches pi.",
-  "function report(command, payload) {",
+  "// waits for it, and nothing it does reaches pi. `at`, when the event fired (process.hrtime: the",
+  "// editor's clock), goes in this child's environment only, so the editor orders the reports by",
+  "// their events, not by when each hook process started.",
+  "function report(command, payload, at) {",
   "  try {",
   "    const child = spawn(command[0], [...command.slice(1), JSON.stringify(payload)], {",
+  "      env: { ...process.env, DUET_HOOK_TIME: String(at) },",
   "      detached: true,",
   '      stdio: "ignore",',
   "      windowsHide: true,",
@@ -246,7 +253,8 @@ function M.extension_source(spec)
     vim.list_extend(lines, {
       "  for (const hook of hooks) {",
       "    pi.on(hook.event, (event, ctx) => {",
-      "      report(hook.command, payload(hook.event, event, ctx));",
+      "      const at = process.hrtime.bigint();",
+      "      report(hook.command, payload(hook.event, event, ctx), at);",
       "    });",
       "  }",
     })

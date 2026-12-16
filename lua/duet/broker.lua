@@ -89,7 +89,8 @@ local WATCH_INTERVAL_MS = 1000
 ---Without it, a request stays until it is polled after settling, or cancelled.
 ---@field chan? integer
 ---When the caller started (vim.uv.hrtime(), ns, the editor's clock: one machine): the hook bridge
----passes its process's start, so a handler can tell which of two requests the agent made first.
+---passes the event's time ($DUET_HOOK_TIME, bridge/hook_time.lua) or else its process's start, so
+---a handler can tell which of two requests the agent made first.
 ---@field started? number
 
 ---@class duet.broker.Request
