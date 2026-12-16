@@ -49,6 +49,15 @@ T["read()"]["a FIFO and a symlink to one: ENOTFILE, without a writer"] = functio
   eq({ fsread.read(root .. "/l") }, { nil, "not a regular file", "ENOTFILE" })
 end
 
+T["read()"]["a socket: ENOTFILE"] = function()
+  local path = h.tmp_dir() .. "/s"
+  local pipe = assert(vim.uv.new_pipe(false))
+  assert(pipe:bind(path))
+  local got = { fsread.read(path) }
+  pipe:close()
+  eq(got, { nil, "not a regular file", "ENOTFILE" })
+end
+
 T["read()"]["a device: ENOTFILE"] = function()
   eq({ fsread.read("/dev/zero") }, { nil, "not a regular file", "ENOTFILE" })
 end

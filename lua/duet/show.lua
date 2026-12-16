@@ -787,7 +787,8 @@ local function show_copy(path, title, reuse, focus, listed)
     return nil, ("show: cannot read %s: %s"):format(path, err)
   end
   local lines = fsread.text_lines(text)
-  local content = table.concat(lines, "\n")
+  -- Each line ends in a newline, so that show_content's buf.lines() reads back the same lines.
+  local content = #lines > 0 and table.concat(lines, "\n") .. "\n" or ""
   local ok, ft = pcall(vim.filetype.match, { filename = path, contents = lines })
   local buf, show_err = show_content(title, content, ok and ft or "", reuse, focus, listed)
   if buf then

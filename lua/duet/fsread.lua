@@ -1,6 +1,7 @@
----@brief Read a regular file as text, and turn text into lines as a buffer reads it. Every file read
---- outside `review/source.lua` goes through here, so the rules live once: never block on a FIFO or a
---- device, say why a read failed without repeating the path, normalize the BOM and CRLF.
+---@brief Read a regular file as text, and turn text into lines as a buffer reads it. The agent
+--- adapters, the document review, `show` and the plan read files through here, so the rules live once:
+--- never open a FIFO or a device, say why a read failed without repeating the path, normalize the BOM
+--- and CRLF.
 
 local M = {}
 
@@ -15,28 +16,44 @@ local function without_path(err, path)
   return vim.endswith(msg, suffix) and msg:sub(1, -#suffix - 1) or msg
 end
 
----Read the regular file at `path` (symlinks followed) as text, without ever blocking: the file is
----opened O_NONBLOCK and the opened descriptor is checked, so a FIFO is refused instead of waited
----for and a device such as /dev/zero is never read.
+---Why a file with this stat is not read, and its code; nil for a regular file.
+---@param stat uv.fs_stat.result|nil
+---@param stat_err string|nil
+---@param name string|nil luv's error name
+---@return string|nil err
+---@return "ENOENT"|"EISDIR"|"ENOTFILE"|nil code
+local function refused(stat, stat_err, name)
+  if not stat then
+    return tostring(stat_err), (name == "ENOENT" or name == "ENOTDIR") and "ENOENT" or nil
+  elseif stat.type == "directory" then
+    return "is a directory", "EISDIR"
+  elseif stat.type ~= "file" then
+    return "not a regular file", "ENOTFILE"
+  end
+end
+
+---Read the regular file at `path` (symlinks followed) as text, without ever blocking: a path that
+---is not a regular file (a FIFO, a socket, a device such as /dev/zero) is refused before it is
+---opened, and the file is opened O_NONBLOCK and its descriptor checked again, in case the path
+---changed in between.
 ---@param path string
 ---@return string|nil text
 ---@return string|nil err why, without the path (luv's wording, e.g. "EACCES: permission denied")
 ---@return "ENOENT"|"EISDIR"|"ENOTFILE"|nil code ENOENT also for ENOTDIR; EISDIR: a directory; ENOTFILE: any other non-regular file
 function M.read(path)
   local uv = vim.uv
+  local err, code = refused(uv.fs_stat(path))
+  if err then
+    return nil, without_path(err, path), code
+  end
   local fd, open_err, name = uv.fs_open(path, uv.constants.O_RDONLY + (uv.constants.O_NONBLOCK or 0), 438)
   if not fd then
-    local code = (name == "ENOENT" or name == "ENOTDIR") and "ENOENT" or nil
-    return nil, without_path(open_err, path), code
+    return nil, without_path(open_err, path), (name == "ENOENT" or name == "ENOTDIR") and "ENOENT" or nil
   end
-  local text, err, code
-  local stat, stat_err = uv.fs_fstat(fd)
-  if not stat then
-    err = without_path(stat_err, path)
-  elseif stat.type == "directory" then
-    err, code = "is a directory", "EISDIR"
-  elseif stat.type ~= "file" then
-    err, code = "not a regular file", "ENOTFILE"
+  local text
+  err, code = refused(uv.fs_fstat(fd))
+  if err then
+    err = without_path(err, path)
   else
     local parts = {}
     while true do

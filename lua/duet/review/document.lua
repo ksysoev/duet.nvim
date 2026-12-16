@@ -159,16 +159,4 @@ function M.read(path, root, prefix)
   return fsread.text_lines(text), path
 end
 
----The lines of `text` as a buffer reads them: without a UTF-8 BOM, and without the "\r"s of a
----dos text (every line ends in "\r\n"); a final newline ends the last line.
----@param text string
----@return string[]
-function M.text_lines(text)
-  text = text:gsub("^\239\187\191", "")
-  if text:find("\r\n", 1, true) and not text:gsub("\r\n", ""):find("\n", 1, true) then
-    text = text:gsub("\r\n", "\n")
-  end
-  return require("duet.buf").lines(text)
-end
-
 return M
