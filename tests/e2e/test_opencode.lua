@@ -8,7 +8,9 @@
 -- prints for `--version` (FAKE_AGENT_VERSION_LINE): v1 `{ paths }`, v2 a list; one it cannot read
 -- gets none, and its MCP prompt `explain` stays listed.
 -- #700: opencode v1's status, through duet's plugin in the run dir, named in the config's
--- `plugin`: its hook command, run with opencode's events, moves the status; v2 gets no plugin.
+-- `plugin`: its hook command, run with opencode's events, moves the status.
+-- #701: opencode v2's status, through duet's plugin dir in the run dir, named in the config's
+-- `plugins`, the same way; v2 runs with --standalone.
 
 local MiniTest = require("mini.test")
 local e = dofile("tests/e2e/helpers.lua")
@@ -296,15 +298,84 @@ config_set["opencode v1's plugin reports its status: idle, busy, needs you, busy
   wait_status("done")
 end
 
-config_set["opencode v2, or a v1 before 1.1.1, gets no status plugin"] = MiniTest.new_set({
-  parametrize = { { "opencode v2.5.1" }, { "1.0.100" } },
-})
-
-config_set["opencode v2, or a v1 before 1.1.1, gets no status plugin"]["works"] = function(version)
-  setup_opencode({ FAKE_AGENT_VERSION_LINE = version })
+config_set["opencode v1 before 1.1.1 gets no status plugin"] = function()
+  setup_opencode({ FAKE_AGENT_VERSION_LINE = "1.0.100" })
   local session, config = open()
-  eq(config.plugin, nil)
+  eq({ config.plugin, config.plugins }, { nil, nil })
   eq(vim.uv.fs_stat(session.run_dir .. "/plugin"), nil)
+  eq(vim.uv.fs_stat(session.run_dir .. "/plugins"), nil)
+  -- Only v2 runs with --standalone.
+  eq(vim.list_contains(e.wait_for_info(child).args, "--standalone"), false)
+end
+
+-- #701 ----------------------------------------------------------------------------------------
+-- The status of opencode v2: duet's plugin dir, named in the config's `plugins`, runs the hook
+-- `status` with each event on stdin, as opencode 2.5.1 gives its plugin the events; v2 runs with
+-- --standalone, so its private server takes duet's config.
+
+config_set["opencode v2's plugin reports its status: idle, busy, needs you, busy, done"] = function()
+  -- No screen check within the case: the fake shows an idle box, which would end the busy.
+  setup_opencode({ FAKE_AGENT_VERSION_LINE = "opencode v2.5.1" }, { status = { screen_check_ms = 3600 * 1000 } })
+  local session, config = open()
+  local info = e.wait_for_info(child)
+  eq(info.args[1], "--standalone")
+  local dir = session.run_dir .. "/plugins/duet-nvim-status"
+  eq(config.plugins, { dir })
+  eq(config.plugin, nil)
+  local path = dir .. "/index.js"
+  eq(assert(vim.uv.fs_stat(path)).mode % 512, tonumber("600", 8))
+  eq(vim.uv.fs_stat(dir .. "/package.json"), nil)
+  local source = table.concat(vim.fn.readfile(path), "\n")
+  local line = assert(source:match("\nconst command = (%b[]);\n"), "no command in the plugin")
+  local command = vim.json.decode(line)
+  eq({ command[2], command[#command] }, { "-l", "status" })
+  e.wait_for_event(child, "ready")
+
+  local function wait_status(want)
+    local got
+    if
+      not h.wait(function()
+        got = child.lua_get([[require("duet").status({ icons = false })]])
+        return got == want
+      end, e.TIMEOUT)
+    then
+      error(("the status is %q, not %q"):format(got, want), 2)
+    end
+  end
+  local OK = { code = 0, stdout = "", stderr = "" }
+  local SES = "ses_d8232926affemSVfLbNaiZdBjZ"
+  local function execution(what)
+    return { id = "evt_" .. what, type = "session.execution." .. what, data = { sessionID = SES } }
+  end
+
+  -- What the plugin sends once opencode loads it.
+  eq(plugin_hook(command, info.env, { type = "duet.started", data = vim.empty_dict() }), OK)
+  wait_status("idle")
+  -- Hidden, so the turn's end stays done.
+  e.cmd(child, "Duet close")
+  eq(plugin_hook(command, info.env, execution("started")), OK)
+  wait_status("busy")
+  eq(e.session(child).conversation_id, SES)
+  eq(
+    plugin_hook(command, info.env, {
+      id = "evt_2",
+      type = "permission.asked",
+      data = { id = "per_1", sessionID = SES, action = "shell", resources = { "echo duet-probe" } },
+    }),
+    OK
+  )
+  wait_status("needs you")
+  eq(
+    plugin_hook(command, info.env, {
+      id = "evt_3",
+      type = "permission.replied",
+      data = { sessionID = SES, requestID = "per_1", reply = "once" },
+    }),
+    OK
+  )
+  wait_status("busy")
+  eq(plugin_hook(command, info.env, execution("succeeded")), OK)
+  wait_status("done")
 end
 
 local PLACEHOLDER = 'Ask anything… "Fix broken tests"'

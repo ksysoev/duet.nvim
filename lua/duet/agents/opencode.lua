@@ -29,7 +29,16 @@
 ---   skill dirs still load); a `skills` the user gives in `agents.opencode.env` duet merges itself.
 ---   v2 joins the lists. Both list the skills in `/skills` (v1 1.19.6 makes them no slash commands).
 --- - No plan hook: no plan review (v1's `plan_exit` is experimental, v2 has none).
---- - Status (|duet-status|), v1 only, from 1.1.1 (checked against the source of opencode-ai
+--- - v2 runs with `--standalone` (M.STANDALONE_FLAG, a global flag from v2.0.0: "a private server
+---   instead of the background service"), right after `cmd`. Without it v2's TUI attaches to a
+---   shared background server (`opencode serve --service`), started if none runs, which reads
+---   `OPENCODE_CONFIG_CONTENT` from its own environment at its start
+---   (packages/cli/src/server-process.ts): duet's config (MCP server, prompt, skills, plugin) would
+---   not reach the session. Not added when the user's `cmd` or `args` give `--standalone` or
+---   `--server` (the two cannot be combined); with `--server` none of duet's config reaches the
+---   agent (health warns).
+--- - Status (|duet-status|), v1 from 1.1.1 and any v2, through a plugin of duet's that runs the
+---   status hook. v1 (checked against the source of opencode-ai
 ---   1.19.6, packages/opencode/src/plugin/ and src/session/, and its binary with a plugin that
 ---   dumped every event): v1 has no hook commands, but loads plugins, JS modules named in the
 ---   config's `plugin` list (a path or a `file://` URL, `.js`/`.ts`, nothing installed;
@@ -60,8 +69,30 @@
 ---   `session.updated` `info.parentID` names its parent: the plugin drops its `session.status`
 ---   (its idle would end the parent's turn while that stays busy) and sends its permissions and
 ---   questions. An interrupt (Esc) gives `session.error` (MessageAbortedError) then idle: done.
----   A v1 older than 1.1.1, v2 (not covered yet), or a version duet cannot read
----   gets no plugin, so no status (the hook's `spec.hooks` go unused).
+---   v2 (checked against the source of @opencode/cli at tag v2.5.1 of github.com/anomalyco/opencode,
+---   packages/schema/src/config/plugin.ts, packages/core/src/config/plugin/source.ts,
+---   packages/core/src/plugin/module.ts, packages/plugin/src/promise/adapter.ts, and its binary
+---   with a plugin that dumped every event; the events are in every tag from v2.0.0 to v2.4.0)
+---   loads the plugins named in the config's `plugins` (a path or `{ package, options }`; an
+---   absolute path must be a directory, whose `server` or else `index` module it loads, nothing
+---   installed; the lists of all configs are joined, keyed by target). duet writes
+---   `plugins/duet-nvim-status/index.js` in the run dir (M.PLUGIN_DIR_V2, no `package.json`) and
+---   names the directory last in `plugins`; the user's `plugin` (v1's, which v2 reads too) is
+---   left as it is. The module's default export is the plugin, `{ id, setup }` (M.PLUGIN_ID; of
+---   two plugins with one id, the first is kept): `setup` subscribes to the events it reports
+---   (`ctx.event.subscribe({ types })`, each `{ id, type, data }`) on every call, since an
+---   instance's subscription may end with it, and an event two subscriptions see is sent once
+---   (by its `id`); `duet.started` once per process, as v1's. The same queue sends them. v2 has
+---   no `session.status`: `session.execution.started` (busy), `.succeeded`, `.failed` and
+---   `.interrupted` (`reason = user|shutdown|superseded|inactivity`; after superseded a new
+---   execution follows, so the plugin drops it: queued, it would take the place of that one's
+---   end) end a turn; `permission.asked`, `permission.replied`, and `form.created`
+---   (a question: `data.form`), `form.replied`, `form.cancelled` (an `.interrupted` follows). A
+---   subagent's `session.created` names a `parentID`: the plugin drops its executions. Its
+---   session and permission hooks (`ctx.session.hook`, `ctx.permission.hook`) are awaited by
+---   opencode, so the plugin uses none.
+---   A v1 older than 1.1.1, or a version duet cannot read, gets no plugin, so no status (the
+---   hook's `spec.hooks` go unused).
 --- - The screen (M:read_screen, duet.agents.opencode.screen; v1 1.19.6 and v2 2.5.1 in tmux): a
 ---   send waits for the input box, not a dialog drawn over it (the command palette, the model
 ---   picker, v2's What's new), a permission request or a question, which replace it; `busy`
@@ -83,7 +114,7 @@ M.capabilities = {
   plan_hook = false,
   system_prompt = true,
   skills = true,
-  -- opencode v1 from 1.1.1 only, through duet's plugin (M.STATUS_SINCE_V1).
+  -- opencode v1 from 1.1.1 (M.STATUS_SINCE_V1) and any v2, through duet's plugin.
   status = { "busy", "done", "needs_you", "idle" },
   screen_busy = true,
 }
@@ -92,14 +123,50 @@ M.capabilities = {
 ---@type table<string, duet.HookEvent[]>
 M.hook_events = {
   status = {
+    -- v1's.
     { event = "session.status" },
-    { event = "permission.asked" },
-    { event = "permission.replied" },
     { event = "question.asked" },
     { event = "question.replied" },
     { event = "question.rejected" },
+    -- v2's.
+    { event = "session.execution.started" },
+    { event = "session.execution.succeeded" },
+    { event = "session.execution.interrupted" },
+    { event = "session.execution.failed" },
+    { event = "form.created" },
+    { event = "form.replied" },
+    { event = "form.cancelled" },
+    -- Both products'.
+    { event = "permission.asked" },
+    { event = "permission.replied" },
     -- Not opencode's: the plugin sends it once when opencode loads it (opencode has no event then).
     { event = "duet.started" },
+  },
+}
+
+-- The events each product's plugin sends, of the spec's status hooks' (by the product's major).
+---@type table<integer, string[]>
+local PLUGIN_EVENTS = {
+  [1] = {
+    "session.status",
+    "permission.asked",
+    "permission.replied",
+    "question.asked",
+    "question.replied",
+    "question.rejected",
+    "duet.started",
+  },
+  [2] = {
+    "session.execution.started",
+    "session.execution.succeeded",
+    "session.execution.interrupted",
+    "session.execution.failed",
+    "permission.asked",
+    "permission.replied",
+    "form.created",
+    "form.replied",
+    "form.cancelled",
+    "duet.started",
   },
 }
 
@@ -122,6 +189,16 @@ M.PLUGIN_FILE = "plugin/duet-nvim-status.js"
 
 -- The first opencode v1 with the events duet's plugin reports (`permission.asked`).
 M.STATUS_SINCE_V1 = "1.1.1"
+
+-- The directory in the run dir of the plugin that reports v2's status (M.plugin_source), named in
+-- the config's `plugins`: v2 loads its `index.js`. It holds no `package.json`.
+M.PLUGIN_DIR_V2 = "plugins/duet-nvim-status"
+
+-- The id of v2's plugin: of two plugins with one id, v2 keeps the first.
+M.PLUGIN_ID = "duet-nvim-status"
+
+-- v2's flag for a private server, which takes duet's config (see the header).
+M.STANDALONE_FLAG = "--standalone"
 
 -- How long duet's plugin lets a status hook without `timeout_s` run, in seconds.
 M.DEFAULT_HOOK_TIMEOUT_S = 30
@@ -163,16 +240,18 @@ end
 ---Why the user's config cannot be merged with duet's, or nil when it can (or when there is none):
 ---what launch would throw. For :checkhealth.
 ---@param user? string
+---@param major? integer the product that runs (1 or 2), when known: only its merge is checked
 ---@return string|nil
-function M.check_user_config(user)
+function M.check_user_config(user, major)
   if user == nil or vim.trim(user) == "" then
     return nil
   end
-  -- A spec that offers everything a session would, so every check of the merge it runs runs: with
-  -- skills (for each product's shape of `skills`) only while the `skills` option is on, since
-  -- without them duet passes the user's `skills` as it is; with the status hook, for v1's plugin.
+  -- A spec that offers everything a session would, for each product (or the one that runs), so
+  -- every check of the merge it runs runs: with skills (each product's shape of `skills`) only
+  -- while the `skills` option is on, since without them duet passes the user's `skills` as it is;
+  -- with the status hook, for each product's plugin (v1's `plugin`, v2's `plugins`).
   local skills = require("duet.config").get().skills
-  local versions = skills and { "1.19.6", "opencode v2.5.1" } or { "1.19.6" }
+  local versions = ({ { "1.19.6" }, { "opencode v2.5.1" } })[major] or { "1.19.6", "opencode v2.5.1" }
   for _, version in ipairs(versions) do
     local probe = {
       run_dir = "/",
@@ -315,73 +394,96 @@ local function status_hooks(spec)
   end, spec.hooks or {})
 end
 
----Whether the session gets duet's status plugin: the spec offers the hook `status` and the opencode
----that runs is v1 from 1.1.1 (M.STATUS_SINCE_V1), by spec.version.
+---Which of duet's status plugins the session gets, by the product's major: 1 for a v1 from 1.1.1
+---(M.STATUS_SINCE_V1), 2 for any v2; nil when the spec offers no hook `status`, and for another
+---version (a v1 too old, none, one duet cannot read), by spec.version.
 ---@param spec duet.LaunchSpec
----@return boolean
+---@return 1|2|nil
 local function status_plugin(spec)
   if #status_hooks(spec) == 0 or not spec.version then
-    return false
+    return nil
   end
   local product = M.product(spec.version)
-  return product ~= nil and product.major == 1 and vim.version.ge(product.version, M.STATUS_SINCE_V1)
+  if not product then
+    return nil
+  end
+  if product.major == 2 then
+    return 2
+  end
+  if vim.version.ge(product.version, M.STATUS_SINCE_V1) then
+    return 1
+  end
+  return nil
+end
+
+---The file of product `major`'s status plugin, relative to the run dir.
+---@param major 1|2
+---@return string
+local function plugin_file(major)
+  return major == 2 and (M.PLUGIN_DIR_V2 .. "/index.js") or M.PLUGIN_FILE
 end
 
 ---The JSON text of `value`, a JavaScript literal too. A string in it that is not valid UTF-8
----(which JSON text must be) is refused rather than repaired: it throws, and duet.launch reports it.
+---(which JSON text must be) is refused rather than repaired: it throws, naming `file`, and
+---duet.launch reports it.
 ---@param value any
+---@param file string the plugin file it goes in
 ---@return string
-local function json(value)
+local function json(value, file)
   local bad = utf8.find_invalid(value)
   if bad then
-    error(
-      ("opencode: cannot write %s: '%s' is not valid UTF-8, which it must be"):format(M.PLUGIN_FILE, utf8.repair(bad)),
-      0
-    )
+    error(("opencode: cannot write %s: '%s' is not valid UTF-8, which it must be"):format(file, utf8.repair(bad)), 0)
   end
   return vim.json.encode(value)
 end
 
----The source of duet's status plugin (M.PLUGIN_FILE): plain JavaScript with no import but
----`node:child_process`, one export, the plugin function. For each event of the spec's status hooks
----it runs the status hook's command (detached and unref'd, so opencode can exit; its errors
----ignored, no console window on Windows) with the event's JSON on stdin: `duet.started` once
----per process, the first time opencode calls the export (its state, the flag and the queue, is
----the module's, shared by every instance opencode makes), every
----`session.status` of the main session (never one of a subagent's session, whose
----`session.created`/`session.updated` names a `parentID`), the others as they come. Its event
----handler never waits: it queues the event, and the plugin starts a hook only once the one before
----has exited, so the hooks start in the events' order (duet orders reports by each hook's start).
----A `session.status` is not queued when the last event still waiting to start is one of the same
----session and kind (busy for busy and retry, or idle). A hook still running after the hook's
----`timeout_s` (M.DEFAULT_HOOK_TIMEOUT_S without one) is killed, and the next one starts.
+---The source of duet's status plugin for product `major` (1 by default; M.PLUGIN_FILE for v1, the
+---`index.js` of M.PLUGIN_DIR_V2 for v2): plain JavaScript with no import but `node:child_process`,
+---one export, the plugin (v1: the plugin function, a named export; v2: the default export, `{ id,
+---setup }`). For each event of the spec's status hooks that the product sends (PLUGIN_EVENTS) it
+---runs the status hook's command (detached and unref'd, so opencode can exit; its errors ignored,
+---no console window on Windows) with the event's JSON on stdin: `duet.started` once per process,
+---the first time opencode loads the plugin (its state, the flag and the queue, is the module's,
+---shared by every instance opencode makes), every turn event of the main session (v1's
+---`session.status`, v2's `session.execution.*`; never one of a subagent's session, whose
+---`session.created` names a `parentID`), the others as they come. Its event handler never waits:
+---it queues the event, and the plugin starts a hook only once the one before has exited, so the
+---hooks start in the events' order (duet orders reports by each hook's start). A turn event is not
+---queued when the last event still waiting to start is one of the same session and kind (v1: busy
+---for busy and retry, or idle; v2: busy for started, or an end). A hook still running after the
+---hook's `timeout_s` (M.DEFAULT_HOOK_TIMEOUT_S without one) is killed, and the next one starts.
+---v2's `setup` subscribes to the events on every call (`ctx.event.subscribe`, ended by the cleanup
+---it returns), and sends an event two subscriptions see once, by its `id`.
 ---Pure. Throws for a spec without status hooks, and for a value that is not valid UTF-8.
 ---@param spec duet.LaunchSpec
+---@param major? 1|2 the product (default 1)
 ---@return string
-function M.plugin_source(spec)
+function M.plugin_source(spec, major)
+  major = major or 1
   local hooks = status_hooks(spec)
   assert(#hooks > 0, "opencode: no status hook in the spec")
+  local file = plugin_file(major)
   local events = {}
   for _, hook in ipairs(hooks) do
-    if not vim.list_contains(events, hook.event) then
+    if vim.list_contains(PLUGIN_EVENTS[major], hook.event) and not vim.list_contains(events, hook.event) then
       events[#events + 1] = hook.event
     end
   end
   local timeout_ms = (hooks[1].timeout_s or M.DEFAULT_HOOK_TIMEOUT_S) * 1000
-  return table.concat({
+  local head = {
     "// duet.nvim: reports this opencode session's status to duet. Written by duet.",
     'import { spawn } from "node:child_process";',
     "",
-    "const command = " .. json(hooks[1].command) .. ";",
-    "const events = new Set(" .. json(events) .. ");",
-    "const timeoutMs = " .. json(timeout_ms) .. ";",
+    "const command = " .. json(hooks[1].command, file) .. ";",
+    "const events = new Set(" .. json(events, file) .. ");",
+    "const timeoutMs = " .. json(timeout_ms, file) .. ";",
     "",
-    "// The state is the module's, not an instance's: opencode may call the export again in the",
+    "// The state is the module's, not an instance's: opencode may load the plugin again in the",
     "// same process (a new instance), which must neither send duet.started again nor run a",
     "// second queue beside this one.",
-    "// The subagents' sessions, whose session.status is not sent.",
+    "// The subagents' sessions, whose turn events are not sent.",
     "const children = new Set();",
-    "// The events waiting to start, oldest first: { event, key }, key set for a session.status.",
+    "// The events waiting to start, oldest first: { event, key }, key set for a turn event.",
     "const queue = [];",
     "let running = false;",
     "let started = false;",
@@ -428,32 +530,91 @@ function M.plugin_source(spec)
     "  next();",
     "};",
     "",
-    "export const DuetStatus = async () => {",
-    '  if (!started && events.has("duet.started")) {',
-    "    started = true;",
-    '    enqueue({ type: "duet.started", properties: {} });',
-    "  }",
-    "  return {",
-    "    event: async ({ event }) => {",
-    "      if (!event) return;",
-    "      const p = event.properties || {};",
-    '      if (event.type === "session.created" || event.type === "session.updated") {',
-    "        if (p.info && p.info.parentID) children.add(p.info.id);",
-    "        return;",
-    "      }",
-    "      if (!events.has(event.type)) return;",
-    '      if (event.type === "session.status") {',
-    "        if (children.has(p.sessionID)) return;",
-    '        const kind = p.status && p.status.type === "idle" ? "idle" : "busy";',
-    "        enqueue(event, JSON.stringify([p.sessionID, kind]));",
-    "        return;",
-    "      }",
-    "      enqueue(event);",
-    "    },",
-    "  };",
-    "};",
-    "",
-  }, "\n")
+  }
+  local tail
+  if major == 2 then
+    tail = {
+      "// The ids of the events handled lately, oldest first in `recent`: an event that two",
+      "// subscriptions (two setup calls) see is handled once.",
+      "const seen = new Set();",
+      "const recent = [];",
+      "const fresh = (id) => {",
+      "  if (!id) return true;",
+      "  if (seen.has(id)) return false;",
+      "  seen.add(id);",
+      "  recent.push(id);",
+      "  if (recent.length > 1000) seen.delete(recent.shift());",
+      "  return true;",
+      "};",
+      "const handle = (event) => {",
+      "  if (!event || !fresh(event.id)) return;",
+      "  const d = event.data || {};",
+      '  if (event.type === "session.created") {',
+      "    if (d.parentID) children.add(d.sessionID);",
+      "    return;",
+      "  }",
+      "  if (!events.has(event.type)) return;",
+      '  if (event.type.startsWith("session.execution.")) {',
+      "    if (children.has(d.sessionID)) return;",
+      "    // A new execution follows; queued, it would take the place of that one's end.",
+      '    if (event.type === "session.execution.interrupted" && d.reason === "superseded") return;',
+      '    const kind = event.type === "session.execution.started" ? "busy" : "end";',
+      "    enqueue(event, JSON.stringify([d.sessionID, kind]));",
+      "    return;",
+      "  }",
+      "  enqueue(event);",
+      "};",
+      "// The events to subscribe to: each session's start (for its parentID), and the hook's.",
+      'const types = ["session.created", ...events].filter((type) => type !== "duet.started");',
+      "",
+      "export default {",
+      "  id: " .. json(M.PLUGIN_ID, file) .. ",",
+      "  setup: async (ctx) => {",
+      '    if (!started && events.has("duet.started")) {',
+      "      started = true;",
+      '      enqueue({ type: "duet.started", data: {} });',
+      "    }",
+      "    const abort = new AbortController();",
+      "    (async () => {",
+      "      try {",
+      "        for await (const event of ctx.event.subscribe({ types, signal: abort.signal })) handle(event);",
+      "      } catch {}",
+      "    })();",
+      "    return () => abort.abort();",
+      "  },",
+      "};",
+      "",
+    }
+  else
+    tail = {
+      "export const DuetStatus = async () => {",
+      '  if (!started && events.has("duet.started")) {',
+      "    started = true;",
+      '    enqueue({ type: "duet.started", properties: {} });',
+      "  }",
+      "  return {",
+      "    event: async ({ event }) => {",
+      "      if (!event) return;",
+      "      const p = event.properties || {};",
+      '      if (event.type === "session.created" || event.type === "session.updated") {',
+      "        if (p.info && p.info.parentID) children.add(p.info.id);",
+      "        return;",
+      "      }",
+      "      if (!events.has(event.type)) return;",
+      '      if (event.type === "session.status") {',
+      "        if (children.has(p.sessionID)) return;",
+      '        const kind = p.status && p.status.type === "idle" ? "idle" : "busy";',
+      "        enqueue(event, JSON.stringify([p.sessionID, kind]));",
+      "        return;",
+      "      }",
+      "      enqueue(event);",
+      "    },",
+      "  };",
+      "};",
+      "",
+    }
+  end
+  return table.concat(vim.list_extend(head, tail), "\n")
 end
 
 ---Throw (`error(msg, 0)`) when the user's `plugin` is not a list; else the list with `url` last
@@ -474,18 +635,55 @@ local function merge_plugin(value, url)
   return list
 end
 
+---Throw (`error(msg, 0)`) when the user's `plugins` (v2's) is not a list; else the list with `dir`
+---last (once: a list with a string entry equal to it is kept as it is). Its entries, strings or
+---objects, are kept as they are.
+---@param value any the user's `plugins`, decoded
+---@param dir string
+---@return table
+local function merge_plugins(value, dir)
+  local list = value
+  if list == nil or list == vim.NIL then
+    list = {}
+  elseif type(list) ~= "table" or not vim.islist(list) then
+    error(("opencode: agents.opencode.env.%s: `plugins` is not a list"):format(M.CONFIG_ENV), 0)
+  end
+  if not vim.list_contains(list, dir) then
+    list[#list + 1] = dir
+  end
+  return list
+end
+
+---Which server v2 runs with by the flags in `argv` (the user's `cmd` and `args`): `"standalone"`
+---for M.STANDALONE_FLAG, `"server"` for `--server <url>` or `--server=<url>`, nil without either.
+---@param argv string[]
+---@return "standalone"|"server"|nil
+local function server_choice(argv)
+  for _, arg in ipairs(argv) do
+    if arg == M.STANDALONE_FLAG then
+      return "standalone"
+    end
+    if arg == "--server" or vim.startswith(arg, "--server=") then
+      return "server"
+    end
+  end
+  return nil
+end
+
 ---The config duet gives opencode in `OPENCODE_CONFIG_CONTENT` (JSON, one line), with the user's
 ---merged in: their keys kept, their MCP servers kept but one named like duet's (which duet's
 ---replaces), their `instructions` (a string or a list) first, then duet's file, their `skills`
 ---first, then duet's skills dir, in the shape of the opencode that runs (skills_shape, by
 ---spec.version; see merge_skills). Without skills for it (none offered, or a version that takes
----none) the user's `skills` is left as it is. With the status plugin (a v1 from 1.1.1 offered the
----hook `status`), the user's `plugin` list first, then the `file://` URL of duet's plugin file
----(once). nil when the spec offers neither an MCP server, a system prompt, skills it takes nor
----the status plugin (the user's value then goes to opencode as it is). Pure.
+---none) the user's `skills` is left as it is. With the status plugin (status_plugin: the spec
+---offers the hook `status` to a v1 from 1.1.1 or a v2), v1's: the user's `plugin` list first,
+---then the `file://` URL of duet's plugin file (once); v2's: the user's `plugins` list first, then
+---the path of duet's plugin dir (once); the other list is left as it is. nil when the spec offers
+---neither an MCP server, a system prompt, skills it takes nor the status plugin (the user's value
+---then goes to opencode as it is). Pure.
 ---Throws (`error(msg, 0)`) for a user value that is not a JSON object (or whose `mcp`,
----`instructions`, `skills` or `plugin` duet cannot merge), and for a path or an environment value
----that is not valid UTF-8, which JSON must be: duet.launch reports it.
+---`instructions`, `skills`, `plugin` or `plugins` duet cannot merge), and for a path or an
+---environment value that is not valid UTF-8, which JSON must be: duet.launch reports it.
 ---@param spec duet.LaunchSpec
 ---@param user? string the user's `OPENCODE_CONFIG_CONTENT`, from `agents.opencode.env`
 ---@return string|nil json
@@ -496,11 +694,14 @@ function M.config_content(spec, user)
   local prompt_file = spec.system_prompt and vim.fs.joinpath(spec.run_dir, M.SYSTEM_PROMPT_FILE) or nil
   local shape = (spec.skills and #spec.skills > 0) and skills_shape(spec) or nil
   local skills_dir = shape and vim.fs.joinpath(spec.run_dir, M.SKILLS_DIR) or nil
-  local plugin_file = status_plugin(spec) and vim.fs.joinpath(spec.run_dir, M.PLUGIN_FILE) or nil
-  if not mcp and not prompt_file and not skills_dir and not plugin_file then
+  local major = status_plugin(spec)
+  local plugin_path = major == 1 and vim.fs.joinpath(spec.run_dir, M.PLUGIN_FILE)
+    or major == 2 and vim.fs.joinpath(spec.run_dir, M.PLUGIN_DIR_V2)
+    or nil
+  if not mcp and not prompt_file and not skills_dir and not plugin_path then
     return nil
   end
-  local bad = utf8.find_invalid({ mcp, prompt_file, skills_dir, plugin_file })
+  local bad = utf8.find_invalid({ mcp, prompt_file, skills_dir, plugin_path })
   if bad then
     error(("opencode: cannot pass '%s': it is not valid UTF-8, which JSON must be"):format(utf8.repair(bad)), 0)
   end
@@ -540,8 +741,12 @@ function M.config_content(spec, user)
     ---@cast shape -nil
     config.skills = merge_skills(config.skills, shape, skills_dir)
   end
-  if plugin_file then
-    config.plugin = merge_plugin(config.plugin, vim.uri_from_fname(plugin_file))
+  if major == 1 then
+    ---@cast plugin_path -nil
+    config.plugin = merge_plugin(config.plugin, vim.uri_from_fname(plugin_path))
+  elseif major == 2 then
+    ---@cast plugin_path -nil
+    config.plugins = merge_plugins(config.plugins, plugin_path)
   end
   return vim.json.encode(config)
 end
@@ -564,14 +769,22 @@ end
 ---goes in a file in the run dir, which the config's `instructions` names; each skill in
 ---`skills/<name>/SKILL.md`, whose dir its `skills` names, when the running opencode takes skills
 ---(skills_shape); else the plan's `skills_off` says why (duet.launch logs it). duet's status
----plugin in M.PLUGIN_FILE, which the config's `plugin` names, when the spec offers the hook
----`status` and the opencode that runs is v1 from 1.1.1 (status_plugin).
+---plugin, when the spec offers the hook `status` and the opencode that runs is v1 from 1.1.1 or a
+---v2 (status_plugin): v1's in M.PLUGIN_FILE, which the config's `plugin` names, v2's in the
+---`index.js` of M.PLUGIN_DIR_V2, whose dir its `plugins` names. A v2 (by spec.version) runs with
+---M.STANDALONE_FLAG right after `cmd`, unless `cmd` or `args` pick its server already
+---(server_choice).
 ---@param spec duet.LaunchSpec
 ---@return duet.LaunchPlan
 function M:launch(spec)
   vim.validate("spec", spec, "table")
   vim.validate("spec.run_dir", spec.run_dir, "string")
-  local argv = vim.list_extend(vim.deepcopy(self.cmd), vim.deepcopy(self.args or {}))
+  local argv = vim.deepcopy(self.cmd)
+  local product = spec.version and M.product(spec.version)
+  if product and product.major == 2 and not server_choice(vim.list_extend(vim.deepcopy(self.cmd), self.args or {})) then
+    argv[#argv + 1] = M.STANDALONE_FLAG
+  end
+  vim.list_extend(argv, vim.deepcopy(self.args or {}))
   local env = vim.tbl_extend("force", {}, self.env or {})
   local files = {}
   local skills_off
@@ -589,8 +802,10 @@ function M:launch(spec)
       skills_off = why
     end
   end
-  if status_plugin(spec) then
-    files[#files + 1] = { path = vim.fs.joinpath(spec.run_dir, M.PLUGIN_FILE), content = M.plugin_source(spec) }
+  local major = status_plugin(spec)
+  if major then
+    local path = vim.fs.joinpath(spec.run_dir, plugin_file(major))
+    files[#files + 1] = { path = path, content = M.plugin_source(spec, major) }
   end
   local user = env[M.CONFIG_ENV]
   local content = M.config_content(spec, type(user) == "string" and user or nil)
@@ -631,20 +846,29 @@ function M:read_screen(lines)
   return { ready = true, input = screen.input(lines, parsed), busy = screen.busy(lines, parsed) }
 end
 
--- The status event of each event duet's plugin sends but `session.status` (see M:read_status).
+-- The status event of each event duet's plugin sends but `session.status` and
+-- `session.execution.interrupted` (see M:read_status).
 local EVENT_STATUS = {
   ["permission.asked"] = "needs_you",
   ["question.asked"] = "needs_you",
-  -- Answered: the turn goes on; a rejection ends it, and its session.status idle then gives done.
+  ["form.created"] = "needs_you",
+  -- Answered: the turn goes on; a rejection ends it, and its session.status idle (v1) or
+  -- session.execution.interrupted (v2) then gives done.
   ["permission.replied"] = "busy",
   ["question.replied"] = "busy",
   ["question.rejected"] = "busy",
+  ["form.replied"] = "busy",
+  ["form.cancelled"] = "busy",
+  ["session.execution.started"] = "busy",
+  ["session.execution.succeeded"] = "done",
+  ["session.execution.failed"] = "done",
   ["duet.started"] = "idle",
 }
 
----The status event in a payload of the hook `status`: an opencode event (`{ type, properties }`)
----duet's plugin sent (see M.hook_events). `session.status` gives busy for `busy` and `retry`,
----done for `idle`. Pure.
+---The status event in a payload of the hook `status`: an opencode event (v1: `{ type, properties
+---}`, v2: `{ id, type, data }`) duet's plugin sent (see M.hook_events). `session.status` gives
+---busy for `busy` and `retry`, done for `idle`; `session.execution.interrupted` done, but none for
+---the reason `superseded` (a new execution follows) or `shutdown` (opencode exits). Pure.
 ---@param payload any the hook's input
 ---@return duet.StatusEvent|nil
 ---@return string|nil err "status: …"
@@ -664,6 +888,16 @@ function M:read_status(payload)
     return nil,
       ("status: no status for session.status of type %s"):format(vim.inspect(status ~= vim.NIL and status or nil))
   end
+  if kind == "session.execution.interrupted" then
+    local data = payload.data
+    if type(data) == "table" and data.reason == "superseded" then
+      return nil, "status: no status for session.execution.interrupted superseded: a new execution follows"
+    end
+    if type(data) == "table" and data.reason == "shutdown" then
+      return nil, "status: no status for session.execution.interrupted shutdown: opencode is exiting"
+    end
+    return "done"
+  end
   local event = EVENT_STATUS[kind]
   if not event then
     return nil, ("status: no status for the event %s"):format(vim.inspect(kind ~= vim.NIL and kind or nil))
@@ -671,16 +905,26 @@ function M:read_status(payload)
   return event
 end
 
----The opencode session id in a payload of the hook `status`: `properties.sessionID` of a
----`session.status` (one of the main session's: the plugin sends no subagent's); nil for another
----event (a subagent's permission or question has the subagent's id). Pure.
+---The opencode session id in a payload of the hook `status`: `properties.sessionID` of v1's
+---`session.status`, `data.sessionID` of v2's `session.execution.*` (the main session's: the plugin
+---sends no subagent's); nil for another event (a subagent's permission or question has the
+---subagent's id). Pure.
 ---@param payload any the hook's input
 ---@return string|nil
 function M:read_conversation(payload)
-  if type(payload) ~= "table" or payload.type ~= "session.status" or type(payload.properties) ~= "table" then
+  if type(payload) ~= "table" or type(payload.type) ~= "string" then
     return nil
   end
-  local id = payload.properties.sessionID
+  local fields
+  if payload.type == "session.status" then
+    fields = payload.properties
+  elseif vim.startswith(payload.type, "session.execution.") then
+    fields = payload.data
+  end
+  if type(fields) ~= "table" then
+    return nil
+  end
+  local id = fields.sessionID
   if type(id) == "string" and id ~= "" then
     return id
   end
@@ -709,11 +953,12 @@ end
 ---`--version`, with a short timeout, in the environment a session's agent gets (the editor's, with
 ---`env`), as the product and version (M.product); a warning when it takes no skills (a v1 older
 ---than 1.1.43, a version of neither product's major, no version at all) while the `skills` option
----is on, and one when a v1 older than 1.1.1 gets no status plugin. Then the
----config the user gives: an `OPENCODE_CONFIG_CONTENT` in `agents.opencode.env` that duet cannot
----merge (not a JSON object, a `skills` of another shape, a `plugin` that is not a list) is an
----error, with advice for the `skills` and the `plugin` of their own; one only in the editor's
----environment is a warning, since duet's replaces it in the sessions it starts.
+---is on, one when a v1 older than 1.1.1 gets no status plugin, and one when a v2 runs with the
+---user's `--server` (server_choice), which gets none of duet's config. Then the config the user
+---gives: an `OPENCODE_CONFIG_CONTENT` in `agents.opencode.env` that duet cannot merge (not a JSON
+---object, a `skills` of another shape, a `plugin` or `plugins` that is not a list) is an error,
+---with advice for the `skills`, the `plugin` and the `plugins` of their own; one only in the
+---editor's environment is a warning, since duet's replaces it in the sessions it starts.
 function M:health()
   local env = vim.tbl_extend("force", vim.fn.environ(), self.env or {})
   local argv = vim.list_extend(vim.deepcopy(self.cmd), { "--version" })
@@ -724,6 +969,9 @@ function M:health()
   local skills = require("duet.config").get().skills
   -- Without a version duet gives opencode no skills: say so while the option is on.
   local no_skills = skills and " (duet gives it no skills)" or ""
+  -- The product that runs, when its version tells: the user's config is checked for it alone.
+  ---@type duet.agents.opencode.Product|nil
+  local product
   if not ok then
     vim.health.warn(("%s failed: %s%s"):format(label, tostring(result), no_skills))
   elseif result.code ~= 0 then
@@ -733,7 +981,7 @@ function M:health()
     )
   else
     local version = M.parse_version(result.stdout or "")
-    local product = M.product(result.stdout or "")
+    product = M.product(result.stdout or "")
     if product then
       vim.health.ok(("%s %s"):format(product.label, product.version))
       if skills and product.major == 1 and not vim.version.ge(product.version, M.SKILLS_SINCE_V1) then
@@ -748,6 +996,13 @@ function M:health()
           { "Update opencode" }
         )
       end
+      local flags = vim.list_extend(vim.deepcopy(self.cmd), self.args or {})
+      if product.major == 2 and server_choice(flags) == "server" then
+        vim.health.warn(
+          "opencode 2.x with --server gets none of duet's config (MCP server, prompt, skills, status)",
+          { ("Drop --server from agents.opencode: duet runs opencode 2.x with %s"):format(M.STANDALONE_FLAG) }
+        )
+      end
     elseif version then
       vim.health.ok("opencode version: " .. version)
       if skills then
@@ -760,13 +1015,15 @@ function M:health()
 
   local user = (self.env or {})[M.CONFIG_ENV]
   if type(user) == "string" then
-    local err = M.check_user_config(user)
+    local err = M.check_user_config(user, product and product.major)
     if err and err:find("`skills", 1, true) then
       vim.health.error(err, {
         "Give `skills` as an object of `paths` and `urls`, each a list of strings, or as a list of strings",
       })
     elseif err and err:find("`plugin`", 1, true) then
       vim.health.error(err, { "Give `plugin` as a list of strings" })
+    elseif err and err:find("`plugins`", 1, true) then
+      vim.health.error(err, { "Give `plugins` as a list" })
     elseif err then
       vim.health.error(err, {
         "duet merges it with its own config: write it as plain JSON (no comments), an object",
