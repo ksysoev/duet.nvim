@@ -65,11 +65,10 @@ function M.plan_text(agent, payload, root)
   if not plan then
     return nil, err
   end
-  local document = require("duet.review.document")
   if plan.text then
-    return document.text_lines(plan.text)
+    return require("duet.fsread").text_lines(plan.text)
   end
-  local lines, read_err = document.read(plan.path --[[@as string]], root, "plan")
+  local lines, read_err = require("duet.review.document").read(plan.path --[[@as string]], root, "plan")
   if not lines then
     return nil, read_err
   end
