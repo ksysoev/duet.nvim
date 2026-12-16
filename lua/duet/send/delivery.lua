@@ -185,6 +185,11 @@ end
 ---`send.ready_timeout_ms` from the agent's start, before this wait's timeout (util.poll checks
 ---before it tests its deadline): the send goes on, never through send.on_ready_timeout. Nor is
 ---its terminal shown then: it is starting up, not asking something.
+---A submitting send also waits, the same way, while the input box holds text (the user's draft,
+---or a prompt the agent put back after an interrupt; duet.send.box.holds_text): the paste would
+---be added to it and submitted with it. duet never clears it: after `send.ready_timeout_ms` the
+---send fails. A ready screen with text in the box has read as ready, so this never goes on
+---blind. A send without submit pastes after the text, as before.
 function Delivery:ready()
   local session = self.session
   if session:repainting() and not self.waited_repaint then
@@ -218,11 +223,16 @@ function Delivery:ready()
   if not check_ok then
     require("duet.log").error("session %s: status: %s", session.id, check_err)
   end
-  if state.ready then
+  local reads_input = require("duet.agents").reads_input(session.agent)
+  -- A submitting send never goes into a box that holds the user's text: both would go out as
+  -- one prompt. It waits, as for a dialog, for the user to clear or submit it.
+  local empty_input = self.item.submit
+  local holds_text = empty_input and reads_input and require("duet.send.box").holds_text(state.input)
+  if state.ready and not holds_text then
     self:go("paste", state)
     return
   end
-  if require("duet.agents").reads_input(session.agent) then
+  if reads_input then
     self:reveal()
   end
   local timeout_ms = require("duet.config").get().send.ready_timeout_ms
@@ -257,7 +267,7 @@ function Delivery:ready()
       return
     end
     self:go("paste", ready_state)
-  end, { later = true })
+  end, { later = true, empty_input = empty_input })
 end
 
 ---Get ready to paste, from the read that found the agent ready.

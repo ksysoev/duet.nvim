@@ -1092,13 +1092,16 @@ end
 T["read_screen()"] = MiniTest.new_set()
 
 ---A capture's expected input without the box's margin: the indent, `┃` and the two spaces
----after it.
+---after it. The placeholder (`Ask anything… "…"`, one row) is the empty input "".
 ---@param input string
 ---@return string
 local function unmargined(input)
   local rows = vim.split(input, "\n", { plain = true })
   for i, row in ipairs(rows) do
     rows[i] = row:gsub("^ *\226\148\131", ""):gsub("^  ?", "")
+  end
+  if #rows == 1 and vim.startswith(rows[1], 'Ask anything… "') then
+    return ""
   end
   return table.concat(rows, "\n")
 end
@@ -1116,6 +1119,28 @@ for _, capture in ipairs(captures.all("opencode")) do
         }
       or { ready = false, reason = capture.reason }
     eq(opencode():read_screen(capture.lines), want)
+  end
+end
+
+-- The box's placeholders, normal and shell mode's, cut to the width or not, read as the empty
+-- input; a typed text, or a placeholder's words on two rows, does not.
+local placeholder_cases = {
+  { name = "the normal one", rows = { 'Ask anything… "Fix broken tests"' }, want = "" },
+  { name = "cut to the width", rows = { 'Ask anything… "What is the tech' }, want = "" },
+  { name = "shell mode's", rows = { 'Run a command… "ls -la"' }, want = "" },
+  { name = "typed text", rows = { "Ask anything" }, want = "Ask anything" },
+  { name = "two rows", rows = { 'Ask anything… "x"', "more" }, want = 'Ask anything… "x"\nmore' },
+}
+for _, case in ipairs(placeholder_cases) do
+  T["read_screen()"]["a placeholder: " .. case.name] = function()
+    local lines = vim.deepcopy(captures.get("opencode", "real-2.5.1-session-idle").lines)
+    -- The box's one input row is row 35; a second one goes below it.
+    lines[35] = "  \226\148\131  " .. case.rows[1]
+    if case.rows[2] then
+      table.insert(lines, 36, "  \226\148\131  " .. case.rows[2])
+      table.remove(lines, 1)
+    end
+    eq(opencode():read_screen(lines).input, case.want)
   end
 end
 

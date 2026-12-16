@@ -97,6 +97,11 @@
 -- Either way the prompt's reply is `  ⎿  Interrupted · What should Claude do instead?`, the
 -- box is back without the spinner and the hint, and the event `interrupted` comes once that is
 -- drawn (after the event `escape dropped` of the Esc).
+-- A prompt submitted while it works is queued, as Claude Code 2.1.337 does: saved in the
+-- prompts file (event `submit`, then `queued`), shown below the transcript with `⎿  Queued ·
+-- …` under it, and the empty box shows the placeholder `Press up to edit queued messages`. An
+-- interrupt takes the queued prompts in, each with its reply (Claude Code's handling of them
+-- then is not imitated).
 -- It sets its terminal title (OSC 0, with a frame) as Claude Code 2.1.337 does: `✳ Claude Code`
 -- once the box shows; with FAKE_AGENT_TITLE=<task>, a prompt sets `◐ <task>` while the agent
 -- works on it (FAKE_AGENT_WORK) and `✳ <task>` otherwise, and an interrupt `✳ <task>` (Claude
@@ -134,6 +139,12 @@
 --                                     below)
 --   FAKE_AGENT_VERSION=<x.y.z>        what `--version` (the first argument) prints before
 --                                     ` (Claude Code)`, then it exits 0 (default 2.1.332)
+--   FAKE_AGENT_DRAFT=<text>           the box holds <text> when it first shows, as typed (no
+--                                     placeholder): the user's draft, or a prompt the agent put
+--                                     back after an interrupt (in the opencode-like mode too)
+--   FAKE_AGENT_DRAFT_MS=<n>           the user clears the draft <n> ms after the box shows, if
+--                                     the box still holds just it (event `draft cleared`, once
+--                                     drawn); unset: it stays
 -- In this mode the arguments `--name <name>` (as Claude Code's) label the box's top rule with
 -- the name at its right end, `…─── <name> ─` (cut with `…` when too long; see
 -- claude_screen.lua's named_rule).
@@ -288,6 +299,8 @@ local NAMES = {
   "DIALOG_DELAY_MS",
   "ASK_WORK",
   "FEATURES",
+  "DRAFT",
+  "DRAFT_MS",
 }
 for _, name in ipairs(NAMES) do
   env["FAKE_AGENT_" .. name] = os.getenv("FAKE_AGENT_" .. name)
@@ -342,6 +355,24 @@ if codex then
       os.exit(0)
     end
   end
+end
+
+-- FAKE_AGENT_DRAFT (the Claude-like and opencode-like modes): text in the input box when it first
+-- shows, as typed, and FAKE_AGENT_DRAFT_MS: how long after that the user clears it.
+local DRAFT = env.FAKE_AGENT_DRAFT ~= "" and env.FAKE_AGENT_DRAFT or nil
+local DRAFT_MS = tonumber(env.FAKE_AGENT_DRAFT_MS)
+
+---With a draft that the user clears (FAKE_AGENT_DRAFT_MS), call `clear` that long from now.
+---@param clear fun()
+local function clear_draft_later(clear)
+  if not DRAFT or not DRAFT_MS then
+    return
+  end
+  local timer = assert(uv.new_timer())
+  timer:start(DRAFT_MS, 0, function()
+    timer:close()
+    clear()
+  end)
 end
 
 local PROMPT = "fake> "
@@ -807,8 +838,8 @@ if claude then
     home = os.getenv("HOME"),
     started = false,
     transcript = {},
-    input = "",
-    placeholder = true,
+    input = DRAFT or "",
+    placeholder = DRAFT == nil,
     summary = false,
     menu_below = env.FAKE_AGENT_MENU == "below",
   }
@@ -897,6 +928,13 @@ if claude then
       box_shown = true
       title = title or "✳ Claude Code"
       announce("ready")
+      clear_draft_later(function()
+        if state.input == DRAFT then
+          state.input = ""
+        end
+        announce("draft cleared")
+        draw()
+      end)
     end
   end
 
@@ -940,12 +978,21 @@ if claude then
   ---@param text string
   local function take_in(text)
     text = expand(text)
-    state.transcript[#state.transcript + 1] = text
     state.input = ""
     state.placeholder = false
     state.summary = false
     pastes = {}
     menu_seen, summary_seen = false, false
+    if state.working then
+      -- Queued until the turn ends; the empty box shows the queued-messages placeholder.
+      state.queued = state.queued or {}
+      state.queued[#state.queued + 1] = text
+      save_prompt(text)
+      announce("submit")
+      announce("queued")
+      return
+    end
+    state.transcript[#state.transcript + 1] = text
     save_prompt(text)
     announce("submit")
     local task = env.FAKE_AGENT_TITLE ~= "" and env.FAKE_AGENT_TITLE or nil
@@ -1098,6 +1145,9 @@ if claude then
     local interrupted = state.interrupted or {}
     interrupted[prompt] = true
     state.interrupted = interrupted
+    -- The queued prompts are taken in now, each with its reply.
+    vim.list_extend(state.transcript, state.queued or {})
+    state.queued = nil
     announce("interrupted")
     return true
   end
@@ -1440,7 +1490,7 @@ if opencode then
   local MODEL_DELAY_MS = tonumber(env.FAKE_AGENT_MODEL_DELAY_MS) or 0
   local model_shown = MODEL_DELAY_MS <= 0 -- the box's model row names the model
   local shown = false -- the box has shown: `ready` came
-  local text = "" -- the box's input
+  local text = DRAFT or "" -- the box's input
   local transcript = {} ---@type string[] prompts taken in, oldest first
   local working = nil ---@type integer|nil the prompt (its index in transcript) worked on
   local interrupted = {} ---@type table<integer, boolean> prompts whose work Esc interrupted
@@ -1649,6 +1699,13 @@ if opencode then
     else
       shown = true
       keys.announce("ready")
+      clear_draft_later(function()
+        if text == DRAFT then
+          text = ""
+        end
+        keys.announce("draft cleared")
+        draw()
+      end)
     end
     if not model_shown then
       local timer = assert(uv.new_timer())

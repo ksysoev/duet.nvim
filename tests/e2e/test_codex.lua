@@ -69,7 +69,7 @@ open["opens Codex with duet's MCP server, the tool timeout and the instructions"
   e.wait_for_terminal(child, PROMPT .. "Ask Codex to do anything")
   eq(e.session(child).agent, "codex")
   eq(e.session(child).visible, true)
-  wait_for_box(child, PROMPT .. "Ask Codex to do anything")
+  wait_for_box(child, "")
 
   local info = e.wait_for_info(child)
   local args = info.args
@@ -124,7 +124,7 @@ send["reaches the composer and is submitted, with the reference in Codex's forma
   e.cmd(child, "Duet send Look at {this}")
   eq(e.wait_for_prompts(child, 1), { "Look at a.lua (line 3)" })
   e.wait_for_terminal(child, "• echo: Look at a.lua (line 3)")
-  wait_for_box(child, PROMPT .. "Ask Codex to do anything")
+  wait_for_box(child, "")
   eq(e.record(child), sent("Look at a.lua (line 3)"))
   eq(e.notes(child), {})
 end
@@ -216,14 +216,17 @@ paste["is summarized past 1000 characters, not 1000 bytes"] = function()
   e.cmd(child, "Duet! send " .. ("é"):rep(600))
   e.wait_for_terminal(child, PROMPT .. ("é"):rep(50))
   eq(e.input_box(child):find("[Pasted Content", 1, true), nil)
-  e.cmd(child, "Duet send done")
+  -- The user submits it (a submitting send would wait for an empty box).
+  e.cmd(child, "Duet open")
+  e.type(child, "<CR>")
   e.wait_for_prompts(child, 1)
+  e.type(child, "<C-\\><C-N>")
   -- 1001 characters: a summary with that count.
   e.cmd(child, "Duet! send " .. ("é"):rep(1001))
-  wait_for_box(child, PROMPT .. "[Pasted Content 1001 chars]")
+  wait_for_box(child, "[Pasted Content 1001 chars]")
   -- A second one of that size, pending in the same draft: ` #2`, as Codex numbers it.
   e.cmd(child, "Duet! send " .. ("é"):rep(1001))
-  wait_for_box(child, PROMPT .. "[Pasted Content 1001 chars][Pasted Content 1001 chars] #2")
+  wait_for_box(child, "[Pasted Content 1001 chars][Pasted Content 1001 chars] #2")
   eq(e.notes(child), {})
 end
 
@@ -630,7 +633,7 @@ tmux_set["gets no tmux variables, so its turn-end notification leaves the compos
   e.wait_for_terminal(child, "• echo: first")
   -- The notification is written, after the reply, unwrapped (wrapped: `notified tmux`).
   e.wait_for_event(child, "notified")
-  wait_for_box(child, PROMPT .. "Ask Codex to do anything")
+  wait_for_box(child, "")
   eq(table.concat(e.terminal_lines(child), "\n"):find("9;Agent", 1, true), nil)
 
   e.cmd(child, "Duet send second")

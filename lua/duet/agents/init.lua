@@ -146,8 +146,10 @@ local M = {}
 ---What the adapter's read_screen tells from the terminal's screen.
 ---@class duet.ScreenState
 ---@field ready boolean the TUI accepts input: its input prompt is on screen, not a dialog
----@field input? string the input box as shown (a send waits for it to change), nil if none (or the adapter
----  can't read it)
+---@field input? string the text typed in the input box, without its chrome (prompt character, margins,
+---  indents): "" when the box is empty or shows its placeholder; nil if none (or the adapter can't read
+---  it). A send waits for it to change, and a submitting send for it to be empty
+---  (duet.send.box.holds_text)
 ---@field reason? string why it is not ready, for the log and the error of a send that times out
 ---@field busy? boolean the agent shows it works (a spinner, a hint to interrupt it): true; the screen shows
 ---  it does not: false; nil when the adapter can't tell. Read with `capabilities.screen_busy` only

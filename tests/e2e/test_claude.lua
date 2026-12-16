@@ -99,7 +99,7 @@ for _, variant in ipairs({ { "no status line", false }, { "a status line", "~/de
     end
     e.cmd(child, "Duet send hello world")
     eq(e.wait_for_prompts(child, 1), { "hello world" })
-    wait_for_box(child, "❯" .. NBSP)
+    wait_for_box(child, "")
     eq(e.record(child), sent("hello world"))
     eq(e.notes(child), {})
   end
@@ -467,7 +467,11 @@ tall["takes a send at its end"] = function()
   e.wait_for_terminal(child, "  line 30")
   e.wait_for_terminal(child, " more ─")
   e.type(child, "<C-\\><C-N>")
-  e.cmd(child, "Duet send end")
+  -- Without submit: a submitting send waits for an empty box. The user submits it.
+  e.cmd(child, "Duet! send end")
+  e.wait_for_terminal(child, "  end")
+  focus_terminal(child)
+  e.type(child, "<CR>")
   local prompts = e.wait_for_prompts(child, 1)
   eq(#prompts, 1)
   local lines = vim.split(prompts[1], "\n")
@@ -504,7 +508,11 @@ named["takes a send at the end of an input taller than the box"] = function()
   e.wait_for_terminal(child, " more ─")
   e.wait_for_terminal(child, "─ x ─")
   e.type(child, "<C-\\><C-N>")
-  e.cmd(child, "Duet send end")
+  -- Without submit: a submitting send waits for an empty box. The user submits it.
+  e.cmd(child, "Duet! send end")
+  e.wait_for_terminal(child, "  end")
+  focus_terminal(child)
+  e.type(child, "<CR>")
   local prompts = e.wait_for_prompts(child, 1)
   eq(#prompts, 1)
   local lines = vim.split(prompts[1], "\n")
@@ -577,7 +585,7 @@ backslash["is pasted as it is without submit"] = function()
   local child = backslash_child
   e.open_claude(child)
   e.cmd(child, [[Duet! send look at C:\tmp\]])
-  wait_for_box(child, "❯" .. NBSP .. [[look at C:\tmp\]])
+  wait_for_box(child, [[look at C:\tmp\]])
   eq(e.record(child), PASTE_START .. [[look at C:\tmp\]] .. PASTE_END)
   eq(e.prompts(child), {})
 end
@@ -891,6 +899,121 @@ tabs["a send without a tab change does not resize the agent"] = function()
   child.lua([[require("duet").send("line one\nline two")]])
   eq(e.wait_for_prompts(child, 2), { "one", "line one\nline two" })
   eq(resizes(child), earlier)
+end
+
+-- A submitting send waits for an empty input box: the user's draft (FAKE_AGENT_DRAFT) is never
+-- submitted with duet's text, nor cleared by duet.
+local DRAFT = "draft text"
+
+local cleared, cleared_child = e.new_set({
+  claude = true,
+  agent_env = { FAKE_AGENT_DRAFT = DRAFT, FAKE_AGENT_DRAFT_MS = tostring(h.timeout(2000)) },
+  config = { send = { ready_timeout_ms = h.timeout(10000) } },
+})
+T["a draft in the input box that the user clears"] = cleared
+
+cleared["holds a send, shown, until the box is empty"] = function()
+  local child = cleared_child
+  e.open_claude(child)
+  wait_for_box(child, DRAFT)
+  e.cmd(child, "Duet toggle")
+  eq(terminal_shown(child), false)
+  e.cmd(child, "Duet send hello")
+  -- The terminal shows, so the user sees what holds the send.
+  eq(
+    child.lua([[return wait(function()
+      local s = require("duet.terminal").current()
+      return s ~= nil and s:window() ~= nil
+    end)]]),
+    true
+  )
+  -- Nothing reaches the agent before the user clears the box. The record is read before the
+  -- events, so a byte read before `draft cleared` is never taken for one read after it.
+  local early
+  local done = h.wait(function()
+    local record = e.record(child)
+    if vim.tbl_contains(e.events(child), "draft cleared") then
+      return true
+    elseif record ~= "" then
+      early = record
+      return true
+    end
+    return false
+  end, h.timeout(10000))
+  eq({ done, early }, { true, nil })
+  -- Then the text goes in alone.
+  eq(e.wait_for_prompts(child, 1), { "hello" })
+  eq(e.record(child), sent("hello"))
+  eq(errors(child), {})
+end
+
+local kept, kept_child = e.new_set({
+  claude = true,
+  agent_env = { FAKE_AGENT_DRAFT = DRAFT },
+  config = { send = { ready_timeout_ms = 500 } },
+})
+T["a draft in the input box that stays"] = kept
+
+kept["fails a send after ready_timeout_ms, drops the queued ones, and leaves the draft"] = function()
+  local child = kept_child
+  e.open_claude(child)
+  wait_for_box(child, DRAFT)
+  child.lua("vim.cmd('Duet send one'); vim.cmd('Duet send two'); vim.cmd('Duet send three')")
+  eq(
+    h.wait(function()
+      return #errors(child) > 0
+    end, e.TIMEOUT),
+    true
+  )
+  -- One message for the three: the reason names the box and quotes its text, and the hint
+  -- fits it.
+  h.settle(300)
+  eq(errors(child), {
+    {
+      msg = "[duet] terminal: claude is not ready for input after 500 ms: its input box holds text: "
+        .. '"draft text" (clear or submit it in the terminal, then try again)',
+      level = vim.log.levels.ERROR,
+    },
+  })
+  eq(e.record(child), "")
+  eq(e.prompts(child), {})
+  eq(e.input_box(child), DRAFT)
+  e.wait_for_terminal(child, "❯" .. NBSP .. DRAFT)
+end
+
+kept["a send without submit pastes after the draft"] = function()
+  local child = kept_child
+  e.open_claude(child)
+  wait_for_box(child, DRAFT)
+  e.cmd(child, "Duet! send more")
+  wait_for_box(child, DRAFT .. "more")
+  eq(e.record(child), PASTE_START .. "more" .. PASTE_END)
+  eq(e.prompts(child), {})
+  eq(errors(child), {})
+end
+
+-- Sends during a turn are queued, and the box shows `Press up to edit queued messages`: a
+-- placeholder, not text in the way, so the next submitting send goes in at once.
+local queue, queue_child = e.new_set({
+  claude = true,
+  agent_env = { FAKE_AGENT_WORK = "work" },
+  config = { send = { ready_timeout_ms = 1000 } },
+})
+T["sends while the agent works"] = queue
+
+queue["are queued, each one sent"] = function()
+  local child = queue_child
+  e.open_claude(child)
+  e.cmd(child, "Duet send work")
+  e.wait_for_event(child, "working")
+  e.cmd(child, "Duet send one")
+  e.wait_for_event(child, "queued")
+  e.wait_for_terminal(child, "❯" .. NBSP .. "Press up to edit queued messages")
+  eq(e.input_box(child), "")
+  e.cmd(child, "Duet send two")
+  eq(e.wait_for_prompts(child, 3), { "work", "one", "two" })
+  eq(e.record(child), sent("work") .. sent("one") .. sent("two"))
+  eq(errors(child), {})
 end
 
 return T

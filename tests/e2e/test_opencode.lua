@@ -402,7 +402,9 @@ send["reaches the input box and is submitted; two quick sends arrive as two prom
   local c = send_child
   e.cmd(c, "Duet")
   e.wait_for_event(c, "ready")
-  wait_for_box(c, PLACEHOLDER)
+  -- The placeholder reads as an empty box.
+  e.wait_for_terminal(c, PLACEHOLDER)
+  wait_for_box(c, "")
   e.cmd(c, "Duet send hello")
   eq(e.wait_for_prompts(c, 1), { "hello" })
   e.wait_for_terminal(c, "echo: hello")
@@ -413,6 +415,54 @@ send["reaches the input box and is submitted; two quick sends arrive as two prom
   eq(e.wait_for_prompts(c, 3), { "hello", "one", "two" })
   eq(e.record(c), sent("hello") .. sent("one") .. sent("two"))
   eq(vim.tbl_contains(e.events(c), "enter dropped"), false)
+  eq(e.notes(c), {})
+end
+
+-- opencode 2.x puts an interrupted prompt back in the box (FAKE_AGENT_DRAFT stands for it): a
+-- submitting send waits until the user clears it, and never goes out with it.
+local RESTORED = "Write a 40-line poem about the sea."
+local restored, restored_child = e.new_set({
+  opencode = true,
+  agent_env = { FAKE_AGENT_DRAFT = RESTORED, FAKE_AGENT_DRAFT_MS = tostring(h.timeout(3000)) },
+  config = { send = { ready_timeout_ms = h.timeout(10000) } },
+})
+T["a prompt opencode put back in the box"] = restored
+
+restored["holds a send until the user clears it"] = function()
+  local c = restored_child
+  e.cmd(c, "Duet")
+  e.wait_for_event(c, "ready")
+  wait_for_box(c, RESTORED)
+  e.cmd(c, "Duet toggle")
+  eq(c.lua_get("require('duet.terminal').current():window() == nil"), true)
+  e.cmd(c, "Duet send next")
+  -- The send waits for the box, so it shows the terminal (a send into an empty box would not),
+  -- while the box still holds the restored prompt.
+  eq(
+    c.lua([[return wait(function()
+      local s = require("duet.terminal").current()
+      return s ~= nil and s:window() ~= nil
+    end)]]),
+    true
+  )
+  eq(vim.tbl_contains(e.events(c), "draft cleared"), false)
+  eq(e.input_box(c), RESTORED)
+  -- The record is read before the events: a byte read before `draft cleared` is never taken
+  -- for one read after it.
+  local early
+  local done = h.wait(function()
+    local record = e.record(c)
+    if vim.tbl_contains(e.events(c), "draft cleared") then
+      return true
+    elseif record ~= "" then
+      early = record
+      return true
+    end
+    return false
+  end, h.timeout(10000))
+  eq({ done, early }, { true, nil })
+  eq(e.wait_for_prompts(c, 1), { "next" })
+  eq(e.record(c), sent("next"))
   eq(e.notes(c), {})
 end
 

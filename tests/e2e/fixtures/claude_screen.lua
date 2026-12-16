@@ -89,6 +89,11 @@ M.REPLY = "⏺ echo: "
 M.SPINNER = "✳ Nucleating… (1s · ↓ 36 tokens · thinking)"
 M.FOOTER_BUSY = "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"
 M.INTERRUPTED = "  ⎿  Interrupted · What should Claude do instead?"
+-- A prompt sent while the agent works is queued: it shows below the transcript with this row
+-- under it, and the empty box shows the placeholder QUEUED_PLACEHOLDER after M.PROMPT. Copied
+-- from tests/captures/claude/real-2.1.337-queued-message.
+M.QUEUED = "  ⎿  Queued · ctrl+x ctrl+s to send now"
+M.QUEUED_PLACEHOLDER = "Press up to edit queued messages"
 
 -- A paste shown as a summary: one with PASTE_LINES newlines or more, or one line of
 -- PASTE_LONG bytes or more (a capture collapsed one of 1200 characters; the exact limit is
@@ -449,6 +454,7 @@ end
 ---  and `esc to interrupt` in the footer
 ---@field interrupted? table<integer, true> the transcript's prompts the user interrupted: their reply is
 ---  M.INTERRUPTED
+---@field queued? string[] prompts sent while the agent works, below the transcript (M.QUEUED)
 
 ---The input box and the rows around it: the menu (or the edit hint), the rules and the
 ---input's rows (the last ones if it has too many), the status line and the footer.
@@ -460,6 +466,8 @@ local function box_rows(state, width, height)
   local rows
   if state.placeholder then
     rows = { M.PROMPT .. M.PLACEHOLDER }
+  elseif state.input == "" and state.queued and #state.queued > 0 then
+    rows = { M.PROMPT .. M.QUEUED_PLACEHOLDER }
   else
     rows = text_rows(state.input, M.PROMPT, width)
   end
@@ -580,6 +588,10 @@ function M.render(state, width, height)
         vim.list_extend(top, text_rows(prompt, M.REPLY, width))
         top[#top + 1] = ""
       end
+    end
+    for _, prompt in ipairs(state.queued or {}) do
+      vim.list_extend(top, text_rows(prompt, M.TRANSCRIPT_PROMPT, width))
+      top[#top + 1] = M.QUEUED
     end
     local bottom = {}
     if state.dialog and state.dialog.kind == "teach" then

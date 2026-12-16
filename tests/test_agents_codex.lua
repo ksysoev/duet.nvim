@@ -776,22 +776,91 @@ T["submit_text()"]["is not defined: a trailing backslash is sent as it is"] = fu
   eq(require("duet.agents").submit_text(codex(), [[C:\tmp\]]), [[C:\tmp\]])
 end
 
--- Every capture: read_screen gives the input it shows and whether a turn runs, or why it is not
--- ready. Each ready capture says busy (true, false or unknown), so each was checked (#484).
+-- Every capture: read_screen gives the input it shows (the typed text) and whether a turn runs,
+-- or why it is not ready. Each ready capture says busy (true, false or unknown), so each was
+-- checked (#484).
 T["read_screen()"] = MiniTest.new_set()
+
+---A capture's expected input as the typed text: without `› ` on the first row and the two
+---spaces of the others. The placeholder `Ask Codex to do anything` alone, whole or cut to the
+---width (its start, at least 12 bytes without the `› `: the captures cut it only at the width;
+---the reader's width check has its own cases below), is the empty input "".
+---@param input string
+---@return string
+local function typed(input)
+  local rows = vim.split(input, "\n", { plain = true })
+  for i, row in ipairs(rows) do
+    rows[i] = i == 1 and row:gsub("^\226\128\186 ?", "") or row:gsub("^  ", "")
+  end
+  local placeholder = "Ask Codex to do anything"
+  if #rows == 1 and (rows[1] == placeholder or (#rows[1] >= 12 and vim.startswith(placeholder, rows[1]))) then
+    return ""
+  end
+  return table.concat(rows, "\n")
+end
 
 for _, capture in ipairs(captures.all("codex")) do
   T["read_screen()"][capture.name] = function()
     if capture.ready and not capture.busy_given then
       error(capture.file .. ": a ready Codex capture needs a busy line")
     end
-    local want = capture.ready and { ready = true, input = capture.input, busy = capture.busy }
+    local want = capture.ready
+        and { ready = true, input = typed(assert(capture.input, "a ready capture has an input")), busy = capture.busy }
       or { ready = false, reason = capture.reason }
     eq(codex():read_screen(capture.lines), want)
   end
 end
 
 local P = "\226\128\186" -- ›
+
+-- The input of some captures, written out rather than derived by `typed` above.
+local capture_input_cases = {
+  { slug = "an-empty-composer", input = "" },
+  { slug = "the-composer-after-an-interrupted-turn", input = "" },
+  { slug = "queued-follow-ups-above-the-composer", input = "" },
+  { slug = "typed-text", input = "h" },
+}
+for _, case in ipairs(capture_input_cases) do
+  T["read_screen()"]["the input of capture " .. case.slug] = function()
+    eq(codex():read_screen(captures.get("codex", case.slug).lines).input, case.input)
+  end
+end
+
+-- The composer's placeholders read as the empty input, whole or cut to the width; a typed text
+-- that is a short start of one, a start of one that does not reach the width, or more than one,
+-- does not. The screen is an-empty-composer's, 100 columns wide (its footer reaches the width),
+-- or with `footer` in place of its footer.
+local NARROW_FOOTER = "  ? for shortcuts 1" -- 19 characters: a screen 19 columns wide
+local placeholder_cases = {
+  { name = "the default one", row = "Ask Codex to do anything", want = "" },
+  { name = "a side conversation's", row = "Ask a follow-up question", want = "" },
+  { name = "a sub-agent's", row = "Viewing sub-agent — direct input is disabled", want = "" },
+  { name = "input disabled", row = "Input disabled.", want = "" },
+  -- `› ` and 16 characters: one short of the width, the composer's right margin.
+  { name = "cut to the width", row = "Input disabled u", footer = NARROW_FOOTER, want = "" },
+  -- Cut after a space, which the row's trailing spaces lose.
+  { name = "cut to the width after a space", row = "Ask Codex to do", footer = NARROW_FOOTER, want = "" },
+  { name = "a short start of one is typed", row = "Ask Codex", want = "Ask Codex" },
+  { name = "a start of one short of the width is typed", row = "Ask Codex to do", want = "Ask Codex to do" },
+  {
+    name = "a start of one on the widest row is typed",
+    row = "Ask Codex to do",
+    footer = "  ? for shortcuts", -- as wide as the composer's row
+    want = "Ask Codex to do",
+  },
+  { name = "more than one is typed", row = "Ask Codex to do anything else", want = "Ask Codex to do anything else" },
+  { name = "typed text", row = "fix the bug", want = "fix the bug" },
+}
+for _, case in ipairs(placeholder_cases) do
+  T["read_screen()"]["a placeholder: " .. case.name] = function()
+    local lines = vim.deepcopy(captures.get("codex", "an-empty-composer").lines)
+    lines[2] = P .. " " .. case.row
+    if case.footer then
+      lines[#lines] = case.footer
+    end
+    eq(codex():read_screen(lines).input, case.want)
+  end
+end
 
 T["parse()"] = MiniTest.new_set()
 

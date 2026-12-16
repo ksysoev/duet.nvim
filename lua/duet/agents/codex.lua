@@ -623,8 +623,9 @@ end
 
 ---The TUI's state on its screen, in one read: ready while its composer is live (see
 ---duet.agents.codex.screen); not ready while it starts up, signs in or shows a dialog, with
----the reason. `input` is the composer's rows as shown (`› ` and the input, the placeholder, or
----a summary such as `[Pasted Content 1005 chars]`), trailing spaces removed. `busy` (a ready
+---the reason. `input` is the typed text (duet.agents.codex.screen.input): the composer's rows
+---without `› ` and the indent (the input, or a summary such as `[Pasted Content 1005 chars]`),
+---trailing spaces removed; "" for a placeholder. `busy` (a ready
 ---screen only) is whether the screen shows a turn running: Codex's status row above the
 ---composer (duet.agents.codex.screen.busy); nil when it can't tell.
 ---@param lines string[] the terminal's screen

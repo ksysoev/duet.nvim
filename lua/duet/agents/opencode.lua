@@ -892,7 +892,8 @@ end
 ---The TUI's state on its screen, in one read: ready while its input box is live (see
 ---duet.agents.opencode.screen); not ready while it starts up or shows a dialog, a permission
 ---request or a question, with the reason. `input` is the box's input rows as shown, without its
----`┃` margin and the sidebar's text (the text, or the placeholder `Ask anything… "…"`). `busy`
+---`┃` margin and the sidebar's text: the typed text, "" for the placeholder `Ask anything… "…"`
+---(duet.agents.opencode.screen.input). `busy`
 ---(a ready screen only) is whether the footer shows a turn running
 ---(duet.agents.opencode.screen.busy); nil when there is no footer.
 ---@param lines string[] the terminal's screen

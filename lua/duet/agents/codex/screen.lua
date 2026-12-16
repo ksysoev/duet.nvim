@@ -7,7 +7,9 @@
 --- `bottom_pane/request_user_input/snapshots`, `chatwidget/snapshots` and `onboarding/snapshots`
 --- show these screens):
 --- - The composer is the last row that starts with `› ` (U+203A and a space) in the first
----   column, with the input or the placeholder `Ask Codex to do anything` after it. A longer
+---   column, with the input or the placeholder `Ask Codex to do anything` after it (the
+---   placeholders, checked against codex-rs/tui at rust-v0.178.0: M.PLACEHOLDERS; none is a
+---   random example prompt). A longer
 ---   input goes on rows indented by two spaces, blank rows included; a paste of more than 1000
 ---   characters shows as `[Pasted Content N chars]`.
 --- - Below the composer: blank rows, then the footer, every row of it indented: `? for
@@ -242,14 +244,87 @@ function M.busy(lines, parsed)
   return false
 end
 
----The composer's rows as shown, `› ` included, trailing spaces removed, joined with "\n".
+-- The composer's placeholders (codex-rs/tui at rust-v0.178.0): chatwidget.rs' PLACEHOLDER and
+-- SIDE_PLACEHOLDER, chat_composer.rs' set_parent_owned_thread, and the texts it shows while input
+-- is disabled (chat_composer.rs' "Input disabled." and "Shutting down...",
+-- misalignment_policy.rs, user_verification.rs, windows_sandbox_prompts.rs). Codex draws one
+-- dimmed, on one row, cut at the composer's width (ratatui's Line::render: no wrap, no `…`).
+M.PLACEHOLDERS = {
+  "Ask Codex to do anything",
+  "Ask a follow-up question",
+  "Viewing sub-agent — direct input is disabled",
+  "Input disabled.",
+  "Shutting down...",
+  "Chat stopped as a precaution",
+  "Complete user verification to continue.",
+  "Input disabled until setup completes.",
+}
+
+-- A shorter start of a placeholder is typed text, not one cut at the width.
+local CUT_MIN = 12
+
+-- How many characters short of the widest other row a cut placeholder's row may end: the
+-- composer's right margin, and a space the cut left at the end (trimmed).
+local CUT_SLACK = 2
+
+---Whether the composer's row `row` (trailing spaces removed) reaches the screen's width, as a
+---placeholder cut there does. The screen's lines come without the terminal's width: the widest
+---of the other rows (`skip_first`..`skip_last` are the composer's) stands for it, counted in
+---characters ('ambiwidth' aside). With no row wider than it, a row is not taken as cut.
+---@param lines string[]
+---@param row string
+---@param skip_first integer
+---@param skip_last integer
+---@return boolean
+local function reaches_width(lines, row, skip_first, skip_last)
+  local widest = 0
+  for k, line in ipairs(lines) do
+    if k < skip_first or k > skip_last then
+      widest = math.max(widest, vim.fn.strchars((line:gsub("%s+$", ""))))
+    end
+  end
+  local chars = vim.fn.strchars(row)
+  return widest > chars and chars >= widest - CUT_SLACK
+end
+
+---Whether `text`, one row of the composer without its `› `, is a placeholder (M.PLACEHOLDERS),
+---whole or, when `cut` (the row reaches the screen's width, see reaches_width), cut there (its
+---start, at least CUT_MIN bytes). A start of one that does not reach the width is typed text.
+---The screen has no colours: a typed text that looks like one reads as one too.
+---@param text string
+---@param cut boolean
+---@return boolean
+local function is_placeholder(text, cut)
+  for _, placeholder in ipairs(M.PLACEHOLDERS) do
+    if text == placeholder or (cut and #text >= CUT_MIN and vim.startswith(placeholder, text)) then
+      return true
+    end
+  end
+  return false
+end
+
+---The text typed in the composer (duet.ScreenState's `input`): its rows, trailing spaces
+---removed, without the `› ` of the first row and the two-space indent of the others, joined
+---with "\n"; "" for a placeholder on one row (see is_placeholder and reaches_width).
 ---@param lines string[]
 ---@param parsed duet.codex.Screen with a composer
 ---@return string
 function M.input(lines, parsed)
   local rows = {}
   for k = parsed.first, parsed.last do
-    rows[#rows + 1] = (lines[k]:gsub("%s+$", ""))
+    local row = lines[k]:gsub("%s+$", "")
+    if k == parsed.first then
+      row = prompt_of(row) or row
+    else
+      row = row:gsub("^  ", "")
+    end
+    rows[#rows + 1] = row
+  end
+  if #rows == 1 then
+    local row = lines[parsed.first]:gsub("%s+$", "")
+    if is_placeholder(rows[1], reaches_width(lines, row, parsed.first, parsed.last)) then
+      return ""
+    end
   end
   return table.concat(rows, "\n")
 end

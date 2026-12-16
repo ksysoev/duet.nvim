@@ -793,8 +793,10 @@ send ~
         `integer` (default: `10000`)
         How long, in milliseconds, a send waits for the agent to be ready
         for input: started, with its input prompt on screen rather than a
-        dialog. After that the send fails, or goes on (see
-        |duet-config-send-on_ready_timeout|). See |duet-send|. For an
+        dialog, and, for a send that submits, with its input box empty
+        (when the adapter reads the box). After that the send fails, or
+        goes on (see |duet-config-send-on_ready_timeout|; never for a box
+        that holds text). See |duet-send|. For an
         adapter without `read_screen`, it also caps the start-up wait,
         counted from the agent's start, after which the first send goes
         on anyway (see |duet-agents-example|).
@@ -1302,8 +1304,9 @@ diagrams ~
     spaces included, except that placeholders such as `{file}` or
     `{selection}` are replaced with editor context (see |duet-context|);
     [range] is the lines they use. With `!`, only paste it, so you can
-    edit it in the agent before you submit it. Starts the agent if it is
-    not running. See |duet-send|. >vim
+    edit it in the agent before you submit it; a later send with `!` adds
+    to it, while one without waits until you submit or clear it. Starts
+    the agent if it is not running. See |duet-send|. >vim
         :'<,'>Duet send Refactor {selection}
 <
     Without {text}, ask for it with |vim.ui.input()| (prompt `duet> `)
@@ -2710,9 +2713,12 @@ Fields:
                   `ready`   `boolean`: the agent accepts input; `false`
                             while it starts up or shows a dialog, such as
                             a permission prompt.
-                  `input`   `string|nil`: the agent's input box as shown.
-                            It can be the box's raw lines, placeholder
-                            included: duet compares it from one moment to
+                  `input`   `string|nil`: the text typed in the agent's
+                            input box, without its prompt character or
+                            margins, and `""` when the box is empty or
+                            shows its placeholder: a send that submits
+                            waits until it holds no text but whitespace.
+                            duet compares it from one moment to
                             the next, and checks whether it ends with a
                             one-line text of up to 150 bytes (whitespace
                             and no-break spaces ignored, so wrapped rows
@@ -2978,7 +2984,12 @@ commands) has that session's variables in its environment: `CLAUDECODE`,
 one in |duet-config-agents-env|. That includes `CLAUDE_CODE_SSE_PORT`, which an
 IDE's terminal sets: `claude` then does not connect to that IDE. Claude Code's
 configuration variables, such as `CLAUDE_CONFIG_DIR` or
-`CLAUDE_CODE_USE_BEDROCK`, are passed on.
+`CLAUDE_CODE_USE_BEDROCK`, are passed on. The adapter also sets
+`CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false`, unless you set it in
+|duet-config-agents-env|: Claude Code draws a suggested next prompt dimmed
+in its input box, and with no colours on the screen duet would read it as
+text you typed, so a submitting send (|duet-send|) would wait for the box to
+be empty until it failed.
 
 The tools ~
                                                               *duet-tools*
@@ -4213,6 +4224,24 @@ it, nor while a dialog is drawn above the input prompt, as Claude Code's
 terminal and a send still waiting goes in. If the agent's terminal is
 hidden while it asks something, duet shows it, without moving the cursor.
 
+A send that submits also waits while the agent's input box holds text (when
+the adapter reads the box, as the built-in ones do): a draft you left there,
+or a prompt the agent put back after an interrupt (opencode 2.x does). Pasted
+after it, duet's text would be submitted together with it. duet shows the
+terminal and waits, as for a dialog, for you to clear or submit the text; it
+never clears it for you. If the box still holds text after
+|duet-config-send-ready_timeout_ms|, the send fails, and the sends queued
+after it are dropped. A send without submit (|:Duet-send| with `!`) is
+pasted after the text, as you would type it. A placeholder, such as Claude
+Code's `Try "…"` or its `Press up to edit queued messages` during a turn,
+counts as an empty box; the screen has no colours, so text you typed that
+looks just like one counts as empty too. Claude Code's shell mode counts as
+text even with nothing typed after its `!`: duet's text would run as a shell
+command. Leave shell mode (<BS> on the empty `!`) and the send goes
+in. A submitting send waits for duet's own text too: if the agent didn't
+take an earlier send in (a menu or dialog took its <Enter>), that text stays
+in the box, and the next submitting send waits for it.
+
 Claude Code marks a dialog's selected choice with `❯`, with only spaces,
 borders or other symbols before it. A custom `statusLine` may hold a `❯`
 after a word (`~/dev ❯ main`), but one with only symbols before its first
@@ -4259,7 +4288,13 @@ Troubleshooting                                    *duet-send-troubleshooting*
 
 A send that times out says why the agent is not ready, when its adapter
 can tell: "not ready for input after N ms: <reason>", such as a dialog on
-screen or no input box (a long one cut; the log has it whole). A sign-in
+screen or no input box (a long one cut; the log has it whole). "its input
+box holds text: "<text>"" means that text was in the agent's input box the
+whole time: clear or submit it in the terminal, then send again. If the box
+looks empty to you, the text is likely a placeholder the adapter doesn't
+know (an update of the agent may add one): report it, with the agent's
+version and the text. Meanwhile a send without submit (|:Duet-send| with
+`!`) still works: press <Enter> in the terminal yourself. A sign-in
 screen keeps the agent from ever being ready: `:checkhealth duet`
 (|duet-health|) says whether Claude Code or Codex is signed in.
 

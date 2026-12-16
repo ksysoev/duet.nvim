@@ -8,11 +8,13 @@
 -- writes one of Claude Code's; opencode's and pi's were taken with tmux capture-pane, Copilot
 -- CLI's and Kiro CLI's with duet.terminal.screen.snapshot). Codex's are variants built from
 -- Codex's own TUI snapshot tests (codex-rs/tui/src/**/snapshots), each naming its snapshot in a
--- note. The opencode and Copilot
--- adapters read the input without the box's `┃` margin, the Kiro adapter without the `› ` of its
--- first row and the two spaces of the others: their tests drop it from the expected input. The
--- Kiro adapter reads a placeholder in the prompt row (`›` and two spaces) as the empty input "":
--- its test expects "" for a capture whose input range starts with one.
+-- note. An adapter reads the input as the typed text (duet.ScreenState's `input`), so its test
+-- drops the box's chrome from the expected input: the `┃` margin (opencode, Copilot), the `❯ `
+-- of the prompt row (Claude; shell mode's `!` stays) or the `› ` (Codex, Kiro), and the two
+-- spaces of the other rows (Claude, Codex, Kiro). A placeholder reads as the empty input "", and
+-- the test expects "" for a capture whose input range shows one: Claude's `Try "…"` and
+-- `Press up to edit queued messages`, Codex's `Ask Codex to do anything` (whole or cut to the
+-- width), opencode's `Ask anything… "…"`, and Kiro's prompt row with `›` and two spaces.
 --
 --   local captures = dofile("tests/captures/load.lua")
 --   captures.all("claude")             -- every tests/captures/claude/*.screen, by file name
