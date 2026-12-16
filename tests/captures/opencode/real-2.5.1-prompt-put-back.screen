@@ -1,14 +1,15 @@
-name: a prompt put back after an interrupt
+name: real 2.5.1 prompt put back
 version: 2.5.1
-source: variant
+source: capture
 size: 120x40
-note: Built from real-2.5.1-busy-esc-once, modelled on opencode 2.5.1's restore: an interrupt that comes before the model has answered takes the prompt back (as /undo does), once the run has stopped. The message leaves the transcript and its text is in the box again; the footer is real-2.5.1-session-idle's.
+note: Taken with tmux capture-pane from opencode 2.5.1 (`@opencode/cli`), with XDG dirs of its own, in a scratch git repo, on the free model (Big Pickle).
+note: Shows a session after Esc twice, about a second after the prompt and before the model's first text: opencode stopped the run, took the message out of the transcript and put its text back in the box. The title is still `New session`: opencode names the session a few seconds later.
 note: The box holds text: a submitting send waits for the user to clear or submit it.
 ready: true
 input: 35
 busy: false
 screen:
-|   Forty-line poem about the sea +
+|   Poem about the sea            +
 |
 |
 |
@@ -46,4 +47,5 @@ screen:
 |  ┃
 |  ┃  Build · Big Pickle OpenCode
 |  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
-|  ~/code/oc/opencode/captures/scratch2:main                                                10.7K (5%)  ctrl+p commands
+|  ~/code/oc/opencode/captures/scratch:main                                           shift+tab agents  ctrl+p commands
+|
