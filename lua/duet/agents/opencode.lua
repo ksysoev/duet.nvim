@@ -1063,14 +1063,25 @@ end
 ---Warn that duet cannot tell v1 from v2 (`opencode --version` failed, or printed no version or one
 ---of neither product's major): it gives the agent no skills and no status plugin, and starts it
 ---without M.STANDALONE_FLAG, so a v2 attaches to opencode's background service and gets none of
----duet's config. Unless `flags` (the user's `cmd` and `args`) pick v2's server already
----(server_choice): then only what duet gives none of.
+---duet's config. When `flags` (the user's `cmd` and `args`) pick v2's server already
+---(server_choice): with `--standalone`, only what duet gives none of; with `--server`, that a v2
+---then gets none of duet's config either.
 ---@param flags string[]
 ---@param skills boolean the `skills` option
 local function report_unknown_product(flags, skills)
   local none = skills and "no skills and no agent status" or "no agent status"
-  if server_choice(flags) then
+  local choice = server_choice(flags)
+  if choice == "standalone" then
     vim.health.warn(("cannot tell opencode v1 from v2 by its version: duet gives it %s"):format(none))
+    return
+  end
+  if choice == "server" then
+    vim.health.warn(
+      ("cannot tell opencode v1 from v2 by its version: duet gives it %s, and opencode 2.x with --server gets none of duet's config (MCP server, prompt, skills, status)"):format(
+        none
+      ),
+      { ("Drop --server from agents.opencode: duet runs opencode 2.x with %s"):format(M.STANDALONE_FLAG) }
+    )
     return
   end
   vim.health.warn(

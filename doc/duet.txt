@@ -1678,8 +1678,8 @@ Run `:checkhealth duet` to check:
   1.x older than 1.1.43) while |duet-config-skills| is on; a warning when
   the version tells neither 1.x nor 2.x (or there is none), that duet then
   gives it no skills or agent status and, unless your `cmd` or `args`
-  give `--standalone` or `--server`, that an opencode 2.x gets none of
-  duet's configuration; an error when `OPENCODE_CONFIG_CONTENT` in
+  give `--standalone`, that an opencode 2.x gets none of duet's
+  configuration; an error when `OPENCODE_CONFIG_CONTENT` in
   |duet-config-agents-env| is not a JSON object duet can merge with its
   own; a warning when only your environment sets it, which duet's
   replaces, and one when your `cmd` or `args` give opencode 2.x
