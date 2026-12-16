@@ -1041,6 +1041,8 @@ T["health()"]["says the status is busy from sends only without duet's hooks when
     'if [ "$1 $2" = "login status" ]; then echo "Logged in using ChatGPT" >&2; exit 0; fi',
     'echo "codex-cli 0.149.9"',
   }, nil, { "-c", 'notify=["x"]' })
+  -- Not that duet's hooks report the status: they don't.
+  eq(reports[#reports - 1], "info: agents.codex.cmd or args set notify with -c: yours runs instead of duet's")
   eq(reports[#reports], "warn: agent status: busy from duet's sends only: duet's hooks need Codex 0.150.0 or later")
   eq(advice[#reports], { "Update Codex for busy, needs you and idle" })
 end

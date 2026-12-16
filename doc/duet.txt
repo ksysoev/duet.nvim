@@ -2095,11 +2095,11 @@ on its command line, after |duet-config-agents-args|, and writes no file:
   0.150.0, hooks not trusted) a send through duet makes the status `busy`
   until the screen shows Codex idle; when your `args` or `cmd` turn duet's
   hooks off too, the status shows only `starting`, `running` and
-  `exited`. `:checkhealth duet` says which. A `notify` in Codex's managed configuration
-  (`/etc/codex/managed_config.toml`, set by an administrator) wins over
-  duet's too: Codex then reports `done` only through its `Stop` hook, once
-  you trust duet's hooks (without them, never), and `:checkhealth duet`
-  warns about it (except on Windows, where Codex does
+  `exited`. `:checkhealth duet` says which. A `notify` in Codex's managed
+  configuration (`/etc/codex/managed_config.toml`, set by an administrator)
+  wins over duet's too: Codex then reports `done` only through its `Stop`
+  hook, once you trust duet's hooks (without them, never), and
+  `:checkhealth duet` warns about it (except on Windows, where Codex does
   not read that file);
 - `hooks.UserPromptSubmit`, `hooks.PermissionRequest`, `hooks.PostToolUse`,
   `hooks.Stop` and `hooks.Interrupt`: the hook bridge's command of `status`
@@ -2138,9 +2138,9 @@ or an install of it elsewhere, a move of duet, or with each start of a
 Neovim whose path changes every time (an AppImage). "Continue
 without trusting" starts Codex without duet's hooks: the status then has
 `done` only, from `notify`, which needs no trust (with a `notify` of yours,
-none: `busy` from a send until the screen shows Codex idle), and Codex asks again in
-the next session. duet never trusts its hooks for you, nor passes
-`--dangerously-bypass-hook-trust`.
+none: `busy` from a send until the screen shows Codex idle), and Codex
+asks again in the next session. duet never trusts its hooks for you, nor
+passes `--dangerously-bypass-hook-trust`.
 
 Plan review (|duet-plan|) is not supported: Codex has no tool that leaves
 plan mode (its plan is a `<proposed_plan>` block in a message), so there is
@@ -2758,8 +2758,8 @@ Fields:
                   `nil` (or `false`) when it can. duet then does not give
                   the agent that hook. Must be pure. Codex's adapter says
                   so for `status` when the user's `cmd` or `args` set
-                  `notify` and duet's hooks are left out (their `args`,
-                  or Windows);
+                  `notify` and duet's hooks are left out (their `cmd` or
+                  `args`, or Windows);
                   Claude Code's for every hook when they pass
                   `--settings`.
 - `read_conversation` (optional) `fun(self, payload): string|nil`: the

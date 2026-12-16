@@ -969,12 +969,6 @@ function M:health()
     vim.health.info("agent status is off: " .. status_off)
     return
   end
-  if own_notify(self) then
-    vim.health.info(
-      "agents.codex.cmd or args set notify with -c: yours runs instead of duet's, so duet's Codex hooks "
-        .. "alone report the agent status"
-    )
-  end
   local hooks_on = version_ok and M.has_hooks(version_out) == true and not hooks_kept_out(self)
   local features_off, features_unknown = nil, nil
   if hooks_on then
@@ -1005,9 +999,15 @@ function M:health()
       end
     end
   end
-  -- duet gives no notify then: one of Codex's config files replaces none of duet's. (A managed
-  -- config's notify replaces the user's -c notify, which is not reported.)
-  if not own_notify(self) then
+  if own_notify(self) then
+    -- Said once the hooks are known: without them, check_hooks says what is left.
+    vim.health.info(
+      "agents.codex.cmd or args set notify with -c: yours runs instead of duet's"
+        .. (hooks_on and ", so duet's Codex hooks alone report the agent status" or "")
+    )
+  else
+    -- With the user's notify, duet gives none: one of Codex's config files replaces none of duet's.
+    -- (A managed config's notify replaces the user's -c notify, which is not reported.)
     check_notify(env, hooks_on)
   end
   if hooks_on and sets_profile(self.args or {}) then
