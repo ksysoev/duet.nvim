@@ -387,11 +387,12 @@ end
 ---subscription whose `types` hold its type; a step with `instance` first calls `setup` again (a
 ---second subscription), one with `cleanup` first calls the cleanup the oldest live setup returned
 ---(ending its subscription). v2's `ctx.session.get({ sessionID })` answers from `opts.sessions`
----(by id: `parent`, its parentID; `delay_ms`, an answer that late; `hang`, none ever) and rejects
+---(by id: `parent`, its parentID; `delay_ms`, an answer that late; `hang`, none ever; `fail_times`,
+---that many rejections before it answers) and rejects
 ---for a session not in it, as opencode does for an unknown one; with `opts.no_session_api`, `ctx`
 ---has no `session`.
 ---@param steps { instance?: boolean, cleanup?: boolean, send?: table[], starts?: integer, ends?: integer }[]
----@param opts? { timeout_s?: integer, slow?: string, major?: 1|2, sessions?: table<string, { parent?: string, delay_ms?: integer, hang?: boolean }>, no_session_api?: boolean }
+---@param opts? { timeout_s?: integer, slow?: string, major?: 1|2, sessions?: table<string, { parent?: string, delay_ms?: integer, hang?: boolean, fail_times?: integer }>, no_session_api?: boolean }
 ---@return string[] log "start <type> <sessionID> [<status or reason>]" or "end", in the order written
 ---@return string[]|nil types v2's: the types of each subscription, joined with spaces
 ---@return string[]|nil lookups v2's: the session of each `ctx.session.get`, in order
@@ -450,6 +451,10 @@ local function run_under_node(steps, opts)
       "  lookups.push(sessionID);",
       "  const session = Object.hasOwn(sessions, sessionID) ? sessions[sessionID] : undefined;",
       '  if (!session) throw new Error("Session.NotFoundError");',
+      "  if (session.fail_times > 0) {",
+      "    session.fail_times -= 1;",
+      '    throw new Error("database is locked");',
+      "  }",
       "  if (session.hang) return new Promise(() => {});",
       "  if (session.delay_ms) await new Promise((r) => setTimeout(r, session.delay_ms));",
       "  return session.parent ? { id: sessionID, parentID: session.parent } : { id: sessionID };",
@@ -741,11 +746,11 @@ T["plugin_source()"]["under node (v2): a subagent from an earlier process, by it
 end
 
 -- Fail open: a session whose parent the plugin cannot learn (opencode rejects the lookup, takes
--- longer than PARENT_LOOKUP_MS, or has no ctx.session) is taken for the main one, as before, and
--- is looked up once.
+-- longer than PARENT_LOOKUP_MS, or has no ctx.session) is taken for the main one, as before; each
+-- event of it asks again.
 local fail_open_cases = {
-  { name = "a rejected lookup", opts = {}, lookups = { C } },
-  { name = "a lookup with no answer", opts = { sessions = { [C] = { hang = true } } }, lookups = { C } },
+  { name = "a rejected lookup", opts = {}, lookups = { C, C } },
+  { name = "a lookup with no answer", opts = { sessions = { [C] = { hang = true } } }, lookups = { C, C } },
   { name = "no ctx.session", opts = { no_session_api = true }, lookups = {} },
 }
 
@@ -767,6 +772,34 @@ for _, case in ipairs(fail_open_cases) do
     })
     eq(lookups, case.lookups)
   end
+end
+
+-- A failed lookup is not remembered: the subagent's first event is sent (fail open), the next one
+-- asks again, learns its parent, and from then on its executions are dropped without a lookup.
+T["plugin_source()"]["under node (v2): a failed lookup, asked again"] = function()
+  if vim.fn.executable("node") == 0 then
+    MiniTest.skip("no node on PATH")
+  end
+  local log, _, lookups = run_under_node({
+    {
+      send = {
+        execution("evt_1", C, "started"),
+        execution("evt_2", C, "succeeded"),
+        execution("evt_3", C, "started"),
+        v2_event("evt_4", "permission.asked", { id = "per_1", sessionID = C, action = "shell" }),
+      },
+      ends = 3,
+    },
+  }, { major = 2, sessions = { [C] = { parent = S, fail_times = 1 } } })
+  eq(log, {
+    "start duet.started nil",
+    "end",
+    "start session.execution.started ses_child",
+    "end",
+    "start permission.asked ses_child",
+    "end",
+  })
+  eq(lookups, { C, C })
 end
 
 -- A busy (started) or an end queued behind one alike still waiting to start is dropped. A
