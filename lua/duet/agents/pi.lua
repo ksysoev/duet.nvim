@@ -32,9 +32,22 @@
 --- - `pi --version` prints `1.10.0`.
 --- - The TUI: Enter submits, Shift+Enter adds a line. `@` opens a file search that inserts a plain
 ---   path, so a file reference is a plain path.
---- - No hooks: no plan review (pi has no plan mode), no status. duet does not read its screen (no
----   read_screen): a send waits only for its start-up (its output going quiet), not for a dialog
----   (|duet-agents-example|).
+--- - Status (|duet-status|): the same extension subscribes (`pi.on`) to `input` (busy: a prompt
+---   taken, before pi expands it), `agent_settled` (0.80.4, the run's last event: done, or idle
+---   when `event.aborted`, 1.1.0: the user pressed Esc), `ui_prompt_start` and `ui_prompt_end`
+---   (0.84.4, around an extension's `ctx.ui.select`/`confirm`/`input`/`editor`/`custom`, nested
+---   ones coalesced: needs you, then busy while `ctx.isIdle()` is false, else idle) and
+---   `session_start` (idle). On each it runs duet's hook command (`hooks`, one JSON line) with
+---   duet's own payload as its last argument, `{ hook_event_name, session_id, idle, aborted?,
+---   reason?, kind? }` (`ctx.sessionManager.getSessionId()`, `ctx.isIdle()`; no prompt text):
+---   `child_process.spawn`, detached, stdio ignored, unref'd, errors swallowed, so pi never waits
+---   for it or fails with it (`pi.exec` would await it). The hooks are left out of a pi before
+---   0.84.4 (M.STATUS_VERSION, from `pi --version`), kept when the version is unknown (CHANGELOG
+---   0.80.4, 0.84.4, 1.1.0). pi asks no permission itself: needs you comes only from an
+---   extension's dialog. Limits: an `input` another extension handles (`action: "handled"`) starts
+---   no run, so busy stays until the next report; no plan review (pi has no plan mode). duet does
+---   not read its screen (no read_screen): a send waits only for its start-up (its output going
+---   quiet), not for a dialog (|duet-agents-example|).
 
 local utf8 = require("duet.utf8")
 
@@ -44,18 +57,36 @@ local M = {}
 
 M.name = "pi"
 M.cmd = { "pi" }
+-- duet.launch runs `pi --version` once and gives its output as `spec.version`: the status hooks
+-- are left out of a pi that does not have their events.
+M.version_args = { "--version" }
 M.capabilities = {
   mcp = true,
   plan_hook = false,
   system_prompt = true,
   skills = true,
+  status = { "busy", "done", "needs_you", "idle" },
+}
+
+-- The pi events the extension runs each duet hook on (see M:read_status). No matchers.
+---@type table<string, duet.HookEvent[]>
+M.hook_events = {
+  status = {
+    { event = "input" },
+    { event = "agent_settled" },
+    { event = "ui_prompt_start" },
+    { event = "ui_prompt_end" },
+    { event = "session_start" },
+  },
 }
 
 -- The first pi with built-in MCP support and `registerMcpServer`.
 M.MCP_VERSION = "0.99.0"
+-- The first pi with every event of the hook `status` (`ui_prompt_start` and `ui_prompt_end`).
+M.STATUS_VERSION = "0.84.4"
 
--- Under the run dir: the system prompt, the extension that registers duet's MCP server, and the
--- skills, one directory each.
+-- Under the run dir: the system prompt, the extension that registers duet's MCP server and runs
+-- its status hooks, and the skills, one directory each.
 M.SYSTEM_PROMPT_FILE = "system-prompt.md"
 M.EXTENSION_FILE = "pi/duet.ts"
 M.SKILLS_DIR = "skills"
@@ -100,30 +131,116 @@ function M.server_config(spec)
   }
 end
 
----The source of the extension that registers duet's MCP server: plain JavaScript (pi loads `.ts`
----through jiti), the server's config one JSON line, `const server = <json>;`. Pure. Throws for a
----value that is not valid UTF-8.
+---Whether the pi whose `--version` printed `version` has the events of the hook `status`: not
+---when the version parses and is before M.STATUS_VERSION; yes when it is unknown or does not parse.
+---@param version string|nil what `pi --version` printed (`spec.version`)
+---@return boolean
+local function runs_status(version)
+  if not version then
+    return true
+  end
+  local parsed = vim.version.parse(M.parse_version(version) or "")
+  return not parsed or not vim.version.lt(parsed, M.STATUS_VERSION)
+end
+
+---The hooks of the spec the extension runs, `{ event, command }` each, in the spec's order: the
+---hook `status`'s, when this pi has its events (runs_status()). Pure.
+---@param spec duet.LaunchSpec
+---@return { event: string, command: string[] }[]
+local function extension_hooks(spec)
+  local out = {}
+  if not runs_status(spec.version) then
+    return out
+  end
+  for _, hook in ipairs(spec.hooks or {}) do
+    if hook.name == "status" then
+      out[#out + 1] = { event = hook.event, command = vim.deepcopy(hook.command) }
+    end
+  end
+  return out
+end
+
+-- The extension's status part: run a hook command in the background with duet's payload of the
+-- event as its last argument (see the header).
+local REPORT = {
+  "",
+  "// Run duet's hook command with the payload as its last argument, in the background: pi never",
+  "// waits for it, and nothing it does reaches pi.",
+  "function report(command, payload) {",
+  "  try {",
+  "    const child = spawn(command[0], [...command.slice(1), JSON.stringify(payload)], {",
+  "      detached: true,",
+  '      stdio: "ignore",',
+  "    });",
+  '    child.on("error", () => {});',
+  "    child.unref();",
+  "  } catch {}",
+  "}",
+  "",
+  "// duet's payload of a pi event: no prompt text; each field on its own, so a missing API leaves",
+  "// out only its field.",
+  "function payload(name, event, ctx) {",
+  "  const out = { hook_event_name: name };",
+  "  try {",
+  "    out.session_id = ctx.sessionManager.getSessionId();",
+  "  } catch {}",
+  "  try {",
+  "    out.idle = ctx.isIdle();",
+  "  } catch {}",
+  '  for (const key of ["aborted", "reason", "kind"]) {',
+  "    if (event && event[key] !== undefined) out[key] = event[key];",
+  "  }",
+  "  return out;",
+  "}",
+}
+
+---The source of the extension: plain JavaScript (pi loads `.ts` through jiti) that runs duet's
+---hook commands on pi's events (with status hooks: one JSON line, `const hooks = <json>;`, of
+---`{ event, command }`) and registers duet's MCP server (with `spec.mcp`: the server's config one
+---JSON line, `const server = <json>;`). Pure. Throws for a value that is not valid UTF-8.
 ---@param spec duet.LaunchSpec
 ---@return string
 function M.extension_source(spec)
-  local mcp = assert(spec.mcp, "pi: no mcp in the spec")
-  local server = json(M.server_config(spec))
-  return table.concat({
-    "// duet.nvim: duet's MCP server, registered for this pi session only. Written by duet.",
-    "const name = " .. json(mcp.name) .. ";",
-    "const server = " .. server .. ";",
-    "",
-    "export default function (pi) {",
-    '  if (typeof pi.registerMcpServer !== "function") {',
-    '    pi.on("session_start", (_event, ctx) => {',
-    "      ctx.ui.notify(" .. json(NO_MCP) .. ', "warning");',
-    "    });",
-    "    return;",
-    "  }",
-    "  pi.registerMcpServer(name, server);",
-    "}",
-    "",
-  }, "\n")
+  local hooks = extension_hooks(spec)
+  local lines = { "// duet.nvim: duet's MCP server and agent status, for this pi session only. Written by duet." }
+  if #hooks > 0 then
+    vim.list_extend(
+      lines,
+      { 'import { spawn } from "node:child_process";', "", "const hooks = " .. json(hooks) .. ";" }
+    )
+  end
+  if spec.mcp then
+    vim.list_extend(lines, {
+      "const name = " .. json(spec.mcp.name) .. ";",
+      "const server = " .. json(M.server_config(spec)) .. ";",
+    })
+  end
+  if #hooks > 0 then
+    vim.list_extend(lines, REPORT)
+  end
+  vim.list_extend(lines, { "", "export default function (pi) {" })
+  if #hooks > 0 then
+    vim.list_extend(lines, {
+      "  for (const hook of hooks) {",
+      "    pi.on(hook.event, (event, ctx) => {",
+      "      report(hook.command, payload(hook.event, event, ctx));",
+      "    });",
+      "  }",
+    })
+  end
+  if spec.mcp then
+    vim.list_extend(lines, {
+      '  if (typeof pi.registerMcpServer !== "function") {',
+      '    pi.on("session_start", (_event, ctx) => {',
+      "      ctx.ui.notify(" .. json(NO_MCP) .. ', "warning");',
+      "    });",
+      "    return;",
+      "  }",
+      "  pi.registerMcpServer(name, server);",
+    })
+  end
+  vim.list_extend(lines, { "}", "" })
+  return table.concat(lines, "\n")
 end
 
 ---The text of a skill's SKILL.md (duet.agents.skill_md()), its error worded as this adapter's.
@@ -156,7 +273,7 @@ function M:launch(spec)
   if spec.system_prompt then
     vim.list_extend(argv, { "--append-system-prompt", add_file(M.SYSTEM_PROMPT_FILE, spec.system_prompt) })
   end
-  if spec.mcp then
+  if spec.mcp or #extension_hooks(spec) > 0 then
     vim.list_extend(argv, { "-e", add_file(M.EXTENSION_FILE, M.extension_source(spec)) })
   end
   for _, skill in ipairs(spec.skills or {}) do
@@ -182,6 +299,51 @@ function M:format_ref(path, range)
   return ("%s (lines %d-%d)"):format(path, range[1], range[2])
 end
 
+-- The status event of each pi event the hook `status` runs on; ui_prompt_end's depends on the run.
+local EVENT_STATUS = {
+  input = "busy",
+  ui_prompt_start = "needs_you",
+  session_start = "idle",
+}
+
+---The status event in duet's payload of a pi event (see the header): its `hook_event_name`. An
+---aborted `agent_settled` (the user pressed Esc) is idle, another done; a `ui_prompt_end` is busy
+---when pi is not idle (a run goes on), else idle. Pure.
+---@param payload any the hook's last argument
+---@return duet.StatusEvent|nil
+---@return string|nil err "status: …"
+function M:read_status(payload)
+  if type(payload) ~= "table" then
+    return nil, "status: the payload is not an object"
+  end
+  local name = payload.hook_event_name
+  if name == "agent_settled" then
+    return payload.aborted == true and "idle" or "done"
+  end
+  if name == "ui_prompt_end" then
+    return payload.idle == false and "busy" or "idle"
+  end
+  local event = EVENT_STATUS[name]
+  if not event then
+    return nil, ("status: no status for the pi event %s"):format(vim.inspect(name ~= vim.NIL and name or nil))
+  end
+  return event
+end
+
+---The session id in duet's payload of a pi event: `session_id`, nil without one. Pure.
+---@param payload any the hook's last argument
+---@return string|nil
+function M:read_conversation(payload)
+  if type(payload) ~= "table" then
+    return nil
+  end
+  local id = payload.session_id
+  if type(id) == "string" and id ~= "" then
+    return id
+  end
+  return nil
+end
+
 ---The version in what `pi --version` printed (`1.10.0`): the first version number in it, else its
 ---first non-blank line, without escape sequences. Pure.
 ---@param output string
@@ -203,7 +365,8 @@ end
 
 ---Report the CLI version: the whole `cmd` (a wrapper such as `npx …` reports the agent's) plus
 ---`--version`, with a short timeout, in the environment a session's agent gets (the editor's, with
----`env`). A version before M.MCP_VERSION is a warning: it has no MCP support, so no duet tools.
+---`env`). A version before M.MCP_VERSION is a warning: it has no MCP support, so no duet tools;
+---one before M.STATUS_VERSION too: no agent status.
 function M:health()
   local env = vim.tbl_extend("force", vim.fn.environ(), self.env or {})
   local argv = vim.list_extend(vim.deepcopy(self.cmd), { "--version" })
@@ -230,6 +393,15 @@ function M:health()
   if parsed and vim.version.lt(parsed, M.MCP_VERSION) then
     vim.health.warn(
       ("pi %s has no MCP support: duet's tools are off in its sessions (it needs %s)"):format(version, M.MCP_VERSION),
+      { "Update pi (`pi update`)" }
+    )
+  end
+  if parsed and vim.version.lt(parsed, M.STATUS_VERSION) then
+    vim.health.warn(
+      ("pi %s reports no agent status: duet leaves its status hooks out (it needs %s)"):format(
+        version,
+        M.STATUS_VERSION
+      ),
       { "Update pi (`pi update`)" }
     )
   end
