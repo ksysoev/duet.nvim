@@ -660,6 +660,22 @@ function M.skill_md(skill)
   }, "\n") .. (vim.endswith(skill.content, "\n") and "" or "\n")
 end
 
+---The text of a skill's SKILL.md (skill_md()), its error worded as an adapter's: on text that is
+---not valid UTF-8 it throws (`error(msg, 0)`) `<adapter>: cannot write <dir>/<name>/SKILL.md:
+---<reason>`, with the name repaired and skill_md()'s reason. Pure.
+---@param adapter string the adapter's name, which the error starts with
+---@param dir string the adapter's skills dir, relative to the run dir
+---@param skill duet.LaunchSkill
+---@return string
+function M.skill_file(adapter, dir, skill)
+  local ok, text = pcall(M.skill_md, skill)
+  if not ok then
+    local name = require("duet.utf8").repair(skill.name)
+    error(("%s: cannot write %s/%s/SKILL.md: %s"):format(adapter, dir, name, tostring(text)), 0)
+  end
+  return text --[[@as string]]
+end
+
 local FEATURES = {
   { key = "mcp", desc = "agent → editor tools (MCP)" },
   { key = "plan_hook", desc = "plan review" },
