@@ -11,7 +11,7 @@ than restate it.
 
 ## Module map
 
-Paths are relative to `lua/duet/agents/`. `tests/test_doc.lua` checks them as it checks the root's map.
+Paths are relative to `lua/duet/agents/`, checked by `tests/test_doc.lua` as the root's map is.
 
 ```
 init.lua                   -- the adapter contract (annotations), registry, user overrides (get), the wrappers the
@@ -32,8 +32,9 @@ opencode.lua               -- opencode: MCP server, system prompt file and skill
                            --   `OPENCODE_CONFIG_CONTENT`, `skills` shaped by spec.version (v1 or v2); status
                            --   through a plugin in the run dir that runs the status hook (v1:
                            --   `plugin/duet-nvim-status.js`, v2: `plugins/duet-nvim-status/`); v2 run
-                           --   `--standalone`; health (product and version, the user's config value)
+                           --   `--standalone`; health (product, version, the user's config files and value)
 opencode/screen.lua        -- opencode's screen: the input box, its input rows, dialogs, busy (pure)
+opencode/jsonc.lua         -- JSONC (pure)
 kiro.lua                   -- Kiro CLI: duet's agent file (MCP server, prompt, skills, status hooks), based
                            --   on the user's agent (`read_config`), in a session `KIRO_HOME` that mirrors the
                            --   user's Kiro home (`mirrors`); PermissionRequest gated on spec.version;

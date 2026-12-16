@@ -26,7 +26,9 @@
 ---   1.1.43, or a version of neither (a major other than 1 or 2, or none duet can read), gets no
 ---   skills (logged). v1 merges configs with arrays replaced, only `instructions` joined (packages/opencode/src/config/config.ts), so duet's
 ---   `skills.paths` replaces one in the user's global or project opencode.json (opencode's default
----   skill dirs still load); a `skills` the user gives in `agents.opencode.env` duet merges itself.
+---   skill dirs still load), and health warns about each such file (M.config_files: the files v1
+---   reads, config.ts and paths.ts; JSONC, duet.agents.opencode.jsonc); a `skills` the user gives
+---   in `agents.opencode.env` duet merges itself.
 ---   v2 joins the lists. Both list the skills in `/skills` (v1 1.19.6 makes them no slash commands).
 --- - No plan hook: no plan review (v1's `plan_exit` is experimental, v2 has none).
 --- - v2 runs with `--standalone` (M.STANDALONE_FLAG, a global flag from v2.0.0: "a private server
@@ -949,16 +951,120 @@ function M.parse_version(output)
   return nil
 end
 
+---A variable of `env` (the agent's environment, where vim.NIL unsets one), or nil when it is unset
+---or empty.
+---@param env table<string, string|vim.NIL>
+---@param name string
+---@return string|nil
+local function env_value(env, name)
+  local value = env[name]
+  return (type(value) == "string" and value ~= "") and value or nil
+end
+
+---The user's opencode v1 config files that may set `skills.paths`, whether or not they exist, in the
+---order v1 merges them (packages/opencode/src/config/config.ts and paths.ts at v1.19.6), for an
+---opencode started in `cwd` (duet starts it in the session's root: duet.terminal.root()): the global
+---config dir's (`$XDG_CONFIG_HOME/opencode`, else `~/.config/opencode`) `config.json`,
+---`opencode.json` and `opencode.jsonc`; the file `$OPENCODE_CONFIG` names; then, from the git root
+---that holds `cwd` (outside a repo, the filesystem's root, as v1's worktree `/`) down to `cwd`, each
+---directory's `opencode.json` and `opencode.jsonc`, then each one's `.opencode/opencode.json` and
+---`.opencode/opencode.jsonc` (none of these with `$OPENCODE_DISABLE_PROJECT_CONFIG` `1` or `true`);
+---last `~/.opencode/opencode.json` and `opencode.jsonc`. Not `OPENCODE_CONFIG_DIR`, a remote or a
+---managed config. Reads no file (only looks for the git root).
+---@param cwd string
+---@param env table<string, string|vim.NIL> the agent's environment
+---@return string[] paths absolute, each once
+function M.config_files(cwd, env)
+  local paths, seen = {}, {}
+  local function add(path)
+    path = vim.fs.normalize(vim.fs.abspath(path), { expand_env = false })
+    if not seen[path] then
+      seen[path] = true
+      paths[#paths + 1] = path
+    end
+  end
+  local home = env_value(env, "HOME") or vim.uv.os_homedir() or "~"
+  local global = vim.fs.joinpath(env_value(env, "XDG_CONFIG_HOME") or vim.fs.joinpath(home, ".config"), "opencode")
+  for _, name in ipairs({ "config.json", "opencode.json", "opencode.jsonc" }) do
+    add(vim.fs.joinpath(global, name))
+  end
+  local custom = env_value(env, "OPENCODE_CONFIG")
+  if custom then
+    add(vim.fn.isabsolutepath(custom) == 1 and custom or vim.fs.joinpath(cwd, custom))
+  end
+  local no_project = (env_value(env, "OPENCODE_DISABLE_PROJECT_CONFIG") or ""):lower()
+  -- From cwd up to the stop (or the root), then turned root first.
+  local dirs = {}
+  if no_project ~= "1" and no_project ~= "true" then
+    local start = vim.fs.normalize(vim.fs.abspath(cwd), { expand_env = false })
+    local stop = util.git_root(start)
+    local dir = start
+    while true do
+      table.insert(dirs, 1, dir)
+      local parent = vim.fs.dirname(dir)
+      if dir == stop or parent == nil or parent == dir then
+        break
+      end
+      dir = parent
+    end
+  end
+  for _, sub in ipairs({ "", ".opencode" }) do
+    for _, each in ipairs(dirs) do
+      for _, name in ipairs({ "opencode.json", "opencode.jsonc" }) do
+        add(vim.fs.joinpath(each, sub, name))
+      end
+    end
+  end
+  for _, name in ipairs({ "opencode.json", "opencode.jsonc" }) do
+    add(vim.fs.joinpath(home, ".opencode", name))
+  end
+  return paths
+end
+
+---Report each of the user's opencode v1 config files (M.config_files) that sets a non-empty
+---`skills.paths`, which duet's replaces in v1 (see the header): a warning each. A missing file is
+---skipped; one that cannot be read or does not parse (as JSONC) is one info line.
+---@param cwd string
+---@param env table<string, string|vim.NIL> the agent's environment
+local function report_skill_paths(cwd, env)
+  local jsonc = require("duet.agents.opencode.jsonc")
+  for _, path in ipairs(M.config_files(cwd, env)) do
+    local text, err, code = require("duet.fsread").read(path)
+    local value
+    if text then
+      value, err = jsonc.decode(text)
+    end
+    if err and code ~= "ENOENT" then
+      vim.health.info(("cannot read the opencode config %s, so not whether it sets skills.paths: %s"):format(path, err))
+    elseif is_object(value) and is_object(value.skills) then
+      local paths = value.skills.paths
+      if type(paths) == "table" and vim.islist(paths) and #paths > 0 then
+        vim.health.warn(
+          ("%s sets skills.paths: opencode 1.x replaces them with duet's, so those skills don't load in duet sessions"):format(
+            path
+          ),
+          {
+            ("List them in agents.opencode.env.%s's skills.paths: duet adds its own to them"):format(M.CONFIG_ENV),
+          }
+        )
+      end
+    end
+  end
+end
+
 ---Report the CLI version: the whole `cmd` (a wrapper such as `npx …` reports the agent's) plus
 ---`--version`, with a short timeout, in the environment a session's agent gets (the editor's, with
 ---`env`), as the product and version (M.product); a warning when it takes no skills (a v1 older
 ---than 1.1.43, a version of neither product's major, no version at all) while the `skills` option
 ---is on, one when a v1 older than 1.1.1 gets no status plugin, and one when a v2 runs with the
----user's `--server` (server_choice), which gets none of duet's config. Then the config the user
----gives: an `OPENCODE_CONFIG_CONTENT` in `agents.opencode.env` that duet cannot merge (not a JSON
----object, a `skills` of another shape, a `plugin` or `plugins` that is not a list) is an error,
----with advice for the `skills`, the `plugin` and the `plugins` of their own; one only in the
----editor's environment is a warning, since duet's replaces it in the sessions it starts.
+---user's `--server` (server_choice), which gets none of duet's config. With a v1 that takes skills
+---and the `skills` option on, a warning for each of the user's config files (M.config_files, from
+---the session's root and the agent's environment) that sets `skills.paths`, which duet's replaces
+---(report_skill_paths). Then the config the user gives: an `OPENCODE_CONFIG_CONTENT` in
+---`agents.opencode.env` that duet cannot merge (not a JSON object, a `skills` of another shape, a
+---`plugin` or `plugins` that is not a list) is an error, with advice for the `skills`, the `plugin`
+---and the `plugins` of their own; one only in the editor's environment is a warning, since duet's
+---replaces it in the sessions it starts.
 function M:health()
   local env = vim.tbl_extend("force", vim.fn.environ(), self.env or {})
   local argv = vim.list_extend(vim.deepcopy(self.cmd), { "--version" })
@@ -1011,6 +1117,12 @@ function M:health()
     else
       vim.health.warn(label .. " printed no version" .. no_skills)
     end
+  end
+
+  -- Only a v1 that takes skills gets duet's `skills.paths`, which replaces the user's own.
+  if skills and product and product.major == 1 and vim.version.ge(product.version, M.SKILLS_SINCE_V1) then
+    -- From where duet starts opencode: the session's root.
+    report_skill_paths(require("duet.terminal").root(), env)
   end
 
   local user = (self.env or {})[M.CONFIG_ENV]

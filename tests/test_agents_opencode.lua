@@ -628,21 +628,39 @@ end
 T["health()"] = MiniTest.new_set()
 
 ---Run the adapter's health() with `cmd` a script of `lines` (after the shebang) and the adapter's
----`env`; give its reports as "<kind>: <message>", and their advice by index.
+---`env`; give its reports as "<kind>: <message>", and their advice by index. It runs in a temp dir
+---`<dir>`, kept away from the user's opencode config: XDG_CONFIG_HOME is `<dir>/xdg` and HOME
+---`<dir>/home` (unless `env` sets them), OPENCODE_CONFIG is unset in the editor, and the cwd is
+---`<dir>/repo/sub`, in a git repo `<dir>/repo` (the session's root). `{dir}` in a value of `env` is
+---`<dir>`.
 ---@param lines string[]
 ---@param env? table<string, string>
 ---@param editor? string the editor's OPENCODE_CONFIG_CONTENT while it runs
 ---@param opts? table more of duet's config
+---@param files? table<string, string> files to write first, by their path relative to `<dir>`
 ---@return string[] reports
 ---@return table<integer, any> advice
-local function health_reports(lines, env, editor, opts)
+---@return string dir `<dir>`, deleted by then
+local function health_reports(lines, env, editor, opts, files)
   local dir = vim.fn.tempname()
-  vim.fn.mkdir(dir, "p")
+  vim.fn.mkdir(dir .. "/repo/.git", "p")
+  -- As the cwd reads it (macOS's /var is /private/var).
+  dir = assert(vim.uv.fs_realpath(dir))
+  vim.fn.mkdir(dir .. "/repo/sub", "p")
+  for rel, text in pairs(files or {}) do
+    local path = dir .. "/" .. rel
+    vim.fn.mkdir(vim.fs.dirname(path), "p")
+    vim.fn.writefile(vim.split(text, "\n", { plain = true }), path)
+  end
   local script = dir .. "/opencode"
   vim.fn.writefile(vim.list_extend({ "#!/bin/sh" }, lines), script)
   vim.uv.fs_chmod(script, tonumber("755", 8))
+  local agent_env = { XDG_CONFIG_HOME = dir .. "/xdg", HOME = dir .. "/home" }
+  for name, value in pairs(env or {}) do
+    agent_env[name] = (value:gsub("{dir}", dir))
+  end
   require("duet.config").setup(
-    vim.tbl_deep_extend("force", { agents = { opencode = { cmd = { script }, env = env } } }, opts or {})
+    vim.tbl_deep_extend("force", { agents = { opencode = { cmd = { script }, env = agent_env } } }, opts or {})
   )
   local reports, advice = {}, {}
   local saved = { ok = vim.health.ok, warn = vim.health.warn, info = vim.health.info, error = vim.health.error }
@@ -652,16 +670,20 @@ local function health_reports(lines, env, editor, opts)
       advice[#reports] = adv
     end
   end
-  local before = vim.env.OPENCODE_CONFIG_CONTENT
+  local before, before_config, cwd = vim.env.OPENCODE_CONFIG_CONTENT, vim.env.OPENCODE_CONFIG, vim.fn.getcwd()
   vim.env.OPENCODE_CONFIG_CONTENT = editor
+  vim.env.OPENCODE_CONFIG = nil
+  vim.fn.chdir(dir .. "/repo/sub")
   local ok, err = pcall(opencode().health, opencode())
+  vim.fn.chdir(cwd)
   vim.env.OPENCODE_CONFIG_CONTENT = before
+  vim.env.OPENCODE_CONFIG = before_config
   for kind, fn in pairs(saved) do
     vim.health[kind] = fn
   end
   vim.fn.delete(dir, "rf")
   eq({ ok, err }, { true, nil })
-  return reports, advice
+  return reports, advice, dir
 end
 
 T["health()"]["reports the version of v1, with the adapter's env"] = function()
@@ -829,6 +851,178 @@ T["health()"]["warns that duet replaces a config only in the editor's environmen
     "warn: OPENCODE_CONFIG_CONTENT is set in Neovim's environment: duet's own config replaces it in the sessions it starts",
   })
   eq(advice[2], { "Set it in agents.opencode.env.OPENCODE_CONFIG_CONTENT instead: duet merges that with its own" })
+end
+
+-- opencode v1 replaces the skills.paths of the user's config files with duet's: health warns per
+-- file that sets one (relative to the helper's temp dir; the cwd is repo/sub, and duet starts
+-- opencode in the session's root, the repo `repo`).
+local SKILL_PATHS = '{"skills": {"paths": ["~/my-skills"]}}'
+local SKILL_PATHS_ADVICE = {
+  "List them in agents.opencode.env.OPENCODE_CONFIG_CONTENT's skills.paths: duet adds its own to them",
+}
+
+---The warning health gives for `path`.
+---@param path string
+---@return string
+local function skill_paths_warning(path)
+  return ("warn: %s sets skills.paths: opencode 1.x replaces them with duet's, so those skills don't load in duet sessions"):format(
+    path
+  )
+end
+
+local skill_paths_files = {
+  { name = "the global config.json", file = "xdg/opencode/config.json" },
+  { name = "the global opencode.json", file = "xdg/opencode/opencode.json" },
+  { name = "the global opencode.jsonc", file = "xdg/opencode/opencode.jsonc" },
+  { name = "the root's opencode.json", file = "repo/opencode.json" },
+  { name = "the root's opencode.jsonc", file = "repo/opencode.jsonc" },
+  { name = "the root's .opencode/opencode.json", file = "repo/.opencode/opencode.json" },
+  { name = "the root's .opencode/opencode.jsonc", file = "repo/.opencode/opencode.jsonc" },
+  { name = "the home's .opencode/opencode.json", file = "home/.opencode/opencode.json" },
+}
+
+for _, case in ipairs(skill_paths_files) do
+  T["health()"]["warns of skills.paths in " .. case.name] = function()
+    local reports, advice, dir = health_reports({ "echo 1.19.6" }, nil, nil, nil, { [case.file] = SKILL_PATHS })
+    eq(reports, { "ok: opencode v1 (opencode-ai) 1.19.6", skill_paths_warning(dir .. "/" .. case.file) })
+    eq(advice[2], SKILL_PATHS_ADVICE)
+  end
+end
+
+T["health()"]["warns of skills.paths in the file OPENCODE_CONFIG names"] = function()
+  local reports, advice, dir = health_reports(
+    { "echo 1.19.6" },
+    { OPENCODE_CONFIG = "{dir}/custom.json" },
+    nil,
+    nil,
+    { ["custom.json"] = SKILL_PATHS }
+  )
+  eq(reports, { "ok: opencode v1 (opencode-ai) 1.19.6", skill_paths_warning(dir .. "/custom.json") })
+  eq(advice[2], SKILL_PATHS_ADVICE)
+end
+
+T["health()"]["warns of skills.paths in each file, in opencode's order"] = function()
+  local reports, _, dir = health_reports({ "echo 1.19.6" }, nil, nil, nil, {
+    ["home/.opencode/opencode.jsonc"] = SKILL_PATHS,
+    ["repo/.opencode/opencode.json"] = SKILL_PATHS,
+    ["repo/opencode.json"] = SKILL_PATHS,
+    ["xdg/opencode/opencode.json"] = SKILL_PATHS,
+  })
+  eq(reports, {
+    "ok: opencode v1 (opencode-ai) 1.19.6",
+    skill_paths_warning(dir .. "/xdg/opencode/opencode.json"),
+    skill_paths_warning(dir .. "/repo/opencode.json"),
+    skill_paths_warning(dir .. "/repo/.opencode/opencode.json"),
+    skill_paths_warning(dir .. "/home/.opencode/opencode.jsonc"),
+  })
+end
+
+-- duet starts opencode in the git root, from which opencode reads no directory below it.
+T["health()"]["reads no project file below the session's root"] = function()
+  eq(
+    health_reports({ "echo 1.19.6" }, nil, nil, nil, {
+      ["repo/sub/opencode.json"] = SKILL_PATHS,
+      ["repo/sub/.opencode/opencode.json"] = SKILL_PATHS,
+    }),
+    { "ok: opencode v1 (opencode-ai) 1.19.6" }
+  )
+end
+
+T["health()"]["reads no project file with OPENCODE_DISABLE_PROJECT_CONFIG"] = function()
+  local files = { ["repo/opencode.json"] = SKILL_PATHS, ["repo/.opencode/opencode.json"] = SKILL_PATHS }
+  for _, value in ipairs({ "1", "TRUE" }) do
+    eq(
+      health_reports({ "echo 1.19.6" }, { OPENCODE_DISABLE_PROJECT_CONFIG = value }, nil, nil, files),
+      { "ok: opencode v1 (opencode-ai) 1.19.6" }
+    )
+  end
+  eq(#health_reports({ "echo 1.19.6" }, { OPENCODE_DISABLE_PROJECT_CONFIG = "0" }, nil, nil, files), 3)
+end
+
+T["health()"]["reads no project file above the git root"] = function()
+  eq(health_reports({ "echo 1.19.6" }, nil, nil, nil, { ["opencode.json"] = SKILL_PATHS }), {
+    "ok: opencode v1 (opencode-ai) 1.19.6",
+  })
+end
+
+T["health()"]["reads a config file with comments and trailing commas"] = function()
+  local text = table.concat({
+    "// duet's skills hide these",
+    "{",
+    '  "$schema": "https://opencode.ai/config.json", // a URL',
+    '  /* skills */ "skills": {',
+    '    "paths": ["~/a", "~/b",],',
+    "  },",
+    "}",
+  }, "\n")
+  local reports, _, dir = health_reports({ "echo 1.19.6" }, nil, nil, nil, { ["repo/opencode.jsonc"] = text })
+  eq(reports, { "ok: opencode v1 (opencode-ai) 1.19.6", skill_paths_warning(dir .. "/repo/opencode.jsonc") })
+end
+
+T["health()"]["says once that a config file does not parse, and goes on"] = function()
+  local reports, _, dir = health_reports({ "echo 1.19.6" }, { OPENCODE_CONFIG_CONTENT = "[1]" }, nil, nil, {
+    ["xdg/opencode/opencode.json"] = '{"skills": ',
+    ["repo/opencode.json"] = SKILL_PATHS,
+  })
+  eq(#reports, 4)
+  eq(vim.startswith(reports[2], "info: cannot read the opencode config " .. dir .. "/xdg/opencode/opencode.json"), true)
+  eq(reports[3], skill_paths_warning(dir .. "/repo/opencode.json"))
+  eq(reports[4], "error: opencode: agents.opencode.env.OPENCODE_CONFIG_CONTENT is not a JSON object")
+end
+
+T["health()"]["says once that a config file cannot be read"] = function()
+  local reports, _, dir = health_reports({ "echo 1.19.6" }, nil, nil, nil, { ["repo/opencode.json/x"] = "" })
+  eq(reports, {
+    "ok: opencode v1 (opencode-ai) 1.19.6",
+    "info: cannot read the opencode config "
+      .. dir
+      .. "/repo/opencode.json, so not whether it sets skills.paths: is a directory",
+  })
+end
+
+local no_skill_paths_cases = {
+  { name = "with the skills option off", version = "1.19.6", text = SKILL_PATHS, opts = { skills = false } },
+  { name = "for opencode v2, which joins the lists", version = "opencode v2.5.1", text = SKILL_PATHS },
+  { name = "for a v1 older than 1.1.43", version = "1.1.42", text = SKILL_PATHS, skip = 1 },
+  { name = "for an empty skills.paths", version = "1.19.6", text = '{"skills": {"paths": []}}' },
+  { name = "for skills.urls alone", version = "1.19.6", text = '{"skills": {"urls": ["https://x"]}}' },
+  { name = "for a config without skills", version = "1.19.6", text = '{"model": "x"}' },
+}
+
+for _, case in ipairs(no_skill_paths_cases) do
+  T["health()"]["gives no skills.paths warning " .. case.name] = function()
+    local reports = health_reports(
+      { 'echo "' .. case.version .. '"' },
+      nil,
+      nil,
+      case.opts,
+      { ["xdg/opencode/opencode.json"] = case.text, ["repo/opencode.json"] = case.text }
+    )
+    -- The version, and for an old v1 its own warning of no skills.
+    for _, report in ipairs(reports) do
+      eq(report:find("skills.paths", 1, true), nil)
+    end
+    eq(#reports, 1 + (case.skip or 0))
+  end
+end
+
+T["config_files()"] = MiniTest.new_set()
+
+T["config_files()"]["lists the files opencode v1 reads, up to the filesystem's root outside a repo"] = function()
+  local dir = assert(vim.uv.fs_realpath(vim.fn.tempname():match("^(.*)/"))) --[[@as string]]
+  local files = require("duet.agents.opencode").config_files(dir, { HOME = "/h", OPENCODE_CONFIG = "c.json" })
+  eq(vim.list_slice(files, 1, 4), {
+    "/h/.config/opencode/config.json",
+    "/h/.config/opencode/opencode.json",
+    "/h/.config/opencode/opencode.jsonc",
+    dir .. "/c.json",
+  })
+  eq(files[5], "/opencode.json")
+  eq(vim.list_slice(files, #files - 2), {
+    dir .. "/.opencode/opencode.jsonc",
+    "/h/.opencode/opencode.json",
+    "/h/.opencode/opencode.jsonc",
+  })
 end
 
 T["capabilities"] = function()
