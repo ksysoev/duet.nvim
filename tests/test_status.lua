@@ -924,6 +924,41 @@ T["send"]["an agent whose busy needs trust: busy from a send until a busy of its
   eq(got.second, { "idle", { { "turn_started", "idle", "send" } } })
 end
 
+-- #702: the user may trust some of Codex's hooks only (PostToolUse, not UserPromptSubmit).
+T["send"]["an agent whose busy needs trust: a busy within a send's turn leaves the send's busy on"] = function()
+  start({ "done" })
+  child.lua(SENT)
+  local got = child.lua([[
+    h.fake_agent({
+      name = "partial",
+      script = "echo READY; exec cat",
+      capabilities = {
+        mcp = false,
+        plan_hook = false,
+        system_prompt = false,
+        status = { "busy", "done", "needs_you", "idle" },
+        status_trust = true,
+      },
+    })
+    local st = require("duet.status")
+    local out = {}
+    _G.sent("partial", "one")
+    local s = assert(require("duet.terminal").find("partial", _G.s.root))
+    out.first = st.get(s)
+    -- A tool's busy within the turn the send started (no prompt hook ran), then its end.
+    st.report(s, "busy", { at = vim.uv.hrtime() })
+    st.report(s, "done", { at = vim.uv.hrtime() })
+    out.done = st.get(s)
+    _G.sent("partial", "two")
+    out.second = st.get(s)
+    return out
+  ]])
+  eq(got.first, "busy")
+  eq(got.done, "idle")
+  -- No busy of its own has started a turn: the send's busy still applies.
+  eq(got.second, "busy")
+end
+
 T["send"]["an agent that reports done only, its hook off: a send leaves the status"] = function()
   start({ "done" })
   child.lua(SENT)

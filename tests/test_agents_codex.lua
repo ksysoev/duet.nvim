@@ -595,9 +595,9 @@ local read_status_cases = {
     err = "status: a sub-agent's hook",
   },
   {
-    name = "a sub-agent's PermissionRequest: none",
+    name = "a sub-agent's PermissionRequest: needs you (its approval is the user's)",
     payload = hook_input("PermissionRequest", { tool_name = "shell", agent_id = "019b-child" }),
-    err = "status: a sub-agent's hook",
+    want = "needs_you",
   },
   {
     name = "a sub-agent's PostToolUse: none",

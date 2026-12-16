@@ -2,7 +2,7 @@ name: real 0.178.0 hooks need review
 version: 0.178.0
 source: capture
 size: 120x40
-note: Taken with tmux capture-pane from `codex -c model_provider=ollama` with duet's `-c hooks.<Event>=[…]`, in a throwaway CODEX_HOME that trusts no hook: the picker Codex shows at start-up for a hook it has no hash of, with no composer. The blank rows at the bottom are dropped.
+note: Taken with tmux capture-pane from `codex -c model_provider=ollama` with one `-c hooks.Stop=[…]` hook of duet's shape (so "1 hook"; duet's five give "5 hooks"), in a throwaway CODEX_HOME that trusts no hook: the picker Codex shows at start-up for a hook it has no hash of, with no composer. The blank rows at the bottom are dropped.
 ready: false
 reason: a dialog is open: 1. Review hooks
 screen:

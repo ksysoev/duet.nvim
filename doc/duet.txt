@@ -3795,7 +3795,8 @@ interrupt (`Interrupt`, <Esc>) `idle`. Codex may answer a permission request
 with its auto-reviewer rather than ask you, which shows as `needs you` all
 the same, until the tool's end. A sub-agent Codex spawns runs the prompt,
 tool and permission hooks too, with its `agent_id`, but no `Stop`: duet
-ignores them. Its `notify` program, which it runs at the end of each turn
+ignores them, except a permission request (`needs you`: it waits for you
+all the same). Its `notify` program, which it runs at the end of each turn
 after its `Stop` hooks, gives `done` too: one `done` (and one notification)
 per turn, as both name the same turn. Without its hooks (an older Codex,
 Windows, or "Continue without trusting"), Codex reports only

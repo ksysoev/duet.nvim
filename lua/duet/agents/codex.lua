@@ -47,7 +47,8 @@
 ---   (needs you), Stop (done) and Interrupt (idle), from M.HOOKS_SINCE, unless the user's args
 ---   turn them off (M:hooks_off()); their payload: `session_id` (the root thread's id), `turn_id`,
 ---   `hook_event_name`, `cwd`, …, and `agent_id` in a spawned sub-agent's (its prompt, tool and
----   permission hooks run; Stop and Interrupt do not), which duet ignores; and `notify`, an argv array (`-c notify=["nvim", "-l", ".../hook.lua",
+---   permission hooks run; Stop and Interrupt do not), which duet ignores except its
+---   PermissionRequest (the user's to answer all the same); and `notify`, an argv array (`-c notify=["nvim", "-l", ".../hook.lua",
 ---   "status"]`), which Codex runs at the end of each turn with the JSON payload appended as the
 ---   last argument, stdin, stdout and stderr null, and Codex's own environment (its process's, with
 ---   its credentials scrubbed: `$NVIM`, `$DUET_SESSION` and `$DUET_LUA_DIR` reach the hook). The
@@ -281,7 +282,6 @@ local function override(key, value, raw)
   return key .. "=" .. value
 end
 
----Build the command line and environment for a session. Pure: no I/O, no files.
 ---Why duet's Codex hooks are left out, nil when they aren't: on Windows, Codex runs a hook's
 ---command through PowerShell or cmd, and duet's is quoted for a POSIX shell; else the user's
 ---`cmd` or `args` (M:hooks_off(), called when this runs). duet's `notify` (an argv, no shell) stays.
@@ -294,6 +294,7 @@ local function hooks_kept_out(agent)
   return M.hooks_off(agent)
 end
 
+---Build the command line and environment for a session. Pure: no I/O, no files.
 ---@param spec duet.LaunchSpec
 ---@return duet.LaunchPlan
 function M:launch(spec)
@@ -468,7 +469,7 @@ end
 ---The status event in a payload of the hook `status`: of a Codex hook (`hook_event_name`): busy
 ---on UserPromptSubmit and PostToolUse, needs you on PermissionRequest, done on Stop and idle on
 ---Interrupt; of Codex's `notify`: done at the end of a turn (`type` "agent-turn-complete"). A
----sub-agent's hook (a non-empty `agent_id`) gives none.
+---sub-agent's hook (a non-empty `agent_id`) gives none, except its PermissionRequest (needs you).
 ---@param payload any the hook's input or the notification, decoded
 ---@return duet.StatusEvent|nil
 ---@return string|nil err "status: …"
@@ -481,7 +482,8 @@ function M:read_status(payload)
   if event ~= nil then
     -- A spawned sub-agent's prompt, tool and permission hooks run too, with its thread's
     -- `agent_id` (absent on the root thread's): its busy would start a turn that no Stop ends.
-    if field(payload, "agent_id") then
+    -- Its approval is the user's to give all the same: needs you (the screen ends it).
+    if field(payload, "agent_id") and event ~= "PermissionRequest" then
       return nil, "status: a sub-agent's hook"
     end
     local status = type(event) == "string" and HOOK_STATUS[event] or nil

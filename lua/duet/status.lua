@@ -81,7 +81,7 @@ local M = {}
 ---  screen check does not end it)
 ---@field dialog_at? number when the last needs you applied (vim.uv.hrtime())
 ---@field done_turn? string the turn of the last done applied that gave one (its `turn`)
----@field busy_reported? boolean the agent has reported a busy (from its hook) in this session
+---@field busy_reported? boolean the agent has reported a busy (from its hook) that started a turn in this session
 ---@field stale_at? number when the first read of the run that last changed a status ran (vim.uv.hrtime(),
 ---  its quiet_at or working_at): a busy or needs you whose hook started before it is dropped
 
@@ -569,7 +569,9 @@ function M.report(session, event, opts)
     -- The turn goes on: a done after this one is the turn's again, not a repeat.
     state.done_turn = nil
   end
-  if event == "busy" then
+  if event == "busy" and not state.turn then
+    -- Only a busy that starts a turn (the prompt's, not a tool's within a turn the send
+    -- started): with some of the agent's hooks not run, a send still makes it busy.
     state.busy_reported = true
   end
   ensure_autocmds()
