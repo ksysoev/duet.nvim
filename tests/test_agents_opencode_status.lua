@@ -375,6 +375,13 @@ local function status_event(session, kind)
   return { type = "session.status", properties = { sessionID = session, status = { type = kind } } }
 end
 
+---A session as the fake `ctx.session.get` knows it (see run_under_node).
+---@class FakeSession
+---@field parent? string its parentID
+---@field delay_ms? integer an answer that late
+---@field hang? boolean no answer ever
+---@field fail_times? integer that many rejections before it answers
+
 ---Run the plugin under node with a hook command (a sh stub) that appends `start <payload>` to a
 ---log as it starts and `end` as it ends, after a short sleep; a payload with `slow` in it sleeps 5 s
 ---instead and writes no end. `steps` drives it: each step's `send` events go to the plugin, then
@@ -392,7 +399,7 @@ end
 ---for a session not in it, as opencode does for an unknown one; with `opts.no_session_api`, `ctx`
 ---has no `session`.
 ---@param steps { instance?: boolean, cleanup?: boolean, send?: table[], starts?: integer, ends?: integer }[]
----@param opts? { timeout_s?: integer, slow?: string, major?: 1|2, sessions?: table<string, { parent?: string, delay_ms?: integer, hang?: boolean, fail_times?: integer }>, no_session_api?: boolean }
+---@param opts? { timeout_s?: integer, slow?: string, major?: 1|2, sessions?: table<string, FakeSession>, no_session_api?: boolean }
 ---@return string[] log "start <type> <sessionID> [<status or reason>]" or "end", in the order written
 ---@return string[]|nil types v2's: the types of each subscription, joined with spaces
 ---@return string[]|nil lookups v2's: the session of each `ctx.session.get`, in order
@@ -746,11 +753,11 @@ T["plugin_source()"]["under node (v2): a subagent from an earlier process, by it
 end
 
 -- Fail open: a session whose parent the plugin cannot learn (opencode rejects the lookup, takes
--- longer than PARENT_LOOKUP_MS, or has no ctx.session) is taken for the main one, as before; each
--- event of it asks again.
+-- longer than PARENT_LOOKUP_MS, or has no ctx.session) is taken for the main one, as before; its
+-- next event asks again once the lookup has ended (a hung one never ends, so is not asked again).
 local fail_open_cases = {
   { name = "a rejected lookup", opts = {}, lookups = { C, C } },
-  { name = "a lookup with no answer", opts = { sessions = { [C] = { hang = true } } }, lookups = { C, C } },
+  { name = "a lookup with no answer", opts = { sessions = { [C] = { hang = true } } }, lookups = { C } },
   { name = "no ctx.session", opts = { no_session_api = true }, lookups = {} },
 }
 
@@ -800,6 +807,45 @@ T["plugin_source()"]["under node (v2): a failed lookup, asked again"] = function
     "end",
   })
   eq(lookups, { C, C })
+end
+
+-- An answer later than PARENT_LOOKUP_MS: the event that asked is sent (fail open), but the answer
+-- still counts, so the subagent's next executions are dropped without another lookup.
+T["plugin_source()"]["under node (v2): a late answer counts from the next event"] = function()
+  if vim.fn.executable("node") == 0 then
+    MiniTest.skip("no node on PATH")
+  end
+  local log, _, lookups = run_under_node({
+    { send = { execution("evt_1", C, "started") }, ends = 2 },
+    {
+      send = {
+        execution("evt_2", C, "succeeded"),
+        v2_event("evt_3", "permission.asked", { id = "per_1", sessionID = C, action = "shell" }),
+      },
+      ends = 3,
+    },
+  }, { major = 2, sessions = { [C] = { parent = S, delay_ms = 1200 } } })
+  eq(log, {
+    "start duet.started nil",
+    "end",
+    "start session.execution.started ses_child",
+    "end",
+    "start permission.asked ses_child",
+    "end",
+  })
+  eq(lookups, { C })
+end
+
+-- A superseded interrupt is dropped before any lookup: it holds back no event.
+T["plugin_source()"]["under node (v2): no lookup for a superseded interrupt"] = function()
+  if vim.fn.executable("node") == 0 then
+    MiniTest.skip("no node on PATH")
+  end
+  local log, _, lookups = run_under_node({
+    { send = { execution("evt_1", C, "interrupted", "superseded") }, ends = 1 },
+  }, { major = 2 })
+  eq(log, { "start duet.started nil", "end" })
+  eq(lookups, {})
 end
 
 -- A busy (started) or an end queued behind one alike still waiting to start is dropped. A

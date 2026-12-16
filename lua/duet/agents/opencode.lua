@@ -98,8 +98,8 @@
 ---   asks opencode for its parent once (`ctx.session.get({ sessionID })`, the session's info with
 ---   `parentID` when it has one; in every tag from v2.0.0), each event routed after the one
 ---   before so the order holds; a lookup that fails or outlasts M.PARENT_LOOKUP_MS takes the
----   session for the main one for that event (the status as before), and the next event of the
----   session asks again. Its
+---   session for the main one for that event (the status as before); a late answer still counts,
+---   and the session is asked again only once its lookup has ended. Its
 ---   session and permission hooks (`ctx.session.hook`, `ctx.permission.hook`) are awaited by
 ---   opencode, so the plugin uses none.
 ---   A v1 older than 1.1.1, or a version duet cannot read, gets no plugin, so no status (the
@@ -464,8 +464,8 @@ end
 ---`session.status`, v2's `session.execution.*`; never one of a subagent's session, whose
 ---`session.created` names a `parentID`, or for v2 whose info does: v2 asks `ctx.session.get` for a
 ---session it saw no `session.created` of, in the events' order, until it answers; an event whose
----lookup fails or outlasts M.PARENT_LOOKUP_MS is the main session's), the others as they come. Its event handler never waits:
----it queues the event, and the plugin starts a hook only once the one before has exited, so the
+---lookup fails or outlasts M.PARENT_LOOKUP_MS, or comes while a late one is still out, is the main
+---session's), the others as they come. Its event handler never waits: it queues the event, and the plugin starts a hook only once the one before has exited, so the
 ---hooks start in the events' order (duet orders reports by each hook's start). A turn event is not
 ---queued when the last event still waiting to start is one of the same session and kind (v1: busy
 ---for busy and retry, or idle; v2: busy for started, or an end). A hook still running after the
@@ -568,10 +568,16 @@ function M.plugin_source(spec, major)
       "const roots = new Set();",
       "// The longest wait for a session's parent, in ms.",
       "const lookupMs = " .. json(M.PARENT_LOOKUP_MS, file) .. ";",
+      "// The sessions whose parent is being asked of opencode: a lookup still out, once timed out,",
+      "// is not asked again nor waited for.",
+      "const asking = new Set();",
       "// Whether session `id` has a parent, asked of opencode (`ctx.session.get`): true or false, or",
-      "// undefined when the lookup fails or outlasts lookupMs. Never rejects.",
+      "// undefined when the lookup fails, outlasts lookupMs, or one is still out. An answer, even a",
+      "// late one, goes into `children` or `roots`. Never rejects.",
       "const hasParent = (ctx, id) =>",
       "  new Promise((resolve) => {",
+      "    if (asking.has(id)) return resolve(undefined);",
+      "    asking.add(id);",
       "    let timer;",
       "    const done = (answer) => {",
       "      clearTimeout(timer);",
@@ -583,7 +589,18 @@ function M.plugin_source(spec, major)
       "    } catch {}",
       "    Promise.resolve()",
       "      .then(() => ctx.session.get({ sessionID: id }))",
-      "      .then((info) => done(Boolean(info && info.parentID)), () => done(undefined));",
+      "      .then(",
+      "        (info) => {",
+      "          const answer = Boolean(info && info.parentID);",
+      "          (answer ? children : roots).add(id);",
+      "          return answer;",
+      "        },",
+      "        () => undefined,",
+      "      )",
+      "      .then((answer) => {",
+      "        asking.delete(id);",
+      "        done(answer);",
+      "      });",
       "  });",
       "// Whether session `id` is a subagent's. One created in an earlier process (a continued one) had",
       "// no session.created in this one: its parent is looked up, until opencode answers. No parent",
@@ -591,9 +608,7 @@ function M.plugin_source(spec, major)
       "const isChild = async (ctx, id) => {",
       "  if (!id || roots.has(id)) return false;",
       "  if (children.has(id)) return true;",
-      "  const answer = await hasParent(ctx, id);",
-      "  if (answer !== undefined) (answer ? children : roots).add(id);",
-      "  return answer === true;",
+      "  return (await hasParent(ctx, id)) === true;",
       "};",
       "const route = async (ctx, event) => {",
       "  const d = event.data || {};",
@@ -603,9 +618,9 @@ function M.plugin_source(spec, major)
       "  }",
       "  if (!events.has(event.type)) return;",
       '  if (event.type.startsWith("session.execution.")) {',
-      "    if (await isChild(ctx, d.sessionID)) return;",
       "    // A new execution follows; queued, it would take the place of that one's end.",
       '    if (event.type === "session.execution.interrupted" && d.reason === "superseded") return;',
+      "    if (await isChild(ctx, d.sessionID)) return;",
       '    const kind = event.type === "session.execution.started" ? "busy" : "end";',
       "    enqueue(event, JSON.stringify([d.sessionID, kind]));",
       "    return;",
