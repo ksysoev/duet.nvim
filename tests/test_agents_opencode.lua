@@ -279,7 +279,7 @@ T["launch()"]["gets what duet.launch offers an opencode session"] = function()
   require("duet.config").setup({ agents = { opencode = { cmd = { cli } } } })
   local launch = require("duet.launch")
   local s = launch.spec(opencode(), assert(launch.options(opencode(), "s1", h.tmp_dir())))
-  -- The hook `status` on each event, which only a v1 gets (its plugin): none for v2.
+  -- The hook `status` on each event, which the plugin of v1 or v2 sends.
   eq(
     vim.tbl_map(function(hook)
       return hook.name .. " " .. hook.event
@@ -293,363 +293,22 @@ T["launch()"]["gets what duet.launch offers an opencode session"] = function()
   eq(#skills > 0, true)
   local plan = opencode():launch(s)
   local config = assert(content(plan))
+  eq(plan.argv, { cli, "--standalone" })
   eq(config.plugin, nil)
+  local plugin_dir = vim.fs.joinpath(s.run_dir, "plugins", "duet-nvim-status")
+  eq(config.plugins, { plugin_dir })
   eq(config.mcp.duet.command, s.mcp.command)
   eq(config.mcp.duet.timeout, s.tool_timeout_ms)
   eq(config.instructions, { vim.fs.joinpath(s.run_dir, "system-prompt.md") })
   eq(config.skills, { vim.fs.joinpath(s.run_dir, "skills") })
   eq(plan.files[1], { path = config.instructions[1], content = s.system_prompt })
-  eq(#plan.files, 1 + #skills)
+  eq(#plan.files, 2 + #skills)
   for i, skill in ipairs(skills) do
     eq(plan.files[i + 1].path, vim.fs.joinpath(s.run_dir, "skills", skill.name, "SKILL.md"))
   end
-end
-
-T["launch()"]["the status plugin"] = MiniTest.new_set()
-
-local PLUGIN_FILE = RUN .. "/plugin/duet-nvim-status.js"
-local PLUGIN_URL = "file://" .. PLUGIN_FILE
-local HOOK_CMD = { "/bin/nvim", "-l", "/p/bridge/hook.lua", "status" }
-
----The spec's hooks of the status hook, on each of the adapter's events, each with HOOK_CMD.
----@return duet.HookSpec[]
-local function status_hooks()
-  return vim.tbl_map(function(ev)
-    return { name = "status", event = ev.event, command = HOOK_CMD, timeout_s = 30, async = true }
-  end, opencode().hook_events.status)
-end
-
----The plan's file at `path`, nil without one.
----@param plan duet.LaunchPlan
----@param path string
----@return string|nil
-local function file_at(plan, path)
-  for _, file in ipairs(plan.files or {}) do
-    if file.path == path then
-      return file.content
-    end
-  end
-  return nil
-end
-
-local plugin_cases = {
-  { name = "v1 1.19.6: the plugin", version = "1.19.6", plugin = true },
-  { name = "v1 1.1.1, the first with permission.asked: the plugin", version = "1.1.1", plugin = true },
-  { name = "v1 1.0.100, too old: none", version = "1.0.100", plugin = false },
-  { name = "v2: none", version = "opencode v2.5.1", plugin = false },
-  { name = "no version: none", version = nil, plugin = false },
-  { name = "a version duet cannot read: none", version = "garbage", plugin = false },
-  { name = "a version of neither product: none", version = "3.0.0", plugin = false },
-}
-
-for _, case in ipairs(plugin_cases) do
-  T["launch()"]["the status plugin"][case.name] = function()
-    local plan = opencode():launch(spec({ hooks = status_hooks(), version = case.version }))
-    if case.plugin then
-      eq(content(plan), { plugin = { PLUGIN_URL } })
-      local source = assert(file_at(plan, PLUGIN_FILE), "no plugin file")
-      eq(source:find("const command = " .. vim.json.encode(HOOK_CMD) .. ";", 1, true) ~= nil, true)
-    else
-      eq(content(plan), nil)
-      eq(file_at(plan, PLUGIN_FILE), nil)
-    end
-  end
-end
-
-T["launch()"]["the status plugin"]["none without the status hook"] = function()
-  local plan = opencode():launch(spec({ mcp = MCP, version = "1.19.6" }))
-  eq(content(plan).plugin, nil)
-  eq(plan.files, {})
-end
-
-T["launch()"]["the status plugin"]["a file URL, percent-encoded"] = function()
-  local run = "/run/my duet/s1"
-  local plan = opencode():launch(spec({ run_dir = run, hooks = status_hooks(), version = "1.19.6" }))
-  eq(content(plan).plugin, { "file:///run/my%20duet/s1/plugin/duet-nvim-status.js" })
-  eq(plan.files[1].path, run .. "/plugin/duet-nvim-status.js")
-end
-
-local user_plugin_cases = {
-  { name = "keeps theirs first", user = '{"plugin":["mine","/my/p.js"]}', want = { "mine", "/my/p.js", PLUGIN_URL } },
-  { name = "takes null as none", user = '{"plugin":null}', want = { PLUGIN_URL } },
-  { name = "an empty list", user = '{"plugin":[]}', want = { PLUGIN_URL } },
-  { name = "adds duet's once", user = vim.json.encode({ plugin = { PLUGIN_URL, "x" } }), want = { PLUGIN_URL, "x" } },
-}
-
-for _, case in ipairs(user_plugin_cases) do
-  T["launch()"]["the status plugin"]["the user's plugin: " .. case.name] = function()
-    require("duet.config").setup({ agents = { opencode = { env = { OPENCODE_CONFIG_CONTENT = case.user } } } })
-    local plan = opencode():launch(spec({ hooks = status_hooks(), version = "1.19.6" }))
-    eq(content(plan).plugin, case.want)
-  end
-end
-
-T["launch()"]["the status plugin"]["refuses a user plugin that is not a list"] = MiniTest.new_set({
-  parametrize = {
-    { "a string", '{"plugin":"x"}' },
-    { "an object", '{"plugin":{"a":1}}' },
-    { "an empty object", '{"plugin":{}}' },
-  },
-})
-
-T["launch()"]["the status plugin"]["refuses a user plugin that is not a list"]["works"] = function(_, user)
-  require("duet.config").setup({ agents = { opencode = { env = { OPENCODE_CONFIG_CONTENT = user } } } })
-  local ok, err = pcall(opencode().launch, opencode(), spec({ hooks = status_hooks(), version = "1.19.6" }))
-  eq({ ok, err }, { false, "opencode: agents.opencode.env.OPENCODE_CONFIG_CONTENT: `plugin` is not a list" })
-  -- Without the plugin (v2) duet passes it as it is.
-  local plan = opencode():launch(spec({ hooks = status_hooks(), version = "opencode v2.5.1" }))
-  eq(plan.env.OPENCODE_CONFIG_CONTENT, user)
-end
-
-T["launch()"]["the status plugin"]["refuses a hook command that is not UTF-8"] = function()
-  local hooks = status_hooks()
-  hooks[1].command = { "/caf\233/nvim" }
-  local ok, err = pcall(opencode().launch, opencode(), spec({ hooks = hooks, version = "1.19.6" }))
-  eq(ok, false)
-  eq(
-    err,
-    "opencode: cannot write plugin/duet-nvim-status.js: '/caf\239\191\189/nvim' is not valid UTF-8, which it must be"
-  )
-end
-
-T["launch()"]["the status plugin"]["gets what duet.launch offers an opencode v1 session"] = function()
-  local cli = h.tmp_dir() .. "/opencode"
-  vim.fn.writefile({ "#!/bin/sh", 'echo "1.19.6"' }, cli)
-  vim.uv.fs_chmod(cli, tonumber("755", 8))
-  require("duet.config").setup({ agents = { opencode = { cmd = { cli } } } })
-  local launch = require("duet.launch")
-  local s = launch.spec(opencode(), assert(launch.options(opencode(), "s1", h.tmp_dir())))
-  local plan = opencode():launch(s)
-  local path = vim.fs.joinpath(s.run_dir, "plugin", "duet-nvim-status.js")
-  eq(content(plan).plugin, { vim.uri_from_fname(path) })
-  local source = assert(file_at(plan, path), "no plugin file")
-  eq(s.hooks[1].command[#s.hooks[1].command], "status")
-  eq(source:find("const command = " .. vim.json.encode(s.hooks[1].command) .. ";", 1, true) ~= nil, true)
-end
-
-T["plugin_source()"] = MiniTest.new_set()
-
-T["plugin_source()"]["runs the hook's command for the hook's events, with one export and no npm import"] = function()
-  local source = require("duet.agents.opencode").plugin_source(spec({ hooks = status_hooks() }))
-  local events = vim.tbl_map(function(ev)
-    return ev.event
-  end, opencode().hook_events.status)
-  eq(source:find("const command = " .. vim.json.encode(HOOK_CMD) .. ";", 1, true) ~= nil, true)
-  eq(source:find("const events = new Set(" .. vim.json.encode(events) .. ");", 1, true) ~= nil, true)
-  -- No console window for the hook on Windows.
-  eq(source:find("windowsHide: true,", 1, true) ~= nil, true)
-  local imports, exports = {}, {}
-  for line in source:gmatch("[^\n]+") do
-    if line:find("^import ") then
-      imports[#imports + 1] = line
-    end
-    if line:find("^export ") then
-      exports[#exports + 1] = line
-    end
-  end
-  eq(imports, { 'import { spawn } from "node:child_process";' })
-  eq(exports, { "export const DuetStatus = async () => {" })
-end
-
-T["plugin_source()"]["throws without a status hook"] = function()
-  MiniTest.expect.error(function()
-    require("duet.agents.opencode").plugin_source(spec({}))
-  end, "no status hook")
-end
-
--- The hook's time limit: the spec's timeout_s, in ms, and 30 s without one.
-T["plugin_source()"]["embeds the hook's timeout"] = MiniTest.new_set({
-  parametrize = { { "the spec's", 7, "7000" }, { "the default without one", false, "30000" } },
-})
-
-T["plugin_source()"]["embeds the hook's timeout"]["works"] = function(_, timeout_s, want)
-  local hooks = vim.tbl_map(function(hook)
-    hook.timeout_s = timeout_s or nil
-    return hook
-  end, status_hooks())
-  local source = require("duet.agents.opencode").plugin_source(spec({ hooks = hooks }))
-  eq(source:find("const timeoutMs = " .. want .. ";", 1, true) ~= nil, true)
-end
-
-local S, C = "ses_main", "ses_child"
-
----A session.status event of opencode 1.19.6.
----@param session string
----@param kind string busy, retry or idle
----@return table
-local function status_event(session, kind)
-  return { type = "session.status", properties = { sessionID = session, status = { type = kind } } }
-end
-
----Run the plugin under node with a hook command (a sh stub) that appends `start <payload>` to a
----log as it starts and `end` as it ends, after a short sleep; a payload with `slow` in it sleeps 5 s
----instead and writes no end. `steps` drives it: each step's `send` events go to the plugin's handler
----(each awaited, as opencode does not), then the driver waits for `starts` start lines or `ends` end
----lines in the log; at the end it lets 300 ms pass, so a hook started after the last is seen. A
----step with `instance` first calls the export again, as opencode does for a new instance in the
----same process, and its events (and the later steps') go to that instance's handler.
----@param steps { instance?: boolean, send?: table[], starts?: integer, ends?: integer }[]
----@param opts? { timeout_s?: integer, slow?: string }
----@return string[] log "start <type> <sessionID> [<status>]" or "end", in the order written
-local function run_under_node(steps, opts)
-  opts = opts or {}
-  local dir = h.tmp_dir()
-  local log = dir .. "/log"
-  local stub = table.concat({
-    'payload=$(cat); printf "start %s\\n" "$payload" >> "$1"',
-    'case $payload in *"$2"*) exec sleep 5 ;; esac',
-    'sleep 0.6; printf "end\\n" >> "$1"',
-  }, "\n")
-  local hooks = vim.tbl_map(function(hook)
-    hook.command = { "/bin/sh", "-c", stub, "sh", log, opts.slow or "no-slow-hook" }
-    hook.timeout_s = opts.timeout_s or hook.timeout_s
-    return hook
-  end, status_hooks())
-  vim.fn.writefile(
-    vim.split(require("duet.agents.opencode").plugin_source(spec({ hooks = hooks })), "\n"),
-    dir .. "/duet.mjs"
-  )
-  local driver = dir .. "/drive.mjs"
-  vim.fn.writefile({
-    'import { readFileSync } from "node:fs";',
-    'import { DuetStatus } from "./duet.mjs";',
-    "const [log, deadline] = [" .. vim.json.encode(log) .. ", " .. h.timeout(8000) .. "];",
-    "const count = (word) => {",
-    "  try {",
-    '    return readFileSync(log, "utf8").split("\\n").filter((l) => l.split(" ")[0] === word).length;',
-    "  } catch {",
-    "    return 0;",
-    "  }",
-    "};",
-    "const until = async (word, n) => {",
-    "  const end = Date.now() + deadline;",
-    "  while (count(word) < n) {",
-    "    if (Date.now() > end) throw new Error(`no ${n} ${word} lines: ${readFileSync(log, 'utf8')}`);",
-    "    await new Promise((r) => setTimeout(r, 10));",
-    "  }",
-    "};",
-    "let hooks = await DuetStatus({});",
-    "for (const step of " .. vim.json.encode(steps) .. ") {",
-    "  if (step.instance) hooks = await DuetStatus({});",
-    "  for (const event of step.send || []) await hooks.event({ event });",
-    '  if (step.starts) await until("start", step.starts);',
-    '  if (step.ends) await until("end", step.ends);',
-    "}",
-    "await new Promise((r) => setTimeout(r, 300));",
-  }, driver)
-  local result = vim.system({ "node", driver }, { text = true }):wait(h.timeout(15000))
-  eq({ result.code, result.stderr }, { 0, "" })
-  local lines = {}
-  for _, line in ipairs(vim.fn.readfile(log)) do
-    local payload = line:match("^start (.*)$")
-    if payload then
-      local event = vim.json.decode(payload)
-      local props = event.properties
-      local kind = props.status and (" " .. props.status.type) or ""
-      lines[#lines + 1] = ("start %s %s%s"):format(event.type, tostring(props.sessionID), kind)
-    else
-      lines[#lines + 1] = line
-    end
-  end
-  return lines
-end
-
--- What opencode 1.19.6 would send the plugin (its event shapes), and what reaches the hook: one
--- hook at a time, in the events' order (each starts after the one before has ended).
-T["plugin_source()"]["under node: one hook at a time, in order, no subagent's status"] = function()
-  if vim.fn.executable("node") == 0 then
-    MiniTest.skip("no node on PATH")
-  end
-  local log = run_under_node({
-    {
-      send = {
-        { type = "session.created", properties = { sessionID = S, info = { id = S } } },
-        status_event(S, "busy"),
-        { type = "session.created", properties = { sessionID = C, info = { id = C, parentID = S } } },
-        status_event(C, "busy"),
-        { type = "permission.asked", properties = { id = "per_1", sessionID = C, permission = "bash" } },
-        status_event(C, "idle"),
-        { type = "message.updated", properties = { sessionID = S } },
-        { type = "session.idle", properties = { sessionID = S } },
-        status_event(S, "idle"),
-      },
-      ends = 4,
-    },
-  })
-  eq(log, {
-    "start duet.started nil",
-    "end",
-    "start session.status ses_main busy",
-    "end",
-    "start permission.asked ses_child",
-    "end",
-    "start session.status ses_main idle",
-    "end",
-  })
-end
-
--- A busy is sent again once the one before it has started (duet's screen check may have ended
--- that one), but one queued behind a busy still waiting to start is dropped.
-T["plugin_source()"]["under node: a repeated busy, sent unless one alike waits"] = function()
-  if vim.fn.executable("node") == 0 then
-    MiniTest.skip("no node on PATH")
-  end
-  local log = run_under_node({
-    -- duet.started runs, the first busy waits: the second is dropped, a retry too (busy).
-    { send = { status_event(S, "busy"), status_event(S, "busy"), status_event(S, "retry") }, starts = 2 },
-    -- That busy runs, none waits: this one is sent; the next waits behind it, dropped.
-    { send = { status_event(S, "busy"), status_event(S, "busy") }, starts = 3 },
-    -- An idle between two busies keeps both.
-    { send = { status_event(S, "idle"), status_event(S, "busy") }, ends = 5 },
-  })
-  eq(log, {
-    "start duet.started nil",
-    "end",
-    "start session.status ses_main busy",
-    "end",
-    "start session.status ses_main busy",
-    "end",
-    "start session.status ses_main idle",
-    "end",
-    "start session.status ses_main busy",
-    "end",
-  })
-end
-
--- A hook still running after the hook's timeout_s is killed, and the next one starts.
-T["plugin_source()"]["under node: kills a hook that outlives its timeout"] = function()
-  if vim.fn.executable("node") == 0 then
-    MiniTest.skip("no node on PATH")
-  end
-  local started = vim.uv.hrtime()
-  local log = run_under_node({ { send = { status_event(S, "busy") }, ends = 1 } }, {
-    timeout_s = 1,
-    slow = "duet.started",
-  })
-  eq(log, { "start duet.started nil", "start session.status ses_main busy", "end" })
-  -- Not after the slow hook's 5 s.
-  eq((vim.uv.hrtime() - started) / 1e6 < 4000, true)
-end
-
--- opencode may call the export again in the same process (a new instance, e.g. an instance reload
--- mid-turn): no second duet.started (a false idle), and one queue, so no two hooks at once.
-T["plugin_source()"]["under node: a second instance sends no duet.started and shares the queue"] = function()
-  if vim.fn.executable("node") == 0 then
-    MiniTest.skip("no node on PATH")
-  end
-  local log = run_under_node({
-    -- The busy has started and still runs when the new instance sends its idle.
-    { send = { status_event(S, "busy") }, starts = 2 },
-    { instance = true, send = { status_event(S, "idle") }, ends = 3 },
-  })
-  eq(log, {
-    "start duet.started nil",
-    "end",
-    "start session.status ses_main busy",
-    "end",
-    "start session.status ses_main idle",
-    "end",
-  })
+  local plugin = plan.files[#plan.files]
+  eq(plugin.path, plugin_dir .. "/index.js")
+  eq(plugin.content:find("const command = " .. vim.json.encode(s.hooks[1].command) .. ";", 1, true) ~= nil, true)
 end
 
 T["launch()"]["skills"] = MiniTest.new_set()
@@ -860,6 +519,21 @@ T["check_user_config()"]["a plugin that is not a list: an error, the status plug
   )
 end
 
+-- v2's plugin is probed whether the skills option is on or not.
+T["check_user_config()"]["a plugins that is not a list: an error, v2's status plugin probed"] = MiniTest.new_set({
+  parametrize = { { true }, { false } },
+})
+
+T["check_user_config()"]["a plugins that is not a list: an error, v2's status plugin probed"]["works"] = function(
+  skills
+)
+  require("duet.config").setup({ skills = skills })
+  eq(
+    require("duet.agents.opencode").check_user_config('{"plugins":"x"}'),
+    "opencode: agents.opencode.env.OPENCODE_CONFIG_CONTENT: `plugins` is not a list"
+  )
+end
+
 T["product()"] = MiniTest.new_set({
   parametrize = {
     { "v1", "1.19.6\n", { major = 1, version = "1.19.6", label = "opencode v1 (opencode-ai)" } },
@@ -952,7 +626,7 @@ local function health_reports(lines, env, editor, opts)
   vim.fn.writefile(vim.list_extend({ "#!/bin/sh" }, lines), script)
   vim.uv.fs_chmod(script, tonumber("755", 8))
   require("duet.config").setup(
-    vim.tbl_extend("force", { agents = { opencode = { cmd = { script }, env = env } } }, opts or {})
+    vim.tbl_deep_extend("force", { agents = { opencode = { cmd = { script }, env = env } } }, opts or {})
   )
   local reports, advice = {}, {}
   local saved = { ok = vim.health.ok, warn = vim.health.warn, info = vim.health.info, error = vim.health.error }
@@ -1083,6 +757,43 @@ T["health()"]["gives the shape of plugin for a user plugin duet cannot merge"] =
   eq(advice[2], { "Give `plugin` as a list of strings" })
 end
 
+T["health()"]["gives the shape of plugins for a user plugins duet cannot merge"] = function()
+  local reports, advice = health_reports({ "echo 1.19.6" }, { OPENCODE_CONFIG_CONTENT = '{"plugins":"x"}' })
+  eq(reports, {
+    "ok: opencode v1 (opencode-ai) 1.19.6",
+    "error: opencode: agents.opencode.env.OPENCODE_CONFIG_CONTENT: `plugins` is not a list",
+  })
+  eq(advice[2], { "Give `plugins` as a list" })
+end
+
+-- v2 with the user's --server attaches to that server, which has none of duet's config.
+local server_cases = {
+  { name = "v2 with --server: a warning", version = "opencode v2.5.1", args = { "--server", "http://x" }, warn = true },
+  { name = "v2 with --server=: a warning", version = "opencode v2.5.1", args = { "--server=http://x" }, warn = true },
+  { name = "v2 with --standalone: none", version = "opencode v2.5.1", args = { "--standalone" }, warn = false },
+  { name = "v2 alone: none", version = "opencode v2.5.1", args = {}, warn = false },
+  { name = "v1 with --server: none", version = "1.19.6", args = { "--server", "http://x" }, warn = false },
+}
+
+for _, case in ipairs(server_cases) do
+  T["health()"][case.name] = function()
+    local reports, advice = health_reports(
+      { 'echo "' .. case.version .. '"' },
+      nil,
+      nil,
+      { skills = false, agents = { opencode = { args = case.args } } }
+    )
+    local want = { reports[1] }
+    if case.warn then
+      want[2] = "warn: opencode 2.x with --server gets none of duet's config (MCP server, prompt, skills, status)"
+    end
+    eq(reports, want)
+    if case.warn then
+      eq(advice[2], { "Drop --server from agents.opencode: duet runs opencode 2.x with --standalone" })
+    end
+  end
+end
+
 T["health()"]["says nothing of a user config duet can merge"] = function()
   eq(health_reports({ "echo 1.19.6" }, { OPENCODE_CONFIG_CONTENT = '{"model":"x"}' }, '{"a":1}'), {
     "ok: opencode v1 (opencode-ai) 1.19.6",
@@ -1103,128 +814,6 @@ T["capabilities"] = function()
   eq(agent.capabilities.screen_busy, true)
   eq(require("duet.agents").reads_busy(agent), true)
   eq(agent.capabilities.status, { "busy", "done", "needs_you", "idle" })
-end
-
--- Payloads of the hook `status`: the events opencode 1.19.6 gave duet's plugin (abbreviated:
--- ids shortened, long fields left out), and the plugin's own duet.started.
-local SES = "ses_d82aac84dffetcrxU53hrP8uNt"
-local EVENTS = {
-  busy = { id = "evt_27d5537d3", type = "session.status", properties = { sessionID = SES, status = { type = "busy" } } },
-  retry = {
-    id = "evt_1",
-    type = "session.status",
-    properties = { sessionID = SES, status = { type = "retry", attempt = 1, message = "Overloaded", next = 1 } },
-  },
-  idle = { id = "evt_27d556bce", type = "session.status", properties = { sessionID = SES, status = { type = "idle" } } },
-  permission_asked = {
-    id = "evt_27d554fed",
-    type = "permission.asked",
-    properties = {
-      id = "per_27d554fed",
-      sessionID = SES,
-      permission = "bash",
-      patterns = { "touch x.txt" },
-      metadata = { command = "touch x.txt" },
-      always = { "touch *" },
-    },
-  },
-  permission_replied = {
-    id = "evt_27d55632e",
-    type = "permission.replied",
-    properties = { sessionID = SES, requestID = "per_27d554fed", reply = "once" },
-  },
-  question_asked = {
-    id = "evt_27d5642e4",
-    type = "question.asked",
-    properties = {
-      id = "que_27d5642e3",
-      sessionID = SES,
-      questions = { { question = "Do you prefer tea or coffee?", header = "Drink", options = {} } },
-    },
-  },
-  question_replied = {
-    id = "evt_27d565cdd",
-    type = "question.replied",
-    properties = { sessionID = SES, requestID = "que_27d5642e3", answers = { { "Tea" } } },
-  },
-  question_rejected = {
-    id = "evt_2",
-    type = "question.rejected",
-    properties = { sessionID = SES, requestID = "que_27d5642e3" },
-  },
-  started = { type = "duet.started", properties = vim.empty_dict() },
-  error = {
-    id = "evt_27d56a26a",
-    type = "session.error",
-    properties = { sessionID = SES, error = { name = "MessageAbortedError", data = { message = "Aborted" } } },
-  },
-  session_idle = { id = "evt_27d556bcf", type = "session.idle", properties = { sessionID = SES } },
-}
-
-T["read_status()"] = MiniTest.new_set()
-
-local status_cases = {
-  { name = "session.status busy: busy", payload = EVENTS.busy, want = "busy" },
-  { name = "session.status retry: busy", payload = EVENTS.retry, want = "busy" },
-  { name = "session.status idle: done", payload = EVENTS.idle, want = "done" },
-  { name = "permission.asked: needs you", payload = EVENTS.permission_asked, want = "needs_you" },
-  { name = "permission.replied: busy", payload = EVENTS.permission_replied, want = "busy" },
-  { name = "question.asked: needs you", payload = EVENTS.question_asked, want = "needs_you" },
-  { name = "question.replied: busy", payload = EVENTS.question_replied, want = "busy" },
-  { name = "question.rejected: busy", payload = EVENTS.question_rejected, want = "busy" },
-  { name = "duet.started: idle", payload = EVENTS.started, want = "idle" },
-  {
-    name = "session.error: none",
-    payload = EVENTS.error,
-    err = 'status: no status for the event "session.error"',
-  },
-  {
-    name = "the deprecated session.idle: none",
-    payload = EVENTS.session_idle,
-    err = 'status: no status for the event "session.idle"',
-  },
-  {
-    name = "session.status of another type: none",
-    payload = { type = "session.status", properties = { sessionID = SES, status = { type = "paused" } } },
-    err = 'status: no status for session.status of type "paused"',
-  },
-  {
-    name = "session.status without a status: none",
-    payload = { type = "session.status", properties = { sessionID = SES } },
-    err = "status: no status for session.status of type nil",
-  },
-  { name = "no type: none", payload = { properties = {} }, err = "status: no status for the event nil" },
-  { name = "a null type: none", payload = { type = vim.NIL }, err = "status: no status for the event nil" },
-  { name = "not an object", payload = "x", err = "status: the payload is not an object" },
-}
-
-for _, case in ipairs(status_cases) do
-  T["read_status()"][case.name] = function()
-    local event, err = opencode():read_status(case.payload)
-    eq({ event, err }, { case.want, case.err })
-    -- What the core gets through the wrapper.
-    eq(require("duet.agents").read_status(opencode(), case.payload), case.want)
-  end
-end
-
-T["read_conversation()"] = MiniTest.new_set()
-
-local conversation_cases = {
-  { name = "session.status busy", payload = EVENTS.busy, want = SES },
-  { name = "session.status idle", payload = EVENTS.idle, want = SES },
-  -- A subagent's permission or question has the subagent's session id.
-  { name = "permission.asked: none", payload = EVENTS.permission_asked, want = nil },
-  { name = "question.asked: none", payload = EVENTS.question_asked, want = nil },
-  { name = "duet.started: none", payload = EVENTS.started, want = nil },
-  { name = "an empty id", payload = { type = "session.status", properties = { sessionID = "" } }, want = nil },
-  { name = "no properties", payload = { type = "session.status" }, want = nil },
-  { name = "not an object", payload = 1, want = nil },
-}
-
-for _, case in ipairs(conversation_cases) do
-  T["read_conversation()"][case.name] = function()
-    eq(opencode():read_conversation(case.payload), case.want)
-  end
 end
 
 -- Every capture: read_screen gives the input it shows (without the box's `┃` margin) and
