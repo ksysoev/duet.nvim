@@ -935,7 +935,7 @@ local read_cases = {
     warnings = {
       -- The path once: not again in the reason.
       "kiro: cannot read your agent 'mine' ({home}/agents/mine.json): cannot read its prompt {home}/agents/nope.md: "
-        .. "No such file or directory"
+        .. "ENOENT: no such file or directory"
         .. FALLBACK,
     },
   },
@@ -1045,6 +1045,17 @@ for _, case in ipairs(read_cases) do
       eq(vim.startswith(shorts[i], "kiro: "), true)
     end
   end
+end
+
+T["read_config()"]["a file:// prompt that names a FIFO: not a regular file, without hanging"] = function()
+  local adapter, _, home = user_setup({ ["home/agents/mine.json"] = '{"prompt":"file://p.md"}' }, { "--agent", "mine" })
+  h.run({ "mkfifo", home .. "/agents/p.md" })
+  local _, warnings = require("duet.agents.kiro").read_agent(adapter)
+  eq(#warnings, 1)
+  eq(
+    warnings[1].full:find("cannot read its prompt " .. home .. "/agents/p.md: not a regular file", 1, true) ~= nil,
+    true
+  )
 end
 
 T["read_config()"]["settings it cannot read: the whole warning says duet uses Kiro's default agent"] = function()

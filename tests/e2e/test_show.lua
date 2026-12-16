@@ -369,8 +369,9 @@ end
 -- Issue #292: a file with a swap file (another Neovim edits it, or a session crashed).
 T["path of a file with a swap file shows a read-only copy, with a warning and no prompt"] = function()
   e.edit(child, "src/main.lua", e.numbered(5))
-  -- A dos file with a BOM: the copy reads as a buffer would, without them.
-  e.write_file(child, "docs/design.md", { "\239\187\191# Design\r", "\r", "text\r" })
+  -- A dos file with a BOM, ending in a blank line: the copy reads as a buffer would, without
+  -- them, and keeps the blank line.
+  e.write_file(child, "docs/design.md", { "\239\187\191# Design\r", "\r", "text\r", "\r" })
   -- Leave a swap file for it, as another Neovim would, with 'swapfile' on.
   child.lua([[
     _G.swap_dir = vim.fn.stdpath("state") .. "/test-swap/"
@@ -398,7 +399,7 @@ T["path of a file with a swap file shows a read-only copy, with a warning and no
 
   eq(show(bridge, { title = "Design", path = "docs/design.md" }), { "shown", false })
   local doc = document("Design")
-  eq({ doc.lines, doc.filetype, doc.buftype, doc.shown }, { { "# Design", "", "text" }, "markdown", "nofile", 1 })
+  eq({ doc.lines, doc.filetype, doc.buftype, doc.shown }, { { "# Design", "", "text", "" }, "markdown", "nofile", 1 })
   eq(child.lua_get([[vim.bo[vim.fn.bufnr("duet://show/Design")].modifiable]]), false)
   eq(
     vim.tbl_filter(function(note)
