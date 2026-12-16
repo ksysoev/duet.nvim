@@ -259,7 +259,7 @@ T["agents"]["warns about a root whose sessions started without the version the C
     ),
     true
   )
-  eq(has(report, "duet asks again after Neovim restarts"), true)
+  eq(has(report, "duet keeps the failure until Neovim restarts, then asks again"), true)
 end
 
 T["agents"]["warns about a probe still answering, and not about a root with the version"] = function()
@@ -279,6 +279,13 @@ T["agents"]["warns about a probe still answering, and not about a root with the 
   eq(launch_version(fast), "9.9.9 (Claude Code)")
   child.lua("require('duet.launch').VERSION_TIMEOUT_MS = 100")
   eq(launch_version(slow), nil)
+  -- The launch's probe is the first in `slow`, so health's own answers at once.
+  eq(
+    h.wait(function()
+      return vim.uv.fs_stat(marker) ~= nil
+    end, 2000),
+    true
+  )
   local report = checkhealth()
   eq(has(report, ("when a session started in %s (still answering after 0.1 s)"):format(slow)), true)
   eq(has(report, "It is still answering: the next session there gets the version once it has"), true)

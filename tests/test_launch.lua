@@ -1841,10 +1841,13 @@ end
 ---Wait until agent_version() no longer has a probe running for `a` in CWD.
 ---@param a table the agent
 local function wait_settled(a)
-  h.wait(function()
-    local misses = launch().version_misses(a)
-    return #misses == 0 or not misses[1].pending
-  end, h.timeout(5000))
+  eq(
+    h.wait(function()
+      local misses = launch().version_misses(a)
+      return #misses == 0 or not misses[1].pending
+    end, 5000),
+    true
+  )
 end
 
 T["agent_version()"]["none at first when it answers late, then the late answer without waiting"] = function()
@@ -1900,17 +1903,49 @@ T["agent_version()"]["kills a probe that never answers after the bound, and keep
   local pid_file = dir .. "/pid"
   local a = versioned(("echo $$ > %s; exec sleep 60"):format(vim.fn.shellescape(pid_file)))
   eq(launch().agent_version(a, CWD), nil)
-  h.wait(function()
-    return #calls_of(pid_file) == 1
-  end, h.timeout(2000))
+  eq(
+    h.wait(function()
+      return #calls_of(pid_file) == 1
+    end, 2000),
+    true
+  )
   local pid = assert(tonumber(calls_of(pid_file)[1]))
   wait_settled(a)
   eq(launch().version_misses(a), { { cwd = CWD, reason = "no answer in 0.3 s", pending = false } })
   -- The process is gone (killed, then reaped).
-  h.wait(function()
-    return vim.uv.kill(pid, 0) ~= 0
-  end, h.timeout(2000))
+  eq(
+    h.wait(function()
+      return vim.uv.kill(pid, 0) ~= 0
+    end, 2000),
+    true
+  )
   eq(launch().agent_version(a, CWD), nil)
+end
+
+T["agent_version()"]["kills the children of a wrapper that never answers too"] = function()
+  launch().VERSION_TIMEOUT_MS = 100
+  launch().VERSION_LATE_TIMEOUT_MS = 300
+  local pids_file = h.tmp_dir() .. "/pids"
+  -- A shim that runs the CLI without exec: its child holds the output open.
+  local a = versioned(("sleep 60 & echo $$ $! > %s; wait"):format(vim.fn.shellescape(pids_file)))
+  eq(launch().agent_version(a, CWD), nil)
+  eq(
+    h.wait(function()
+      return #calls_of(pids_file) == 1
+    end, 2000),
+    true
+  )
+  local pids = vim.split(calls_of(pids_file)[1], " ")
+  wait_settled(a)
+  eq(launch().version_misses(a), { { cwd = CWD, reason = "no answer in 0.3 s", pending = false } })
+  for _, pid in ipairs(pids) do
+    eq(
+      h.wait(function()
+        return vim.uv.kill(assert(tonumber(pid)), 0) ~= 0
+      end, 2000),
+      true
+    )
+  end
 end
 
 T["agent_version()"]["version_misses() lists the roots without a version, of this agent only"] = function()

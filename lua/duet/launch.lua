@@ -170,6 +170,16 @@ local function version_ident(agent)
   return vim.inspect({ agent.cmd, agent.version_args, agent.env or {} })
 end
 
+---Kill a probe and every process it started: it runs in a process group of its own (`detach`),
+---so a wrapper that runs the CLI without exec (an npm or version manager shim) leaves no child,
+---which would also hold its output open and the probe's exit with it.
+---@param proc vim.SystemObj
+local function kill_probe(proc)
+  if not vim.uv.kill(-proc.pid, "sigkill") then
+    pcall(proc.kill, proc, "sigkill")
+  end
+end
+
 ---Kill each probe still running when the editor exits, so none outlives it.
 local function kill_probes_on_leave()
   if leave_set then
@@ -181,7 +191,7 @@ local function kill_probes_on_leave()
     callback = function()
       for _, entry in pairs(versions) do
         if entry.proc then
-          pcall(entry.proc.kill, entry.proc, "sigkill")
+          kill_probe(entry.proc)
         end
       end
     end,
@@ -244,7 +254,8 @@ function M.agent_version(agent, cwd)
   -- The probe's result, set by its exit callback (a fast event), which ends the wait below; the
   -- entry itself is settled on the main loop.
   local exited
-  local ok, proc = pcall(vim.system, argv, { text = true, env = agent.env, cwd = cwd }, function(result)
+  local opts = { text = true, env = agent.env, cwd = cwd, detach = true }
+  local ok, proc = pcall(vim.system, argv, opts, function(result)
     exited = result
     vim.schedule(function()
       settle(entry, result, argv)
@@ -257,8 +268,9 @@ function M.agent_version(agent, cwd)
   end
   entry.proc = proc
   -- The session start waits once, at most M.VERSION_TIMEOUT_MS, running fast events only (as
-  -- SystemObj:wait() does), and never kills the probe.
-  vim.wait(M.VERSION_TIMEOUT_MS, function()
+  -- SystemObj:wait() does), and never kills the probe. A synchronous wait for a subprocess: one
+  -- of the exceptions of AGENTS.md's "Don't block the editor".
+  vim.wait(M.VERSION_TIMEOUT_MS, function() -- convention-ok: sync-wait: once per agent and root, 1 s at most
     return exited ~= nil
   end, nil, true)
   if exited then
@@ -268,8 +280,11 @@ function M.agent_version(agent, cwd)
   require("duet.log").debug("launch: no version from %s in time, still asking", table.concat(argv, " "))
   kill_probes_on_leave()
   vim.defer_fn(function()
-    if entry.proc then
-      pcall(entry.proc.kill, entry.proc, "sigkill")
+    if exited then
+      -- It exited just before the bound; its scheduled settle has not run yet.
+      settle(entry, exited, argv)
+    elseif entry.proc then
+      kill_probe(entry.proc)
       settle(entry, nil, argv)
     end
   end, M.VERSION_LATE_TIMEOUT_MS)

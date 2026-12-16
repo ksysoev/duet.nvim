@@ -671,6 +671,20 @@ local FEATURES = {
 -- How long the health check waits for `cmd` plus `version_args`, in milliseconds.
 local HEALTH_VERSION_TIMEOUT_MS = 3000
 
+---The advice of check_launch_version()'s warning about `miss`.
+---@param miss duet.launch.VersionMiss
+---@return string
+local function version_advice(miss)
+  if miss.pending then
+    return "It is still answering: the next session there gets the version once it has"
+  end
+  if vim.startswith(miss.reason, "no answer") then
+    return "A CLI slow on its first run (a cold npm shim, a version manager) does this: duet asks "
+      .. "again after Neovim restarts"
+  end
+  return "duet keeps the failure until Neovim restarts, then asks again"
+end
+
 ---Warn about each root where a session of `agent` started without its version (the launch's
 ---probe timed out, is still answering, or failed: duet.launch.version_misses()) while the CLI
 ---answers health's own probe there: those sessions lacked the parts that need the version. No
@@ -698,11 +712,7 @@ local function check_launch_version(name, agent)
           miss.cwd,
           miss.reason
         ) .. "sessions started there lacked the parts that need the version",
-        {
-          miss.pending and "It is still answering: the next session there gets the version once it has"
-            or "A CLI slow on its first run (a cold npm shim, a version manager) does this: duet asks "
-              .. "again after Neovim restarts",
-        }
+        { version_advice(miss) }
       )
     end
   end
