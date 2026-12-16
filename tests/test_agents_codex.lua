@@ -1188,6 +1188,20 @@ T["health()"]["warns about a notify in Codex's managed config that replaces duet
   )
 end
 
+T["health()"]["says a managed notify leaves no done when duet's hooks are off (an older Codex)"] = function()
+  local reports = health_reports({
+    'if [ "$1 $2" = "login status" ]; then echo "Logged in using ChatGPT" >&2; exit 0; fi',
+    'echo "codex-cli 0.149.0"',
+  }, nil, nil, { managed = 'notify = ["audit"]\n' })
+  local found = false
+  for _, line in ipairs(reports) do
+    if line:find("managed%.toml:1 sets notify: .*, so Codex's status will not report done$") then
+      found = true
+    end
+  end
+  eq(found, true)
+end
+
 T["health()"]["gives the managed config's warning the administrator's advice"] = function()
   local reports, advice = health_reports(SIGNED_IN, nil, nil, { managed = "notify = []\n" })
   eq(#reports, 4)

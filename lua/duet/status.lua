@@ -565,8 +565,9 @@ function M.report(session, event, opts)
   end
   if event == "done" and opts and opts.turn then
     state.done_turn = opts.turn
-  elseif event == "busy" or event == "needs_you" then
-    -- The turn goes on: a done after this one is the turn's again, not a repeat.
+  elseif (event == "busy" or event == "needs_you") and opts and opts.turn and opts.turn == state.done_turn then
+    -- The turn goes on: a done after this one is the turn's again, not a repeat. Another
+    -- turn's (a sub-agent's late approval) leaves it: its notify is still a repeat.
     state.done_turn = nil
   end
   if event == "busy" and not state.turn then

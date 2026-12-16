@@ -759,9 +759,11 @@ end
 ---Report a `notify` in Codex's config files (read only), which duet's `-c notify` replaces in
 ---the sessions it starts: that program no longer runs at the end of a turn there. Then, except
 ---on Windows (Codex does not read it there), one in Codex's managed config, which replaces
----duet's: Codex then reports done only through its Stop hook, once the user trusts duet's hooks.
+---duet's: Codex then reports done only through its Stop hook, once the user trusts duet's hooks
+---(`hooks_on`), or never.
 ---@param env table<string, any> the agent's environment
-local function check_notify(env)
+---@param hooks_on boolean duet passes its Codex hooks (check_hooks() says why not)
+local function check_notify(env, hooks_on)
   for _, path in ipairs(config_files(env)) do
     local shown = vim.fn.fnamemodify(path, ":~")
     local lnum = file_notify(path, shown)
@@ -784,9 +786,11 @@ local function check_notify(env)
   local lnum = file_notify(M.MANAGED_CONFIG, shown)
   if lnum then
     vim.health.warn(
-      ("%s:%d sets notify: Codex's managed config replaces duet's own notify (the agent status), so Codex reports done only through its Stop hook, once you trust duet's hooks"):format(
+      ("%s:%d sets notify: Codex's managed config replaces duet's own notify (the agent status), so %s"):format(
         shown,
-        lnum
+        lnum,
+        hooks_on and "Codex reports done only through its Stop hook, once you trust duet's hooks"
+          or "Codex's status will not report done"
       ),
       { "The file is managed by an administrator: only they can remove its notify" }
     )
@@ -870,7 +874,7 @@ function M:health()
     -- Info, not a warning: a user who wants their own notify is not warned forever.
     vim.health.info("agent status is off: " .. status_off)
   else
-    check_notify(env)
+    check_notify(env, version_ok and M.has_hooks(version_out) == true and not hooks_kept_out(self))
     if version_ok then
       check_hooks(self, version_out or "")
     end

@@ -648,17 +648,24 @@ T["report()"]["a done of the turn whose done applied last applies again after a 
     _G.s:hide()
     st.report(_G.s, "busy")
     st.report(_G.s, "done", { turn = "t1" })
-    -- The turn goes on (a busy or a needs you after its done): its next done is no repeat.
-    st.report(_G.s, "busy")
+    -- The turn goes on (a busy or a needs you of the same turn after its done): its next done
+    -- is no repeat.
+    st.report(_G.s, "busy", { turn = "t1" })
     st.report(_G.s, "done", { turn = "t1" })
     out.busy = { st.get(_G.s), #_G.notes }
-    st.report(_G.s, "needs_you")
+    st.report(_G.s, "needs_you", { turn = "t1" })
     local notes = #_G.notes
     st.report(_G.s, "done", { turn = "t1" })
     out.needs_you = { st.get(_G.s), #_G.notes - notes }
+    -- Another turn's needs you (a sub-agent's late approval) leaves the last done's turn: the
+    -- same turn's done after it (its notify) is still a repeat.
+    st.report(_G.s, "needs_you", { turn = "sub" })
+    notes = #_G.notes
+    st.report(_G.s, "done", { turn = "t1" })
+    out.other = { st.get(_G.s), #_G.notes - notes }
     return out
   ]])
-  eq(got, { busy = { "done", 2 }, needs_you = { "done", 1 } })
+  eq(got, { busy = { "done", 2 }, needs_you = { "done", 1 }, other = { "needs_you", 0 } })
 end
 
 T["hook"]["passes the payload's turn: a done of the same turn twice notifies once"] = function()
