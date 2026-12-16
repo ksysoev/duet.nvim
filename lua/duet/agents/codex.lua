@@ -43,10 +43,11 @@
 ---   config/src/loader/mod.rs): `[features] hooks = false` (or its old name `codex_hooks`; `hooks`
 ---   wins when both are set) turns every hook off, duet's of `-c` too; on by default. `codex
 ---   features list` prints one row per feature (`hooks  stable  true`), its effective value: the
----   system's config.toml, the user's, a `-p` profile's file, a trusted project's
----   .codex/config.toml, `-c`, `--enable`/`--disable` and the managed config merged. It takes the
----   root options `-c`, `--enable` and `--disable` but refuses `-p`, and `[profiles.<name>.features]`
----   has no effect: health() asks it (M.features_hooks), with the args' options.
+---   system's config.toml, the user's, a trusted project's .codex/config.toml, `-c`,
+---   `--enable`/`--disable` and the managed config merged. A session's Codex also merges a `-p`
+---   profile's file, but `features list` refuses `-p`, so health cannot see it; and
+---   `[profiles.<name>.features]` has no effect. It takes the root options `-c`, `--enable` and
+---   `--disable`: health() asks it (M.features_hooks), with the args' options.
 --- - The TUI (codex-rs/tui): bracketed paste goes into the composer as it is, Enter submits,
 ---   Shift+Enter is a newline (there is no `\` then Enter rule, so no submit_text). `@` opens a
 ---   file search popup, so a file reference is a plain path. See duet.agents.codex.screen for
@@ -891,7 +892,8 @@ end
 ---`--enable` and `--disable` (config_words()) plus `features list`, run in the project's root,
 ---says whether Codex's configuration turns its hooks feature off (M.features_hooks); the managed
 ---config's notify warning follows that verdict. A profile's file (`-p`) is not seen: `features
----list` refuses `-p`. A `features list` that fails or has no `hooks` row leaves the hooks on.
+---list` refuses `-p`. A `features list` that fails (a `-p` in `cmd`, an option it rejects) or has
+---no `hooks` row leaves the check out (the hooks are reported on) and health says it could not ask.
 function M:health()
   local env = vim.fn.environ()
   for _, name in ipairs(unset_env()) do
@@ -933,24 +935,39 @@ function M:health()
     return
   end
   local hooks_on = version_ok and M.has_hooks(version_out) == true and not hooks_kept_out(self)
-  local features_off = nil
+  local features_off, features_unknown = nil, nil
   if hooks_on then
     -- Codex merges its config layers itself (the system's, the user's, a trusted project's, the
     -- managed one, the args' -c, --enable and --disable): ask it, in the root a session runs it in.
-    local features_ok, features =
-      run(vim.list_extend(config_words(self.args or {}), { "features", "list" }), require("duet.terminal").root())
-    -- A Codex that cannot say (an error, no hooks row) is taken at its version's word.
-    if
-      features_ok
-      and type(features) == "table"
-      and features.code == 0
-      and M.features_hooks(features.stdout or "") == false
-    then
-      features_off = "Codex's configuration turns its hooks feature off (`codex features list`: hooks false)"
-      hooks_on = false
+    local extra = vim.list_extend(config_words(self.args or {}), { "features", "list" })
+    local features_label = util.shell_join(vim.list_extend(vim.deepcopy(self.cmd), vim.deepcopy(extra)))
+    local features_ok, features = run(extra, require("duet.terminal").root())
+    -- A Codex that cannot say (an error, no hooks row) is taken at its version's word, and health
+    -- says it could not ask.
+    if not features_ok or type(features) ~= "table" then
+      features_unknown = ("%s failed: %s"):format(features_label, util.first_line(tostring(features)) or "")
+    elseif features.code ~= 0 then
+      local detail = util.first_line(features.stderr)
+      features_unknown = ("%s exited with %d%s"):format(
+        features_label,
+        features.code,
+        detail and (": " .. detail) or ""
+      )
+    else
+      local value = M.features_hooks(features.stdout or "")
+      if value == nil then
+        features_unknown = features_label .. " printed no `hooks` row"
+      elseif value == false then
+        features_off = "Codex's configuration (its config files, or the -c, --enable or --disable of "
+          .. "agents.codex.args) turns its hooks feature off (`codex features list`: hooks false)"
+        hooks_on = false
+      end
     end
   end
   check_notify(env, hooks_on)
+  if features_unknown then
+    vim.health.info("cannot ask Codex whether its hooks feature is on: " .. features_unknown)
+  end
   if version_ok then
     check_hooks(self, version_out or "", features_off)
   end

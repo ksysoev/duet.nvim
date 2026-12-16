@@ -477,13 +477,15 @@ features_set[":checkhealth duet says the status is done only, through notify"] =
   local report = table.concat(child.api.nvim_buf_get_lines(0, 0, -1, false), "\n")
   eq(
     report:find(
-      "done only, through notify: duet's Codex hooks are off: Codex's configuration turns its hooks feature off",
+      "done only, through notify: duet's Codex hooks are off: Codex's configuration (its config files, or the -c, "
+        .. "--enable or --disable of agents.codex.args) turns its hooks feature off",
       1,
       true
     ) ~= nil,
     true
   )
   eq(report:find("busy, needs you, done and idle through duet's Codex hooks", 1, true), nil)
+  eq(report:find("cannot ask Codex whether its hooks feature is on", 1, true), nil)
 end
 
 local old_set, old_child = e.new_set({ codex = true, agent_env = { FAKE_AGENT_VERSION_LINE = "codex-cli 0.149.0" } })

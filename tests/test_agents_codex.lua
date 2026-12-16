@@ -879,7 +879,8 @@ T["health()"] = MiniTest.new_set()
 ---Run the adapter's health() with `cmd` a script of `lines` (after the shebang) and the
 ---adapter's `env`; give its reports as "<kind>: <message>". Codex's config files are in a
 ---temporary dir (`CODEX_HOME`, unless `env` sets it, the system's and the managed one), with
----`files.home`, `files.system` and `files.managed` as their text (missing without one).
+---`files.home`, `files.system` and `files.managed` as their text (missing without one). A script
+---that does not answer `features list` says `hooks  stable  true` to it.
 ---@param lines string[]
 ---@param env? table<string, string>
 ---@param args? string[] the adapter's `args`
@@ -890,7 +891,11 @@ local function health_reports(lines, env, args, files)
   local dir = vim.fn.tempname()
   vim.fn.mkdir(dir .. "/home", "p")
   local script = dir .. "/codex"
-  vim.fn.writefile(vim.list_extend({ "#!/bin/sh" }, lines), script)
+  local head = { "#!/bin/sh" }
+  if not table.concat(lines, "\n"):find("features list", 1, true) then
+    head[#head + 1] = 'case "$*" in *"features list") echo "hooks  stable  true"; exit 0;; esac'
+  end
+  vim.fn.writefile(vim.list_extend(head, lines), script)
   vim.uv.fs_chmod(script, tonumber("755", 8))
   files = files or {}
   if files.home then
@@ -1084,23 +1089,64 @@ local function features_script(calls, features, code)
 end
 
 local FEATURES_OFF = "info: agent status: done only, through notify: duet's Codex hooks are off: "
-  .. "Codex's configuration turns its hooks feature off (`codex features list`: hooks false); turn the "
+  .. "Codex's configuration (its config files, or the -c, --enable or --disable of agents.codex.args) turns "
+  .. "its hooks feature off (`codex features list`: hooks false); turn the "
   .. "feature on (`[features] hooks = true`, or `--enable hooks` in agents.codex.args) for busy, needs you and idle"
 
 local features_health_cases = {
   { name = "hooks false: done only", features = "apps  stable  true\\nhooks  stable  false", want = FEATURES_OFF },
   { name = "hooks true: on", features = "hooks  stable  true", want = HOOKS_ON },
-  { name = "features list fails: on", features = "error: unrecognized subcommand", code = 2, want = HOOKS_ON },
-  { name = "no hooks row: on", features = "apps  stable  true", want = HOOKS_ON },
+  {
+    name = "features list fails: on, and says it could not ask",
+    features = "error: unrecognized subcommand",
+    code = 2,
+    -- The script prints its error on stdout: no stderr line to add. (After the codex's path.)
+    unknown = " features list exited with 2",
+    want = HOOKS_ON,
+  },
+  {
+    name = "no hooks row: on, and says it could not ask",
+    features = "apps  stable  true",
+    unknown = " features list printed no `hooks` row",
+    want = HOOKS_ON,
+  },
 }
 
 for _, case in ipairs(features_health_cases) do
   T["health()"]["asks Codex whether its hooks feature is on: " .. case.name] = function()
     local calls = vim.fn.tempname()
-    local reports = health_reports(features_script(calls, case.features, case.code))
+    local script = features_script(calls, case.features, case.code)
+    local reports = health_reports(script)
     vim.fn.delete(calls)
     eq(reports[#reports], case.want)
+    local unknown = {}
+    for _, line in ipairs(reports) do
+      if line:find("cannot ask Codex", 1, true) then
+        unknown[#unknown + 1] = line
+      end
+    end
+    if case.unknown then
+      eq(#unknown, 1)
+      eq(reports[#reports - 1], unknown[1])
+      eq(vim.startswith(unknown[1], "info: cannot ask Codex whether its hooks feature is on: "), true)
+      eq(vim.endswith(unknown[1], case.unknown), true)
+    else
+      eq(unknown, {})
+    end
   end
+end
+
+T["health()"]["says it could not ask features list when it exits non-zero, with stderr's first line"] = function()
+  local calls = vim.fn.tempname()
+  local reports = health_reports({
+    ('echo "$*" >> %s'):format(vim.fn.shellescape(calls)),
+    'if [ "$1 $2" = "login status" ]; then echo "Logged in using ChatGPT" >&2; exit 0; fi',
+    'case "$*" in *"features list") printf "error: bad flag\\nmore\\n" >&2; exit 2;; esac',
+    'echo "codex-cli 0.178.0"',
+  })
+  vim.fn.delete(calls)
+  eq(reports[#reports], HOOKS_ON)
+  eq(reports[#reports - 1]:match(" features list exited with 2: error: bad flag$") ~= nil, true)
 end
 
 T["health()"]["passes features list the args' -c, --enable and --disable only, in the project's root"] = function()
@@ -1122,7 +1168,10 @@ T["health()"]["passes features list the args' -c, --enable and --disable only, i
     "-cmodel=o3",
     "--config=a=1",
     "--disable=apps",
+    "-c=b=2",
+    "--enable=apps",
     "--search",
+    "-c",
   })
   vim.fn.chdir(cwd)
   local lines = vim.fn.readfile(calls)
@@ -1131,7 +1180,10 @@ T["health()"]["passes features list the args' -c, --enable and --disable only, i
   eq(ok, true)
   eq(reports[#reports], HOOKS_ON)
   -- The calls: --version, login status, features list; each with its cwd.
-  eq(lines[5], "-c features.hooks=true --enable hooks -cmodel=o3 --config=a=1 --disable=apps features list")
+  eq(
+    lines[5],
+    "-c features.hooks=true --enable hooks -cmodel=o3 --config=a=1 --disable=apps -c=b=2 --enable=apps features list"
+  )
   -- The git root, not the editor's cwd below it.
   eq(lines[6], root)
 end
@@ -1163,6 +1215,7 @@ for _, case in ipairs(features_not_asked_cases) do
     health_reports({
       ('echo "$*" >> %s'):format(vim.fn.shellescape(calls)),
       'if [ "$1 $2" = "login status" ]; then echo "Logged in using ChatGPT" >&2; exit 0; fi',
+      'case "$*" in *"features list") exit 0;; esac',
       "echo " .. vim.fn.shellescape(case.version),
     }, nil, case.args)
     local lines = vim.fn.readfile(calls)
