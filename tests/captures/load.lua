@@ -12,9 +12,9 @@
 -- drops the box's chrome from the expected input: the `┃` margin (opencode, Copilot), the `❯ `
 -- of the prompt row (Claude; shell mode's `!` stays) or the `› ` (Codex, Kiro), and the two
 -- spaces of the other rows (Claude, Codex, Kiro). A placeholder reads as the empty input "", and
--- the test expects "" for a capture whose input range shows one: Claude's `Try "…"`, Codex's
--- `Ask Codex to do anything` (whole or cut to the width), opencode's `Ask anything… "…"`, and
--- Kiro's prompt row with `›` and two spaces.
+-- the test expects "" for a capture whose input range shows one: Claude's `Try "…"` and
+-- `Press up to edit queued messages`, Codex's `Ask Codex to do anything` (whole or cut to the
+-- width), opencode's `Ask anything… "…"`, and Kiro's prompt row with `›` and two spaces.
 --
 --   local captures = dofile("tests/captures/load.lua")
 --   captures.all("claude")             -- every tests/captures/claude/*.screen, by file name

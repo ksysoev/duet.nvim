@@ -46,6 +46,8 @@
 --- - Session variables: Claude Code sets `CLAUDECODE`, `CLAUDE_PID`, `CLAUDE_CODE_SESSION_ID`
 ---   and others in the processes it starts (https://code.claude.com/docs/en/env-vars). A
 ---   `claude` that inherits them runs as part of the outer session (see M.SESSION_ENV).
+--- - Prompt suggestions: `CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false` turns them off (2.1.337,
+---   probed in a terminal); duet sets it (see M.SUGGESTION_ENV).
 --- - File references: `@path` (relative or absolute) includes the file in the prompt
 ---   (https://code.claude.com/docs/en/common-workflows). The docs give no form for a line
 ---   range, so the lines are named in words after the reference, and no way to quote a
@@ -117,6 +119,13 @@ M.SESSION_ENV = {
   "CLAUDE_JOB_DIR",
   "CLAUDE_PID",
 }
+
+-- Variables set in the agent's env, unless the user sets them in `agents.claude.env`.
+-- CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false: after a turn Claude Code may suggest the next
+-- prompt, drawn dimmed in the input box (2.1.337, with the variable true). The screen has no
+-- colours, so duet would read the suggestion as typed text, and a submitting send would wait
+-- for the box to be empty until it failed.
+M.SUGGESTION_ENV = { CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION = "false" }
 
 -- Claude's default hook timeout is 600 s; a plan review can take longer.
 M.DEFAULT_HOOK_TIMEOUT_S = 3600
@@ -238,7 +247,7 @@ function M:launch(spec)
   vim.validate("spec", spec, "table")
   vim.validate("spec.run_dir", spec.run_dir, "string")
   local argv = vim.list_extend(vim.deepcopy(self.cmd), vim.deepcopy(self.args or {}))
-  local env = {}
+  local env = vim.deepcopy(M.SUGGESTION_ENV) ---@type table<string, any>
   for _, name in ipairs(M.SESSION_ENV) do
     env[name] = vim.NIL
   end
@@ -324,9 +333,12 @@ end
 ---`input` is the typed text (duet.agents.claude.screen.typed_text): the box's lines as shown,
 ---from its first row to the line above its closing rule (or the last line, if the box is cut
 ---off), with trailing spaces removed, without the prompt row's `❯` and space nor the other
----rows' indent: the typed text, or a summary such as `[Pasted text #1 +20 lines]`; "" for the
----placeholder `❯ Try "…"` (checked against Claude Code 2.1.332's and 2.1.337's screens; with
----no colours on the screen, a typed text that looks like it reads as empty too).
+---rows' indent: the typed text, or a summary such as `[Pasted text #1 +20 lines]`; "" for a
+---placeholder: `❯ Try "…"`, `Press up to edit queued messages` during a turn, … (checked
+---against Claude Code 2.1.332's and 2.1.337's screens and 2.1.337's binary; see
+---duet.agents.claude.screen.PLACEHOLDERS; with no colours on the screen, a typed text that
+---looks like one reads as empty too). Its prompt suggestions, drawn dimmed in the box like a
+---placeholder but free text, are turned off in the session's env (see M.SUGGESTION_ENV).
 ---When the input is taller than the box and scrolls (see duet.agents.claude.screen), these
 ---are the rows shown, from the first one under the top rule. A paste that only changes the
 ---counts of hidden lines in the labels then reads as no change, so send waits out its grace

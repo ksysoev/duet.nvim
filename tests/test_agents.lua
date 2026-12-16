@@ -159,7 +159,8 @@ for _, case in ipairs(override_cases) do
     eq(require("duet.config").setup({ agents = { claude = case.opts } }), true)
     local plan = agents().get("claude"):launch(SPEC)
     eq(plan.argv, case.argv)
-    eq(set_env(plan.env), case.env)
+    -- With the variables the adapter sets in every session (prompt suggestions off).
+    eq(set_env(plan.env), vim.tbl_extend("force", require("duet.agents.claude").SUGGESTION_ENV, case.env))
   end
 end
 
@@ -168,7 +169,11 @@ T["overrides"]["user env wins over the adapter's env"] = function()
     agents = { claude = { env = { MCP_TOOL_TIMEOUT = "5", CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT = "6" } } },
   })
   local plan = agents().get("claude"):launch(vim.tbl_extend("force", SPEC, { tool_timeout_ms = 1000 }))
-  eq(set_env(plan.env), { MCP_TOOL_TIMEOUT = "5", CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT = "6" })
+  eq(set_env(plan.env), {
+    MCP_TOOL_TIMEOUT = "5",
+    CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT = "6",
+    CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION = "false",
+  })
 end
 
 T["overrides"]["are read when get() is called"] = function()

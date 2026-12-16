@@ -220,6 +220,27 @@ T["box.holds_text()"]["works"] = function(_, c)
   eq(require("duet.send.box").holds_text(c.box), c.want)
 end
 
+local LONG = string.rep("abcdefghij", 7)
+
+T["box.holds_text_reason()"] = MiniTest.new_set({
+  parametrize = {
+    { "a line", { box = "draft", want = 'its input box holds text: "draft"' } },
+    {
+      "lines, on one line",
+      { box = "fix the\ntests\r\nnow", want = 'its input box holds text: "fix the⏎tests⏎now"' },
+    },
+    { "blank rows around it", { box = "\n  draft  \n", want = 'its input box holds text: "draft"' } },
+    {
+      "a long text, cut",
+      { box = LONG, want = ('its input box holds text: "%s…"'):format(LONG:sub(1, 59)) },
+    },
+  },
+})
+
+T["box.holds_text_reason()"]["works"] = function(_, c)
+  eq(require("duet.send.box").holds_text_reason(c.box), c.want)
+end
+
 -- With a fake agent -------------------------------------------------------------
 
 local child = h.new_child()
@@ -673,6 +694,33 @@ S["goes on when the input does not change after Enter"] = function()
   eq(child.lua_get("_G.at[3] - _G.at[2] >= 300"), true)
 end
 
+S["fails the next submitting send when the input stays in the box after Enter"] = function()
+  fake(nil, { send = { ready_timeout_ms = 300 } })
+  with_box_reader()
+  child.lua([[
+    -- The agent didn't take Enter in (a menu took it, say): the box keeps duet's own text.
+    _G.box = "> "
+    _G.read_box = function() return _G.box end
+    local chan_send = vim.api.nvim_chan_send
+    vim.api.nvim_chan_send = function(chan, data)
+      if data ~= "\r" then
+        _G.box = "> " .. data:gsub("\27%[20[01]~", "")
+      end
+      return chan_send(chan, data)
+    end
+    _G.send("one", { timings = { settle_ms = 100 } })
+    _G.send("two")
+    _G.send("three")
+  ]])
+  local done = child.lua_get("_G.wait_done(3)")
+  eq(done[1], "ok")
+  eq(done[2]:find('its input box holds text: "one" (clear or submit it', 1, true) ~= nil, true)
+  -- The send queued after it is dropped, with the same error; nothing more was written.
+  eq(done[3], done[2])
+  local want = P .. "one" .. E .. "\r"
+  eq(wait_out(want), want)
+end
+
 S["does not take a redraw for the paste"] = function()
   fake()
   with_box_reader()
@@ -840,8 +888,10 @@ S["fails a submitting send, and drops the queue, when the box still holds text"]
   ]])
   local done = child.lua_get("_G.wait_done(2)")
   eq(#done, 2)
-  eq(done[1]:find("fake is not ready for input after 300 ms: its input box holds text", 1, true) ~= nil, true)
-  eq(done[1]:find("(clear or submit it in the terminal, then try again)", 1, true) ~= nil, true)
+  -- It quotes the text in the way.
+  local want = 'fake is not ready for input after 300 ms: its input box holds text: "draft"'
+    .. " (clear or submit it in the terminal, then try again)"
+  eq(done[1]:find(want, 1, true) ~= nil, true)
   -- The send queued after it is dropped, with the same error.
   eq(done[2], done[1])
   eq(child.lua_get("#_G.writes"), 0)

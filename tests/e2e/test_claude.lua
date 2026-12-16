@@ -965,12 +965,13 @@ kept["fails a send after ready_timeout_ms, drops the queued ones, and leaves the
     end, e.TIMEOUT),
     true
   )
-  -- One message for the three: the reason names the box, and the hint fits it.
+  -- One message for the three: the reason names the box and quotes its text, and the hint
+  -- fits it.
   h.settle(300)
   eq(errors(child), {
     {
-      msg = "[duet] terminal: claude is not ready for input after 500 ms: its input box holds text"
-        .. " (clear or submit it in the terminal, then try again)",
+      msg = "[duet] terminal: claude is not ready for input after 500 ms: its input box holds text: "
+        .. '"draft text" (clear or submit it in the terminal, then try again)',
       level = vim.log.levels.ERROR,
     },
   })
@@ -988,6 +989,30 @@ kept["a send without submit pastes after the draft"] = function()
   wait_for_box(child, DRAFT .. "more")
   eq(e.record(child), PASTE_START .. "more" .. PASTE_END)
   eq(e.prompts(child), {})
+  eq(errors(child), {})
+end
+
+-- Sends during a turn are queued, and the box shows `Press up to edit queued messages`: a
+-- placeholder, not text in the way, so the next submitting send goes in at once.
+local queue, queue_child = e.new_set({
+  claude = true,
+  agent_env = { FAKE_AGENT_WORK = "work" },
+  config = { send = { ready_timeout_ms = 1000 } },
+})
+T["sends while the agent works"] = queue
+
+queue["are queued, each one sent"] = function()
+  local child = queue_child
+  e.open_claude(child)
+  e.cmd(child, "Duet send work")
+  e.wait_for_event(child, "working")
+  e.cmd(child, "Duet send one")
+  e.wait_for_event(child, "queued")
+  e.wait_for_terminal(child, "❯" .. NBSP .. "Press up to edit queued messages")
+  eq(e.input_box(child), "")
+  e.cmd(child, "Duet send two")
+  eq(e.wait_for_prompts(child, 3), { "work", "one", "two" })
+  eq(e.record(child), sent("work") .. sent("one") .. sent("two"))
   eq(errors(child), {})
 end
 

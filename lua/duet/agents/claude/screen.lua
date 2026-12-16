@@ -467,21 +467,49 @@ function M.box_text(raw, box)
   return table.concat(rows, "\n")
 end
 
----Whether the prompt row's text (after `❯` and its space) is Claude Code's placeholder,
----`Try "…"` (`Try "fix typecheck errors"`, `Try "create a util logging.py that…"`), or one
----cut by the width with no closing quote. The screen has no colours: a typed text that looks
----like one reads as a placeholder too.
+-- The input box's placeholders besides `Try "…"` and `Message @<agent>…` (see is_placeholder),
+-- from Claude Code 2.1.337's binary (`strings`: the function that picks the placeholder) and a
+-- real screen (tests/captures/claude/real-2.1.337-queued-message.screen): while prompts are
+-- queued during a turn, while Esc takes a just-sent prompt back, and a start screen's
+-- suggestion.
+M.PLACEHOLDERS = {
+  "Press up to edit queued messages, Enter to send them now",
+  "Press up to edit queued messages",
+  "Taking your message back…",
+  "Describe something to build, change, or fix",
+}
+
+-- A shorter start of a placeholder is typed text, not one cut at the width.
+local CUT_MIN = 12
+
+---Whether `text`, the box's text without its chrome (rows joined with a space: a placeholder
+---may wrap), is Claude Code's placeholder: `Try "…"` (`Try "fix typecheck errors"`, `Try
+---"create a util logging.py that…"`, or one cut by the width with no closing quote),
+---`Message @<agent>…` (while the user writes to a teammate agent; 2.1.337's binary), or one
+---of M.PLACEHOLDERS, whole or cut at the width (its start, at least CUT_MIN bytes, with or
+---without a `…`). The screen has no colours: a typed text that looks like one reads as a
+---placeholder too.
 ---@param text string
 ---@return boolean
 local function is_placeholder(text)
-  return text:match('^Try ".*"$') ~= nil or text:match('^Try "[^"]*$') ~= nil
+  if text:match('^Try ".*"$') or text:match('^Try "[^"]*$') or text:match("^Message @%S.*…$") then
+    return true
+  end
+  local start = text:gsub("…$", "")
+  for _, placeholder in ipairs(M.PLACEHOLDERS) do
+    if text == placeholder or (#start >= CUT_MIN and vim.startswith(placeholder, start)) then
+      return true
+    end
+  end
+  return false
 end
 
 ---The text typed in the input box (duet.ScreenState's `input`): the rows of M.box_text
 ---without the box's chrome, the prompt row's `❯` and the space after it (a plain one or a
 ---no-break space), and the two-space indent of the other rows. Shell mode's `!` stays: the
----user typed it, and the text runs as a shell command. A placeholder in the prompt row (see
----is_placeholder), with only blank rows after it, is the empty input "".
+---user typed it, and the text runs as a shell command. A placeholder from the prompt row on
+---(see is_placeholder; it may wrap over the next rows, and blank rows may follow it) is the
+---empty input "".
 ---@param raw string[] the screen's lines
 ---@param box duet.claude.Box
 ---@return string
@@ -499,9 +527,11 @@ function M.typed_text(raw, box)
       rows[i] = (row:gsub("^  ", ""))
     end
   end
-  if prompt and is_placeholder(rows[1]) then
-    local rest = table.concat(rows, "", 2)
-    if not rest:find("%S") then
+  if prompt and rows[1] ~= "" then
+    local filled = vim.tbl_filter(function(row)
+      return row:find("%S") ~= nil
+    end, rows)
+    if is_placeholder(table.concat(filled, " ")) then
       return ""
     end
   end

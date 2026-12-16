@@ -59,6 +59,16 @@ local HOOK_CMD = "/bin/nvim -l /p/bridge/hook.lua plan_review"
 
 T["launch()"] = MiniTest.new_set()
 
+-- What every session's env sets: prompt suggestions off (see "prompt suggestions" below).
+local SUGGESTIONS_OFF = { CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION = "false" }
+
+---`env` with what every session's env sets.
+---@param env table<string, string>
+---@return table<string, string>
+local function with_defaults(env)
+  return vim.tbl_extend("force", SUGGESTIONS_OFF, env)
+end
+
 local launch_cases = {
   {
     name = "minimal spec",
@@ -190,7 +200,7 @@ for _, case in ipairs(launch_cases) do
     require("duet.config").setup({ agents = { claude = case.opts } })
     local plan = claude():launch(spec(case.spec))
     eq(plan.argv, case.argv)
-    eq(set_env(plan.env), case.env)
+    eq(set_env(plan.env), with_defaults(case.env))
     eq(decoded_files(plan), case.files)
   end
 end
@@ -241,7 +251,7 @@ for _, case in ipairs(session_env_cases) do
   T["launch()"]["session variables"][case.name] = function()
     require("duet.config").setup({ agents = { claude = case.opts } })
     local plan = claude():launch(spec({ tool_timeout_ms = 1000 }))
-    eq(set_env(plan.env), case.set)
+    eq(set_env(plan.env), with_defaults(case.set))
     local want = vim.tbl_filter(function(name)
       return not case.kept[name]
     end, require("duet.agents.claude").SESSION_ENV)
@@ -258,6 +268,24 @@ T["launch()"]["session variables"]["are the ones Claude Code sets, not its confi
   local config = { "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_OAUTH_TOKEN" }
   for _, name in ipairs(config) do
     eq({ name, vim.tbl_contains(names, name) }, { name, false })
+  end
+end
+
+-- Claude Code draws a prompt suggestion dimmed in the input box, where it reads as typed text:
+-- duet turns suggestions off, unless the user's agents.claude.env sets the variable.
+local suggestion_cases = {
+  { name = "are turned off", want = "false" },
+  {
+    name = "follow the user's agents.claude.env",
+    opts = { env = { CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION = "true" } },
+    want = "true",
+  },
+}
+for _, case in ipairs(suggestion_cases) do
+  T["launch()"]["prompt suggestions " .. case.name] = function()
+    require("duet.config").setup({ agents = { claude = case.opts } })
+    local plan = claude():launch(spec({}))
+    eq(plan.env.CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION, case.want)
   end
 end
 
@@ -1219,7 +1247,8 @@ T["read_screen()"] = MiniTest.new_set()
 
 ---A capture's expected input as the typed text: without the prompt row's `❯` and the space
 ---(or no-break space) after it, and the two-space indent of the other rows; shell mode's `!`
----stays. The placeholder `Try "…"` in the prompt row, alone, is the empty input "".
+---stays. A placeholder the captures show (`Try "…"`, `Press up to edit queued messages`) in
+---the prompt row, with only blank rows after it, is the empty input "".
 ---@param box string
 ---@return string
 local function typed(box)
@@ -1232,7 +1261,8 @@ local function typed(box)
       rows[i] = row:gsub("^  ", "")
     end
   end
-  if prompt and #rows == 1 and rows[1]:find('^Try "') then
+  local placeholder = rows[1]:find('^Try "') or rows[1] == "Press up to edit queued messages"
+  if prompt and placeholder and not table.concat(rows, "", 2):find("%S") then
     return ""
   end
   return table.concat(rows, "\n")
@@ -1250,6 +1280,24 @@ for _, capture in ipairs(captures.all("claude")) do
   end
 end
 
+-- The input of some captures, written out rather than derived by `typed` above.
+local capture_input_cases = {
+  { slug = "input-prompt", input = "" },
+  { slug = "real-2.1.332-ready-start", input = "" },
+  { slug = "real-2.1.332-status-line", input = "" },
+  { slug = "real-2.1.337-queued-message", input = "" },
+  { slug = "real-2.1.332-history-label", input = "!\194\160echo hi" },
+  {
+    slug = "real-2.1.337-interrupted-thinking",
+    input = "Think carefully, then write a 700-word story about a lighthouse. No tools.",
+  },
+}
+for _, case in ipairs(capture_input_cases) do
+  T["read_screen()"]["the input of capture " .. case.slug] = function()
+    eq(claude():read_screen(captures.get("claude", case.slug).lines).input, case.input)
+  end
+end
+
 -- The prompt row as the typed text: the placeholder, whole or cut to the width, is the empty
 -- input; `❯` and the space or no-break space after it go, shell mode's `!` stays.
 local typed_cases = {
@@ -1261,11 +1309,43 @@ local typed_cases = {
   { name = "typed text that starts like the placeholder", row = '❯ Try "x" now', want = 'Try "x" now' },
   { name = "shell mode keeps its bang", row = "! ls", want = "! ls" },
   { name = "shell mode, nothing typed", row = "!", want = "!" },
+  { name = "queued messages", row = "❯\194\160Press up to edit queued messages", want = "" },
+  {
+    name = "queued messages, Enter sends them",
+    row = "❯\194\160Press up to edit queued messages, Enter to send them now",
+    want = "",
+  },
+  { name = "queued messages cut to the width", row = "❯\194\160Press up to edit queu…", want = "" },
+  {
+    name = "queued messages wrapped",
+    row = "❯\194\160Press up to edit queued messages,",
+    more = { "  Enter to send them now" },
+    want = "",
+  },
+  { name = "a placeholder with a blank row after it", row = '❯ Try "fix it"', more = { "" }, want = "" },
+  { name = "a message taken back", row = "❯\194\160Taking your message back…", want = "" },
+  { name = "a message to a teammate", row = "❯\194\160Message @researcher…", want = "" },
+  { name = "the start screen's suggestion", row = "❯\194\160Describe something to build, change, or fix", want = "" },
+  { name = "a short start of a placeholder is typed", row = "❯ Press up", want = "Press up" },
+  {
+    name = "more than a placeholder is typed",
+    row = "❯ Press up to edit queued messages now",
+    want = "Press up to edit queued messages now",
+  },
+  {
+    name = "a placeholder then typed rows is typed",
+    row = "❯ Press up to edit queued messages",
+    more = { "  and more" },
+    want = "Press up to edit queued messages\nand more",
+  },
 }
 for _, case in ipairs(typed_cases) do
   T["read_screen()"]["the typed text: " .. case.name] = function()
     local lines = vim.deepcopy(captures.get("claude", "input-prompt").lines)
     lines[6] = case.row
+    for i, row in ipairs(case.more or {}) do
+      table.insert(lines, 6 + i, row)
+    end
     eq(claude():read_screen(lines).input, case.want)
   end
 end

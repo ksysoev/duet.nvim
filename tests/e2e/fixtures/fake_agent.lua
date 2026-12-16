@@ -97,6 +97,11 @@
 -- Either way the prompt's reply is `  ⎿  Interrupted · What should Claude do instead?`, the
 -- box is back without the spinner and the hint, and the event `interrupted` comes once that is
 -- drawn (after the event `escape dropped` of the Esc).
+-- A prompt submitted while it works is queued, as Claude Code 2.1.337 does: saved in the
+-- prompts file (event `submit`, then `queued`), shown below the transcript with `⎿  Queued ·
+-- …` under it, and the empty box shows the placeholder `Press up to edit queued messages`. An
+-- interrupt takes the queued prompts in, each with its reply (Claude Code's handling of them
+-- then is not imitated).
 -- It sets its terminal title (OSC 0, with a frame) as Claude Code 2.1.337 does: `✳ Claude Code`
 -- once the box shows; with FAKE_AGENT_TITLE=<task>, a prompt sets `◐ <task>` while the agent
 -- works on it (FAKE_AGENT_WORK) and `✳ <task>` otherwise, and an interrupt `✳ <task>` (Claude
@@ -973,12 +978,21 @@ if claude then
   ---@param text string
   local function take_in(text)
     text = expand(text)
-    state.transcript[#state.transcript + 1] = text
     state.input = ""
     state.placeholder = false
     state.summary = false
     pastes = {}
     menu_seen, summary_seen = false, false
+    if state.working then
+      -- Queued until the turn ends; the empty box shows the queued-messages placeholder.
+      state.queued = state.queued or {}
+      state.queued[#state.queued + 1] = text
+      save_prompt(text)
+      announce("submit")
+      announce("queued")
+      return
+    end
+    state.transcript[#state.transcript + 1] = text
     save_prompt(text)
     announce("submit")
     local task = env.FAKE_AGENT_TITLE ~= "" and env.FAKE_AGENT_TITLE or nil
@@ -1131,6 +1145,9 @@ if claude then
     local interrupted = state.interrupted or {}
     interrupted[prompt] = true
     state.interrupted = interrupted
+    -- The queued prompts are taken in now, each with its reply.
+    vim.list_extend(state.transcript, state.queued or {})
+    state.queued = nil
     announce("interrupted")
     return true
   end

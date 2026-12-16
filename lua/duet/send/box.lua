@@ -25,6 +25,20 @@ function M.holds_text(box)
   return box ~= nil and M.compact(box) ~= ""
 end
 
+-- The most characters of the box's text M.holds_text_reason quotes.
+M.QUOTE_CHARS = 60
+
+---The reason a submitting send waits for `box`, a box that holds text: M.INPUT_HOLDS_TEXT and
+---the text in quotes, on one line (a newline shown as `⏎`), cut to M.QUOTE_CHARS characters,
+---e.g. `its input box holds text: "fix the⏎tests"`. It names what is in the way, such as a
+---placeholder the adapter doesn't know. Pure.
+---@param box string
+---@return string
+function M.holds_text_reason(box)
+  local text = vim.trim(box):gsub("\r?\n", "⏎")
+  return ('%s: "%s"'):format(M.INPUT_HOLDS_TEXT, require("duet.util").shorten(text, M.QUOTE_CHARS))
+end
+
 ---Whether `box` shows the text whose probe is `probe` (see duet.send.probe): it has changed
 ---since `before`, and holds the text when it has a probe. Pasted text goes at the end of the
 ---box, so a box that only holds the same words elsewhere doesn't count (an adapter reads a

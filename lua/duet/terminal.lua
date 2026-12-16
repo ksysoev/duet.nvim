@@ -893,8 +893,9 @@ end
 ---the agent was not ready (`reason`, nil when it gave none), which the error names too, and
 ---the log gets it (at debug level) with the size of the screen it read. With
 ---`opts.empty_input`, a ready read whose input box holds text (duet.send.box.holds_text) is
----not ready either, with the reason duet.send.box.INPUT_HOLDS_TEXT: a submitting send waits
----for the user to clear or submit their text.
+---not ready either, with the reason duet.send.box.holds_text_reason (it starts with
+---duet.send.box.INPUT_HOLDS_TEXT and quotes the text): a submitting send waits for the user to
+---clear or submit their text.
 ---@param timeout_ms integer
 ---@param cb fun(err?: string, timed_out?: boolean, state?: duet.ScreenState, reason?: string)
 ---@param opts? duet.ReadyOpts
@@ -911,7 +912,7 @@ function Session:when_ready(timeout_ms, cb, opts)
     end
     reason = not state.ready and state.reason or nil
     if state.ready and empty_input and box.holds_text(state.input) then
-      reason = box.INPUT_HOLDS_TEXT
+      reason = box.holds_text_reason(state.input)
       return false
     end
     return state.ready
@@ -926,7 +927,8 @@ function Session:when_ready(timeout_ms, cb, opts)
         screen.rows,
         screen.lines
       )
-      local hint = reason == box.INPUT_HOLDS_TEXT and "clear or submit it in the terminal, then try again"
+      local holds_text = reason ~= nil and vim.startswith(reason, box.INPUT_HOLDS_TEXT)
+      local hint = holds_text and "clear or submit it in the terminal, then try again"
         or "answer its prompt in the terminal, then try again"
       err = ("terminal: %s is not ready for input after %d ms%s (%s)"):format(
         self.agent.name,

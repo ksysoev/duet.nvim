@@ -782,18 +782,18 @@ end
 T["read_screen()"] = MiniTest.new_set()
 
 ---A capture's expected input as the typed text: without `› ` on the first row and the two
----spaces of the others. The placeholder `Ask Codex to do anything`, whole or cut to the width,
----is the empty input "".
+---spaces of the others. The placeholder `Ask Codex to do anything` alone, whole or cut to the
+---width (its start, at least 12 bytes without the `› `), is the empty input "".
 ---@param input string
 ---@return string
 local function typed(input)
-  local placeholder = "\226\128\186 Ask Codex to do anything"
-  if #input >= 14 and vim.startswith(placeholder, input) then
-    return ""
-  end
   local rows = vim.split(input, "\n", { plain = true })
   for i, row in ipairs(rows) do
     rows[i] = i == 1 and row:gsub("^\226\128\186 ?", "") or row:gsub("^  ", "")
+  end
+  local placeholder = "Ask Codex to do anything"
+  if #rows == 1 and (rows[1] == placeholder or (#rows[1] >= 12 and vim.startswith(placeholder, rows[1]))) then
+    return ""
   end
   return table.concat(rows, "\n")
 end
@@ -811,6 +811,19 @@ for _, capture in ipairs(captures.all("codex")) do
 end
 
 local P = "\226\128\186" -- ›
+
+-- The input of some captures, written out rather than derived by `typed` above.
+local capture_input_cases = {
+  { slug = "an-empty-composer", input = "" },
+  { slug = "the-composer-after-an-interrupted-turn", input = "" },
+  { slug = "queued-follow-ups-above-the-composer", input = "" },
+  { slug = "typed-text", input = "h" },
+}
+for _, case in ipairs(capture_input_cases) do
+  T["read_screen()"]["the input of capture " .. case.slug] = function()
+    eq(codex():read_screen(captures.get("codex", case.slug).lines).input, case.input)
+  end
+end
 
 -- The composer's placeholders read as the empty input, whole or cut to the width; a typed text
 -- that is a short start of one, or more than one, does not.

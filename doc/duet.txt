@@ -2959,7 +2959,12 @@ commands) has that session's variables in its environment: `CLAUDECODE`,
 one in |duet-config-agents-env|. That includes `CLAUDE_CODE_SSE_PORT`, which an
 IDE's terminal sets: `claude` then does not connect to that IDE. Claude Code's
 configuration variables, such as `CLAUDE_CONFIG_DIR` or
-`CLAUDE_CODE_USE_BEDROCK`, are passed on.
+`CLAUDE_CODE_USE_BEDROCK`, are passed on. The adapter also sets
+`CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false`, unless you set it in
+|duet-config-agents-env|: Claude Code draws a suggested next prompt dimmed
+in its input box, and with no colours on the screen duet would read it as
+text you typed, so a submitting send (|duet-send|) would wait for the box to
+be empty until it failed.
 
 The tools ~
                                                               *duet-tools*
@@ -4202,8 +4207,12 @@ never clears it for you. If the box still holds text after
 |duet-config-send-ready_timeout_ms|, the send fails, and the sends queued
 after it are dropped. A send without submit (|:Duet-send| with `!`) is
 pasted after the text, as you would type it. A placeholder, such as Claude
-Code's `Try "…"`, counts as an empty box; the screen has no colours, so text
-you typed that looks just like one counts as empty too.
+Code's `Try "…"` or its `Press up to edit queued messages` during a turn,
+counts as an empty box; the screen has no colours, so text you typed that
+looks just like one counts as empty too. The same goes for duet's own text:
+if the agent didn't take an earlier send in (a menu or dialog took its
+<Enter>), that text stays in the box, and the next submitting send waits for
+it too.
 
 Claude Code marks a dialog's selected choice with `❯`, with only spaces,
 borders or other symbols before it. A custom `statusLine` may hold a `❯`
@@ -4252,8 +4261,12 @@ Troubleshooting                                    *duet-send-troubleshooting*
 A send that times out says why the agent is not ready, when its adapter
 can tell: "not ready for input after N ms: <reason>", such as a dialog on
 screen or no input box (a long one cut; the log has it whole). "its input
-box holds text" means text was in the agent's input box the whole time:
-clear or submit it in the terminal, then send again. A sign-in
+box holds text: "<text>"" means that text was in the agent's input box the
+whole time: clear or submit it in the terminal, then send again. If the box
+looks empty to you, the text is likely a placeholder the adapter doesn't
+know (an update of the agent may add one): report it, with the agent's
+version and the text. Meanwhile a send without submit (|:Duet-send| with
+`!`) still works: press <Enter> in the terminal yourself. A sign-in
 screen keeps the agent from ever being ready: `:checkhealth duet`
 (|duet-health|) says whether Claude Code or Codex is signed in.
 

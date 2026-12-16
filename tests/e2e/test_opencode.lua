@@ -423,7 +423,7 @@ end
 local RESTORED = "Write a 40-line poem about the sea."
 local restored, restored_child = e.new_set({
   opencode = true,
-  agent_env = { FAKE_AGENT_DRAFT = RESTORED, FAKE_AGENT_DRAFT_MS = tostring(h.timeout(1500)) },
+  agent_env = { FAKE_AGENT_DRAFT = RESTORED, FAKE_AGENT_DRAFT_MS = tostring(h.timeout(3000)) },
   config = { send = { ready_timeout_ms = h.timeout(10000) } },
 })
 T["a prompt opencode put back in the box"] = restored
@@ -433,7 +433,20 @@ restored["holds a send until the user clears it"] = function()
   e.cmd(c, "Duet")
   e.wait_for_event(c, "ready")
   wait_for_box(c, RESTORED)
+  e.cmd(c, "Duet toggle")
+  eq(c.lua_get("require('duet.terminal').current():window() == nil"), true)
   e.cmd(c, "Duet send next")
+  -- The send waits for the box, so it shows the terminal (a send into an empty box would not),
+  -- while the box still holds the restored prompt.
+  eq(
+    c.lua([[return wait(function()
+      local s = require("duet.terminal").current()
+      return s ~= nil and s:window() ~= nil
+    end)]]),
+    true
+  )
+  eq(vim.tbl_contains(e.events(c), "draft cleared"), false)
+  eq(e.input_box(c), RESTORED)
   -- The record is read before the events: a byte read before `draft cleared` is never taken
   -- for one read after it.
   local early
