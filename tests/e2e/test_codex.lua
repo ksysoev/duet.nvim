@@ -330,21 +330,38 @@ status_set["Codex gets duet's notify"] = function()
   )
 end
 
-local own, own_child =
-  e.new_set({ codex = true, config = { agents = { codex = { args = { "-c", 'notify=["/bin/true"]' } } } } })
+local own, own_child = e.new_set({
+  codex = true,
+  agent_env = { FAKE_AGENT_WORK = "work", FAKE_AGENT_VERSION_LINE = "codex-cli 0.178.0" },
+  config = { agents = { codex = { args = { "-c", 'notify=["/bin/true"]' } } } },
+})
 T["Codex with the user's own notify"] = own
 
--- Criterion 2
-own["gets no notify of duet's, and :checkhealth duet says the status is off"] = function()
+-- #713: the user's notify runs instead of duet's, and duet's hooks report the status alone.
+own["gets no notify of duet's but its hooks, which report the status; :checkhealth duet says so"] = function()
   local child = own_child
   e.open_codex(child)
+  local args = e.wait_for_info(child).args
   local notifies = vim.tbl_filter(function(word)
     return vim.startswith(word, "notify=")
-  end, e.wait_for_info(child).args)
+  end, args)
   eq(notifies, { 'notify=["/bin/true"]' })
+  for _, event in ipairs({ "UserPromptSubmit", "PermissionRequest", "PostToolUse", "Stop", "Interrupt" }) do
+    eq({ event, override(args, "hooks." .. event) ~= nil }, { event, true })
+  end
+  e.cmd(child, "Duet send work")
+  e.wait_for_event(child, "working")
+  local ok = { code = 0, stdout = "", stderr = "" }
+  eq(e.codex_hook(child, "UserPromptSubmit", { turn_id = "t1", prompt = "work" }), ok)
+  wait_status(child, "busy")
+  -- Hidden, so the done is not seen at once (idle).
+  e.cmd(child, "Duet close")
+  eq(e.codex_hook(child, "Stop", { turn_id = "t1", stop_hook_active = false, last_assistant_message = "Done." }), ok)
+  wait_status(child, "done")
   e.cmd(child, "checkhealth duet")
   local report = table.concat(child.api.nvim_buf_get_lines(0, 0, -1, false), "\n")
-  eq(report:find("agent status is off: agents.codex.cmd or args set notify", 1, true) ~= nil, true)
+  eq(report:find("args set notify with -c: yours runs instead of duet's", 1, true) ~= nil, true)
+  eq(report:find("agent status is off", 1, true), nil)
 end
 
 -- Criterion 3
