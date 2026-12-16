@@ -75,8 +75,8 @@ Details: `rpc.lua`, `call.lua`.
   payload; that is the process's start, not the event's, and two events a few ms apart can boot their processes in
   the other order. So pi's extension sets `DUET_HOOK_TIME` in each hook process's environment only: the event's time
   on `vim.uv.hrtime()`'s clock (Node's `process.hrtime.bigint()`), taken when the event fires. Any other spawner duet
-  writes whose hook processes can run at once should do the same (opencode's plugin runs them one at a time). The bridge uses it when it is valid and not later than its own start, else its start
-  (`hook_time.lua`). Hooks the agent runs itself (Claude, Codex, Copilot, Kiro) have none.
+  writes whose hook processes can run at once should do the same (opencode's plugin runs them one at a time). The
+  bridge uses it when it is valid and not later than its own start, else its start (`hook_time.lua`). Hooks the agent runs itself (Claude, Codex, Copilot, Kiro) have none.
 
 Details: `boot.lua`, `mcp.lua`, `hook.lua`, `hook_time.lua`.
 
@@ -103,7 +103,6 @@ Details: `lua/duet/utf8.lua` (header: who repairs, who refuses).
 ## Testing
 
 - Unit tests: `tests/test_protocol.lua` (pure), `tests/test_hook_time.lua` (pure), `tests/test_bridge_rpc.lua`,
-  `tests/test_utf8.lua`. The real
-  bridges against a child editor: `tests/e2e/test_bridge.lua` and `tests/e2e/test_hook.lua`, through
+  `tests/test_utf8.lua`. The real bridges against a child editor: `tests/e2e/test_bridge.lua` and `tests/e2e/test_hook.lua`, through
   `e.start_bridge()` and `e.start_hook()` (`tests/e2e/helpers.lua`); `bridge:assert_clean()` fails on a stdout line
   that is not JSON-RPC.

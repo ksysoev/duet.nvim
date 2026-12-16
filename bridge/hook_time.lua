@@ -10,7 +10,8 @@
 -- no later process inherits it; any other hook (Claude's, Codex's, …) has none and keeps the
 -- bridge's start. A value that is empty, not a decimal integer, or later than the bridge's own
 -- start (another clock, or a stale variable from elsewhere) is not the event's: the bridge's start
--- stands, and the caller logs why.
+-- stands, and the caller logs why. The check guards one direction only: a clock behind the
+-- editor's (none known: libuv reads the same one in Node and Neovim) would pass and read as old.
 
 local M = {}
 

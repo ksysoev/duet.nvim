@@ -342,7 +342,8 @@ local function run_extension(source, events)
     "  const c = mode === 'bare' ? {} : { ...ctx, isIdle: () => mode === 'idle' };",
     "  for (const fn of handlers[name]) undef = fn(event, c) === undefined && undef;",
     "}",
-    "console.log(JSON.stringify({ events: Object.keys(handlers), undefined: undef, leaked: 'DUET_HOOK_TIME' in process.env }));",
+    "const leaked = 'DUET_HOOK_TIME' in process.env;",
+    "console.log(JSON.stringify({ events: Object.keys(handlers), undefined: undef, leaked }));",
   }, runner)
   local args = vim.tbl_map(function(e)
     return { e[1], e[2], e[3] or vim.NIL }
