@@ -1,0 +1,51 @@
+name: real 1.10.0 slash popup
+version: 1.10.0
+source: capture
+size: 120x40
+cwd: ~/projects/duet-sample/work/scratch
+note: Taken with tmux capture-pane (120x40, trailing spaces dropped) from pi 1.10.0 (`@earendil-works/pi-coding-agent`), in a scratch git repo, with the model openai-codex/gpt-5.6-terra; personal paths and names replaced with ones of the same length.
+note: `/model` typed: the slash-command popup below the box's bottom rule, above the footer.
+ready: true
+input: 35
+busy: false
+screen:
+| 11. The horizon keeps its ancient vow.
+| 12. It never tells where water ends.
+| 13. Nor where the upper blue begins.
+| 14. Beneath, dark kingdoms turn and sleep.
+| 15. Kelp forests sway without a sound.
+| 16. Fish flash like thoughts no hand can hold.
+| 17. A whale remembers deeper songs.
+| 18. Its voice rolls under miles of dark.
+| 19. The sea receives it without judgment.
+| 20. The sea returns it as a dream.
+| 21. Along the pier, old ropes complain.
+| 22. Their knots know storms by name.
+| 23. Rusted anchors wait in quiet faith.
+| 24. Nets dry like tired constellations.
+| 25. A child collects a spiral shell.
+| 26. She holds the ocean to her ear.
+| 27. Inside, a murmuring world persists.
+| 28. Inside, the moon pulls invisible threads.
+| 29. The beach is written, then erased.
+| 30. Each wave edits the sand to blankness.
+| 31. Yet footprints linger for a breath.
+| 32. A dog runs after fleeing foam.
+| 33. Its joy is brighter than the day.
+| 34. Clouds arrive with folded gray wings.
+| 35. The water darkens into iron.
+| 36. Rain begins its thousand little drums.
+| 37. The gulls lean hard against the wind.
+| 38. The lighthouse blinks a steady eye.
+| 39. It speaks in intervals of mercy.
+| 40. It says: return
+|
+| Operation aborted
+|
+|────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+|/model
+|────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+|→ model          <provider/model> — Select model (opens selector UI)
+|  scoped-models  Enable/disable models for Ctrl+P cycling
+|~/projects/duet-sample/work/scratch (main)
+|$0.000 (sub) 1.1%/272k (auto)                                                         (openai-codex) gpt-5.6-terra • low

@@ -28,7 +28,7 @@ e2e/                       -- acceptance tests
   test_coverage.lua        -- checks the coverage map
   test_journeys.lua        -- cross-feature journeys, one case each
   fixtures/fake_agent.lua  -- the fake agent TUI: generic, Claude-like, Codex-like, opencode-like,
-                           --   Copilot-like and Kiro-like; its header lists its knobs
+                           --   Copilot-like, Kiro-like and pi-like; its header lists its knobs
   fixtures/claude_screen.lua -- the Claude-like fake's rows, taken from captures
 test_conventions.lua       -- the convention checks over lua/, bridge/ and plugin/ (rules: its header)
 test_waits.lua             -- fails on a fixed sleep or an unscaled timeout in tests/
@@ -88,11 +88,11 @@ enforces it; a line that must keep a plain sleep ends with `-- wait-ok: <why>`. 
   (its header). With `e.new_set({ claude = true })` it draws Claude Code's screens and the real Claude adapter reads
   them; with `{ codex = true }`, Codex's screens and the Codex adapter; with `{ opencode = true }`, opencode's;
   `FAKE_AGENT_MODE=copilot` draws Copilot CLI's (`e2e/test_copilot.lua`), `FAKE_AGENT_MODE=kiro` Kiro CLI's
-  (`e2e/test_kiro.lua`). A change to an adapter's `read_screen`, to the waits in `send.lua` or to the terminal's
-  sizing needs an acceptance case against the Claude-like fake. When Claude Code, opencode, Copilot CLI or Kiro CLI
-  draws a screen differently, capture it from the real CLI and change the fake (`claude_screen.lua`, or the mode of
-  `fake_agent.lua`) in the same PR. The fake's slow knobs (its header) stand for a late agent and are off by
-  default. The fakes do not replace the manual run against the real CLI.
+  (`e2e/test_kiro.lua`), `FAKE_AGENT_MODE=pi` pi's (`e2e/test_pi.lua`). A change to an adapter's `read_screen`, to
+  the waits in `send.lua` or to the terminal's sizing needs an acceptance case against the Claude-like fake. When
+  Claude Code, opencode, Copilot CLI, Kiro CLI or pi draws a screen differently, capture it from the real CLI and
+  change the fake (`claude_screen.lua`, or the mode of `fake_agent.lua`) in the same PR. The fake's slow knobs (its
+  header) stand for a late agent and are off by default. The fakes do not replace the manual run against the real CLI.
 - **Helpers**: `tests/e2e/helpers.lua` (`local e = dofile("tests/e2e/helpers.lua")`); `e.new_set(opts?)` gives a set
   and a child that starts fresh before each case.
 - **Failure artifacts**: a failed case leaves its screen, terminal, log, notes, messages, the agent's bytes and its
