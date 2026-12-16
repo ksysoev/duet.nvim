@@ -1,5 +1,6 @@
 local MiniTest = require("mini.test")
 local h = dofile("tests/helpers.lua")
+local captures = dofile("tests/captures/load.lua")
 local eq = MiniTest.expect.equality
 
 local T = MiniTest.new_set({
@@ -439,6 +440,8 @@ end
 T["capabilities"] = function()
   local agent = pi()
   eq(agent.capabilities.status, { "busy", "done", "needs_you", "idle" })
+  eq(agent.capabilities.screen_busy, true)
+  eq(require("duet.agents").reads_busy(agent), true)
   eq(agent.version_args, { "--version" })
   eq(agent.hook_events, {
     status = {
@@ -449,6 +452,78 @@ T["capabilities"] = function()
       { event = "session_start" },
     },
   })
+end
+
+-- Every capture: read_screen gives the input box's rows and whether a turn runs, or why the box
+-- is not live.
+T["read_screen()"] = MiniTest.new_set()
+
+for _, capture in ipairs(captures.all("pi")) do
+  T["read_screen()"][capture.name] = function()
+    if capture.ready and not capture.busy_given then
+      error(capture.file .. ": a ready pi capture needs a busy line")
+    end
+    local want = capture.ready and { ready = true, input = capture.input, busy = capture.busy }
+      or { ready = false, reason = capture.reason }
+    eq(pi():read_screen(capture.lines), want)
+  end
+end
+
+local R = "\226\148\128" -- `─`
+local RULE = R:rep(40)
+
+---A screen of `rows`, each `"-"` a plain rule of 40 `─`.
+---@param rows string[]
+---@return string[]
+local function screen_of(rows)
+  return vim.tbl_map(function(row)
+    return row == "-" and RULE or row
+  end, rows)
+end
+
+-- Rows the captures do not show: what read_screen() makes of them.
+T["read_screen()"]["rows"] = MiniTest.new_set({
+  parametrize = {
+    {
+      "a narrow scroll rule on top",
+      { R:rep(3) .. " \226\134\145 3 more " .. R:rep(2), "a", "-" },
+      { ready = true, input = "a", busy = false },
+    },
+    {
+      "the indicator's spinner alone",
+      { R:rep(2) .. " \226\160\139 " .. RULE, "", "-" },
+      { ready = true, input = "", busy = true },
+    },
+    { "a short rule is no rule", { R:rep(9), "a", R:rep(9) }, { ready = false, reason = "no input box on screen" } },
+    { "no row between the rules", { "x", "-", "-" }, { ready = false, reason = "no input box on screen" } },
+    { "one rule only", { "x", "", "-" }, { ready = false, reason = "no input box on screen" } },
+    { "an indented rule is no rule", { "-", "a", " " .. RULE }, { ready = false, reason = "no input box on screen" } },
+    { "trailing spaces", { RULE .. "   ", "a  ", RULE .. " " }, { ready = true, input = "a", busy = false } },
+    {
+      "an Esc to cancel hint",
+      { "-", " Pick one", " Esc to cancel", "-" },
+      { ready = false, reason = "a dialog is open: Pick one" },
+    },
+    {
+      "words with esc and cancel in them",
+      { "-", "rescue the cancelled job", "-" },
+      { ready = true, input = "rescue the cancelled job", busy = false },
+    },
+    { "blank rows only", { "-", "", "", "-" }, { ready = false, reason = "a dialog is open" } },
+    { "an empty screen", {}, { ready = false, reason = "no input box on screen: starting up" } },
+  },
+})
+
+T["read_screen()"]["rows"]["works"] = function(_, rows, want)
+  eq(pi():read_screen(screen_of(rows)), want)
+end
+
+-- The working indicator's text, for the log.
+T["read_screen()"]["the status in the top rule"] = function()
+  local screen = require("duet.agents.pi.screen")
+  local working = captures.get("pi", "real-1.10.0-working-scrolled")
+  eq(screen.parse(working.lines).status, "\226\160\166 Working") -- `⠦ Working`
+  eq(screen.parse(captures.get("pi", "real-1.10.0-after-esc").lines).status, nil)
 end
 
 T["read_status()"] = MiniTest.new_set()

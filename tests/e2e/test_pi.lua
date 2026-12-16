@@ -4,7 +4,10 @@
 -- that registers duet's MCP server) and `--skill <run dir>/skills/<name>`, and the bridge started
 -- from the server the extension registers answers `duet_ping`. The hook commands the same
 -- extension runs on pi's `input`, `ui_prompt_start`, `ui_prompt_end` and `agent_settled`, with
--- duet's payload as their last argument, report the agent status (#704).
+-- duet's payload as their last argument, report the agent status (#704). The fake runs in its
+-- pi-like mode. #705: the adapter reads pi's screen, so a send waits for its input box, not its
+-- blank start-up screen nor a dialog, and a busy no report ends (Esc mid-turn) ends once the
+-- screen no longer shows the working indicator.
 
 local MiniTest = require("mini.test")
 local e = dofile("tests/e2e/helpers.lua")
@@ -26,20 +29,28 @@ local T, child = e.new_set({
   },
 })
 
----Set duet up with pi as the agent, its `cmd` the fake agent's.
-local function setup_pi()
+---Set duet up with pi as the agent, its `cmd` the fake agent's in its pi-like mode.
+---`opts.env` goes over the fake's env, `opts.config` over duet's setup.
+---@param opts? { env?: table<string, string>, config?: table }
+local function setup_pi(opts)
+  opts = opts or {}
   local fake_env = {
+    FAKE_AGENT_MODE = "pi",
     FAKE_AGENT_RECORD = e.record_path(child),
     FAKE_AGENT_EVENTS = e.events_path(child),
     FAKE_AGENT_INFO = e.info_path(child),
+    FAKE_AGENT_PROMPTS = e.prompts_path(child),
   }
   child.lua(
     [[
-    local env = ...
+    local env, config = ...
     local cmd = require("duet.agents").get("fake").cmd
-    require("duet").setup({ agent = "pi", agents = { pi = { cmd = cmd, env = env } } })
+    require("duet").setup(vim.tbl_deep_extend("force", {
+      agent = "pi",
+      agents = { pi = { cmd = cmd, env = env } },
+    }, config))
   ]],
-    { fake_env }
+    { vim.tbl_extend("force", fake_env, opts.env or {}), opts.config or vim.empty_dict() }
   )
 end
 
@@ -150,7 +161,8 @@ end
 -- The agent status: the hook commands of duet's extension, run as the extension runs them on
 -- pi's events, report busy, needs you, busy and done; a done the user has seen turns idle.
 T["pi's extension reports its status: busy, needs you, busy, done, idle"] = function()
-  setup_pi()
+  -- No screen check within the case: the fake shows an idle box, which would end the busy.
+  setup_pi({ config = { status = { screen_check_ms = 3600 * 1000 } } })
   e.cmd(child, "Duet")
   local session = assert(e.session(child))
   local info = e.wait_for_info(child)
@@ -193,6 +205,95 @@ T["pi's extension reports its status: busy, needs you, busy, done, idle"] = func
   wait_status("busy")
   eq(pi_hook(source, info.env, "agent_settled", { idle = true, aborted = true }), 0)
   wait_status("idle")
+end
+
+-- #705 -------------------------------------------------------------------------------------
+
+local PASTE_START, PASTE_END = "\27[200~", "\27[201~"
+
+---The bytes duet writes to submit `text`: one bracketed paste, then Enter.
+---@param text string
+---@return string
+local function sent(text)
+  return PASTE_START .. text .. PASTE_END .. "\r"
+end
+
+---The status of the current session, without its icon.
+---@return string
+local function status_now()
+  return child.lua_get([[require("duet").status({ icons = false })]])
+end
+
+-- Criterion 2
+T["a send while pi starts up waits for its input box, then lands in it"] = function()
+  local ready_file = h.tmp_dir() .. "/ready"
+  -- Some output before the box, which then goes quiet: without reading the screen, a send
+  -- would go out then.
+  setup_pi({ env = { FAKE_AGENT_READY_FILE = ready_file, FAKE_AGENT_PRINT = "pi starts" } })
+  e.cmd(child, "Duet")
+  e.wait_for_terminal(child, "pi starts")
+  e.cmd(child, "Duet send hello")
+  -- Past the start-up wait's quiet time: pi's box has not shown.
+  h.settle(1000)
+  eq(e.record(child), "")
+  h.write_file(vim.fs.dirname(ready_file), "ready", "")
+  eq(e.wait_for_prompts(child, 1), { "hello" })
+  eq(e.record(child), sent("hello"))
+  eq(vim.tbl_contains(e.events(child), "input before ready"), false)
+  eq(e.notes(child), {})
+end
+
+-- Criterion 2
+T["a send while an extension's select is open waits until the user answers it"] = function()
+  setup_pi({ env = { FAKE_AGENT_ASK = "ask" } })
+  e.cmd(child, "Duet")
+  e.wait_for_event(child, "ready")
+  e.cmd(child, "Duet send ask")
+  e.wait_for_event(child, "dialog")
+  e.wait_for_terminal(child, "Allow?")
+
+  e.cmd(child, "Duet send hello")
+  h.settle(300)
+  eq(e.record(child), sent("ask"))
+  eq(e.prompts(child), { "ask" })
+
+  -- The user answers in the terminal; the send goes on.
+  e.wait_for_mode(child, "t")
+  e.type(child, "<CR>")
+  e.wait_for_event(child, "dialog closed")
+  eq(e.wait_for_prompts(child, 2), { "ask", "hello" })
+  eq(e.record(child), sent("ask") .. "\r" .. sent("hello"))
+  eq(vim.tbl_contains(e.events(child), "paste dropped"), false)
+  eq(e.notes(child), {})
+end
+
+-- Criterion 2: Esc mid-turn ends the run, but a report can be late or missing (an `input`
+-- another extension handles starts no run): the screen ends the busy.
+T["Esc while pi works: a busy no report ends turns idle once the indicator is gone"] = function()
+  setup_pi({ env = { FAKE_AGENT_WORK = "work" } })
+  e.cmd(child, "Duet")
+  local session = assert(e.session(child))
+  local info = e.wait_for_info(child)
+  local source = read(session.run_dir .. "/pi/duet.ts")
+  e.wait_for_event(child, "ready")
+  e.wait_for_mode(child, "t")
+  e.type(child, "work", "<CR>")
+  e.wait_for_event(child, "working")
+  eq(pi_hook(source, info.env, "input", { idle = false }), 0)
+  e.wait_for_terminal(child, "Working")
+  -- While the indicator shows, the busy stays: two reads 2 s apart see it.
+  h.settle(4500)
+  eq(status_now(), "busy")
+  e.type(child, "<Esc>")
+  e.wait_for_event(child, "interrupted")
+  -- No agent_settled: two reads 2 s apart, the first up to 2 s after the Esc (scaled).
+  local got
+  local idle = h.wait(function()
+    got = status_now()
+    return got == "idle"
+  end, 6000)
+  eq({ got, idle }, { "idle", true })
+  eq(e.notes(child), {})
 end
 
 return T

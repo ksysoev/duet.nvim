@@ -41,8 +41,9 @@ kiro/agent.lua             -- Kiro: the user's agent, from the Kiro home only: w
 kiro/front_matter.lua      -- Kiro: a Markdown agent's YAML front matter, a strict subset (pure)
 pi.lua                     -- pi: system prompt, skills and an extension that registers the MCP server
                            --   (`pi.registerMcpServer`) and runs the status hooks (spawned on pi's events,
-                           --   gated on spec.version) as files in the run dir; no read_screen;
-                           --   health (version, MCP from 0.99, status from 0.84.4)
+                           --   gated on spec.version) as files in the run dir; health (version,
+                           --   MCP from 0.99, status from 0.84.4)
+pi/screen.lua              -- pi's screen: the input box between its rules, dialogs, busy (pure)
 ```
 
 ## Rules
@@ -129,9 +130,9 @@ pi.lua                     -- pi: system prompt, skills and an extension that re
 - **Screen parsing lives in `<agent>/screen.lua`**, with no I/O and no other duet modules, so the adapter tests
   can load it on its own.
 - **Tested against captures.** `tests/captures/<agent>/*.screen` hold real screens (and hand-built variants) with
-  what the adapter must read; `tests/test_agents_<agent>.lua` (Claude, Codex, opencode, Copilot, Kiro) runs every
+  what the adapter must read; `tests/test_agents_<agent>.lua` (Claude, Codex, opencode, Copilot, Kiro, pi) runs every
   one of its agent. A change to how the CLI draws a screen comes with a capture of it (`tests/AGENTS.md`, "Capture
-  files"), and a change to the Claude, opencode, Copilot or Kiro reading with the fake's mode updated to match
+  files"), and a change to the Claude, opencode, Copilot, Kiro or pi reading with the fake's mode updated to match
   (Claude-like: `tests/e2e/fixtures/claude_screen.lua`; the others: their modes in
   `tests/e2e/fixtures/fake_agent.lua`).
 

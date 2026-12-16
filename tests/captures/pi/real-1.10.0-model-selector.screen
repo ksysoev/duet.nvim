@@ -1,0 +1,50 @@
+name: real 1.10.0 model selector
+version: 1.10.0
+source: capture
+size: 120x40
+cwd: ~/projects/duet-sample/work/scratch
+note: Taken with tmux capture-pane (120x40, trailing spaces dropped) from pi 1.10.0 (`@earendil-works/pi-coding-agent`), in a scratch git repo, with the model openai-codex/gpt-5.6-terra; personal paths and names replaced with ones of the same length.
+note: The built-in `/model` selector in the box's place: more rows than the editor shows, a blank first row.
+ready: false
+reason: a dialog is open: Only showing models from configured providers. Use /login to add providers.
+screen:
+| 30. Each wave edits the sand to blankness.
+| 31. Yet footprints linger for a breath.
+| 32. A dog runs after fleeing foam.
+| 33. Its joy is brighter than the day.
+| 34. Clouds arrive with folded gray wings.
+| 35. The water darkens into iron.
+| 36. Rain begins its thousand little drums.
+| 37. The gulls lean hard against the wind.
+| 38. The lighthouse blinks a steady eye.
+| 39. It speaks in intervals of mercy.
+| 40. It says: return
+|
+| Operation aborted
+|
+|────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+|
+|Only showing models from configured providers. Use /login to add providers.
+|
+|>
+|
+|→ ✓ gpt-5.6-terra [openai-codex]
+|    claude-haiku-4.5 (Claude Haiku 4.5 (latest)) [github-copilot]
+|    gpt-5.6-luna [github-copilot]
+|    gpt-6-luna [github-copilot]
+|    mai-code-1.1-flash [github-copilot]
+|    mai-code-2-flash [github-copilot]
+|    gpt-5.6-luna [openai-codex]
+|    gpt-5.6-sol [openai-codex]
+|    gpt-6-astra [openai-codex]
+|    gpt-6-luna [openai-codex]
+|  (1/20)
+|
+|  Model Name: GPT-5.6 Terra
+|
+|  Model catalogs refreshed.
+|
+|  Enter to select · Ctrl+S to set as default · Escape/Ctrl+C to cancel
+|────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+|~/projects/duet-sample/work/scratch (main)
+|$0.000 (sub) 1.1%/272k (auto)                                                         (openai-codex) gpt-5.6-terra • low

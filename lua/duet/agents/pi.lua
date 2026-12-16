@@ -32,6 +32,14 @@
 --- - `pi --version` prints `1.10.0`.
 --- - The TUI: Enter submits, Shift+Enter adds a line. `@` opens a file search that inserts a plain
 ---   path, so a file reference is a plain path.
+--- - The screen (M:read_screen, duet.agents.pi.screen; 1.10.0 in tmux): a send waits for the
+---   input box between its two rules, not the blank screen of the start-up nor a dialog in the
+---   box's place (the folder trust, a selector such as `/model`, an extension's select, confirm,
+---   input or custom UI); `busy` (`capabilities.screen_busy`) from the working indicator in the
+---   box's top rule, so a busy no report ends (Esc mid-turn, an `input` another extension
+---   handles) ends once the screen shows no work. Limits: an extension that hides the
+---   indicator, or draws its own editor without it, reads as not working; an input whose first
+---   line is blank, or with a line like a key hint, reads as a dialog.
 --- - Status (|duet-status|): the same extension subscribes (`pi.on`) to `input` (busy: a prompt
 ---   taken, before pi expands it), `agent_settled` (0.80.4, the run's last event: done, or idle
 ---   when `event.aborted`, 1.1.0: the user pressed Esc), `ui_prompt_start` and `ui_prompt_end`
@@ -45,12 +53,12 @@
 ---   for it or fails with it (`pi.exec` would await it). The hooks are left out of a pi before
 ---   0.84.4 (M.STATUS_VERSION, from `pi --version`), kept when the version is unknown (CHANGELOG
 ---   0.80.4, 0.84.4, 1.1.0); a pi before 1.1.0 has no `aborted`, so its Esc reads as done. pi
----   asks no permission itself: needs you comes only from an extension's dialog. Limits: an `input` another extension handles (`action: "handled"`) starts
----   no run, so busy stays until the next report, and the end of a dialog reads busy until a run
----   settles; no plan review (pi has no plan mode). duet does
----   not read its screen (no read_screen): a send waits only for its start-up (its output going
----   quiet), not for a dialog (|duet-agents-example|).
+---   asks no permission itself: needs you comes only from an extension's dialog. An `input`
+---   another extension handles (`action: "handled"`) starts no run, and the end of a dialog reads
+---   busy until a run settles: the screen ends such a busy (above). No plan review (pi has no
+---   plan mode).
 
+local screen = require("duet.agents.pi.screen")
 local utf8 = require("duet.utf8")
 
 local util = require("duet.util")
@@ -68,6 +76,7 @@ M.capabilities = {
   system_prompt = true,
   skills = true,
   status = { "busy", "done", "needs_you", "idle" },
+  screen_busy = true,
 }
 
 -- The pi events the extension runs each duet hook on (see M:read_status). No matchers.
@@ -309,6 +318,20 @@ function M:format_ref(path, range)
     return ("%s (line %d)"):format(path, range[1])
   end
   return ("%s (lines %d-%d)"):format(path, range[1], range[2])
+end
+
+---The TUI's state on its screen, in one read: ready while its input box is live (see
+---duet.agents.pi.screen); not ready while it starts up or shows a dialog in the box's place,
+---with the reason. `input` is the box's rows as shown; `busy` (a ready screen only) whether the
+---box's top rule holds the working indicator.
+---@param lines string[] the terminal's screen
+---@return duet.ScreenState
+function M:read_screen(lines)
+  local parsed = screen.parse(lines)
+  if not parsed.top then
+    return { ready = false, reason = parsed.reason }
+  end
+  return { ready = true, input = screen.input(lines, parsed), busy = screen.busy(lines, parsed) }
 end
 
 -- The status event of each pi event the hook `status` runs on; ui_prompt_end's depends on the run.

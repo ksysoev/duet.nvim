@@ -1,0 +1,50 @@
+name: variant 1.10.0 idle scrolled
+version: 1.10.0
+source: variant
+size: 120x40
+cwd: ~/projects/duet-sample/work/scratch
+note: From real-1.10.0-working-scrolled: no turn runs, so the top rule is a plain scroll rule (`↑ 4 more`, centered), and the bottom one `↓ 2 more` (the cursor moved up).
+ready: true
+input: 25-36
+busy: false
+screen:
+|
+| On the following Tuesday, a government inspector arrived.
+|
+| He wore a dark raincoat and carried a leather folder. His name was Mr. Carrow, and he spoke with the careful
+| impatience of a man who preferred regulations to weather.
+|
+| “I understand you modified the apparatus during the storm,” he said.
+|
+| “I used the auxiliary reflector.”
+|
+| “Without authorization.”
+|
+| “There were men drifting toward the reef.”
+|
+| Mr. Carrow made a note. “The new automated beacon is scheduled for installation in January.”
+|
+| Elias had heard rumors. He had ignored them, as he ignored distant thunder until it became close enough to count.
+|
+| “The station will no longer require a resident keeper,” the inspector continued. “It will be remotely monitored from
+| the regional office. More efficient. Less expensive. The light itself will remain operational, of course.”
+|
+| Elias stood in the kitchen beside
+|
+|─────────────────────────────────────────────────────── ↑ 4 more ───────────────────────────────────────────────────────
+|word056 word057 word058 word059 word060 word061 word062 word063 word064 word065 word066 word067 word068 word069
+|word070 word071 word072 word073 word074 word075 word076 word077 word078 word079 word080 word081 word082 word083
+|word084 word085 word086 word087 word088 word089 word090 word091 word092 word093 word094 word095 word096 word097
+|word098 word099 word100 word101 word102 word103 word104 word105 word106 word107 word108 word109 word110 word111
+|word112 word113 word114 word115 word116 word117 word118 word119 word120 word121 word122 word123 word124 word125
+|word126 word127 word128 word129 word130 word131 word132 word133 word134 word135 word136 word137 word138 word139
+|word140 word141 word142 word143 word144 word145 word146 word147 word148 word149 word150 word151 word152 word153
+|word154 word155 word156 word157 word158 word159 word160 word161 word162 word163 word164 word165 word166 word167
+|word168 word169 word170 word171 word172 word173 word174 word175 word176 word177 word178 word179 word180 word181
+|word182 word183 word184 word185 word186 word187 word188 word189 word190 word191 word192 word193 word194 word195
+|word196 word197 word198 word199 word200 word201 word202 word203 word204 word205 word206 word207 word208 word209
+|word210 word211 word212 word213 word214 word215 word216 word217 word218 word219
+|─────────────────────────────────────────────────────── ↓ 2 more ───────────────────────────────────────────────────────
+|~/projects/duet-sample/work/scratch (main)
+|↑2.6k ↓103 R7.3k CH97.8% $0.008 (sub) 0.9%/272k (auto)                                (openai-codex) gpt-5.6-terra • low
+|Indicator: custom spinner
