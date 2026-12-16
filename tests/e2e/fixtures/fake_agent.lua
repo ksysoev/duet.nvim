@@ -129,6 +129,8 @@
 --   FAKE_AGENT_PASTE_DELAY_MS=<n>     see above (default 0)
 --   FAKE_AGENT_COMMAND_DELAY_MS=<n>   see above (default 0)
 --   FAKE_AGENT_OSC9=<message>         the Codex-like mode's turn-end notification (see below)
+--   FAKE_AGENT_FEATURES=<text>        what the Codex-like mode's `features list` prints (see
+--                                     below)
 --   FAKE_AGENT_VERSION=<x.y.z>        what `--version` (the first argument) prints before
 --                                     ` (Claude Code)`, then it exits 0 (default 2.1.332)
 -- In this mode the arguments `--name <name>` (as Claude Code's) label the box's top rule with
@@ -162,7 +164,9 @@
 -- (codex-rs/tui/src/notifications/osc.rs, terminal_capabilities.rs). Nothing redraws over it
 -- until the next change. Event `notified` once written (`notified tmux` when wrapped).
 -- `--version` (the first argument) prints FAKE_AGENT_VERSION_LINE, default `codex-cli 0.173.0`
--- (duet turns its Codex hooks on from 0.150.0), and exits 0.
+-- (duet turns its Codex hooks on from 0.150.0), and exits 0. `features list` (the two arguments
+-- in a row, any before them, as Codex's `-c`) prints FAKE_AGENT_FEATURES, default
+-- `hooks  stable  true` (one row per feature: name, stage, value), and exits 0.
 --
 -- opencode-like mode (FAKE_AGENT_MODE=opencode): it draws a screen like opencode 1.19.6's (see
 -- lua/duet/agents/opencode/screen.lua and tests/captures/opencode), so the real opencode adapter
@@ -265,6 +269,7 @@ local NAMES = {
   "MODEL_DELAY_MS",
   "DIALOG_DELAY_MS",
   "ASK_WORK",
+  "FEATURES",
 }
 for _, name in ipairs(NAMES) do
   env["FAKE_AGENT_" .. name] = os.getenv("FAKE_AGENT_" .. name)
@@ -306,6 +311,17 @@ end
 if env.FAKE_AGENT_MODE == "codex" and (_G.arg or {})[1] == "--version" then
   io.write("codex-cli 0.173.0\n")
   os.exit(0)
+end
+-- In the Codex-like mode, `features list` (any arguments before it): FAKE_AGENT_FEATURES.
+if codex then
+  -- selene: allow(global_usage)
+  local args = _G.arg or {}
+  for i = 1, #args - 1 do
+    if args[i] == "features" and args[i + 1] == "list" then
+      io.write((env.FAKE_AGENT_FEATURES or "hooks  stable  true") .. "\n")
+      os.exit(0)
+    end
+  end
 end
 
 local PROMPT = "fake> "
