@@ -889,6 +889,15 @@ for _, case in ipairs(skill_paths_files) do
   end
 end
 
+-- v1 lowers v2's list of `skills` to `{ paths, urls }`: an entry that is not a URL is a path.
+T["health()"]["warns of a skills list with a path"] = function()
+  local reports, advice, dir = health_reports({ "echo 1.19.6" }, nil, nil, nil, {
+    ["repo/opencode.json"] = '{"skills": ["https://x", "~/my-skills"]}',
+  })
+  eq(reports, { "ok: opencode v1 (opencode-ai) 1.19.6", skill_paths_warning(dir .. "/repo/opencode.json") })
+  eq(advice[2], SKILL_PATHS_ADVICE)
+end
+
 T["health()"]["warns of skills.paths in the file OPENCODE_CONFIG names"] = function()
   local reports, advice, dir = health_reports(
     { "echo 1.19.6" },
@@ -987,6 +996,7 @@ local no_skill_paths_cases = {
   { name = "for an empty skills.paths", version = "1.19.6", text = '{"skills": {"paths": []}}' },
   { name = "for skills.urls alone", version = "1.19.6", text = '{"skills": {"urls": ["https://x"]}}' },
   { name = "for a config without skills", version = "1.19.6", text = '{"model": "x"}' },
+  { name = "for a skills list of URLs alone", version = "1.19.6", text = '{"skills": ["https://x", "HTTP://y"]}' },
 }
 
 for _, case in ipairs(no_skill_paths_cases) do

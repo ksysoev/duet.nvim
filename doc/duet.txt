@@ -2283,7 +2283,8 @@ duet's `skills.paths` replaces one in your `opencode.json` (global or the
 project's) in the sessions duet starts; opencode's own skill directories
 still load. To keep yours, give them in `OPENCODE_CONFIG_CONTENT` in
 |duet-config-agents-env|, as below: duet adds its own to them.
-`:checkhealth duet` warns about each file that sets `skills.paths`: the
+`:checkhealth duet` warns about each file that sets `skills.paths` (or
+`skills` as a list with a path, which opencode 1.x reads as both): the
 `config.json`, `opencode.json` and `opencode.jsonc` of opencode's global
 directory (`$XDG_CONFIG_HOME/opencode`, else `~/.config/opencode`), the
 file `$OPENCODE_CONFIG` names, the `opencode.json`, `opencode.jsonc`

@@ -1021,8 +1021,30 @@ function M.config_files(cwd, env)
   return paths
 end
 
+---Whether a config file's `skills` (decoded) gives v1 paths: a non-empty `paths` list, or a list
+---(the v2 shape, which v1 lowers to `{ paths, urls }` from 1.18.24) with an entry that is not an
+---`http://` or `https://` URL, split as merge_skills splits one.
+---@param skills any
+---@return boolean
+local function file_skill_paths(skills)
+  if type(skills) ~= "table" then
+    return false
+  end
+  if is_object(skills) then
+    local paths = skills.paths
+    return type(paths) == "table" and vim.islist(paths) and #paths > 0
+  end
+  for _, entry in ipairs(skills) do
+    if type(entry) == "string" and not entry:lower():find("^https?://") then
+      return true
+    end
+  end
+  return false
+end
+
 ---Report each of the user's opencode v1 config files (M.config_files) that sets a non-empty
----`skills.paths`, which duet's replaces in v1 (see the header): a warning each. A missing file is
+---`skills.paths` (or a list of `skills` with a path: file_skill_paths), which duet's replaces in v1
+---(see the header): a warning each. A missing file is
 ---skipped; one that cannot be read or does not parse (as JSONC) is one info line.
 ---@param cwd string
 ---@param env table<string, string|vim.NIL> the agent's environment
@@ -1036,18 +1058,15 @@ local function report_skill_paths(cwd, env)
     end
     if err and code ~= "ENOENT" then
       vim.health.info(("cannot read the opencode config %s, so not whether it sets skills.paths: %s"):format(path, err))
-    elseif is_object(value) and is_object(value.skills) then
-      local paths = value.skills.paths
-      if type(paths) == "table" and vim.islist(paths) and #paths > 0 then
-        vim.health.warn(
-          ("%s sets skills.paths: opencode 1.x replaces them with duet's, so those skills don't load in duet sessions"):format(
-            path
-          ),
-          {
-            ("List them in agents.opencode.env.%s's skills.paths: duet adds its own to them"):format(M.CONFIG_ENV),
-          }
-        )
-      end
+    elseif is_object(value) and file_skill_paths(value.skills) then
+      vim.health.warn(
+        ("%s sets skills.paths: opencode 1.x replaces them with duet's, so those skills don't load in duet sessions"):format(
+          path
+        ),
+        {
+          ("List them in agents.opencode.env.%s's skills.paths: duet adds its own to them"):format(M.CONFIG_ENV),
+        }
+      )
     end
   end
 end
