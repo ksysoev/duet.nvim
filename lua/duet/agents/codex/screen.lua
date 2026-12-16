@@ -7,7 +7,9 @@
 --- `bottom_pane/request_user_input/snapshots`, `chatwidget/snapshots` and `onboarding/snapshots`
 --- show these screens):
 --- - The composer is the last row that starts with `› ` (U+203A and a space) in the first
----   column, with the input or the placeholder `Ask Codex to do anything` after it. A longer
+---   column, with the input or the placeholder `Ask Codex to do anything` after it (the
+---   placeholders, checked against codex-rs/tui at rust-v0.178.0: M.PLACEHOLDERS; none is a
+---   random example prompt). A longer
 ---   input goes on rows indented by two spaces, blank rows included; a paste of more than 1000
 ---   characters shows as `[Pasted Content N chars]`.
 --- - Below the composer: blank rows, then the footer, every row of it indented: `? for
@@ -242,14 +244,58 @@ function M.busy(lines, parsed)
   return false
 end
 
----The composer's rows as shown, `› ` included, trailing spaces removed, joined with "\n".
+-- The composer's placeholders (codex-rs/tui at rust-v0.178.0): chatwidget.rs' PLACEHOLDER and
+-- SIDE_PLACEHOLDER, chat_composer.rs' set_parent_owned_thread, and the texts it shows while input
+-- is disabled (chat_composer.rs' "Input disabled." and "Shutting down...",
+-- misalignment_policy.rs, user_verification.rs, windows_sandbox_prompts.rs). Codex draws one
+-- dimmed, on one row, cut at the composer's width (ratatui's Line::render: no wrap, no `…`).
+M.PLACEHOLDERS = {
+  "Ask Codex to do anything",
+  "Ask a follow-up question",
+  "Viewing sub-agent — direct input is disabled",
+  "Input disabled.",
+  "Shutting down...",
+  "Chat stopped as a precaution",
+  "Complete user verification to continue.",
+  "Input disabled until setup completes.",
+}
+
+-- A shorter start of a placeholder is typed text, not one cut at the width.
+local CUT_MIN = 12
+
+---Whether `text`, one row of the composer without its `› `, is a placeholder (M.PLACEHOLDERS),
+---whole or cut at the width (its start, at least CUT_MIN bytes). The screen has no colours: a
+---typed text that looks like one reads as one too.
+---@param text string
+---@return boolean
+local function is_placeholder(text)
+  for _, placeholder in ipairs(M.PLACEHOLDERS) do
+    if text == placeholder or (#text >= CUT_MIN and vim.startswith(placeholder, text)) then
+      return true
+    end
+  end
+  return false
+end
+
+---The text typed in the composer (duet.ScreenState's `input`): its rows, trailing spaces
+---removed, without the `› ` of the first row and the two-space indent of the others, joined
+---with "\n"; "" for a placeholder (see is_placeholder).
 ---@param lines string[]
 ---@param parsed duet.codex.Screen with a composer
 ---@return string
 function M.input(lines, parsed)
   local rows = {}
   for k = parsed.first, parsed.last do
-    rows[#rows + 1] = (lines[k]:gsub("%s+$", ""))
+    local row = lines[k]:gsub("%s+$", "")
+    if k == parsed.first then
+      row = prompt_of(row) or row
+    else
+      row = row:gsub("^  ", "")
+    end
+    rows[#rows + 1] = row
+  end
+  if #rows == 1 and is_placeholder(rows[1]) then
+    return ""
   end
   return table.concat(rows, "\n")
 end

@@ -1,0 +1,49 @@
+name: a prompt put back after an interrupt
+version: 2.5.1
+source: variant
+size: 120x40
+note: Built from real-2.5.1-busy-esc-once, modelled on opencode 2.5.1's restore: an interrupt that comes before the model has answered takes the prompt back (as /undo does), once the run has stopped. The message leaves the transcript and its text is in the box again; the footer is real-2.5.1-session-idle's.
+note: The box holds text: a submitting send waits for the user to clear or submit it.
+ready: true
+input: 35
+busy: false
+screen:
+|   Forty-line poem about the sea +
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|  ┃
+|  ┃  Write a 40-line poem about the sea. Do not use any tools.
+|  ┃
+|  ┃  Build · Big Pickle OpenCode
+|  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+|  ~/code/oc/opencode/captures/scratch2:main                                                10.7K (5%)  ctrl+p commands

@@ -321,9 +321,12 @@ end
 ---The TUI's state on its screen, in one read: ready while its input box is live (see
 ---duet.agents.claude.screen); not ready while it starts up or shows a dialog, with the
 ---reason there is no live box, or the dialog drawn above it.
----`input` is the box's lines as shown, from its first row to the line above its closing rule
----(or the last line, if the box is cut off), with trailing spaces removed: the typed text,
----a placeholder such as `❯ Try "…"`, or a summary such as `[Pasted text #1 +20 lines]`.
+---`input` is the typed text (duet.agents.claude.screen.typed_text): the box's lines as shown,
+---from its first row to the line above its closing rule (or the last line, if the box is cut
+---off), with trailing spaces removed, without the prompt row's `❯` and space nor the other
+---rows' indent: the typed text, or a summary such as `[Pasted text #1 +20 lines]`; "" for the
+---placeholder `❯ Try "…"` (checked against Claude Code 2.1.332's and 2.1.337's screens; with
+---no colours on the screen, a typed text that looks like it reads as empty too).
 ---When the input is taller than the box and scrolls (see duet.agents.claude.screen), these
 ---are the rows shown, from the first one under the top rule. A paste that only changes the
 ---counts of hidden lines in the labels then reads as no change, so send waits out its grace
@@ -339,7 +342,7 @@ function M:read_screen(lines)
   if not parsed.box then
     return { ready = false, reason = parsed.reason }
   end
-  return { ready = true, input = screen.box_text(lines, parsed.box), busy = screen.busy(lines, parsed) }
+  return { ready = true, input = screen.typed_text(lines, parsed.box), busy = screen.busy(lines, parsed) }
 end
 
 ---The plan in the PreToolUse input of ExitPlanMode: `tool_input.plan` when it is not blank, else

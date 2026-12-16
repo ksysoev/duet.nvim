@@ -880,26 +880,41 @@ function Session:poll(timeout_ms, check, cb, opts)
   return poll
 end
 
+---Options of Session:when_ready: those of Session:poll, and
+---@class duet.ReadyOpts : duet.PollOpts
+---@field empty_input? boolean ready also needs an input box that holds no text (a submitting
+---  send: its text would be added to the user's and submitted with it)
+
 ---Call `cb` once the agent's TUI accepts input (see Session:read), with the read that found
 ---it ready, so the caller need not read the screen again. A read made earlier in the same
 ---event-loop turn is reused (Session:read_once). Polls without blocking (`opts` as
 ---for Session:poll); `cb` gets an error after `timeout_ms` (with `timed_out` set), or if
 ---the job exits or is stopped first. On a timeout, `cb` also gets why the adapter last said
 ---the agent was not ready (`reason`, nil when it gave none), which the error names too, and
----the log gets it (at debug level) with the size of the screen it read.
+---the log gets it (at debug level) with the size of the screen it read. With
+---`opts.empty_input`, a ready read whose input box holds text (duet.send.box.holds_text) is
+---not ready either, with the reason duet.send.box.INPUT_HOLDS_TEXT: a submitting send waits
+---for the user to clear or submit their text.
 ---@param timeout_ms integer
 ---@param cb fun(err?: string, timed_out?: boolean, state?: duet.ScreenState, reason?: string)
----@param opts? duet.PollOpts
+---@param opts? duet.ReadyOpts
 ---@return duet.Poll poll cancelling it means `cb` is never called
 function Session:when_ready(timeout_ms, cb, opts)
+  local box = require("duet.send.box")
+  local empty_input = opts and opts.empty_input
   local last, reason
   return self:poll(timeout_ms, function()
     local state, err = self:read_once()
     last = state
-    if state then
-      reason = not state.ready and state.reason or nil
+    if not state then
+      return nil, err
     end
-    return state and state.ready, err
+    reason = not state.ready and state.reason or nil
+    if state.ready and empty_input and box.holds_text(state.input) then
+      reason = box.INPUT_HOLDS_TEXT
+      return false
+    end
+    return state.ready
   end, function(err, timed_out)
     if timed_out then
       local screen = self.last_screen or { rows = 0, lines = 0 }
@@ -911,10 +926,13 @@ function Session:when_ready(timeout_ms, cb, opts)
         screen.rows,
         screen.lines
       )
-      err = ("terminal: %s is not ready for input after %d ms%s (answer its prompt in the terminal, then try again)"):format(
+      local hint = reason == box.INPUT_HOLDS_TEXT and "clear or submit it in the terminal, then try again"
+        or "answer its prompt in the terminal, then try again"
+      err = ("terminal: %s is not ready for input after %d ms%s (%s)"):format(
         self.agent.name,
         timeout_ms,
-        reason and (": " .. require("duet.util").shorten(reason, require("duet.util").REASON_CHARS)) or ""
+        reason and (": " .. require("duet.util").shorten(reason, require("duet.util").REASON_CHARS)) or "",
+        hint
       )
     end
     cb(err, timed_out, not err and last or nil, timed_out and reason or nil)

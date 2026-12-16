@@ -126,7 +126,8 @@ pi/screen.lua              -- pi's screen: the input box between its rules, dial
 ### Screen
 
 - **`read_screen(lines)` is pure and fast**: one call per read, on the rows of the screen only. It gives `ready` (the
-  TUI's prompt, not a dialog), `input` (the box as shown; nil when it cannot read it) and `reason` when not ready;
+  TUI's prompt, not a dialog), `input` (the typed text, "" when empty or a placeholder: a submit waits for "";
+  nil if unread) and `reason` when not ready;
   `busy` only with `capabilities.screen_busy` (nil: cannot tell, never a guess). An adapter without it is ready
   once its start-up output has gone quiet (`Session:read()` in `terminal.lua`), then whenever it runs.
 - **Screen parsing lives in `<agent>/screen.lua`**, with no I/O and no other duet modules, so the adapter tests

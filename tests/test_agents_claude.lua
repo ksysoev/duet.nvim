@@ -1212,18 +1212,61 @@ for _, case in ipairs(parse_cases) do
   end
 end
 
--- Every capture: read_screen gives the input it shows and whether the agent works, or why it
--- is not ready. Each ready capture says busy (true, false or unknown), so each was checked (#479).
+-- Every capture: read_screen gives the input it shows (the typed text) and whether the agent
+-- works, or why it is not ready. Each ready capture says busy (true, false or unknown), so each
+-- was checked (#479).
 T["read_screen()"] = MiniTest.new_set()
+
+---A capture's expected input as the typed text: without the prompt row's `❯` and the space
+---(or no-break space) after it, and the two-space indent of the other rows; shell mode's `!`
+---stays. The placeholder `Try "…"` in the prompt row, alone, is the empty input "".
+---@param box string
+---@return string
+local function typed(box)
+  local rows = vim.split(box, "\n", { plain = true })
+  local prompt = vim.startswith(rows[1], "❯") or vim.startswith(rows[1], "!")
+  for i, row in ipairs(rows) do
+    if i == 1 and prompt then
+      rows[i] = row:gsub("^❯\194\160", ""):gsub("^❯ ?", "")
+    else
+      rows[i] = row:gsub("^  ", "")
+    end
+  end
+  if prompt and #rows == 1 and rows[1]:find('^Try "') then
+    return ""
+  end
+  return table.concat(rows, "\n")
+end
 
 for _, capture in ipairs(captures.all("claude")) do
   T["read_screen()"][capture.name] = function()
     if capture.ready and not capture.busy_given then
       error(capture.file .. ": a ready Claude capture needs a busy line")
     end
-    local want = capture.ready and { ready = true, input = capture.input, busy = capture.busy }
+    local want = capture.ready
+        and { ready = true, input = typed(assert(capture.input, "a ready capture has an input")), busy = capture.busy }
       or { ready = false, reason = capture.reason }
     eq(claude():read_screen(capture.lines), want)
+  end
+end
+
+-- The prompt row as the typed text: the placeholder, whole or cut to the width, is the empty
+-- input; `❯` and the space or no-break space after it go, shell mode's `!` stays.
+local typed_cases = {
+  { name = "the placeholder", row = '❯ Try "how do I log an error?"', want = "" },
+  { name = "the placeholder cut to the width", row = '❯ Try "write a test for', want = "" },
+  { name = "an empty box", row = "❯", want = "" },
+  { name = "typed text after a no-break space", row = "❯\194\160fix it", want = "fix it" },
+  { name = "typed text after a space", row = "❯ fix it", want = "fix it" },
+  { name = "typed text that starts like the placeholder", row = '❯ Try "x" now', want = 'Try "x" now' },
+  { name = "shell mode keeps its bang", row = "! ls", want = "! ls" },
+  { name = "shell mode, nothing typed", row = "!", want = "!" },
+}
+for _, case in ipairs(typed_cases) do
+  T["read_screen()"]["the typed text: " .. case.name] = function()
+    local lines = vim.deepcopy(captures.get("claude", "input-prompt").lines)
+    lines[6] = case.row
+    eq(claude():read_screen(lines).input, case.want)
   end
 end
 

@@ -217,8 +217,16 @@ function M.parse(lines)
   return { edge = row, first = top + 1, last = row - 3, width = edge.width }
 end
 
----The input rows as shown, without the indent, the `┃` and the two spaces after it, cut at the
----box's right end (the sidebar's text dropped), trailing spaces removed, joined with "\n".
+-- The starts of the box's placeholder, an example prompt picked at random after them, cut to
+-- the box's width (packages/tui/src/component/prompt/index.tsx at v2.5.1, placeholderText; the
+-- same `Ask anything… "…"` in 1.19.6's captures): the normal one and shell mode's.
+local PLACEHOLDERS = { 'Ask anything… "', 'Run a command… "' }
+
+---The text typed in the box (duet.ScreenState's `input`): the input rows as shown, without the
+---indent, the `┃` and the two spaces after it, cut at the box's right end (the sidebar's text
+---dropped), trailing spaces removed, joined with "\n"; "" for the placeholder (one row that
+---starts as one of PLACEHOLDERS). The screen has no colours: a typed text that starts like one
+---reads as one too.
 ---@param lines string[]
 ---@param parsed duet.opencode.Screen with a box
 ---@return string
@@ -228,6 +236,13 @@ function M.input(lines, parsed)
     local row = cut(lines[k], assert(parsed.width, NOT_PARSED))
     row = row:gsub("^ *" .. M.BAR, ""):gsub("^  ?", ""):gsub("%s+$", "")
     rows[#rows + 1] = row
+  end
+  if #rows == 1 then
+    for _, start in ipairs(PLACEHOLDERS) do
+      if vim.startswith(rows[1], start) then
+        return ""
+      end
+    end
   end
   return table.concat(rows, "\n")
 end

@@ -33,7 +33,7 @@ terminal/keys.lua          -- the terminal key actions: one table
 terminal/exit.lua          -- the agent's exit: reason, message and hint (pure); close or keep the terminal
 terminal/windows.lua       -- window and buffer plumbing: close windows, wipe a terminal buffer
 send.lua                   -- send text to the agent: bracketed paste, submit, a queue per session
-send/box.lua               -- decisions on the input box: paste shown, Enter taken (pure)
+send/box.lua               -- decisions on the input box: holds text, paste shown, Enter taken (pure)
 send/delivery.lua          -- one send as named steps, each checking the session
 context/init.lua           -- context providers and the {name} renderer
 context/providers/*.lua    -- the built-in providers ({file}, {this}, {selection}, …)

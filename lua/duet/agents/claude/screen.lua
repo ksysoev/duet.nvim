@@ -467,6 +467,47 @@ function M.box_text(raw, box)
   return table.concat(rows, "\n")
 end
 
+---Whether the prompt row's text (after `❯` and its space) is Claude Code's placeholder,
+---`Try "…"` (`Try "fix typecheck errors"`, `Try "create a util logging.py that…"`), or one
+---cut by the width with no closing quote. The screen has no colours: a typed text that looks
+---like one reads as a placeholder too.
+---@param text string
+---@return boolean
+local function is_placeholder(text)
+  return text:match('^Try ".*"$') ~= nil or text:match('^Try "[^"]*$') ~= nil
+end
+
+---The text typed in the input box (duet.ScreenState's `input`): the rows of M.box_text
+---without the box's chrome, the prompt row's `❯` and the space after it (a plain one or a
+---no-break space), and the two-space indent of the other rows. Shell mode's `!` stays: the
+---user typed it, and the text runs as a shell command. A placeholder in the prompt row (see
+---is_placeholder), with only blank rows after it, is the empty input "".
+---@param raw string[] the screen's lines
+---@param box duet.claude.Box
+---@return string
+function M.typed_text(raw, box)
+  local rows = vim.split(M.box_text(raw, box), "\n", { plain = true })
+  local prompt = is_prompt(raw[box.first])
+  for i, row in ipairs(rows) do
+    if i == 1 and prompt then
+      if vim.startswith(row, "❯" .. NBSP) then
+        rows[i] = row:sub(#"❯" + #NBSP + 1)
+      elseif vim.startswith(row, "❯") then
+        rows[i] = (row:sub(#"❯" + 1):gsub("^ ", ""))
+      end
+    else
+      rows[i] = (row:gsub("^  ", ""))
+    end
+  end
+  if prompt and is_placeholder(rows[1]) then
+    local rest = table.concat(rows, "", 2)
+    if not rest:find("%S") then
+      return ""
+    end
+  end
+  return table.concat(rows, "\n")
+end
+
 -- The glyphs a spinner row starts with (Claude Code cycles through them).
 local SPINNER_GLYPHS = { "·", "✢", "✳", "✶", "✻", "✽", "*" }
 

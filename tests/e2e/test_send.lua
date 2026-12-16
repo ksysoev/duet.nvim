@@ -114,10 +114,16 @@ command["with a bang, pastes the text without Enter"] = function()
   e.cmd(child, "Duet! send hello")
   e.wait_for_terminal(child, "fake> hello")
   -- Sends go in order, each once the one before is done: an Enter of the first would be
-  -- in the record before the second paste.
-  e.cmd(child, "Duet send  world")
+  -- in the record before the second paste. A send without submit goes after the box's text
+  -- (a submitting one would wait for the box to be empty).
+  e.cmd(child, "Duet! send  world")
+  e.wait_for_terminal(child, "fake> hello world")
+  eq(e.record(child), pasted("hello") .. pasted(" world"))
+  -- The user submits it.
+  e.cmd(child, "Duet open")
+  e.type(child, "<CR>")
   e.wait_for_terminal(child, "echo: hello world")
-  eq(e.record(child), pasted("hello") .. sent(" world"))
+  eq(e.record(child), pasted("hello") .. pasted(" world") .. "\r")
   eq(e.notes(child), {})
 end
 

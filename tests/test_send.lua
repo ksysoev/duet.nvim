@@ -204,6 +204,22 @@ T["box.after_enter()"]["works"] = function(_, reading, seen, want)
   eq(require("duet.send.box").after_enter(reading, seen), want)
 end
 
+T["box.holds_text()"] = MiniTest.new_set({
+  parametrize = {
+    { "no box (can't read it)", { want = false } },
+    { "an empty box", { box = "", want = false } },
+    { "blank rows", { box = "\n  \n", want = false } },
+    { "a no-break space", { box = "\194\160", want = false } },
+    { "typed text", { box = "draft", want = true } },
+    { "a shell mode's bang", { box = "!", want = true } },
+    { "text on a later row", { box = "\nx", want = true } },
+  },
+})
+
+T["box.holds_text()"]["works"] = function(_, c)
+  eq(require("duet.send.box").holds_text(c.box), c.want)
+end
+
 -- With a fake agent -------------------------------------------------------------
 
 local child = h.new_child()
@@ -220,11 +236,13 @@ local function start()
   child.lua(
     [[
     _G.out = ...
-    -- The adapter's read_screen, from _G.ready and (once set) _G.read_box.
+    -- The adapter's read_screen, from _G.ready and (once set) _G.read_box: the box's `>` prompt
+    -- (and a space after it) dropped, as an adapter gives the typed text ("" when empty).
     _G.screen_methods = function()
       return {
         read_screen = function(self, lines)
-          return { ready = _G.ready(self, lines), input = _G.read_box and _G.read_box(self, lines) }
+          local box = _G.read_box and _G.read_box(self, lines)
+          return { ready = _G.ready(self, lines), input = box and (box:gsub("^> ?", "")) }
         end,
       }
     end
@@ -573,10 +591,10 @@ S["waits for the agent to show the paste and take Enter in"] = function()
   eq(wait_out(want), want)
   -- Enter went in once the paste showed, and the next paste once the box was cleared.
   eq(child.lua_get("_G.seen"), {
-    { P .. "/copy" .. E, ">" },
-    { "\r", "> /copy" },
-    { P .. "/copy" .. E, ">" },
-    { "\r", "> /copy" },
+    { P .. "/copy" .. E, "" },
+    { "\r", "/copy" },
+    { P .. "/copy" .. E, "" },
+    { "\r", "/copy" },
   })
 end
 
@@ -584,7 +602,7 @@ S["presses Enter anyway when the paste never shows"] = function()
   fake()
   with_box_reader()
   child.lua([[
-    _G.read_box = function() return "> unchanged" end
+    _G.read_box = function() return "> " end
     _G.send("x", { timings = { grace_ms = 200 } })
   ]])
   eq(child.lua_get("_G.wait_done(1)"), { "ok" })
@@ -645,10 +663,11 @@ S["goes on when the input does not change after Enter"] = function()
       return chan_send(chan, data)
     end
     _G.send("one", { timings = { settle_ms = 300 } })
-    _G.send("two", { timings = { settle_ms = 300 } })
+    -- Without submit: a submitting send would wait for the box, which keeps "one", to be empty.
+    _G.send("two", { submit = false })
   ]])
   eq(child.lua_get("_G.wait_done(2)"), { "ok", "ok" })
-  local want = P .. "one" .. E .. "\r" .. P .. "two" .. E .. "\r"
+  local want = P .. "one" .. E .. "\r" .. P .. "two" .. E
   eq(wait_out(want), want)
   -- The second paste waited for the settle time after the first Enter.
   eq(child.lua_get("_G.at[3] - _G.at[2] >= 300"), true)
@@ -676,17 +695,17 @@ S["does not take a redraw for the paste"] = function()
     _G.send("/copy")
   ]])
   eq(child.lua_get("_G.wait_done(1)"), { "ok" })
-  eq(child.lua_get("_G.seen[2]"), { "\r", "> /copy" })
+  eq(child.lua_get("_G.seen[2]"), { "\r", "/copy" })
 end
 
 S["does not take a placeholder that shares a word for the paste"] = function()
   fake()
   with_box_reader()
   child.lua([[
-    -- The box redraws its placeholder (which holds the text, "test") at once, and shows
-    -- the paste 300 ms later. After Enter, it goes back to the placeholder.
+    -- The empty box redraws with a placeholder the adapter doesn't know (which holds the text,
+    -- "test") at once, and shows the paste 300 ms later. After Enter, it goes back to empty.
     local placeholder = '> Try "write a test for it"'
-    _G.box = placeholder
+    _G.box = "> "
     _G.read_box = function() return _G.box end
     _G.at = {}
     local chan_send = vim.api.nvim_chan_send
@@ -694,7 +713,7 @@ S["does not take a placeholder that shares a word for the paste"] = function()
       chan_send(chan, data)
       table.insert(_G.at, vim.uv.now())
       if data == "\r" then
-        vim.defer_fn(function() _G.box = placeholder end, 100)
+        vim.defer_fn(function() _G.box = "> " end, 100)
       else
         _G.box = placeholder .. " "
         vim.defer_fn(function() _G.box = "> test" end, 300)
@@ -704,8 +723,8 @@ S["does not take a placeholder that shares a word for the paste"] = function()
     _G.send("test")
   ]])
   eq(child.lua_get("_G.wait_done(2)"), { "ok", "ok" })
-  eq(child.lua_get("{ _G.seen[2][2], _G.seen[4][2] }"), { "> test", "> test" })
-  -- The box went back to its placeholder: no need to wait out the settle time.
+  eq(child.lua_get("{ _G.seen[2][2], _G.seen[4][2] }"), { "test", "test" })
+  -- The box went back to empty: no need to wait out the settle time.
   eq(child.lua_get("_G.at[3] - _G.at[2] < 1000"), true)
 end
 
@@ -724,7 +743,9 @@ S["takes a new placeholder that holds the text for Enter taken in"] = function()
       _G.box = data == "\r" and '> Try "why is y set?"' or "> y"
     end
     _G.send("y", { timings = { settle_ms = 3000 } })
-    _G.send("y", { timings = { settle_ms = 3000 } })
+    -- Without submit: a placeholder the adapter doesn't know reads as text, which a submitting
+    -- send waits for the user to clear.
+    _G.send("y", { submit = false })
   ]])
   eq(child.lua_get("_G.wait_done(2)"), { "ok", "ok" })
   eq(child.lua_get("_G.at[3] - _G.at[2] < 1000"), true)
@@ -776,10 +797,65 @@ S["waits the whole settle time when the paste showed late"] = function()
       return chan_send(chan, data)
     end
     _G.send("one", { timings = timings })
-    _G.send("two", { timings = timings })
+    -- Without submit: a submitting send would wait for the box, which keeps "one", to be empty.
+    _G.send("two", { submit = false })
   ]])
   eq(child.lua_get("_G.wait_done(2)"), { "ok", "ok" })
   eq(child.lua_get("_G.at[3] - _G.at[2] >= 600"), true)
+end
+
+S["waits for a box that holds text to be empty before a submitting send"] = function()
+  fake(nil, { send = { ready_timeout_ms = 5000 } })
+  with_box_reader()
+  child.lua([[
+    -- The user's draft stays in the box for 400 ms, then they clear it.
+    _G.box = "> draft"
+    _G.read_box = function() return _G.box end
+    _G.t0 = vim.uv.now()
+    vim.defer_fn(function()
+      _G.cleared_at = vim.uv.now()
+      _G.box = "> "
+    end, 400)
+    local chan_send = vim.api.nvim_chan_send
+    vim.api.nvim_chan_send = function(chan, data)
+      chan_send(chan, data)
+      _G.box = data == "\r" and "> " or "> x"
+    end
+    _G.send("x")
+  ]])
+  eq(child.lua_get("_G.wait_done(1)"), { "ok" })
+  -- Nothing went in while the box held the draft.
+  eq(child.lua_get("_G.seen[1]"), { P .. "x" .. E, "" })
+  eq(child.lua_get("_G.cleared_at ~= nil"), true)
+  eq(wait_out(P .. "x" .. E .. "\r"), P .. "x" .. E .. "\r")
+end
+
+S["fails a submitting send, and drops the queue, when the box still holds text"] = function()
+  fake(nil, { send = { ready_timeout_ms = 300 } })
+  with_box_reader()
+  child.lua([[
+    _G.read_box = function() return "> draft" end
+    _G.send("x")
+    _G.send("y")
+  ]])
+  local done = child.lua_get("_G.wait_done(2)")
+  eq(#done, 2)
+  eq(done[1]:find("fake is not ready for input after 300 ms: its input box holds text", 1, true) ~= nil, true)
+  eq(done[1]:find("(clear or submit it in the terminal, then try again)", 1, true) ~= nil, true)
+  -- The send queued after it is dropped, with the same error.
+  eq(done[2], done[1])
+  eq(child.lua_get("#_G.writes"), 0)
+end
+
+S["pastes after a box's text without submit"] = function()
+  fake(nil, { send = { ready_timeout_ms = 300 } })
+  with_box_reader()
+  child.lua([[
+    _G.read_box = function() return "> draft" end
+    _G.send("x", { submit = false })
+  ]])
+  eq(child.lua_get("_G.wait_done(1)"), { "ok" })
+  eq(wait_out(P .. "x" .. E), P .. "x" .. E)
 end
 
 S["shows a hidden agent that is asking something"] = function()
@@ -915,7 +991,7 @@ S["ends the delivery when the session ends between the paste and Enter"] = funct
   fake()
   with_box_reader()
   -- The box never shows the paste: Enter waits out the grace time.
-  child.lua([[_G.read_box = function() return "> unchanged" end]])
+  child.lua([[_G.read_box = function() return "> " end]])
   stop_on_write(P .. "x" .. E, 200)
   child.lua("_G.send('x', { timings = { grace_ms = 5000 } })")
   expect_ended(1)
@@ -1163,7 +1239,7 @@ RS["waits after Enter while a redraw leaves the box off a ready screen"] = funct
   ]])
   eq(child.lua_get("_G.wait_done(2)"), { "ok", "ok" })
   -- The second paste went in once the box was back, not while it was off screen.
-  eq(child.lua_get("_G.seen[3]"), { P .. "y" .. E, "> " })
+  eq(child.lua_get("_G.seen[3]"), { P .. "y" .. E, "" })
 end
 
 local R = MiniTest.new_set({ hooks = { pre_case = start, post_once = child.stop } })
@@ -1181,7 +1257,7 @@ R["read the screen once per poll tick, and once before the first write"] = funct
       return new_tty(...)
     end
     -- The box shows a paste once it is written, and is cleared by Enter.
-    _G.box = "> "
+    _G.box = ""
     h.fake_agent({
       cmd = base.cmd,
       capabilities = base.capabilities,
@@ -1208,7 +1284,7 @@ R["read the screen once per poll tick, and once before the first write"] = funct
     local chan_send = vim.api.nvim_chan_send
     vim.api.nvim_chan_send = function(chan, data)
       _G.first_write = _G.first_write or vim.deepcopy(_G.counts)
-      _G.box = data == "\r" and "> " or "> x"
+      _G.box = data == "\r" and "" or "x"
       return chan_send(chan, data)
     end
   ]])
@@ -1239,7 +1315,7 @@ R["read the screen at most once per loop turn over whole sends"] = function()
     local base = require("duet.agents").get("fake")
     -- The box shows a paste 100 ms after it is written (never, while _G.stuck), and is
     -- cleared by Enter.
-    _G.box = "> "
+    _G.box = ""
     _G.stuck = false
     h.fake_agent({
       cmd = base.cmd,
@@ -1255,10 +1331,10 @@ R["read the screen at most once per loop turn over whole sends"] = function()
     local chan_send = vim.api.nvim_chan_send
     vim.api.nvim_chan_send = function(chan, data)
       if data == "\r" then
-        _G.box = "> "
+        _G.box = ""
       elseif not _G.stuck then
         -- A short text goes in one write: the paste markers around it.
-        vim.defer_fn(function() _G.box = "> " .. data:sub(#P + 1, -#E - 1) end, 100)
+        vim.defer_fn(function() _G.box = data:sub(#P + 1, -#E - 1) end, 100)
       end
       return chan_send(chan, data)
     end

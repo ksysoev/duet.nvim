@@ -3,6 +3,10 @@
 
 local M = {}
 
+---Why a submitting send waits (see Session:when_ready's `empty_input`): the agent's input box
+---holds text, which the paste would be added to and submitted with.
+M.INPUT_HOLDS_TEXT = "its input box holds text"
+
 ---Remove whitespace, no-break spaces included: an agent's input box may wrap a text,
 ---indent its rows, or put a no-break space after a mode character (Claude Code shows `!ls`
 ---as `!` and U+00A0 then `ls`). Pure.
@@ -12,11 +16,21 @@ function M.compact(text)
   return (text:gsub("%s", ""):gsub("\194\160", ""))
 end
 
+---Whether the input box `box` holds text (see duet.ScreenState's `input`: the text typed in
+---it, "" when it is empty or shows its placeholder). nil (the box can't be read) and blank
+---rows don't count. Pure.
+---@param box string|nil
+---@return boolean
+function M.holds_text(box)
+  return box ~= nil and M.compact(box) ~= ""
+end
+
 ---Whether `box` shows the text whose probe is `probe` (see duet.send.probe): it has changed
 ---since `before`, and holds the text when it has a probe. Pasted text goes at the end of the
----box, so a placeholder that only holds the same words, such as Claude Code's
----`Try "write a test…"`, doesn't count. Without a probe (several lines, or a long text, which
----an agent may show as a summary), any change counts.
+---box, so a box that only holds the same words elsewhere doesn't count (an adapter reads a
+---placeholder as "", but one it doesn't know, e.g. after an update of the agent, is text).
+---Without a probe (several lines, or a long text, which an agent may show as a summary), any
+---change counts.
 ---@param box string|nil the input box now (nil: not on screen)
 ---@param before string|nil the box before the paste
 ---@param probe string|nil the text's probe
