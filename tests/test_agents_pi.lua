@@ -315,11 +315,11 @@ end
 
 ---Write the extension `source` and a runner to a temporary directory, and run it with Node: the
 ---runner calls the extension's default export with a fake `pi`, then each handler of `events`
----(`{ name, event, bare? }`) with `ctx`'s `getSessionId()` and `isIdle()` (or, for `bare`, a ctx
----with neither). Gives what the runner printed (the events subscribed to, and whether every
----handler returned undefined).
+---(`{ name, event, ctx? }`) with a ctx whose `getSessionId()` gives `pi-1` and `isIdle()` false (for
+---`ctx` "idle", true; for "bare", a ctx with neither). Gives what the runner printed (the events
+---subscribed to, and whether every handler returned undefined).
 ---@param source string
----@param events { [1]: string, [2]: table, [3]: boolean? }[]
+---@param events { [1]: string, [2]: table, [3]: "idle"|"bare"|nil }[]
 ---@return { events: string[], undefined: boolean }
 local function run_extension(source, events)
   local dir = h.tmp_dir()
@@ -332,13 +332,14 @@ local function run_extension(source, events)
     "mod.default({ on: (name, fn) => (handlers[name] ??= []).push(fn) });",
     "const ctx = { sessionManager: { getSessionId: () => 'pi-1' }, isIdle: () => false };",
     "let undef = true;",
-    "for (const [name, event, bare] of JSON.parse(process.argv[3])) {",
-    "  for (const fn of handlers[name]) undef = fn(event, bare ? {} : ctx) === undefined && undef;",
+    "for (const [name, event, mode] of JSON.parse(process.argv[3])) {",
+    "  const c = mode === 'bare' ? {} : { ...ctx, isIdle: () => mode === 'idle' };",
+    "  for (const fn of handlers[name]) undef = fn(event, c) === undefined && undef;",
     "}",
     "console.log(JSON.stringify({ events: Object.keys(handlers), undefined: undef }));",
   }, runner)
   local args = vim.tbl_map(function(e)
-    return { e[1], e[2], e[3] == true }
+    return { e[1], e[2], e[3] or vim.NIL }
   end, events)
   local result = vim.system({ "node", runner, ext, vim.json.encode(args) }, { text = true }):wait(h.timeout(10000))
   eq({ result.code, result.stderr }, { 0, "" })
@@ -361,7 +362,7 @@ T["launch()"]["status hooks"]["the extension runs each hook command with duet's 
     { "ui_prompt_start", { type = "ui_prompt_start", reason = "ui_prompt", kind = "confirm", title = "Allow?" } },
     { "ui_prompt_end", { type = "ui_prompt_end", reason = "ui_prompt", kind = "confirm" } },
     { "agent_settled", { type = "agent_settled", aborted = true } },
-    { "session_start", { type = "session_start", reason = "startup" }, true },
+    { "session_start", { type = "session_start", reason = "startup" }, "bare" },
   })
   eq(ran, {
     events = { "input", "agent_settled", "ui_prompt_start", "ui_prompt_end", "session_start" },
@@ -382,6 +383,44 @@ T["launch()"]["status hooks"]["the extension runs each hook command with duet's 
     { hook_event_name = "session_start", reason = "startup" },
     { hook_event_name = "ui_prompt_end", session_id = "pi-1", idle = false, reason = "ui_prompt", kind = "confirm" },
     { hook_event_name = "ui_prompt_start", session_id = "pi-1", idle = false, reason = "ui_prompt", kind = "confirm" },
+  })
+end
+
+T["launch()"]["status hooks"]["a prompt taken is not idle until its run settles (node)"] = function()
+  if vim.fn.executable("node") ~= 1 then
+    MiniTest.skip("node is not executable")
+  end
+  local out = h.tmp_dir() .. "/payloads"
+  local command = { "sh", "-c", 'printf "%s\\n" "$1" >> "$0"', out }
+  local hooks = vim.tbl_map(function(hook)
+    return vim.tbl_extend("force", hook, { command = command })
+  end, HOOKS)
+  -- pi idle throughout: another extension's input handler asks before the run starts.
+  run_extension(require("duet.agents.pi").extension_source(spec({ hooks = hooks })), {
+    { "input", { type = "input", text = "go" }, "idle" },
+    { "ui_prompt_start", { type = "ui_prompt_start", kind = "confirm" }, "idle" },
+    { "ui_prompt_end", { type = "ui_prompt_end", kind = "confirm" }, "idle" },
+    { "agent_settled", { type = "agent_settled", aborted = false }, "idle" },
+    { "ui_prompt_start", { type = "ui_prompt_start", kind = "select" }, "idle" },
+    { "ui_prompt_end", { type = "ui_prompt_end", kind = "select" }, "idle" },
+  })
+  local lines
+  h.wait(function()
+    lines = vim.fn.filereadable(out) == 1 and vim.fn.readfile(out) or {}
+    return #lines == 6
+  end, 5000)
+  local got = vim.tbl_map(function(line)
+    local p = vim.json.decode(line)
+    return ("%s %s %s"):format(p.hook_event_name, p.kind or "-", tostring(p.idle))
+  end, lines)
+  table.sort(got)
+  eq(got, {
+    "agent_settled - true",
+    "input - false",
+    "ui_prompt_end confirm false",
+    "ui_prompt_end select true",
+    "ui_prompt_start confirm false",
+    "ui_prompt_start select true",
   })
 end
 
@@ -438,7 +477,11 @@ local read_status_cases = {
     payload = { hook_event_name = "ui_prompt_end", idle = true },
     want = "idle",
   },
-  { name = "ui_prompt_end without idle: idle", payload = { hook_event_name = "ui_prompt_end" }, want = "idle" },
+  {
+    name = "ui_prompt_end without idle: nothing",
+    payload = { hook_event_name = "ui_prompt_end" },
+    err = "status: ui_prompt_end without idle: no status",
+  },
   { name = "session_start: idle", payload = { hook_event_name = "session_start", reason = "new" }, want = "idle" },
   {
     name = "another event",

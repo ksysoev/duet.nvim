@@ -36,15 +36,16 @@
 ---   taken, before pi expands it), `agent_settled` (0.80.4, the run's last event: done, or idle
 ---   when `event.aborted`, 1.1.0: the user pressed Esc), `ui_prompt_start` and `ui_prompt_end`
 ---   (0.84.4, around an extension's `ctx.ui.select`/`confirm`/`input`/`editor`/`custom`, nested
----   ones coalesced: needs you, then busy while `ctx.isIdle()` is false, else idle) and
----   `session_start` (idle). On each it runs duet's hook command (`hooks`, one JSON line) with
+---   ones coalesced: needs you, then busy while `ctx.isIdle()` is false or a prompt taken has
+---   not settled yet (another extension's `input` or `before_agent_start` may ask before the run
+---   starts), else idle) and `session_start` (idle). On each it runs duet's hook command (`hooks`, one JSON line) with
 ---   duet's own payload as its last argument, `{ hook_event_name, session_id, idle, aborted?,
 ---   reason?, kind? }` (`ctx.sessionManager.getSessionId()`, `ctx.isIdle()`; no prompt text):
 ---   `child_process.spawn`, detached, stdio ignored, unref'd, errors swallowed, so pi never waits
 ---   for it or fails with it (`pi.exec` would await it). The hooks are left out of a pi before
 ---   0.84.4 (M.STATUS_VERSION, from `pi --version`), kept when the version is unknown (CHANGELOG
----   0.80.4, 0.84.4, 1.1.0). pi asks no permission itself: needs you comes only from an
----   extension's dialog. Limits: an `input` another extension handles (`action: "handled"`) starts
+---   0.80.4, 0.84.4, 1.1.0); a pi before 1.1.0 has no `aborted`, so its Esc reads as done. pi
+---   asks no permission itself: needs you comes only from an extension's dialog. Limits: an `input` another extension handles (`action: "handled"`) starts
 ---   no run, so busy stays until the next report; no plan review (pi has no plan mode). duet does
 ---   not read its screen (no read_screen): a send waits only for its start-up (its output going
 ---   quiet), not for a dialog (|duet-agents-example|).
@@ -171,22 +172,32 @@ local REPORT = {
   "    const child = spawn(command[0], [...command.slice(1), JSON.stringify(payload)], {",
   "      detached: true,",
   '      stdio: "ignore",',
+  "      windowsHide: true,",
   "    });",
   '    child.on("error", () => {});',
   "    child.unref();",
   "  } catch {}",
   "}",
   "",
+  "// A prompt taken (input) whose run has not settled: pi is idle until the run starts, while",
+  "// another extension's input or before_agent_start handler may still ask the user something.",
+  "let pending = false;",
+  "",
   "// duet's payload of a pi event: no prompt text; each field on its own, so a missing API leaves",
-  "// out only its field.",
+  "// out only its field. `idle`: pi runs nothing and has no prompt pending.",
   "function payload(name, event, ctx) {",
+  '  if (name === "input") pending = true;',
+  '  else if (name === "agent_settled" || name === "session_start") pending = false;',
   "  const out = { hook_event_name: name };",
   "  try {",
   "    out.session_id = ctx.sessionManager.getSessionId();",
   "  } catch {}",
+  "  let idle;",
   "  try {",
-  "    out.idle = ctx.isIdle();",
+  "    idle = ctx.isIdle();",
   "  } catch {}",
+  "  if (pending) idle = false;",
+  '  if (typeof idle === "boolean") out.idle = idle;',
   '  for (const key of ["aborted", "reason", "kind"]) {',
   "    if (event && event[key] !== undefined) out[key] = event[key];",
   "  }",
@@ -308,7 +319,8 @@ local EVENT_STATUS = {
 
 ---The status event in duet's payload of a pi event (see the header): its `hook_event_name`. An
 ---aborted `agent_settled` (the user pressed Esc) is idle, another done; a `ui_prompt_end` is busy
----when pi is not idle (a run goes on), else idle. Pure.
+---when pi is not idle (a run goes on, or a prompt waits for its run), idle when it is, and nothing
+---when the payload cannot say. Pure.
 ---@param payload any the hook's last argument
 ---@return duet.StatusEvent|nil
 ---@return string|nil err "status: …"
@@ -321,7 +333,12 @@ function M:read_status(payload)
     return payload.aborted == true and "idle" or "done"
   end
   if name == "ui_prompt_end" then
-    return payload.idle == false and "busy" or "idle"
+    if payload.idle == false then
+      return "busy"
+    elseif payload.idle == true then
+      return "idle"
+    end
+    return nil, "status: ui_prompt_end without idle: no status"
   end
   local event = EVENT_STATUS[name]
   if not event then

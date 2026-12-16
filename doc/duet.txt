@@ -3741,10 +3741,11 @@ stays until Kiro's next report.
 pi (0.84.4 and later) reports them all through the extension duet gives
 it (|duet-agents-pi|): `busy` when it takes a prompt (`input`), `done`
 when its run has ended (`agent_settled`), `idle` instead when you
-interrupted the run (<Esc>, an aborted `agent_settled`, pi 1.1 and later)
-and when its session starts (`session_start`), `needs you` while an
-extension's dialog asks you something (`ui_prompt_start`), and once the
-dialog has closed `busy` again during a run, else `idle`
+interrupted the run (<Esc>, an aborted `agent_settled`, pi 1.1 and later;
+an older pi's <Esc> shows `done`) and when its session starts
+(`session_start`), `needs you` while an extension's dialog asks you
+something (`ui_prompt_start`), and once the dialog has closed `busy` again
+during a run or before the run of a prompt it took, else `idle`
 (`ui_prompt_end`). pi asks for no permission itself: `needs you` comes
 only from an extension that asks, such as a permission gate. Each also
 gives the session pi's session id (`session.conversation_id`, shown by
