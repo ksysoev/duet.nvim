@@ -54,9 +54,9 @@ New to duet? Start with |duet-getting-started|.
 A first session with duet: install it, open the agent, send it context,
 let it show you code, and review its changes. Each step links to the
 chapter with the details. The steps use Claude Code, the default agent;
-with Codex CLI (|duet-agents-codex|), GitHub Copilot CLI
-(|duet-agents-copilot|) and Kiro CLI (|duet-agents-kiro|) all but plan
-review work the same, and with opencode (|duet-agents-opencode|) and pi
+with GitHub Copilot CLI (|duet-agents-copilot|) they work the same, with
+Codex CLI (|duet-agents-codex|) and Kiro CLI (|duet-agents-kiro|) all but
+plan review, and with opencode (|duet-agents-opencode|) and pi
 (|duet-agents-pi|) all but plan review and the agent status.
 
 Install ~
@@ -169,7 +169,8 @@ shows "plan mode on") and ask for a change. When Claude has a plan, the
 plan opens as a document review and Claude waits. Annotate it and press
 `q`: Claude revises the plan, and the new one opens. `q` with no
 annotations leaves the approval to Claude, which asks you as usual
-(|duet-plan|).
+(|duet-plan|). GitHub Copilot CLI's plan mode (shift+tab too) works the
+same.
 
 History ~
 `:Duet history` (or `<leader>ah`) lists the documents the agent showed you
@@ -1096,8 +1097,8 @@ plan ~
     enabled ~
         `boolean` (default: `true`)
         Give the agent duet's plan hook (an agent with the `plan_hook`
-        capability: Claude Code). `false`: none, and Claude Code asks for
-        the plan's approval as without duet. Read when a session starts:
+        capability: Claude Code, GitHub Copilot CLI). `false`: none, and
+        the agent asks for the plan's approval as without duet. Read when a session starts:
         sessions already running keep theirs (|:Duet-restart|).
                                                     *duet-config-plan-approve*
     approve ~
@@ -1105,13 +1106,15 @@ plan ~
         What `q` without annotations answers: `"prompt"` gives no decision,
         so the agent asks you to approve the plan itself; `"allow"`
         answers that the plan is approved, and Claude Code goes on without
-        its own approval dialog. Read when a plan opens.
+        its own approval dialog (Copilot CLI still shows its own). Read
+        when a plan opens.
                                                     *duet-config-plan-timeout*
     timeout ~
         `integer` (default: `3600`)
         How long the agent waits for the plan review, in seconds (Claude
-        Code's hook `timeout`; its own default is 600).
-        Past it Claude ends the hook and goes on without a decision; the
+        Code's hook `timeout`, its own default 600; Copilot CLI's
+        `timeoutSec`, its own default 30).
+        Past it the agent ends the hook and goes on without a decision; the
         review stays open: `q` then sends the annotations as a prompt.
         duet sets no timeout of its own. Read when a session starts:
         sessions already running keep theirs.
@@ -1663,10 +1666,23 @@ Run `:checkhealth duet` to check:
   |duet-config-agents-env| is not a JSON object duet can merge with its
   own; a warning when only your environment sets it, which duet's replaces
   (|duet-agents-opencode|). For GitHub Copilot CLI, its version from
-  `copilot --version`, that its sign-in is not checked, and a warning when
+  `copilot --version` (a warning before 1.0.21, which reports no agent
+  status, and, while |duet-config-plan-enabled|, before 1.0.36, which has
+  no plan review), that its sign-in is not checked, and a warning when
   only your environment sets `COPILOT_CUSTOM_INSTRUCTIONS_DIRS`, which
   duet's replaces while sessions get a system prompt
-  (|duet-agents-copilot|). For pi, its version from `pi --version`, and a
+  (|duet-agents-copilot|). While |duet-config-plan-enabled|, a warning for
+  each other PreToolUse hook whose `matcher` names `exit_plan_mode` (a
+  list of names such as `bash|exit_plan_mode`) or, as a regular
+  expression, matches it, in the hooks files Copilot loads
+  (`$COPILOT_HOME/hooks/*.json`, with the variable of
+  |duet-config-agents-env| first, then your environment's, default
+  `~/.copilot`; the current project's root's `.github/hooks/*.json`; and
+  the `hooks.json` of plugins under `$COPILOT_HOME/installed-plugins`),
+  read and never written (|duet-plan|). A hook of every tool (no
+  `matcher`, `""`, `"*"` or `"**"`) or one whose regular expression Vim
+  cannot read is listed as info; a file that cannot be read or is not
+  valid JSON is a warning. For pi, its version from `pi --version`, and a
   warning when it is before 0.99, which has no MCP support
   (|duet-agents-pi|). For Kiro CLI, its version from `kiro-cli --version`
   (a warning before 3.0, a note before 3.4 that it reports no
@@ -2006,8 +2022,8 @@ duet only talks to adapters. Built-in adapters:
               the MCP server, the system prompt and the agent status (`done`
               only: |duet-status|); not plan review (|duet-agents-codex|).
   `copilot`   GitHub Copilot CLI (https://github.com/github/copilot-cli).
-              Supports the MCP server, the system prompt, the skills and
-              the agent status (|duet-status|); not plan review
+              Supports the MCP server, plan review, the system prompt, the
+              skills and the agent status (|duet-status|)
               (|duet-agents-copilot|).
   `opencode`  opencode (https://opencode.ai). Supports the MCP server and
               the system prompt; not plan review, nor the agent status
@@ -2107,8 +2123,10 @@ environment, from files in the session's run dir, and writes nothing to
   them as slash commands, e.g. `/duet:explain`.
   Its `hooks.json` runs duet's hook `status` (|duet-status|) on Copilot's
   `UserPromptSubmit`, `Stop`, `Notification`, `SessionStart`,
-  `PostToolUse` and `PostToolUseFailure` events, each hook with the
-  server's variables in its `env`.
+  `PostToolUse` and `PostToolUseFailure` events, and the hook
+  `plan_review` (|duet-plan|) on `PreToolUse` with the `matcher`
+  `exit_plan_mode` and |duet-config-plan-timeout| as its `timeoutSec`,
+  each hook with the server's variables in its `env`.
 - `COPILOT_CUSTOM_INSTRUCTIONS_DIRS`: the session's `instructions`
   directory, which holds the system prompt (|duet-config-system_prompt|)
   in `.github/instructions/duet.instructions.md`, the one place Copilot
@@ -2123,11 +2141,23 @@ tmux passes on: with them Copilot wraps its escapes for tmux, and
 Neovim's terminal shows them as text. Set them in
 |duet-config-agents-env| to keep them.
 
-Plan review (|duet-plan|) is not supported. The agent status
-(|duet-status|) comes from the plugin's hooks, from Copilot 1.0.21; in a
-folder you have not trusted, from 1.0.119, as an older Copilot runs no
-plugin hooks there. `:checkhealth duet` warns about a version before
-1.0.21, and notes one before 1.0.119. File references (|duet-context|) are
+Plan review (|duet-plan|) comes from the plugin's `PreToolUse` hook of
+`exit_plan_mode`, the tool Copilot calls to leave plan mode, from Copilot
+1.0.36 (an older one runs a hook for every tool, whatever its `matcher`).
+The plan is the file Copilot keeps in its session's state,
+`session-state/<session id>/plan.md` under `COPILOT_HOME` (the variable of
+|duet-config-agents-env| first, then your environment's, default
+`~/.copilot`). `q` with annotations denies the tool call with them as the
+reason, and Copilot revises the plan. An allow
+(|duet-config-plan-approve| `"allow"`) does not skip Copilot's own plan
+dialog: it still asks you how to go on. The agent status (|duet-status|)
+comes from the plugin's hooks, from Copilot 1.0.21; in a folder you have
+not trusted, from 1.0.119, as an older Copilot runs no plugin hooks there.
+duet asks `copilot --version` before a session and leaves out each hook
+the version is too old for; it keeps both when it cannot tell the
+version. `:checkhealth duet` warns about a version before 1.0.21, and
+before 1.0.36 while |duet-config-plan-enabled|, and notes one before
+1.0.119. File references (|duet-context|) are
 `@path`, `@path (line 10)` or `@path (lines 10-20)`: Copilot attaches the
 file an `@path` names.
 duet reads Copilot's screen (checked with Copilot 1.0.125), as it does
@@ -2579,7 +2609,8 @@ Fields:
                   reads. Return `nil` and a message (`"plan: …"`) when the
                   input has no plan (a blank `text` counts as none): the hook
                   then gives no decision. Must be pure. Claude Code's adapter
-                  reads `tool_input.plan`, else `tool_input.planFilePath`.
+                  reads `tool_input.plan`, else `tool_input.planFilePath`;
+                  Copilot CLI's gives the path of the session's `plan.md`.
 - `plan_decision` (required with `plan_hook`)
                   `fun(self, decision?, reason?, payload?): result`: the
                   hook's answer in the agent's format. `decision` is
@@ -2591,7 +2622,8 @@ Fields:
                   pure. If it fails, or returns something else, the hook gives
                   no decision (exit 0, no output). Claude Code's adapter
                   writes its PreToolUse decision as one line of JSON; an allow
-                  echoes `tool_input` as `updatedInput`.
+                  echoes `tool_input` as `updatedInput`. Copilot CLI's writes
+                  flat `permissionDecision` and `permissionDecisionReason`.
 - `read_status`   (required with `status`)
                   `fun(self, payload): event|nil, err`: the status event in
                   the input of the agent's hook `status` (|duet-status|),
@@ -2665,7 +2697,7 @@ Steps to a new adapter, as the built-in ones (`lua/duet/agents/claude.lua`,
 6. `health`: the agent's version (its `cmd` and `--version`, with a timeout),
    whether it is signed in (the CLI's own status command, with the agent's
    `env` and a timeout; never the account) and checks of its own (Claude
-   Code's: other plan hooks). Capabilities it
+   Code's and Copilot's: other plan hooks). Capabilities it
    lacks need no report: `:checkhealth duet` lists them for every adapter.
 7. Tests: unit tests of `launch` (table-driven: flags, escaping, env, no
    I/O), `format_ref` and `read_screen` over every capture; then a mode of
@@ -2700,7 +2732,9 @@ capabilities allow it:
   |duet-config-plan-timeout|. For Claude Code, the hooks are written to the
   session's `settings.json` (the plan hook as a PreToolUse hook of
   `ExitPlanMode`) and passed with `--settings`, unless
-  |duet-config-agents-args| pass one (|duet-plan|). `status` (an adapter
+  |duet-config-agents-args| pass one (|duet-plan|); for Copilot, to the
+  `hooks.json` of the session's plugin (a PreToolUse hook of
+  `exit_plan_mode`, |duet-agents-copilot|). `status` (an adapter
   with a `status` capability) reports the agent's status (|duet-status|):
   the hook bridge's command of `status`, run in the background (`async`:
   the agent does not wait for it), with a timeout of 30 s. For Codex, it is
@@ -5327,14 +5361,18 @@ Plan review ~
                                                                    *duet-plan*
 When the agent finishes a plan in plan mode, the plan opens as a document
 review (above) titled `plan.md`, and the agent waits for it. This needs an
-agent with the `plan_hook` capability (Claude Code) and
+agent with the `plan_hook` capability (Claude Code, GitHub Copilot CLI) and
 |duet-config-plan-enabled|. For Claude Code, duet's hook is a PreToolUse
 hook of `ExitPlanMode` (the tool Claude calls to leave plan mode), given in
 the session's `settings.json` (|duet-launch|); it runs the hook bridge
 (|duet-hook-bridge|) with the hook `plan_review`, which opens the plan
 from the hook's input (`tool_input.plan`, else the file at
-`tool_input.planFilePath`). The agent's adapter reads the hook's input and
-words its answer (`read_plan` and `plan_decision`, |duet-agents-adapter|).
+`tool_input.planFilePath`). For Copilot CLI, it is a PreToolUse hook of
+`exit_plan_mode` in the session's plugin `hooks.json`, and the plan is the
+`plan.md` of Copilot's session state (|duet-agents-copilot|). The agent's
+adapter reads the hook's input and words its answer (`read_plan` and
+`plan_decision`, |duet-agents-adapter|). What follows says Claude; Copilot
+does the same, but for its own plan dialog after an allow.
 The review's header says what `q` does. Then:
 - `q` with annotations denies the tool call with them as the reason:
   |duet-config-review-header|, a blank line and the annotations
@@ -5360,7 +5398,9 @@ Claude Code runs every matching hook of every settings file, in parallel,
 and a deny from any of them wins. Another `ExitPlanMode` hook of yours, or
 the revdiff-planning plugin, runs next to duet's: both review the plan.
 |duet-health| warns about them; disable one, or set
-|duet-config-plan-enabled| to `false`.
+|duet-config-plan-enabled| to `false`. Copilot CLI runs the hooks of your
+hooks files and plugins next to duet's too, such as plannotator's: a deny
+from any of them stops the tool call, and |duet-health| reports them.
 
 Claude Code takes only the last `--settings` it is given. When
 |duet-config-agents-cmd| or |duet-config-agents-args| of `claude` pass
@@ -5446,11 +5486,15 @@ the agent waits; for Claude Code it is passed as `MCP_TOOL_TIMEOUT` and
 the change: restart the agent (|:Duet-restart|).
 
 Plan review does not open, or times out ~
-It needs an agent with a plan hook (Claude Code) and
-|duet-config-plan-enabled|. A `--settings` flag in |duet-config-agents-cmd|
-or |duet-config-agents-args| turns it off, and another `ExitPlanMode` hook
-of yours reviews the plan next to duet's; |duet-health| warns about both
-(|duet-plan|). Past |duet-config-plan-timeout| the agent goes on without a
+It needs an agent with a plan hook (Claude Code, GitHub Copilot CLI 1.0.36
+or later) and |duet-config-plan-enabled|. A `--settings` flag in
+|duet-config-agents-cmd| or |duet-config-agents-args| turns it off for
+Claude Code, and another `ExitPlanMode` (Copilot: `exit_plan_mode`) hook
+of yours reviews the plan next to duet's; |duet-health| warns about them
+(|duet-plan|). For Copilot, duet reads the plan from `plan.md` in its
+session's state under `COPILOT_HOME` (|duet-agents-copilot|): set the
+variable in |duet-config-agents-env| if Neovim's environment does not
+have yours. Past |duet-config-plan-timeout| the agent goes on without a
 decision.
 
 Text is not sent, or sent too early ~

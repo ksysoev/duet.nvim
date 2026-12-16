@@ -290,6 +290,7 @@ T["launch()"]["gets what duet.launch offers a copilot session"] = function()
     return spec_hook.name .. " " .. spec_hook.event
   end, s.hooks or {})
   eq(events, {
+    "plan_review PreToolUse",
     "status UserPromptSubmit",
     "status Stop",
     "status Notification",
@@ -316,12 +317,90 @@ T["launch()"]["gets what duet.launch offers a copilot session"] = function()
   eq(hooks.version, 1)
   local stop = hooks.hooks.Stop[1]
   eq(vim.endswith(stop.bash, "hook.lua status"), true)
-  eq(stop.timeoutSec, s.hooks[2].timeout_s)
+  eq(stop.timeoutSec, s.hooks[3].timeout_s)
   eq(stop.env, s.mcp.env)
+  -- The plan hook: on exit_plan_mode, plan.timeout as its timeout.
+  local pre = hooks.hooks.PreToolUse
+  eq(#pre, 1)
+  eq(vim.endswith(pre[1].bash, "hook.lua plan_review"), true)
+  eq({ pre[1].matcher, pre[1].timeoutSec }, { "exit_plan_mode", require("duet.config").get().plan.timeout })
+  eq(pre[1].env, s.mcp.env)
   local plugin_dirs = vim.tbl_filter(function(word)
     return word == "--plugin-dir"
   end, plan.argv)
   eq(#plugin_dirs, 1)
+end
+
+-- The plan hook of the spec: duet's hook bridge on exit_plan_mode, plan.timeout as its timeout.
+local PLAN_CMD = { "/bin/nvim", "-l", "/p/hook.lua", "plan_review" }
+local PLAN_HOOK = {
+  name = "plan_review",
+  event = "PreToolUse",
+  matcher = "exit_plan_mode",
+  command = PLAN_CMD,
+  timeout_s = 3600,
+}
+
+---The events of the plugin's hooks.json that launch() writes for a spec of the plan hook and a
+---status hook (Stop) at `version`, each with its matcher; nil without a hooks.json.
+---@param version? string
+---@return table<string, string[]>|nil
+local function hook_events_at(version)
+  local plan = copilot():launch(spec({ version = version, hooks = { PLAN_HOOK, hook("Stop") } }))
+  local content = files(plan)[HOOKS_FILE]
+  if not content then
+    eq(vim.tbl_contains(plan.argv, "--plugin-dir"), false)
+    return nil
+  end
+  local out = {}
+  for event, entries in pairs(vim.json.decode(content).hooks) do
+    out[event] = vim.tbl_map(function(entry)
+      return entry.matcher or ""
+    end, entries)
+  end
+  return out
+end
+
+local BOTH = { PreToolUse = { "exit_plan_mode" }, Stop = { "" } }
+
+T["launch()"]["gates the plan and status hooks on spec.version"] = MiniTest.new_set({
+  parametrize = {
+    { "unknown version: both", vim.NIL, BOTH },
+    { "a version that does not parse: both", "dev build", BOTH },
+    { "1.0.36: both", "GitHub Copilot CLI 1.0.36.\nRun 'copilot version' to check for updates.", BOTH },
+    { "1.0.127: both", "GitHub Copilot CLI 1.0.127.", BOTH },
+    { "1.0.35: status only", "GitHub Copilot CLI 1.0.35.", { Stop = { "" } } },
+    { "1.0.21: status only", "GitHub Copilot CLI 1.0.21.", { Stop = { "" } } },
+    { "1.0.20: none, no plugin", "GitHub Copilot CLI 1.0.20.", vim.NIL },
+  },
+})
+
+T["launch()"]["gates the plan and status hooks on spec.version"]["works"] = function(_, version, want)
+  eq(hook_events_at(version ~= vim.NIL and version or nil), want ~= vim.NIL and want or nil)
+end
+
+T["launch()"]["writes the plan hook: PreToolUse, matcher exit_plan_mode, timeoutSec, duet's env"] = function()
+  local plan = copilot():launch(spec({ mcp = MCP, hooks = { PLAN_HOOK } }))
+  eq(vim.json.decode(files(plan)[HOOKS_FILE]), {
+    version = 1,
+    hooks = {
+      PreToolUse = {
+        {
+          type = "command",
+          bash = "/bin/nvim -l /p/hook.lua plan_review",
+          matcher = "exit_plan_mode",
+          timeoutSec = 3600,
+          env = { NVIM = "/s.sock" },
+        },
+      },
+    },
+  })
+end
+
+T["launch()"]["keeps the skills' plugin when the version gates every hook out"] = function()
+  local plan = copilot():launch(spec({ version = "1.0.20", skills = { SKILL }, hooks = { PLAN_HOOK, hook("Stop") } }))
+  eq(plan.argv, { "copilot", "--plugin-dir", PLUGIN })
+  eq(files(plan)[HOOKS_FILE], nil)
 end
 
 local function payload(event, extra)
@@ -458,6 +537,163 @@ T["read_conversation()"]["works"] = function(_, input, want)
   eq(copilot():read_conversation(input), want)
 end
 
+-- What Copilot CLI gives a PreToolUse hook of exit_plan_mode (the PascalCase event's
+-- snake_case input), with `extra` over it.
+local function plan_payload(extra)
+  return vim.tbl_extend("force", {
+    hook_event_name = "PreToolUse",
+    session_id = "0f6c2a1e-7b1d-4a8e-9a43-1c2d3e4f5a6b",
+    timestamp = "2026-12-16T10:00:00.000Z",
+    cwd = "/work",
+    tool_name = "exit_plan_mode",
+    tool_input = { summary = "1. Read\n2. Write", actions = { "autopilot", "interactive" } },
+  }, extra or {})
+end
+
+local PLAN_ID = "0f6c2a1e-7b1d-4a8e-9a43-1c2d3e4f5a6b"
+
+T["read_plan()"] = MiniTest.new_set({
+  parametrize = {
+    {
+      "exit_plan_mode: plan.md of the session's state in the agent's COPILOT_HOME",
+      plan_payload(),
+      { COPILOT_HOME = "/agent-home" },
+      "/editor-home",
+      { { path = "/agent-home/session-state/" .. PLAN_ID .. "/plan.md" } },
+    },
+    {
+      "the editor's COPILOT_HOME without the agent's",
+      plan_payload(),
+      {},
+      "/editor-home",
+      { { path = "/editor-home/session-state/" .. PLAN_ID .. "/plan.md" } },
+    },
+    {
+      "a blank COPILOT_HOME of the agent's: the editor's",
+      plan_payload(),
+      { COPILOT_HOME = " " },
+      "/editor-home",
+      { { path = "/editor-home/session-state/" .. PLAN_ID .. "/plan.md" } },
+    },
+    {
+      "camelCase toolName and sessionId",
+      { hookEventName = "preToolUse", toolName = "exit_plan_mode", sessionId = "s-1", toolArgs = "{}" },
+      {},
+      "/h",
+      { { path = "/h/session-state/s-1/plan.md" } },
+    },
+    {
+      "another tool: no plan",
+      plan_payload({ tool_name = "bash" }),
+      {},
+      "/h",
+      { nil, 'plan: not exit_plan_mode but "bash"' },
+    },
+    {
+      "no tool: no plan",
+      plan_payload({ tool_name = vim.NIL }),
+      {},
+      "/h",
+      { nil, "plan: not exit_plan_mode but nil" },
+    },
+    {
+      "a session id with a slash: no plan",
+      plan_payload({ session_id = "../x" }),
+      {},
+      "/h",
+      { nil, "plan: no valid session id in the payload" },
+    },
+    {
+      "a session id of a path: no plan",
+      plan_payload({ session_id = "a/b" }),
+      {},
+      "/h",
+      { nil, "plan: no valid session id in the payload" },
+    },
+    {
+      "a session id of dots: no plan",
+      plan_payload({ session_id = ".." }),
+      {},
+      "/h",
+      { nil, "plan: no valid session id in the payload" },
+    },
+    {
+      "a backslash: no plan",
+      plan_payload({ session_id = "a\\b" }),
+      {},
+      "/h",
+      { nil, "plan: no valid session id in the payload" },
+    },
+    {
+      "an empty session id: no plan",
+      plan_payload({ session_id = "" }),
+      {},
+      "/h",
+      { nil, "plan: no valid session id in the payload" },
+    },
+    {
+      "no session id: no plan",
+      plan_payload({ session_id = vim.NIL }),
+      {},
+      "/h",
+      { nil, "plan: no valid session id in the payload" },
+    },
+    { "not a table: no plan", "x", {}, "/h", { nil, "plan: the payload is not an object" } },
+  },
+})
+
+T["read_plan()"]["works"] = function(_, input, env, editor, want)
+  require("duet.config").setup({ agents = { copilot = { env = env } } })
+  local before = vim.env.COPILOT_HOME
+  vim.env.COPILOT_HOME = editor
+  local got = { copilot():read_plan(input) }
+  local wrapped = { require("duet.agents").read_plan(copilot(), input) }
+  vim.env.COPILOT_HOME = before
+  eq(got, want)
+  -- Through duet.agents, as plan.lua calls it.
+  eq(wrapped[1], want[1])
+end
+
+T["read_plan()"]["defaults to ~/.copilot"] = function()
+  local before = vim.env.COPILOT_HOME
+  vim.env.COPILOT_HOME = nil
+  local plan = copilot():read_plan(plan_payload())
+  vim.env.COPILOT_HOME = before
+  eq(plan, { path = vim.fs.joinpath(vim.uv.os_homedir(), ".copilot", "session-state", PLAN_ID, "plan.md") })
+end
+
+T["plan_decision()"] = MiniTest.new_set({
+  parametrize = {
+    { "nil: no decision", {}, { exit_code = 0 } },
+    {
+      "allow: Copilot's flat format",
+      { decision = "allow", reason = "The user approved the plan in duet." },
+      { permissionDecision = "allow", permissionDecisionReason = "The user approved the plan in duet." },
+    },
+    {
+      "deny with a reason",
+      { decision = "deny", reason = "## plan.md:4 ( )\nwhich parser?\n" },
+      { permissionDecision = "deny", permissionDecisionReason = "## plan.md:4 ( )\nwhich parser?\n" },
+    },
+  },
+})
+
+T["plan_decision()"]["works"] = function(_, args, want)
+  local decision, reason = args.decision, args.reason
+  for _, result in ipairs({
+    copilot():plan_decision(decision, reason),
+    require("duet.agents").plan_decision(copilot(), decision, reason, plan_payload()),
+  }) do
+    eq(result.exit_code, 0)
+    if decision then
+      eq(vim.json.decode(result.stdout), want)
+      eq(result.stdout:find("\n", 1, true), nil)
+    else
+      eq(result, want)
+    end
+  end
+end
+
 T["format_ref()"] = MiniTest.new_set({
   parametrize = {
     { "file", { path = "src/a.lua" }, "@src/a.lua" },
@@ -492,7 +728,7 @@ end
 T["health()"] = MiniTest.new_set()
 
 ---Run the adapter's health() with `cmd` a script of `lines` (after the shebang) and the adapter's
----`env`; give its reports as "<kind>: <message>".
+---`env`, the editor's COPILOT_HOME an empty directory; give its reports as "<kind>: <message>".
 ---@param lines string[]
 ---@param env? table<string, string>
 ---@param editor? string the editor's COPILOT_CUSTOM_INSTRUCTIONS_DIRS while it runs
@@ -514,10 +750,10 @@ local function health_reports(lines, env, editor, config)
       reports[#reports + 1] = kind .. ": " .. msg
     end
   end
-  local before = vim.env[ENV]
-  vim.env[ENV] = editor
+  local before, home = vim.env[ENV], vim.env.COPILOT_HOME
+  vim.env[ENV], vim.env.COPILOT_HOME = editor, dir .. "/home"
   local ok, err = pcall(copilot().health, copilot())
-  vim.env[ENV] = before
+  vim.env[ENV], vim.env.COPILOT_HOME = before, home
   for kind, fn in pairs(saved) do
     vim.health[kind] = fn
   end
@@ -528,58 +764,80 @@ end
 
 local SIGN_IN =
   "info: copilot sign-in not checked: sign in with `copilot login` or `/login` before you use it from duet"
+local PLAN_OK = "ok: plan review: no other exit_plan_mode hook found"
 
 T["health()"]["reports the version, with the adapter's env"] = function()
   eq(
     health_reports({ 'echo "GitHub Copilot CLI $FAKE_VERSION."' }, { FAKE_VERSION = "1.0.119" }),
-    { "ok: copilot version: 1.0.119", SIGN_IN }
+    { "ok: copilot version: 1.0.119", SIGN_IN, PLAN_OK }
   )
 end
 
 T["health()"]["warns when the version check fails"] = function()
   local reports = health_reports({ "echo boom >&2; exit 3" })
-  eq(#reports, 2)
+  eq(#reports, 3)
   eq(reports[1]:find("^warn: .*/copilot %-%-version exited with 3: boom$") ~= nil, true)
 end
 
 local OLD = "warn: copilot %s reports no agent status: it needs 1.0.21 (1.0.119 in a folder you have not trusted)"
 local TRUSTED = "info: copilot %s reports the agent status only in a folder you trust: in another it needs 1.0.119"
+local NO_PLAN = "warn: copilot %s has no plan review: it needs 1.0.36"
 
-T["health()"]["tells a version too old for the agent status"] = MiniTest.new_set({
+T["health()"]["tells a version too old for the agent status or plan review"] = MiniTest.new_set({
   parametrize = {
     {
-      "before 1.0.21: warns",
+      "before 1.0.21: warns of both",
       "GitHub Copilot CLI 1.0.20.",
-      { "ok: copilot version: 1.0.20", OLD:format("1.0.20"), SIGN_IN },
+      { "ok: copilot version: 1.0.20", OLD:format("1.0.20"), NO_PLAN:format("1.0.20"), SIGN_IN },
     },
     {
-      "a prerelease before it: warns",
+      "a prerelease before it: warns of both",
       "GitHub Copilot CLI 1.0.10-1.",
-      { "ok: copilot version: 1.0.10-1", OLD:format("1.0.10-1"), SIGN_IN },
+      { "ok: copilot version: 1.0.10-1", OLD:format("1.0.10-1"), NO_PLAN:format("1.0.10-1"), SIGN_IN },
     },
     {
-      "1.0.21: a folder you trust",
+      "1.0.21: a folder you trust, no plan review",
       "GitHub Copilot CLI 1.0.21.",
-      { "ok: copilot version: 1.0.21", TRUSTED:format("1.0.21"), SIGN_IN },
+      { "ok: copilot version: 1.0.21", TRUSTED:format("1.0.21"), NO_PLAN:format("1.0.21"), SIGN_IN },
+    },
+    {
+      "1.0.35: no plan review",
+      "GitHub Copilot CLI 1.0.35.",
+      { "ok: copilot version: 1.0.35", TRUSTED:format("1.0.35"), NO_PLAN:format("1.0.35"), SIGN_IN },
+    },
+    {
+      "1.0.36: a folder you trust, plan review",
+      "GitHub Copilot CLI 1.0.36.",
+      { "ok: copilot version: 1.0.36", TRUSTED:format("1.0.36"), SIGN_IN, PLAN_OK },
     },
     {
       "1.0.118: a folder you trust",
       "GitHub Copilot CLI 1.0.118.",
-      { "ok: copilot version: 1.0.118", TRUSTED:format("1.0.118"), SIGN_IN },
+      { "ok: copilot version: 1.0.118", TRUSTED:format("1.0.118"), SIGN_IN, PLAN_OK },
     },
-    { "1.0.119: nothing", "GitHub Copilot CLI 1.0.119.", { "ok: copilot version: 1.0.119", SIGN_IN } },
-    { "a later one: nothing", "GitHub Copilot CLI 2.0.0.", { "ok: copilot version: 2.0.0", SIGN_IN } },
-    { "no version number: nothing", "dev build", { "ok: copilot version: dev build", SIGN_IN } },
+    { "1.0.119: nothing", "GitHub Copilot CLI 1.0.119.", { "ok: copilot version: 1.0.119", SIGN_IN, PLAN_OK } },
+    { "a later one: nothing", "GitHub Copilot CLI 2.0.0.", { "ok: copilot version: 2.0.0", SIGN_IN, PLAN_OK } },
+    { "no version number: nothing", "dev build", { "ok: copilot version: dev build", SIGN_IN, PLAN_OK } },
   },
 })
 
-T["health()"]["tells a version too old for the agent status"]["works"] = function(_, output, want)
+T["health()"]["tells a version too old for the agent status or plan review"]["works"] = function(_, output, want)
   -- The fake prints `output` as `copilot --version` would.
   eq(health_reports({ ('echo "%s"'):format(output) }), want)
 end
 
+T["health()"]["says nothing of plan review with plan.enabled = false"] = function()
+  eq(
+    health_reports({ 'echo "GitHub Copilot CLI 1.0.30."' }, nil, nil, { plan = { enabled = false } }),
+    { "ok: copilot version: 1.0.30", TRUSTED:format("1.0.30"), SIGN_IN }
+  )
+end
+
 T["health()"]["says nothing of instruction directories in agents.copilot.env"] = function()
-  eq(health_reports({ "echo 1.0.121" }, { [ENV] = "/mine" }, "/editor"), { "ok: copilot version: 1.0.121", SIGN_IN })
+  eq(
+    health_reports({ "echo 1.0.121" }, { [ENV] = "/mine" }, "/editor"),
+    { "ok: copilot version: 1.0.121", SIGN_IN, PLAN_OK }
+  )
 end
 
 T["health()"]["warns that duet replaces instruction directories only in the editor's environment"] = function()
@@ -587,14 +845,144 @@ T["health()"]["warns that duet replaces instruction directories only in the edit
     "ok: copilot version: 1.0.121",
     SIGN_IN,
     "warn: COPILOT_CUSTOM_INSTRUCTIONS_DIRS is set in Neovim's environment: duet's own replaces it in the sessions it starts",
+    PLAN_OK,
   })
 end
 
 T["health()"]["says nothing of the editor's instruction directories without a system prompt"] = function()
   eq(
     health_reports({ "echo 1.0.121" }, nil, "/editor", { system_prompt = false }),
-    { "ok: copilot version: 1.0.121", SIGN_IN }
+    { "ok: copilot version: 1.0.121", SIGN_IN, PLAN_OK }
   )
+end
+
+---Write `value` as JSON to `path`, making its directory.
+---@param path string
+---@param value any
+local function write_json(path, value)
+  vim.fn.mkdir(vim.fs.dirname(path), "p")
+  vim.fn.writefile({ type(value) == "string" and value or vim.json.encode(value) }, path)
+end
+
+---A Copilot hooks file with one PreToolUse entry of `matcher` running `bash`.
+---@param matcher? string
+---@param bash string
+---@return table
+local function hooks_file(matcher, bash)
+  return { version = 1, hooks = { preToolUse = { { type = "command", bash = bash, matcher = matcher } } } }
+end
+
+T["health()"]["reports other exit_plan_mode hooks of the user's hooks dir and installed plugins"] = function()
+  local home = vim.fn.tempname()
+  write_json(home .. "/hooks/mine.json", hooks_file("exit_plan_mode", "my-plan-review"))
+  write_json(home .. "/hooks/other.json", hooks_file("bash", "lint"))
+  write_json(home .. "/hooks/broken.json", "{ nope")
+  write_json(home .. "/installed-plugins/market/plannotator/hooks.json", hooks_file(nil, "plannotator"))
+  write_json(home .. "/installed-plugins/market/x/hooks/hooks.json", hooks_file("exit_plan_mode|bash", "x-review"))
+  local reports = health_reports({ "echo 1.0.127" }, { COPILOT_HOME = home })
+  vim.fn.delete(home, "rf")
+  local shown = vim.fn.fnamemodify(home, ":~")
+  -- The JSON decoder's message follows.
+  local broken = ("warn: cannot read %s/hooks/broken.json: "):format(shown)
+  eq(vim.startswith(reports[3], broken), true)
+  eq(vim.list_slice(reports, 4), {
+    ('warn: %s/hooks/mine.json: preToolUse hook "exit_plan_mode": my-plan-review runs with duet\'s plan review, and either one can send Copilot back to planning'):format(
+      shown
+    ),
+    ('info: %s/installed-plugins/market/plannotator/hooks.json: preToolUse hook "": plannotator runs for every tool, exit_plan_mode too: a deny from it wins over duet\'s plan review'):format(
+      shown
+    ),
+    ('warn: %s/installed-plugins/market/x/hooks/hooks.json: preToolUse hook "exit_plan_mode|bash": x-review runs with duet\'s plan review, and either one can send Copilot back to planning'):format(
+      shown
+    ),
+  })
+end
+
+T["health()"]["reports an exit_plan_mode hook of the project's .github/hooks"] = function()
+  local project = vim.fn.tempname()
+  write_json(project .. "/.github/hooks/plan.json", {
+    version = 1,
+    hooks = { PreToolUse = { { type = "command", bash = "team-review", matcher = "exit_plan_mode" } } },
+  })
+  local cwd = vim.fn.getcwd()
+  vim.fn.chdir(project)
+  local ok, reports = pcall(health_reports, { "echo 1.0.127" })
+  vim.fn.chdir(cwd)
+  vim.fn.delete(project, "rf")
+  eq(ok, true)
+  eq(#reports, 3)
+  eq(
+    vim.endswith(
+      reports[3],
+      '/.github/hooks/plan.json: PreToolUse hook "exit_plan_mode": team-review runs with duet\'s plan review, and either one can send Copilot back to planning'
+    ),
+    true
+  )
+  eq(vim.startswith(reports[3], "warn: "), true)
+end
+
+T["plan_hook_conflicts()"] = MiniTest.new_set({
+  parametrize = {
+    { "not a table", "x", {} },
+    { "no hooks", { version = 1 }, {} },
+    { "another event", { hooks = { postToolUse = { { bash = "a" } } } }, {} },
+    {
+      "the tool by name",
+      hooks_file("exit_plan_mode", "a"),
+      { { level = "warn", text = 'preToolUse hook "exit_plan_mode": a runs with duet\'s plan review' } },
+    },
+    {
+      "one of several names",
+      hooks_file("bash, exit_plan_mode", "a"),
+      { { level = "warn", text = 'preToolUse hook "bash, exit_plan_mode": a runs with duet\'s plan review' } },
+    },
+    { "another tool", hooks_file("bash|edit", "a"), {} },
+    {
+      "a regex that matches it",
+      hooks_file("exit_.*", "a"),
+      { { level = "warn", text = 'preToolUse hook "exit_.*": a runs with duet\'s plan review' } },
+    },
+    { "a regex that does not", hooks_file("^bash$", "a"), {} },
+    {
+      "every tool: no matcher",
+      hooks_file(nil, "a"),
+      {
+        {
+          level = "info",
+          text = 'preToolUse hook "": a runs for every tool, exit_plan_mode too: a deny from it wins over duet\'s plan review',
+        },
+      },
+    },
+    {
+      "every tool: *",
+      hooks_file("*", "a"),
+      {
+        {
+          level = "info",
+          text = 'preToolUse hook "*": a runs for every tool, exit_plan_mode too: a deny from it wins over duet\'s plan review',
+        },
+      },
+    },
+    {
+      "a matcher Vim cannot compile",
+      hooks_file("exit(", "a"),
+      {
+        {
+          level = "info",
+          text = 'preToolUse hook "exit(": a has a matcher duet cannot check: if it matches exit_plan_mode, it runs with duet\'s plan review',
+        },
+      },
+    },
+    {
+      "PascalCase, a powershell command",
+      { hooks = { PreToolUse = { { type = "command", powershell = "p.ps1", matcher = "exit_plan_mode" } } } },
+      { { level = "warn", text = 'PreToolUse hook "exit_plan_mode": p.ps1 runs with duet\'s plan review' } },
+    },
+  },
+})
+
+T["plan_hook_conflicts()"]["works"] = function(_, config, want)
+  eq(require("duet.agents.copilot").plan_hook_conflicts(config), want)
 end
 
 T["health()"]["runs the version check without tmux's variables, as a session's agent"] = function()

@@ -23,8 +23,9 @@ claude/screen.lua          -- Claude Code's screen: line kinds, the input box, b
 codex.lua                  -- Codex CLI: every setting as a `-c` TOML override, no files; status through `notify`
                            --   (done only); health (sign-in)
 codex/screen.lua           -- Codex's screen: the composer, its input rows, dialogs, busy (pure)
-copilot.lua                -- GitHub Copilot CLI: MCP config, skills, status hooks (the plugin's hooks.json) and
-                           --   system prompt as files in the run dir; health (version)
+copilot.lua                -- GitHub Copilot CLI: MCP config, skills, hooks (the plugin's hooks.json) and
+                           --   system prompt as files in the run dir; plan hook; status and plan hooks gated
+                           --   on spec.version; health (version, other plan hooks)
 copilot/screen.lua         -- Copilot CLI's screen: the input box, its input rows, dialogs, busy (pure)
 opencode.lua               -- opencode: MCP server and system prompt file in `OPENCODE_CONFIG_CONTENT`; no
                            --   hooks; health (version, the user's config value)
