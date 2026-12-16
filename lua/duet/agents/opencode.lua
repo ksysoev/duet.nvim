@@ -868,7 +868,7 @@ local EVENT_STATUS = {
 ---The status event in a payload of the hook `status`: an opencode event (v1: `{ type, properties
 ---}`, v2: `{ id, type, data }`) duet's plugin sent (see M.hook_events). `session.status` gives
 ---busy for `busy` and `retry`, done for `idle`; `session.execution.interrupted` done, but none for
----the reason `superseded` (a new execution follows). Pure.
+---the reason `superseded` (a new execution follows) or `shutdown` (opencode exits). Pure.
 ---@param payload any the hook's input
 ---@return duet.StatusEvent|nil
 ---@return string|nil err "status: …"
@@ -892,6 +892,9 @@ function M:read_status(payload)
     local data = payload.data
     if type(data) == "table" and data.reason == "superseded" then
       return nil, "status: no status for session.execution.interrupted superseded: a new execution follows"
+    end
+    if type(data) == "table" and data.reason == "shutdown" then
+      return nil, "status: no status for session.execution.interrupted shutdown: opencode is exiting"
     end
     return "done"
   end

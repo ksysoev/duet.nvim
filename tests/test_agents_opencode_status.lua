@@ -931,6 +931,11 @@ local status_cases = {
     payload = V2_EVENTS.superseded,
     err = "status: no status for session.execution.interrupted superseded: a new execution follows",
   },
+  {
+    name = "v2 session.execution.interrupted at shutdown: none",
+    payload = { id = "evt_3", type = "session.execution.interrupted", data = { sessionID = SES2, reason = "shutdown" } },
+    err = "status: no status for session.execution.interrupted shutdown: opencode is exiting",
+  },
   { name = "v2 session.execution.failed: done", payload = V2_EVENTS.failed, want = "done" },
   { name = "v2 permission.asked: needs you", payload = V2_EVENTS.permission_asked, want = "needs_you" },
   { name = "v2 permission.replied: busy", payload = V2_EVENTS.permission_replied, want = "busy" },

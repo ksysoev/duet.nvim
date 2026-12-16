@@ -1677,7 +1677,8 @@ Run `:checkhealth duet` to check:
   |duet-config-skills| is on; an error when `OPENCODE_CONFIG_CONTENT` in
   |duet-config-agents-env| is not a JSON object duet can merge with its
   own; a warning when only your environment sets it, which duet's
-  replaces, and one when your `args` give opencode 2.x `--server`, which
+  replaces, and one when your `cmd` or `args` give opencode 2.x
+  `--server`, which
   gets none of duet's configuration (|duet-agents-opencode|). For GitHub
   Copilot CLI, its version from `copilot --version` (a warning before
   1.0.21, which reports no agent status, and, while
@@ -3922,7 +3923,8 @@ permission (`permission.asked`) or asks you a question (`form.created`),
 `form.cancelled`), and `done` when the work ends
 (`session.execution.succeeded`, `session.execution.failed`, or
 `session.execution.interrupted`: an interrupt, a rejected permission or a
-dismissed question; not when a new message takes over the work). Its
+dismissed question; not when a new message takes over the work, nor
+when opencode exits). Its
 `session.execution` events give the session id; the plugin sends none of a
 subagent's. As with Kiro, duet reads opencode's screen while the status is
 `busy` or `needs you` (|duet-config-status-screen_check_ms|): while it
