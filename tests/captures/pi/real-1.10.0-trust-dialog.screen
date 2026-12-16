@@ -1,0 +1,50 @@
+name: real 1.10.0 trust dialog
+version: 1.10.0
+source: capture
+size: 120x40
+cwd: ~/projects/duet-sample/work/scratch
+note: Taken with tmux capture-pane (120x40, trailing spaces dropped) from pi 1.10.0 (`@earendil-works/pi-coding-agent`), in a scratch git repo, with the model openai-codex/gpt-5.6-terra; personal paths and names replaced with ones of the same length.
+note: The folder trust dialog at start: between two rules, no footer yet.
+ready: false
+reason: a dialog is open: Trust project folder?
+screen:
+|────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+|
+| Trust project folder?
+| /home/someone/projects/duet-sample/work/scratch
+|
+| This allows pi to load .pi settings and resources, install missing project packages, and execute project extensions.
+|
+| → Trust
+|   Trust parent folder (/home/someone/projects/duet-sample/work)
+|   Trust (this session only)
+|   Do not trust
+|   Do not trust (this session only)
+|
+| ↑↓ navigate  enter select  escape/ctrl+c cancel
+|
+|────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|

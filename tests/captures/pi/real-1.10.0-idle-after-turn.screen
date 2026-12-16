@@ -1,0 +1,51 @@
+name: real 1.10.0 idle after turn
+version: 1.10.0
+source: capture
+size: 120x40
+cwd: ~/projects/duet-sample/work/scratch
+note: Taken with tmux capture-pane (120x40, trailing spaces dropped) from pi 1.10.0 (`@earendil-works/pi-coding-agent`), in a scratch git repo, with the model openai-codex/gpt-5.6-terra; personal paths and names replaced with ones of the same length.
+note: A turn that ended: the empty box, a plain top rule. pi's example extensions confirm-destructive.ts, permission-gate.ts, question.ts and working-indicator.ts loaded (its status row `Indicator: custom spinner`).
+ready: true
+input: 36
+busy: false
+screen:
+| Thomas’s eyes shone in the revolving light. “You could try being a grandfather.”
+|
+| So Elias did.
+|
+| When February came, the automated beacon arrived in crates. Technicians installed it over two bright, windy days. They
+| removed the old lamp and polished lens with respectful efficiency. Elias watched from the cliff with Elsie beside him,
+| her hand tucked into his.
+|
+| The new light was smaller, sharper, and coldly perfect.
+|
+| That evening, when it began to flash, Elias felt a grief he had expected. But beside it was something else: relief,
+| perhaps, or gratitude. The light had not belonged to him. He had belonged to it for a time.
+|
+| Before leaving Blackwater Point, he placed the final entry in the ledger.
+|
+| Wind: west, force two. Visibility: clear.
+| Automated beacon commenced operation.
+| Granddaughter says the sea is blue in certain weather.
+|
+| He closed the book.
+|
+| Years later, Elsie would remember the lighthouse not as a monument to solitude, but as the place where her grandfather
+| taught her to read storms, tie knots, and recognize the distant lamps of fishing boats. She would remember that he
+| moved inland, into a small house near her school, where he learned to cook terrible pancakes and attended every one of
+| her music recitals.
+|
+| And sometimes, on clear nights, Elias would stand outside that little house and look toward the unseen coast.
+|
+| Far beyond the dark fields, Blackwater Light flashed steadily.
+|
+| It did not need him anymore.
+|
+| But it still knew the way home.
+|
+|────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+|
+|────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+|~/projects/duet-sample/work/scratch (main)
+|↑2.6k ↓3.0k R9.9k CH98.8% $0.043 (sub) 2.0%/272k (auto)                               (openai-codex) gpt-5.6-terra • low
+|Indicator: custom spinner

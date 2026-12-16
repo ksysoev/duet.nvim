@@ -43,8 +43,9 @@ kiro/agent.lua             -- Kiro: the user's agent, from the Kiro home only: w
 kiro/front_matter.lua      -- Kiro: a Markdown agent's YAML front matter, a strict subset (pure)
 pi.lua                     -- pi: system prompt, skills and an extension that registers the MCP server
                            --   (`pi.registerMcpServer`) and runs the status hooks (spawned on pi's events,
-                           --   gated on spec.version) as files in the run dir; no read_screen;
-                           --   health (version, MCP from 0.99, status from 0.84.4)
+                           --   gated on spec.version) as files in the run dir; health (version,
+                           --   MCP from 0.99, status from 0.84.4)
+pi/screen.lua              -- pi's screen: the input box between its rules, dialogs, busy (pure)
 ```
 
 ## Rules
@@ -110,8 +111,8 @@ pi.lua                     -- pi: system prompt, skills and an extension that re
   the events that run it. The spec has one `duet.HookSpec` per offered hook and event, its `command` the hook bridge
   (`launch.hook_command(name)`): the adapter writes them in the agent's format, so agent event names never leave it.
 - **`hook_off(name)`** says why this instance (the user's `cmd`, `args`, `env`) cannot run a duet hook, e.g. the user
-  passes their own `--settings` (Claude) or `-c notify` (Codex); `launch.spec()` then leaves the hook out, and the
-  adapter's health says so.
+  passes their own `--settings` (Claude), or `-c notify` with duet's hooks turned off (Codex); `launch.spec()` then
+  leaves the hook out, and the adapter's health says so.
 - **Plan review**: `read_plan(payload)` finds the plan (`{ text }` or `{ path }`) and `plan_decision(decision?,
   reason?, payload?)` answers in the agent's format (allow, deny with the reason, or nil: no decision). Both pure:
   no I/O (reading the editor's environment, as Copilot's `COPILOT_HOME`, is fine).
@@ -131,9 +132,9 @@ pi.lua                     -- pi: system prompt, skills and an extension that re
 - **Screen parsing lives in `<agent>/screen.lua`**, with no I/O and no other duet modules, so the adapter tests
   can load it on its own.
 - **Tested against captures.** `tests/captures/<agent>/*.screen` hold real screens (and hand-built variants) with
-  what the adapter must read; `tests/test_agents_<agent>.lua` (Claude, Codex, opencode, Copilot, Kiro) runs every
+  what the adapter must read; `tests/test_agents_<agent>.lua` (Claude, Codex, opencode, Copilot, Kiro, pi) runs every
   one of its agent. A change to how the CLI draws a screen comes with a capture of it (`tests/AGENTS.md`, "Capture
-  files"), and a change to the Claude, opencode, Copilot or Kiro reading with the fake's mode updated to match
+  files"), and a change to the Claude, opencode, Copilot, Kiro or pi reading with the fake's mode updated to match
   (Claude-like: `tests/e2e/fixtures/claude_screen.lua`; the others: their modes in
   `tests/e2e/fixtures/fake_agent.lua`).
 

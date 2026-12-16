@@ -501,16 +501,46 @@ T["has_hooks()"]["nil"] = function()
   eq(require("duet.agents.codex").has_hooks(nil), nil)
 end
 
-T["launch()"]["gets no status hook when args set notify"] = function()
-  require("duet.config").setup({ agents = { codex = { args = { "-c", 'notify=["mine"]' } } } })
-  local launch = require("duet.launch")
-  local s = launch.spec(codex(), assert(launch.options(codex(), "s1", "/work")))
-  eq(s.hooks, nil)
-  local argv = codex():launch(vim.tbl_extend("force", s, { run_dir = RUN })).argv
-  local notifies = vim.tbl_filter(function(word)
-    return vim.startswith(word, "notify=")
-  end, argv)
-  eq(notifies, { 'notify=["mine"]' })
+-- The user's own -c notify runs instead of duet's: duet gives its hooks, and no notify of its own;
+-- with duet's hooks left out too, the status is off (no hook).
+local own_notify_cases = {
+  {
+    name = "every hook, the user's notify",
+    version = "codex-cli 0.178.0",
+    args = { "-c", 'notify=["mine"]' },
+    want = { 'notify=["mine"]', "UserPromptSubmit", "PermissionRequest", "PostToolUse", "Stop", "Interrupt" },
+  },
+  {
+    name = "in cmd: every hook, the user's notify",
+    version = "codex-cli 0.178.0",
+    cmd = { "codex", '--config=notify=["mine"]' },
+    args = {},
+    want = { "UserPromptSubmit", "PermissionRequest", "PostToolUse", "Stop", "Interrupt" },
+  },
+  {
+    name = "an older Codex: the user's notify only",
+    version = "codex-cli 0.149.0",
+    args = { "-c", 'notify=["mine"]' },
+    want = { 'notify=["mine"]' },
+  },
+  {
+    name = "duet's hooks off too: no status hook",
+    version = "codex-cli 0.178.0",
+    args = { "-c", 'notify=["mine"]', "--disable", "hooks" },
+    want = { 'notify=["mine"]' },
+    no_hooks = true,
+  },
+}
+
+for _, case in ipairs(own_notify_cases) do
+  T["launch()"]["the user's -c notify: " .. case.name] = function()
+    require("duet.config").setup({ agents = { codex = { cmd = case.cmd, args = case.args } } })
+    local launch = require("duet.launch")
+    local s = launch.spec(codex(), assert(launch.options(codex(), "s1", "/work")))
+    eq(s.hooks == nil, case.no_hooks == true)
+    local hooks_only = { run_dir = RUN, version = case.version, hooks = s.hooks and status_hooks() }
+    eq(overrides(codex():launch(hooks_only).argv), case.want)
+  end
 end
 
 T["hook_off()"] = MiniTest.new_set()
@@ -518,17 +548,30 @@ T["hook_off()"] = MiniTest.new_set()
 -- What hook_off("status") says with `cmd` and `args`: off (true) or not.
 local hook_off_cases = {
   { name = "nothing set", args = {}, off = false },
-  { name = "-c notify=…", args = { "-c", 'notify=["x"]' }, off = true },
-  { name = "--config notify=…", args = { "--config", 'notify=["x"]' }, off = true },
-  { name = "-cnotify=…", args = { '-cnotify=["x"]' }, off = true },
-  { name = "-c=notify=…", args = { '-c=notify=["x"]' }, off = true },
-  { name = "--config=notify=…", args = { '--config=notify=["x"]' }, off = true },
-  { name = "a key with spaces", args = { "-c", ' notify = ["x"]' }, off = true },
-  { name = "in cmd", cmd = { "codex", "-c", 'notify=["x"]' }, args = {}, off = true },
-  { name = "another key", args = { "-c", 'model="o3"' }, off = false },
-  { name = "a key that starts with notify", args = { "-c", "notify_x=1" }, off = false },
-  { name = "a dotted key under notify's name", args = { "-c", "tui.notifications=true" }, off = false },
-  { name = "notify not after -c", args = { "--model", 'notify=["x"]' }, off = false },
+  -- The user's notify alone: duet's hooks report the status.
+  { name = "-c notify=…", args = { "-c", 'notify=["x"]' }, off = false },
+  { name = "the hooks off alone", args = { "--disable", "hooks" }, off = false },
+  -- The user's notify, and duet's hooks left out too: nothing would report.
+  { name = "-c notify=… and -c hooks", args = { "-c", 'notify=["x"]', "-c", "hooks.Stop=[]" }, off = true },
+  {
+    name = "--config notify=… and --disable",
+    args = { "--config", 'notify=["x"]', "--disable", "hooks" },
+    off = true,
+  },
+  { name = "-cnotify=… and the feature off", args = { '-cnotify=["x"]', "-c", "features.hooks=false" }, off = true },
+  { name = "-c=notify=… and -c hooks", args = { '-c=notify=["x"]', "-c", "hooks={}" }, off = true },
+  { name = "--config=notify=… and -c hooks", args = { '--config=notify=["x"]', "-c", "hooks={}" }, off = true },
+  { name = "a key with spaces", args = { "-c", ' notify = ["x"]', "--disable=hooks" }, off = true },
+  { name = "in cmd", cmd = { "codex", "-c", 'notify=["x"]', "--disable", "hooks" }, args = {}, off = true },
+  { name = "-c hooks.state does not count", args = { "-c", 'notify=["x"]', "-c", "hooks.state={}" }, off = false },
+  { name = "another key", args = { "-c", 'model="o3"', "--disable", "hooks" }, off = false },
+  { name = "a key that starts with notify", args = { "-c", "notify_x=1", "--disable", "hooks" }, off = false },
+  {
+    name = "a dotted key under notify's name",
+    args = { "-c", "tui.notifications=true", "--disable", "hooks" },
+    off = false,
+  },
+  { name = "notify not after -c", args = { "--model", 'notify=["x"]', "--disable", "hooks" }, off = false },
   { name = "-c last", args = { "-c" }, off = false },
 }
 
@@ -983,10 +1026,25 @@ T["health()"]["runs its checks without an outer session's variables"] = function
   })
 end
 
-T["health()"]["says, last, that the agent status is off when args set notify"] = function()
-  local reports = health_reports({ 'echo "codex-cli 9.9.9"' }, nil, { "-c", 'notify=["x"]' })
+T["health()"]["says, last, that the agent status is off when args set notify and turn the hooks off"] = function()
+  local reports = health_reports({ 'echo "codex-cli 9.9.9"' }, nil, { "-c", 'notify=["x"]', "--disable", "hooks" })
   eq(reports[1], "ok: codex version: codex-cli 9.9.9")
-  eq(reports[#reports], "info: agent status is off: " .. codex():hook_off("status"))
+  eq(
+    reports[#reports],
+    "info: agent status is off: agents.codex.cmd or args set notify with -c, which runs instead of duet's, "
+      .. "and duet's Codex hooks are off: agents.codex.cmd or args turn Codex's hooks feature off"
+  )
+end
+
+T["health()"]["says the status is busy from sends only without duet's hooks when the user's notify runs"] = function()
+  local reports, advice = health_reports({
+    'if [ "$1 $2" = "login status" ]; then echo "Logged in using ChatGPT" >&2; exit 0; fi',
+    'echo "codex-cli 0.149.9"',
+  }, nil, { "-c", 'notify=["x"]' })
+  -- Not that duet's hooks report the status: they don't.
+  eq(reports[#reports - 1], "info: agents.codex.cmd or args set notify with -c: yours runs instead of duet's")
+  eq(reports[#reports], "warn: agent status: busy from duet's sends only: duet's hooks need Codex 0.150.0 or later")
+  eq(advice[#reports], { "Update Codex for busy, needs you and idle" })
 end
 
 T["health()"]["checks no sign-in when the version check fails"] = function()
@@ -1364,10 +1422,16 @@ T["health()"]["reports no notify in a profile or another table, nor a missing fi
   eq(reports, { "ok: codex version: codex-cli 9.9.9", "ok: codex: signed in (ChatGPT)", HOOKS_ON })
 end
 
+-- What health() says, last, when the user's -c notify runs instead of duet's and the hooks are on.
+local OWN_NOTIFY = {
+  "info: agents.codex.cmd or args set notify with -c: yours runs instead of duet's, so duet's Codex hooks "
+    .. "alone report the agent status",
+  (HOOKS_ON:gsub("leaves done only, through notify$", "leaves busy from duet's sends only")),
+}
+
 T["health()"]["checks no config file when args set notify"] = function()
   local reports = health_reports(SIGNED_IN, nil, { "-c", 'notify=["x"]' }, { home = 'notify = ["mine"]\n' })
-  eq(#reports, 3)
-  eq(vim.startswith(reports[3], "info: agent status is off: "), true)
+  eq(reports, vim.list_extend({ "ok: codex version: codex-cli 9.9.9", "ok: codex: signed in (ChatGPT)" }, OWN_NOTIFY))
 end
 
 T["health()"]["warns about a notify in Codex's managed config that replaces duet's"] = function()
@@ -1429,8 +1493,7 @@ end
 
 T["health()"]["checks no managed config when args set notify"] = function()
   local reports = health_reports(SIGNED_IN, nil, { "-c", 'notify=["x"]' }, { managed = 'notify = ["audit"]\n' })
-  eq(#reports, 3)
-  eq(vim.startswith(reports[3], "info: agent status is off: "), true)
+  eq(reports, vim.list_extend({ "ok: codex version: codex-cli 9.9.9", "ok: codex: signed in (ChatGPT)" }, OWN_NOTIFY))
 end
 
 T["health()"]["reads no managed config on Windows"] = function()

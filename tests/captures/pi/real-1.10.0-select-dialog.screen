@@ -1,0 +1,50 @@
+name: real 1.10.0 select dialog
+version: 1.10.0
+source: capture
+size: 120x40
+cwd: ~/projects/duet-sample/work/scratch
+note: Taken with tmux capture-pane (120x40, trailing spaces dropped) from pi 1.10.0 (`@earendil-works/pi-coding-agent`), in a scratch git repo, with the model openai-codex/gpt-5.6-terra; personal paths and names replaced with ones of the same length.
+note: An extension's select (permission-gate.ts) in the box's place: a blank first row, a key hint. pi's example extensions confirm-destructive.ts, permission-gate.ts, question.ts and working-indicator.ts loaded (its status row `Indicator: custom spinner`).
+ready: false
+reason: a dialog is open: ⚠️ Dangerous command:
+screen:
+|
+|
+|[Context]
+|  ~/project/AGENTS.md
+|
+|[Skills]
+|  write-tests, fix-lint-errors, update-changelog, cut-release
+|
+|[Extensions]
+|  confirm-destructive.ts, permission-gate.ts, question.ts, working-indicator.ts
+|
+|
+| Warning: tmux extended-keys-format is xterm. Pi works best with csi-u. Add `set -g extended-keys-format csi-u` to
+| ~/.tmux.conf and restart tmux.
+|
+|
+| Run this exact bash command with your bash tool: rm -rf /tmp/duet-e2e-xyz
+|
+|
+|
+| $ rm -rf /tmp/duet-e2e-xyz
+|
+|
+|────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+|
+| ⚠️ Dangerous command:
+|
+|   rm -rf /tmp/duet-e2e-xyz
+|
+| Allow?
+|
+| → Yes
+|   No
+|
+| ↑↓ navigate  enter select  escape/ctrl+c cancel
+|
+|────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+|~/projects/duet-sample/work/scratch (main)
+|↑2.4k ↓45 $0.005 (sub) 0.9%/272k (auto)                                               (openai-codex) gpt-5.6-terra • low
+|Indicator: custom spinner

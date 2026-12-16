@@ -116,8 +116,9 @@
 --                                     whats-new)
 --   FAKE_AGENT_ASK=<text>             ask a permission question after the prompt <text>
 --   FAKE_AGENT_WORK=<text>            work after the prompt <text>, until an Esc (see above; in
---                                     the Codex-like mode too; Copilot-like: until a Ctrl+C;
---                                     Kiro-like: until an Esc or a Ctrl+C)
+--                                     the Codex-like, opencode-like and pi-like modes too;
+--                                     Copilot-like: until a Ctrl+C; Kiro-like: until an Esc or
+--                                     a Ctrl+C)
 --   FAKE_AGENT_TITLE=<task>           the task in the terminal title a prompt sets (see above)
 --   FAKE_AGENT_TEACH=<text>           show the teach-auto-mode dialog above the box after the
 --                                     prompt <text>
@@ -232,6 +233,23 @@
 -- prompt row is `›  Kiro is working · 1s · …`; a lone Esc or Ctrl+C cancels it (event
 -- `interrupted`), its reply `▸ Time: 1s`, as an Esc on the permission request does.
 --
+-- pi-like mode (FAKE_AGENT_MODE=pi): it draws a screen like pi 1.10.0's (see
+-- lua/duet/agents/pi/screen.lua and tests/captures/pi), so the real pi adapter can read it, from
+-- its top on every change: the transcript (each prompt's first line as ` <line>`, then ` echo:
+-- <line>`), the input box (a rule of `─` across the width, the input's rows from the first
+-- column or a blank row when empty, a rule) and two footer rows (`~/project (main)`, the stats).
+-- The screen is blank until it is ready (FAKE_AGENT_READY_DELAY_MS, FAKE_AGENT_READY_FILE), and
+-- bytes read before then are dropped (event `input before ready`). A paste of more than 10
+-- lines shows as `[paste #N +L lines]`, of more than 1000 characters as `[paste #N C chars]`, and
+-- is submitted as its text. Enter submits (event `submit`, once drawn, after the prompt is saved
+-- in FAKE_AGENT_PROMPTS). After the prompt FAKE_AGENT_ASK, an extension's select (` Allow?`,
+-- ` → Yes`, `   No`, its key hint) replaces the box (event `dialog`); Enter or a lone Esc closes
+-- it (event `dialog closed`), a paste is dropped meanwhile (event `paste dropped`). After the
+-- prompt FAKE_AGENT_WORK, the agent works (event `working`): no reply, and the top rule
+-- `── ⠋ Working ───…`, until a lone Esc (event `interrupted`; the reply ` Operation aborted`).
+-- No hook runs: the test runs them. `/exit` and the file commands act as in the other modes,
+-- and warnings are events.
+--
 -- stdout belongs to the terminal: diagnostics go to stderr.
 
 local uv = vim.uv
@@ -288,9 +306,11 @@ local opencode = env.FAKE_AGENT_MODE == "opencode"
 local copilot = env.FAKE_AGENT_MODE == "copilot"
 ---Whether the Kiro-like mode is on (see the header).
 local kiro = env.FAKE_AGENT_MODE == "kiro"
----Whether the mode draws a whole screen (Claude-like, Codex-like, opencode-like, Copilot-like
----or Kiro-like), not a `fake> ` line.
-local full_screen = claude or codex or opencode or copilot or kiro
+---Whether the pi-like mode is on (see the header).
+local pi = env.FAKE_AGENT_MODE == "pi"
+---Whether the mode draws a whole screen (Claude-like, Codex-like, opencode-like, Copilot-like,
+---Kiro-like or pi-like), not a `fake> ` line.
+local full_screen = claude or codex or opencode or copilot or kiro or pi
 
 -- `--version` as its first argument, in the Claude-like mode: say the version, as Claude Code
 -- does, and exit (duet asks it before the first session: duet.launch's agent_version()).
@@ -1974,6 +1994,183 @@ if copilot or kiro then
   ---Whether the box (or the dialog) is up: input before it is dropped.
   keys.started = function()
     return shown or dialog ~= nil
+  end
+end
+
+-- The pi-like mode (see the header). ---------------------------------------
+
+if pi then
+  local RULE = "\226\148\128" -- `─`
+  local SPINNER = "\226\160\139" -- `⠋`
+  local FOOTER = { "~/project (main)", "$0.000 (sub) 0.0%/272k (auto)" }
+  -- The select of an extension's ctx.ui.select (permission-gate.ts), as pi 1.10.0 draws it.
+  local SELECT = {
+    "",
+    " Allow?",
+    "",
+    " \226\134\146 Yes", -- ` → Yes`
+    "   No",
+    "",
+    " \226\134\145\226\134\147 navigate  enter select  escape/ctrl+c cancel", -- ` ↑↓ …`
+    "",
+  }
+  local shown = false -- the box has shown: `ready` came
+  local text = "" -- the box's input
+  local transcript = {} ---@type string[] prompts taken in, oldest first
+  local working = nil ---@type integer|nil the prompt (its index in transcript) worked on
+  local aborted = {} ---@type table<integer, boolean> prompts whose work Esc aborted
+  local dialog = false -- FAKE_AGENT_ASK's select is up
+  local pastes = {} ---@type { summary: string, text: string }[] summaries in the input, in order
+  local pasted_count = 0 -- the summaries so far: pi numbers them from 1 for the whole session
+  local announced = {}
+
+  keys.announce = function(name)
+    announced[#announced + 1] = name
+  end
+
+  ---The pi-like screen's rows, top to bottom: each prompt (` <its first line>`) and its reply
+  ---(` echo: <line>`, ` Operation aborted` after an Esc, none while it is worked on); then the
+  ---select instead of the box, or the box: the top rule (`── ⠋ Working ───…` while a prompt is
+  ---worked on), the input's rows (a blank row when empty), the bottom rule; then the footer.
+  ---@return string[]
+  local function pi_rows()
+    local rule = RULE:rep(math.max(10, width))
+    local rows = {}
+    for n, prompt in ipairs(transcript) do
+      local first = carets(vim.split(prompt, "\n", { plain = true })[1])
+      vim.list_extend(rows, { "", " " .. wrap(first, math.max(1, width - 1))[1], "" })
+      if aborted[n] then
+        vim.list_extend(rows, { " Operation aborted", "" })
+      elseif n ~= working then
+        vim.list_extend(rows, { " " .. wrap("echo: " .. first, math.max(1, width - 1))[1], "" })
+      end
+    end
+    if dialog then
+      rows[#rows + 1] = rule
+      vim.list_extend(rows, SELECT)
+      rows[#rows + 1] = rule
+    else
+      local head = "\226\148\128\226\148\128 " .. SPINNER .. " Working " -- `── ⠋ Working `
+      rows[#rows + 1] = working and (head .. RULE:rep(math.max(1, width - cells(head)))) or rule
+      for _, line in ipairs(vim.split(carets(text):gsub("\t", " "), "\n", { plain = true })) do
+        vim.list_extend(rows, wrap(line, math.max(1, width - 1)))
+      end
+      rows[#rows + 1] = rule
+    end
+    return vim.list_extend(rows, FOOTER)
+  end
+
+  local function draw()
+    -- pi's screen is blank until it is up.
+    if (shown or dialog) and exit_code == nil then
+      local rows = pi_rows()
+      -- The bottom of it, as a TUI shows it.
+      local top = math.max(1, #rows - height + 1)
+      local frame = {}
+      for i = top, #rows do
+        frame[#frame + 1] = "\27[2K" .. rows[i]
+      end
+      write_all("\27[H" .. table.concat(frame, "\r\n") .. "\27[J")
+    end
+    local names = announced
+    announced = {}
+    for _, name in ipairs(names) do
+      event(name)
+    end
+  end
+
+  keys.char = function(c)
+    if not dialog then
+      text = text .. c
+    end
+  end
+
+  keys.enter = function()
+    if dialog then
+      dialog = false
+      keys.announce("dialog closed")
+      return
+    elseif vim.trim(text) == "" then
+      return
+    end
+    -- Each summary in the input is submitted as the text it stands for.
+    local prompt = text
+    for _, item in ipairs(pastes) do
+      local s, e = prompt:find(item.summary, 1, true)
+      if s then
+        prompt = prompt:sub(1, s - 1) .. item.text .. prompt:sub(e + 1)
+      end
+    end
+    pastes = {}
+    text = ""
+    transcript[#transcript + 1] = prompt
+    save_prompt(prompt)
+    keys.announce("submit")
+    if act_on(prompt) then
+      return
+    elseif env.FAKE_AGENT_WORK and prompt == env.FAKE_AGENT_WORK then
+      working = #transcript
+      keys.announce("working")
+    elseif env.FAKE_AGENT_ASK and prompt == env.FAKE_AGENT_ASK then
+      dialog = true
+      keys.announce("dialog")
+    end
+  end
+
+  ---The Escape key: closes the select, or aborts the work on a prompt.
+  ---@return boolean acted
+  keys.lone_escape = function()
+    if dialog then
+      dialog = false
+      keys.announce("dialog closed")
+      return true
+    elseif not working then
+      return false
+    end
+    aborted[working] = true
+    working = nil
+    keys.announce("interrupted")
+    return true
+  end
+
+  keys.delete = function()
+    if not dialog then
+      text = drop_last(text)
+    end
+  end
+
+  keys.paste = function(pasted)
+    if dialog then
+      event("paste dropped")
+      return
+    end
+    -- As pi 1.10.0 shows a paste of more than 10 lines, or of more than 1000 characters.
+    local _, newlines = pasted:gsub("\n", "")
+    local summary
+    if newlines + 1 > 10 then
+      summary = ("[paste #%d +%d lines]"):format(pasted_count + 1, newlines + 1)
+    elseif #pasted > 1000 then
+      summary = ("[paste #%d %d chars]"):format(pasted_count + 1, #pasted)
+    end
+    if summary then
+      pasted_count = pasted_count + 1
+      pastes[#pastes + 1] = { summary = summary, text = pasted }
+      pasted = summary
+    end
+    text = text .. pasted
+  end
+
+  keys.redraw = draw
+
+  keys.become_ready = function()
+    shown = true
+    keys.announce("ready")
+    draw()
+  end
+
+  ---Whether the box is up: input before it is dropped.
+  keys.started = function()
+    return shown
   end
 end
 

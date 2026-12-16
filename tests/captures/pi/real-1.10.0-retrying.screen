@@ -1,0 +1,51 @@
+name: real 1.10.0 retrying
+version: 1.10.0
+source: capture
+size: 120x40
+cwd: ~/projects/duet-sample/work/scratch
+note: Taken with tmux capture-pane (120x40, trailing spaces dropped) from pi 1.10.0 (`@earendil-works/pi-coding-agent`), in a scratch git repo, with the model flaky-1 of a local provider that answers 503 (overloaded); personal paths and names replaced with ones of the same length.
+note: pi retries a failed request: `Retrying (1/3) in 1s... (escape to cancel)` in the top rule.
+ready: true
+input: 37
+busy: true
+screen:
+| She nudged a frozen fish from a crack in the river ice. It was not large, but it was enough for both of them.
+| Together, fox and wolf ate beside the silver river while morning brightened the forest.
+|
+| When they finished, the wolf turned north.
+|
+| “My name is Mara,” she said.
+|
+| “Rowan.”
+|
+| Mara nodded once. “The northern ridge is dangerous.”
+|
+| “So is the river,” Rowan replied.
+|
+| For the first time, the wolf’s stern face softened.
+|
+| Then she disappeared among the pines, leaving only her tracks in the snow.
+|
+| Rowan watched until the forest swallowed them. Afterward, he returned to his ash tree, full enough to sleep. And
+| whenever he crossed the riverbank, he looked for wide pawprints beside his own—reminders that even in winter, kindness
+| could leave a trail.
+|
+|
+| [compaction]
+|
+| Compacted from 3,295 tokens (ctrl+o to expand)
+|
+|
+| Model: flaky-1
+|
+|
+| hi
+|
+|
+| Error: 503: {"message":"overloaded","type":"overloaded_error"}
+|
+|── ⠇ Retrying (1/3) in 1s... (escape to cancel) ────────────────────────────────────────────────────────────────────────
+|
+|────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+|~/projects/duet-sample/work/scratch (main)
+|↑2.5k ↓1.1k $0.018 ?/128k (auto)                                                                         (flaky) flaky-1
