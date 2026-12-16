@@ -89,6 +89,8 @@ pi.lua                     -- pi: system prompt, skills and an extension that re
   duet's (Claude's `--settings`), the header comment, the adapter's health and the manual say so.
 - **The spec has only what the agent can take.** `duet.launch` fills `mcp`, `hooks`, `system_prompt`, `skills` and
   `tool_timeout_ms` only when `capabilities` allow them, so an adapter handles a missing field, not a capability check.
+  An adapter that gives the agent none of `spec.skills` (its version takes none) says why in the plan's `skills_off`
+  rather than logging it: `duet.launch` logs it and the session records no skills, so their MCP prompts stay listed.
 - **`env`**: `vim.NIL` unsets a variable the agent would inherit. Adapters unset what would mislead the inner agent:
   an outer session of the same CLI (`SESSION_ENV`: Claude's `CLAUDECODE`, …) and tmux's variables where the CLI would
   wrap its escapes for tmux inside Neovim's terminal (`TERMINAL_ENV`); a variable the user sets in `agents.<name>.env`

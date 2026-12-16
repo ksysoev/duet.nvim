@@ -315,10 +315,10 @@ local function skill_file(skill)
   return text --[[@as string]]
 end
 
----Build the command line, environment and files for a session. Pure: no I/O (but a debug log
----line when opencode takes no skills). The system prompt goes in a file in the run dir, which the
----config's `instructions` names; each skill in `skills/<name>/SKILL.md`, whose dir its `skills`
----names, when the running opencode takes skills (skills_shape).
+---Build the command line, environment and files for a session. Pure: no I/O. The system prompt
+---goes in a file in the run dir, which the config's `instructions` names; each skill in
+---`skills/<name>/SKILL.md`, whose dir its `skills` names, when the running opencode takes skills
+---(skills_shape); else the plan's `skills_off` says why (duet.launch logs it).
 ---@param spec duet.LaunchSpec
 ---@return duet.LaunchPlan
 function M:launch(spec)
@@ -327,6 +327,7 @@ function M:launch(spec)
   local argv = vim.list_extend(vim.deepcopy(self.cmd), vim.deepcopy(self.args or {}))
   local env = vim.tbl_extend("force", {}, self.env or {})
   local files = {}
+  local skills_off
   if spec.system_prompt then
     files[1] = { path = vim.fs.joinpath(spec.run_dir, M.SYSTEM_PROMPT_FILE), content = spec.system_prompt }
   end
@@ -338,7 +339,7 @@ function M:launch(spec)
         files[#files + 1] = { path = path, content = skill_file(skill) }
       end
     else
-      require("duet.log").debug("opencode: no skills: %s", why)
+      skills_off = why
     end
   end
   local user = env[M.CONFIG_ENV]
@@ -346,7 +347,7 @@ function M:launch(spec)
   if content then
     env[M.CONFIG_ENV] = content
   end
-  return { argv = argv, env = env, files = files }
+  return { argv = argv, env = env, files = files, skills_off = skills_off }
 end
 
 ---Refer to a file in a prompt: `path`, `path (line 10)` or `path (lines 10-20)`. No `@`: in

@@ -308,9 +308,17 @@ local skills_cases = {
   { name = "v2: a list", version = "opencode v2.5.1", skills = { SKILLS_DIR } },
   { name = "v2 with colour", version = "\27[1mopencode\27[0m v2.5.1", skills = { SKILLS_DIR } },
   { name = "a later major: as v2", version = "opencode v3.0.0", skills = { SKILLS_DIR } },
-  { name = "no version: none", version = nil, skills = nil },
-  { name = "a version duet cannot read: none", version = "garbage", skills = nil },
-  { name = "v1 older than 1.1.43: none", version = "1.1.42", skills = nil },
+  { name = "no version: none", version = nil, skills_off = "no version from opencode" },
+  {
+    name = "a version duet cannot read: none",
+    version = "garbage",
+    skills_off = "cannot tell opencode v1 from v2 by its version 'garbage'",
+  },
+  {
+    name = "v1 older than 1.1.43: none",
+    version = "1.1.42",
+    skills_off = "opencode v1 1.1.42 is older than 1.1.43, the first to read skills",
+  },
 }
 
 for _, case in ipairs(skills_cases) do
@@ -323,9 +331,11 @@ for _, case in ipairs(skills_cases) do
       eq(plan.files[1].path, SKILL_FILE)
       eq(plan.files[1].content, require("duet.agents").skill_md(SKILL))
       eq(vim.startswith(plan.files[1].content, '---\nname: "explain"\n'), true)
+      eq(plan.skills_off, nil)
     else
       eq(config, nil)
       eq(plan.files, {})
+      eq(plan.skills_off, case.skills_off)
     end
   end
 end
@@ -333,6 +343,7 @@ end
 T["launch()"]["skills"]["none offered: no skills key"] = function()
   local plan = opencode():launch(spec({ mcp = MCP, version = "1.19.6" }))
   eq(assert(content(plan)).skills, nil)
+  eq(plan.skills_off, nil)
   eq(plan.files, {})
 end
 

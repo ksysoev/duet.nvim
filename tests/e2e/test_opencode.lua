@@ -5,7 +5,8 @@
 -- #648: the adapter reads opencode's screen, so a send waits for the input box, not a dialog
 -- (What's new, a permission request), and two quick sends arrive as two prompts.
 -- #699: duet's skills, their dir in the config's `skills` in the shape of the version the fake
--- prints for `--version` (FAKE_AGENT_VERSION_LINE): v1 `{ paths }`, v2 a list.
+-- prints for `--version` (FAKE_AGENT_VERSION_LINE): v1 `{ paths }`, v2 a list; one it cannot read
+-- gets none, and its MCP prompt `explain` stays listed.
 
 local MiniTest = require("mini.test")
 local e = dofile("tests/e2e/helpers.lua")
@@ -130,6 +131,39 @@ config_set["opencode v2 gets duet's skills in a list"] = function()
   local session, config = open()
   eq(config.skills, { session.run_dir .. "/skills" })
   check_skill_file(session)
+end
+
+---The prompt names `prompts/list` gives through the bridge started from the session's config,
+---as opencode starts it.
+---@param config table the session's OPENCODE_CONFIG_CONTENT, decoded
+---@return string[]
+local function listed_prompts(config)
+  local server = config.mcp.duet
+  current = e.start_bridge(child, {
+    command = server.command,
+    address = server.environment.NVIM,
+    session = server.environment.DUET_SESSION,
+    env = server.environment,
+  })
+  current:initialize()
+  current:request(1, "prompts/list")
+  return vim.tbl_map(function(prompt)
+    return prompt.name
+  end, current:wait_response(1).result.prompts)
+end
+
+config_set["opencode v1 has explain as a skill: prompts/list leaves the prompt out"] = function()
+  setup_opencode({ FAKE_AGENT_VERSION_LINE = "1.19.6" })
+  local _, config = open()
+  eq(listed_prompts(config), { "review" })
+end
+
+config_set["an opencode whose version duet cannot read gets no skills: prompts/list lists explain"] = function()
+  setup_opencode({ FAKE_AGENT_VERSION_LINE = "garbage" })
+  local session, config = open()
+  eq(config.skills, nil)
+  eq(vim.fn.isdirectory(session.run_dir .. "/skills"), 0)
+  eq(listed_prompts(config), { "explain", "review" })
 end
 
 config_set["the user's skills in agents.opencode.env are merged with duet's"] = function()

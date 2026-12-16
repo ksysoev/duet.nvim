@@ -533,7 +533,8 @@ function Session.new(agent, opts)
     files = vim.tbl_map(function(file)
       return file.path
     end, plan.files),
-    skills = vim.tbl_map(function(skill)
+    -- None when the agent takes none of them (plan.skills_off), so their MCP prompts stay listed.
+    skills = plan.skills_off and {} or vim.tbl_map(function(skill)
       return skill.name
     end, spec.skills or {}),
     hooks = hook_names(spec.hooks),
