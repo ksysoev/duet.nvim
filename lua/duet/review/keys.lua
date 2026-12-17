@@ -1,6 +1,6 @@
 ---@brief The review's keys: the one table of the keys a review maps, read by the view
 --- (duet.review.ui: its key maps, the annotation keys, the keys of the file's own buffer and the
---- owner keys it forwards there), the review session (q, Q, O), the explanation (r, its key names)
+--- owner keys it forwards there), the review session (q, Q, O, c), the explanation (r, its key names)
 --- and config (the explanation-key check: an explanation key may not be one of these). A key added
 --- here is checked with no other change. Every key but the panel's `<CR>` works on the file's own
 --- buffer too: a new key sets `own`, as typed where Vim leaves the key free there, else after
@@ -17,6 +17,7 @@ local M = {}
 ---@field owner? boolean a key of the view's owner (the review session's, the explanation's), which
 ---the view forwards on the file's own buffer after <LocalLeader> (a view without it leaves it to
 ---what it was)
+---@field visual? boolean an owner's key that works on a Visual selection too
 ---@field panel? boolean mapped on the file panel only
 
 ---The review's keys, in the order the explanation-key check compares them (the clash it names
@@ -26,6 +27,8 @@ M.list = {
   { name = "submit", lhs = "q", owner = true, own = "leader" },
   { name = "discard", lhs = "Q", owner = true, own = "leader" },
   { name = "flush", lhs = "O", owner = true, own = "leader" },
+  -- A code review's only (duet.review.SessionOpts.side_conversation).
+  { name = "ask", lhs = "c", owner = true, visual = true, own = "leader" },
   -- The view's "mark the file reviewed", which an explanation's "mark the step reviewed" replaces.
   { name = "mark", lhs = "r", owner = true, own = "leader" },
   { name = "next_file", lhs = "<Tab>", own = "typed" },

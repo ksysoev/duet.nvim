@@ -57,6 +57,9 @@ local PRELUDE = [[
         fake.superseded = true
       end,
     }
+    function fake:end_conversation()
+      self.conversation_ended = true
+    end
     function fake:set_exclusive(on)
       self.exclusive = on
     end
@@ -438,7 +441,7 @@ T["the session's next request closes the review it no longer waits for, or super
       first_closed,
       closed_note,
       superseded_note,
-      second.superseded,
+      { second.superseded, second.conversation_ended },
       second:q("## x\n"),
       require("duet.review.waiting").state(),
       third ~= nil,
@@ -448,7 +451,7 @@ T["the session's next request closes the review it no longer waits for, or super
     true,
     "[duet] review: the agent asked for a review (the earlier one is closed): q submits, Q discards",
     "[duet] review: the agent asked for a review (the earlier one is superseded: its q sends nothing): q submits, Q discards",
-    true,
+    { true, true },
     { vim.NIL, "review: superseded by a newer review of the agent" },
     { pending = { "s1" }, prompting = {} },
     true,

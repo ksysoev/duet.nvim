@@ -31,6 +31,7 @@ overlay.lua                -- the view's keys on buffers not its own (the file's
 markdown.lua               -- inline markdown of a short text drawn as virtual lines; fenced blocks
 deliver.lua                -- the send path of annotations to an agent: the prompt, the order, the restore
 waiting.lua                -- a review an agent waits on: one per agent session, answered once
+conversation.lua           -- the side conversation `c` opens: its prompts, its side session
 explain.lua                -- an explanation over a review session: outline, description, step and group keys
 explain/model.lua          -- an explanation's model: parse, check against the diff, outline, notes (pure)
 explain/markers.lua        -- an explanation's step markers: signs and notes as virtual lines, padded, scrolled
@@ -118,6 +119,13 @@ Details: `session.lua` (`duet.review.SessionOpts`, `SessionEvent`), `ui.lua` (`V
   annotations stay). That session's next review closes it, or supersedes one that cannot close.
 
 Details: `waiting.lua` (`WaitingOpts`, `WaitingAnswers`), `deliver.lua`.
+
+### Side conversation
+
+- `c` is mapped only in a review opened with `side_conversation` (a code review). The session is the review's
+  (`terminal.start_side()`): one per review, stopped on `ended`, with duet's review tools and plan hook off.
+- A question is not an annotation: it never enters the store. Its place and lines come from the annotator
+  (`View:ask()`), so it names a place as an annotation does.
 
 ### Annotation format
 

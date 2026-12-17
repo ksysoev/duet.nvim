@@ -119,6 +119,8 @@ local K = require("duet.review.keys")
 ---@field lhs string
 ---@field desc string
 ---@field run fun(view: duet.review.View)
+---@field visual? fun(view: duet.review.View) what it runs in Visual mode, where it is mapped too then
+---(on the file's own buffer: only a key with `visual` in duet.review.keys)
 
 ---What a view shows, for a status line (see View:status()).
 ---@class duet.review.Status
@@ -356,6 +358,22 @@ for _, key in ipairs(K.list) do
     REAL_EXTRA[#REAL_EXTRA + 1] = key.lhs
   end
 end
+for _, key in ipairs(K.list) do
+  if key.owner and key.visual then
+    REAL_KEYS[#REAL_KEYS + 1] = {
+      mode = "x",
+      lhs = own_lhs(key.lhs),
+      desc = "the review's " .. key.lhs,
+      extra = key.lhs,
+      run = function(view)
+        local extra = view:extra_key(key.lhs)
+        if extra and extra.visual then
+          extra.visual(view)
+        end
+      end,
+    }
+  end
+end
 for _, lhs in ipairs(REAL_EXTRA) do
   local mark = lhs == K.lhs.mark
   REAL_KEYS[#REAL_KEYS + 1] = {
@@ -382,7 +400,8 @@ end
 ---@param key duet.review.OverlayKey
 ---@return boolean
 local function acts_on(view, key)
-  if key.extra and view:extra_key(key.extra) then
+  local extra = key.extra and view:extra_key(key.extra)
+  if extra and (key.mode ~= "x" or extra.visual) then
     return true
   end
   if key.extra and not key.fallback then
@@ -1035,6 +1054,36 @@ function View:annotate(fn)
     return
   end
   fn(self.annotator)
+end
+
+---Open the input of a question about the place under the cursor, or the lines of the Visual
+---selection with `visual`, then call `cb` with it (its text "" when left empty; not called when
+---cancelled). On the panel, about the file under the cursor as a whole.
+---@param visual boolean
+---@param cb fun(question: duet.review.Question)
+function View:ask(visual, cb)
+  if self.panel and vim.api.nvim_get_current_win() == self:panel_window() then
+    if visual then
+      vim.cmd("normal! \27")
+    end
+    local _, entry = self:panel_entry()
+    local file = entry and entry.file
+    if not file then
+      require("duet.util").notify("review: no file here", vim.log.levels.WARN)
+      return
+    end
+    self:annotate(function(a)
+      a:ask_file(file, cb)
+    end)
+    return
+  end
+  self:annotate(function(a)
+    if visual then
+      a:ask_visual(cb)
+    else
+      a:ask_line(cb)
+    end
+  end)
 end
 
 ---The review's annotations, for its owner to hand over: synced first with the edits of the
@@ -2104,8 +2153,8 @@ end
 ---@param buf integer
 ---@param panel boolean
 function View:map_keys(buf, panel)
-  local function map(lhs, fn, desc)
-    vim.keymap.set("n", lhs, fn, { buffer = buf, nowait = true, desc = "duet: " .. desc })
+  local function map(lhs, fn, desc, mode)
+    vim.keymap.set(mode or "n", lhs, fn, { buffer = buf, nowait = true, desc = "duet: " .. desc })
   end
   -- Without a panel, there is nothing to show, mark or filter.
   for _, key in ipairs(VIEW_KEYS) do
@@ -2140,6 +2189,11 @@ function View:map_keys(buf, panel)
     map(key.lhs, function()
       key.run(self)
     end, key.desc)
+    if key.visual then
+      map(key.lhs, function()
+        key.visual(self)
+      end, key.desc, "x")
+    end
   end
 end
 
