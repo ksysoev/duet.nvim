@@ -725,6 +725,36 @@ T["parse_version()"]["works"] = function(_, output, want)
   eq(require("duet.agents.copilot").parse_version(output), want)
 end
 
+T["parse_version() past a notice line"] = MiniTest.new_set({
+  parametrize = {
+    { "an older number, with the prefix", "Update available: node 0.5.1\nGitHub Copilot CLI 1.0.114.\n" },
+    { "a newer number, with the prefix", "Now using node v22.1.0\nGitHub Copilot CLI 1.0.114.\n" },
+    { "an older number, no prefix", "Update available: node 0.5.1\n1.0.114\n" },
+    { "a newer number, no prefix", "Now using node v22.1.0\nv1.0.114.\n" },
+  },
+})
+
+T["parse_version() past a notice line"]["works"] = function(_, output)
+  eq(require("duet.agents.copilot").parse_version(output), "1.0.114")
+end
+
+T["launch()"]["a notice before the version leaves the plan as it is"] = MiniTest.new_set({
+  parametrize = {
+    { "an older number", "Update available: node 0.5.1\n", "GitHub Copilot CLI 1.0.36.\n" },
+    { "a newer number", "Now using node v22.1.0\n", "GitHub Copilot CLI 1.0.20.\n" },
+    { "an older number, no prefix", "Update available: node 0.5.1\n", "1.0.36\n" },
+    { "a newer number, no prefix", "Now using node v22.1.0\n", "1.0.20\n" },
+  },
+})
+
+T["launch()"]["a notice before the version leaves the plan as it is"]["works"] = function(_, notice, version)
+  local hooks = { PLAN_HOOK, hook("Stop") }
+  eq(
+    copilot():launch(spec({ version = notice .. version, hooks = hooks })),
+    copilot():launch(spec({ version = version, hooks = hooks }))
+  )
+end
+
 T["health()"] = MiniTest.new_set()
 
 ---Run the adapter's health() with `cmd` a script of `lines` (after the shebang) and the adapter's

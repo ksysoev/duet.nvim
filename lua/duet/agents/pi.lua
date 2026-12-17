@@ -100,6 +100,8 @@ M.hook_events = {
 M.MCP_VERSION = "0.99.0"
 -- The first pi with every event of the hook `status` (`ui_prompt_start` and `ui_prompt_end`).
 M.STATUS_VERSION = "0.84.4"
+-- What `pi --version` may print before its version, on the version's line.
+local VERSION_PREFIX = "pi "
 
 -- Under the run dir: the system prompt, the extension that registers duet's MCP server and runs
 -- its status hooks, and the skills, one directory each.
@@ -152,7 +154,7 @@ end
 ---@param version string|nil what `pi --version` printed (`spec.version`)
 ---@return boolean
 local function runs_status(version)
-  return require("duet.agents").version_at_least(version, M.STATUS_VERSION)
+  return require("duet.agents").version_at_least(version, M.STATUS_VERSION, VERSION_PREFIX)
 end
 
 ---The hooks of the spec the extension runs, `{ event, command }` each, in the spec's order: the
@@ -379,11 +381,12 @@ function M:read_conversation(payload)
   return nil
 end
 
----The version in what `pi --version` printed (`1.10.0`): agents.parse_version()'s. Pure.
+---The version in what `pi --version` printed (`1.10.0`): agents.parse_version()'s, after the
+---prefix `pi ` when it has one. Pure.
 ---@param output string
 ---@return string|nil
 function M.parse_version(output)
-  return require("duet.agents").parse_version(output)
+  return require("duet.agents").parse_version(output, VERSION_PREFIX)
 end
 
 ---Report the CLI version: the whole `cmd` (a wrapper such as `npx …` reports the agent's) plus
