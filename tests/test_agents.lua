@@ -63,6 +63,8 @@ T["get()"]["returns the built-in codex adapter"] = function()
     status = { "busy", "done", "needs_you", "idle" },
     screen_busy = true,
     status_trust = true,
+    fork = true,
+    read_only = true,
   })
   eq(agents().complete_names("co"), { "codex", "copilot" })
   eq(agents().complete_names("cod"), { "codex" })

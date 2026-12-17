@@ -2151,6 +2151,17 @@ on its command line, after |duet-config-agents-args|, and writes no file:
   the check out, and `:checkhealth duet` says so.
 The rest of your `~/.codex/config.toml` stays as it is and applies.
 
+Side conversations (|duet-review-ask|) start as `codex fork <id>`, with
+duet's `-c` overrides after it, once duet knows the main session's thread:
+from its hooks, once you trust them, or from `notify` at the end of a turn;
+before that, fresh. `codex fork` needs Codex 0.81.0 or later: an older one
+starts fresh. They run with `--sandbox read-only --ask-for-approval never`,
+last: Codex refuses an edit at once, from its tools and its shell alike.
+That session leaves out the `--sandbox`, `-s`, `--ask-for-approval`, `-a`,
+`--yolo`, `--full-auto` and the other bypass flags of
+|duet-config-agents-args|, which Codex would refuse twice or which would
+undo the sandbox; |duet-config-agents-cmd| is passed as it is.
+
 Codex runs a hook only once you trust it. At the start of a session that
 gives duet's hooks a new command, Codex shows "Hooks need review" with the
 count of new hooks: answer "Trust all and continue" ("Review hooks" lists
@@ -2431,6 +2442,16 @@ pi's working indicator, or shows it above the input box with a spinner of
 its own, makes pi look idle to the agent status (|duet-status|). Set up pi
 (a model and its sign-in, `/login`) before you use it from duet.
 
+Side conversations (|duet-review-ask|) start with `--fork <id>` of the main
+session (pi 0.60.0 or later), once it has a message: pi saves a session
+only then. That session leaves out the `--continue`, `-c`, `--resume`,
+`-r`, `--session` and `--session-id` of |duet-config-agents-args|, which pi
+refuses with `--fork`; with your `--no-session` it starts fresh, as the
+main session is not saved. It runs without pi's `edit` and `write` tools
+(`--exclude-tools`, pi 0.77.0 or later), added to the tools your own
+`--exclude-tools` leaves out (pi takes only the last one); its `bash` can
+still write.
+
 Kiro CLI                                                    *duet-agents-kiro*
 
 Use Kiro CLI (https://kiro.dev/docs/cli/) for one session with
@@ -2682,7 +2703,8 @@ Fields:
                   from changing files, whatever the user allows: a side
                   session asked to gets `spec.read_only`. Without them it
                   starts fresh, and only its prompt says not to change
-                  anything. Claude Code's adapter has both.
+                  anything. The adapters of Claude Code, Codex and pi
+                  have both.
 - `hook_events`   (required with `plan_hook` or `status`)
                   `table<string, event[]>`:
                   for each duet hook the agent can run, the agent's events
@@ -2876,7 +2898,10 @@ them all in the agent's format; Claude Code's adapter writes each under
 The returned plan (a `duet.LaunchPlan`) has `argv`, and optionally `env`
 (set over the editor's environment; a value |vim.NIL| unsets that variable
 for the agent) and `files`, a list of `{ path, content }`. duet writes the files with mode 0600 before it
-starts the agent. Every path must be inside `spec.run_dir`.
+starts the agent. Every path must be inside `spec.run_dir`. An adapter that
+does not give the agent `spec.fork` (its version has no fork) says why in
+the plan's `fork_off`: the side session then starts fresh, with the first
+prompt of a fresh one.
 
 Steps to a new adapter, as the built-in ones (`lua/duet/agents/claude.lua`,
 `lua/duet/agents/codex.lua`) do it:
@@ -5637,16 +5662,21 @@ review was opened from (else the project's most recent one, else
 conversation to read and explain only, what is reviewed (the review's label)
 and the review's description, if any. Later questions go to the same session.
 
-With Claude Code, the session starts as a copy (a fork) of the conversation
-the project's session is in, so it knows what that one knows: why the code is
-the way it is, what was tried. The project's session goes on undisturbed, and
-its tool call that waits for the review, shown as interrupted in the copy, is
-still running. The session starts fresh, without that conversation, when
-there is none to copy: the project's agent does not run, has had no turn yet,
-works in another directory than the review's, or runs without duet's hooks,
-which tell duet its conversation (your `agents.claude.args` pass
-`--settings`). Other agents always start fresh. Claude Code keeps the copy
-among its own conversations: `claude --continue` may open it.
+With Claude Code, Codex and pi, the session starts as a copy (a fork) of the
+conversation the project's session is in, so it knows what that one knows:
+why the code is the way it is, what was tried. The project's session goes on
+undisturbed, and its tool call that waits for the review, shown as
+interrupted in the copy, is still running. The session starts fresh, without
+that conversation, when there is none to copy: the project's agent does not
+run, has had no turn yet, works in another directory than the review's, or
+runs without duet's hooks, which tell duet its conversation (your
+`agents.claude.args` pass `--settings`; Codex's hooks not trusted yet and no
+turn ended); or when the agent's version has no fork
+(|duet-agents-codex|, |duet-agents-pi|). Other agents always start fresh.
+Each agent keeps the copy among its own conversations: `claude --continue`,
+`codex resume` or `pi --resume` may list it. pi's copy has other tools than
+the original (below), so it does not reuse its prompt cache as Claude Code's
+does.
 
 In a document or plan review (|duet-review-document|), the first prompt also
 names a file with the whole text: the document's own, or, when there is none
@@ -5673,8 +5703,12 @@ The agent is told not to change anything. Claude Code's tools that edit files
 whatever your settings or `agents.claude.args` allow. Its shell is not
 blocked, for `git log`, searches and test runs, nor are the tools of your
 other MCP servers: a change made with them is discouraged, not prevented, and
-your own permission settings apply. The other agents' edit tools are not
-blocked either. The agent cannot open a review:
+your own permission settings apply. Codex runs the session in a read-only
+sandbox with approvals off, so neither its tools nor its shell can write;
+your `--sandbox`, `-a` or `--yolo` in `agents.codex.args` are left out of
+that session. pi runs it without its `edit` and `write` tools; its `bash`
+can still write. The other agents' edit tools are not blocked. The agent
+cannot open a review:
 `request_review`, `review_document` and `explain` fail in it, and its plan
 mode opens no plan review (|duet-plan|). `show`, `open_file` and
 `get_context` work, and leave the review open.

@@ -170,6 +170,93 @@ for _, case in ipairs(launch_cases) do
   end
 end
 
+-- Side sessions: a fork (`codex fork <id>` after the user's args, before duet's `-c`) and read-only
+-- (the sandbox and approval flags last, the user's own left out). The user's args here hold every
+-- sandbox and approval flag Codex has, in each form, among others kept in order.
+local PERMISSION_ARGS = {
+  "--model",
+  "o3",
+  "--sandbox",
+  "workspace-write",
+  "-s",
+  "danger-full-access",
+  "-sworkspace-write",
+  "--yolo",
+  "-a",
+  "on-request",
+  "-a=never",
+  "--ask-for-approval=untrusted",
+  "--sandbox=danger-full-access",
+  "--dangerously-bypass-approvals-and-sandbox",
+  "--full-auto",
+  "--approve-for-me",
+  "--not-so-yolo",
+  "-c",
+  'sandbox_mode="workspace-write"',
+  "--search",
+}
+local KEPT_ARGS = { "--model", "o3", "-c", 'sandbox_mode="workspace-write"', "--search" }
+local READ_ONLY = { "--sandbox", "read-only", "--ask-for-approval", "never" }
+
+local fork_cases = {
+  {
+    name = "neither: the user's args as they are",
+    spec = { mcp = MCP },
+    argv = vim.list_extend(vim.list_extend({ "codex" }, PERMISSION_ARGS), mcp_flags()),
+  },
+  {
+    name = "a fork: after the user's args, before duet's -c",
+    spec = { mcp = MCP, fork = "m1" },
+    argv = vim.list_extend(
+      vim.list_extend(vim.list_extend({ "codex" }, PERMISSION_ARGS), { "fork", "m1" }),
+      mcp_flags()
+    ),
+  },
+  {
+    name = "read-only: the user's sandbox and approval flags out, duet's last",
+    spec = { mcp = MCP, read_only = true },
+    argv = vim.list_extend(vim.list_extend(vim.list_extend({ "codex" }, KEPT_ARGS), mcp_flags()), READ_ONLY),
+  },
+  {
+    name = "a read-only fork",
+    spec = { mcp = MCP, fork = "m1", read_only = true },
+    argv = vim.list_extend(
+      vim.list_extend(vim.list_extend(vim.list_extend({ "codex" }, KEPT_ARGS), { "fork", "m1" }), mcp_flags()),
+      READ_ONLY
+    ),
+  },
+  {
+    name = "a fork of a Codex without `codex fork`: fresh, and says why",
+    spec = { fork = "m1", read_only = true, version = "codex-cli 0.80.0" },
+    argv = vim.list_extend(vim.list_extend({ "codex" }, KEPT_ARGS), READ_ONLY),
+    fork_off = "codex 0.80.0 has no `codex fork` (it needs 0.81.0)",
+  },
+  {
+    name = "a fork of the first Codex with it",
+    spec = { fork = "m1", version = "codex-cli 0.81.0" },
+    argv = vim.list_extend(vim.list_extend({ "codex" }, PERMISSION_ARGS), { "fork", "m1" }),
+  },
+  {
+    name = "a fork of a Codex of an unknown version: tried",
+    spec = { fork = "m1", version = "garbage" },
+    argv = vim.list_extend(vim.list_extend({ "codex" }, PERMISSION_ARGS), { "fork", "m1" }),
+  },
+}
+
+for _, case in ipairs(fork_cases) do
+  T["launch()"]["side sessions: " .. case.name] = function()
+    require("duet.config").setup({ agents = { codex = { args = PERMISSION_ARGS } } })
+    local plan = codex():launch(spec(case.spec))
+    eq(plan.argv, case.argv)
+    eq(plan.fork_off, case.fork_off)
+  end
+end
+
+T["launch()"]["side sessions: the user's cmd is left as it is"] = function()
+  require("duet.config").setup({ agents = { codex = { cmd = { "codex", "--yolo" } } } })
+  eq(codex():launch(spec({ read_only = true })).argv, vim.list_extend({ "codex", "--yolo" }, READ_ONLY))
+end
+
 T["launch()"]["session variables"] = MiniTest.new_set()
 
 local session_env_cases = {
@@ -748,6 +835,14 @@ T["launch()"]["gets what duet.launch offers a Codex session"] = function()
   eq(s.mcp ~= nil, true)
   eq(type(s.tool_timeout_ms), "number")
   eq(type(s.system_prompt), "string")
+end
+
+T["launch()"]["gets a fork and read-only from duet.launch, its capabilities"] = function()
+  local launch = require("duet.launch")
+  local options = assert(launch.options(codex(), "s1", "/work"))
+  options.fork, options.read_only = "m1", true
+  local s = launch.spec(codex(), options)
+  eq({ s.fork, s.read_only }, { "m1", true })
 end
 
 T["format_ref()"] = MiniTest.new_set({
