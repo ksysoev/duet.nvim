@@ -63,7 +63,7 @@ function M.tail(lines, n)
 end
 
 ---The error shown when an agent exits with a non-zero code. Pure.
----@param name string agent name
+---@param name string the session's name (Session:label())
 ---@param code integer
 ---@param lines string[] the terminal's last lines of output (see M.tail)
 ---@param hint? string what the user can do next, as the last line
@@ -82,8 +82,12 @@ end
 ---What the user can do with a kept exited terminal, for the end of the exit message. Pure.
 ---@param keys duet.ExitKeys the keys duet mapped in the terminal
 ---@param hidden boolean the terminal is not shown in the current tab
+---@param side? boolean a side session's terminal: no command shows it, what started it does
 ---@return string|nil
-function M.exit_hint(keys, hidden)
+function M.exit_hint(keys, hidden, side)
+  if hidden and side then
+    return nil
+  end
   local actions = {}
   if keys.restart then
     actions[#actions + 1] = ("%s to restart the agent"):format(keys.restart)
@@ -143,7 +147,8 @@ end
 
 ---Keep an exited terminal useful: `i`, `a`, `I` and `A` restart the agent in the same
 ---window, and `q` closes the terminal and ends the session; keys the user maps in
----`terminal.keys` keep their action. Terminal-mode entered any other way (from Insert mode
+---`terminal.keys` keep their action. A side session is not restarted, so it gets only `q`.
+---Terminal-mode entered any other way (from Insert mode
 ---in another window, a mouse click, a plugin) is left again at once: Neovim would delete
 ---the terminal on the next key and leave an empty buffer in the window. Entering the
 ---terminal's window counts as seeing it (see duet.terminal.open()).
@@ -160,7 +165,7 @@ local function keep_exited(self, group)
     vim.keymap.set("n", lhs, fn, { buffer = self.buf, desc = desc })
     return true
   end
-  for _, lhs in ipairs({ "i", "a", "I", "A" }) do
+  for _, lhs in ipairs(self.side and {} or { "i", "a", "I", "A" }) do
     if map(lhs, function()
       restart_exited(self)
     end, "duet: restart the exited agent") then
@@ -197,7 +202,7 @@ end
 ---@return duet.ExitKeys keys the keys duet mapped in it
 local function keep_terminal(self, group)
   -- Only the current tab counts: a terminal left open in another tab has not been seen.
-  self.exit_seen = self:is_visible()
+  self.exit_seen = self:is_in_view()
   local keys = keep_exited(self, group)
   -- In terminal mode, the next key would close the exited terminal and its output.
   if vim.api.nvim_get_current_buf() == self.buf and vim.api.nvim_get_mode().mode == "t" then
@@ -232,8 +237,8 @@ function M.handle(self, code, host)
     if code == 0 then
       return
     end
-    local hint = keys and M.exit_hint(keys, self:state() == "exited") or nil
-    require("duet.util").notify(M.exit_message(self.agent.name, code, lines, hint), vim.log.levels.ERROR)
+    local hint = keys and M.exit_hint(keys, self:state() == "exited", self.side ~= nil) or nil
+    require("duet.util").notify(M.exit_message(self:label(), code, lines, hint), vim.log.levels.ERROR)
   end
 
   -- Close or keep the terminal, then report what happened.

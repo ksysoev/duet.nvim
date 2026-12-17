@@ -534,9 +534,10 @@ end
 ---@param agent duet.Agent
 ---@param session_id string
 ---@param cwd string
+---@param hooks_off? string[] names of hooks not to offer (a side session's; see duet.terminal.start_side())
 ---@return duet.LaunchOpts|nil opts
 ---@return string|nil err the RPC server cannot start
-function M.options(agent, session_id, cwd)
+function M.options(agent, session_id, cwd, hooks_off)
   local address, err = server()
   if not address then
     return nil, err
@@ -574,6 +575,9 @@ function M.options(agent, session_id, cwd)
     timeout_s = STATUS_HOOK_TIMEOUT_S,
     async = true,
   }
+  hooks = vim.tbl_filter(function(hook)
+    return not vim.list_contains(hooks_off or {}, hook.name)
+  end, hooks)
   return {
     cwd = cwd,
     session_id = session_id,

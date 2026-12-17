@@ -1,6 +1,9 @@
 ---@brief Agent terminal sessions: spawn the agent CLI in a Neovim terminal, show and hide it.
---- There is one session per (agent, project root). The project root is the git root of the
---- current directory, or the directory itself outside a repository. Each session has a run
+--- A project has one session per (agent, project root): the one the commands, a send and a review
+--- act on. The project root is the git root of the current directory, or the directory itself
+--- outside a repository. Beside it there can be side sessions (M.start_side()), each held by the
+--- feature that started it (Session.side): M.find(), M.current() and M.target() never give one, its
+--- terminal is a float whatever `terminal.layout` is, and it is not restarted. Each session has a run
 --- dir, `stdpath("run")/duet/<id>/`, that holds the files the adapter asked for; `duet.launch`
 --- prepares the plan and writes them, the session spawns it. The run dir is removed when the
 --- job exits. See |duet-terminal|.
@@ -21,6 +24,8 @@ local windows = require("duet.terminal.windows")
 ---@field id string session id, also the name of its run dir
 ---@field agent duet.Agent adapter instance the session was started with
 ---@field root string project root, the agent's working directory
+---@field side string|nil what a side session belongs to (e.g. "a review"; see M.start_side()); nil for the
+---  project's session
 ---@field run_dir string absolute path of the per-session directory
 ---@field argv string[] the command line the agent was started with (see |:Duet-info|)
 ---@field files string[] paths of the files written into the run dir for the agent
@@ -128,10 +133,19 @@ M.tail = exit.tail
 M.exit_message = exit.exit_message
 M.exit_hint = exit.exit_hint
 
----@param agent duet.Agent
+---The title of the session's float.
+---@param self duet.Session
 ---@return string
-local function title(agent)
-  return (" %s "):format(agent.name)
+local function title(self)
+  return (" %s "):format(self:label())
+end
+
+---The layout the session's terminal opens in: a side session's is a float; nil is
+---`terminal.layout`.
+---@param self duet.Session
+---@return "float"|nil
+local function layout_for(self)
+  return self.side and "float" or nil
 end
 
 -- Sessions ------------------------------------------------------------------
@@ -300,8 +314,9 @@ local function setup_buffer(self)
   vim.api.nvim_create_autocmd("BufEnter", {
     group = augroup,
     buffer = buf,
-    desc = "duet: enter terminal mode",
+    desc = "duet: raise the float, enter terminal mode",
     callback = function()
+      layout.raise(vim.api.nvim_get_current_win())
       if config().auto_insert and self:is_running() then
         start_insert(self)
       end
@@ -402,7 +417,7 @@ local function spawn(self, plan, win)
   if win then
     ok, job = pcall(vim.api.nvim_win_call, win, run)
   else
-    local width, height = layout.hidden_size()
+    local width, height = layout.hidden_size(layout_for(self))
     local opened
     ok, job, opened = self.exec_guard:call_hidden(run, width, height)
     if opened then
@@ -455,11 +470,15 @@ local function discard(self, replaces)
   windows.wipe(self.buf, augroup --[[@as integer]])
 end
 
----Hide every other session in the current tab.
+---Hide every other session in the current tab. A side session's float neither hides another
+---terminal nor is hidden for one.
 ---@param self duet.Session
 local function hide_others(self)
+  if self.side then
+    return
+  end
   for _, other in pairs(sessions) do
-    if other ~= self then
+    if other ~= self and not other.side then
       other:hide()
     end
   end
@@ -499,6 +518,9 @@ end
 ---@field hidden? boolean start the agent without showing it
 ---@field replaces? duet.Session the session this one takes over from (see Session:restart()): released when
 ---  this one is registered, in the same step, so a lookup never finds both
+---@field side? string make it a side session that belongs to this (Session.side; see M.start_side())
+---@field tools_off? string[] duet's MCP tools a side session's agent may not call (see duet.broker.restrict())
+---@field hooks_off? string[] duet's hooks a side session's agent is not given (the same)
 
 ---Create a session and start the agent: prepare its launch plan with `duet.launch` (spec,
 ---adapter plan, files in the run dir) and spawn the job in a terminal buffer.
@@ -514,7 +536,7 @@ function Session.new(agent, opts)
   local id = new_id()
   local root = opts.root or M.root()
   local launch = require("duet.launch")
-  local options, options_err = launch.options(agent, id, root)
+  local options, options_err = launch.options(agent, id, root, opts.hooks_off)
   if not options then
     return nil, ("terminal: %s launch failed: %s"):format(agent.name, options_err)
   end
@@ -529,6 +551,7 @@ function Session.new(agent, opts)
     id = id,
     agent = agent,
     root = root,
+    side = opts.side,
     run_dir = spec.run_dir,
     argv = plan.argv,
     files = vim.tbl_map(function(file)
@@ -575,7 +598,7 @@ function Session.new(agent, opts)
     layout.adopt(win)
   elseif not opts.hidden then
     local open_err
-    win, open_err = layout.open(self.buf, title(agent))
+    win, open_err = layout.open(self.buf, title(self), layout_for(self))
     if not win then
       discard(self, opts.replaces)
       return nil, open_err
@@ -598,6 +621,13 @@ function Session.new(agent, opts)
   end
   require("duet.log").debug("session %s: started %s in %s", id, table.concat(launch.redact(plan.argv), " "), root)
   sessions[id] = self
+  if opts.side and (opts.tools_off or opts.hooks_off) then
+    require("duet.broker").restrict(id, {
+      tools = opts.tools_off,
+      hooks = opts.hooks_off,
+      why = "turned off in this side session, which belongs to " .. opts.side,
+    })
+  end
   if opts.replaces then
     release(opts.replaces)
   end
@@ -605,8 +635,15 @@ function Session.new(agent, opts)
   require("duet.watch").refresh()
   if win then
     take_screen(self, win)
+    layout.raise(win)
   end
   return self
+end
+
+---The session's name for the user: the agent's, with "(side)" after it for a side session.
+---@return string
+function Session:label()
+  return self.side and ("%s (side)"):format(self.agent.name) or self.agent.name
 end
 
 ---@class duet.SessionDetail
@@ -667,6 +704,23 @@ end
 ---@return boolean
 function Session:is_visible()
   return self:window() ~= nil
+end
+
+---Whether the session is shown in the current tab, and not as a float under another session's. With
+---`terminal.layout = "float"` the project's terminal and a side session's take the same place (see
+---layout.raise()): a toggle brings the one below up.
+---@return boolean
+function Session:is_on_top()
+  local win = self:window()
+  return win ~= nil and not layout.covered(win)
+end
+
+---Whether the user can see the session in the current tab: Session:is_on_top(), and when it is a
+---split without the cursor, not behind another session's float.
+---@return boolean
+function Session:is_in_view()
+  local win = self:window()
+  return win ~= nil and self:is_on_top() and (win == vim.api.nvim_get_current_win() or not layout.behind_float(win))
 end
 
 ---Why the session's agent no longer runs in its terminal, or nil while it does.
@@ -963,7 +1017,9 @@ function Session:write(data)
   return true
 end
 
----Show the session in the current tab, hiding any other duet session there. Focus does not move.
+---Show the session in the current tab, hiding any other duet session there (a side session's
+---float hides none and stays). A float goes over the
+---other terminal floats, but under the one with the cursor. Focus does not move.
 ---@return integer|nil win
 ---@return string|nil err
 function Session:show()
@@ -973,7 +1029,7 @@ function Session:show()
   local win = self:window()
   if not win then
     local err
-    win, err = layout.open(self.buf, title(self.agent))
+    win, err = layout.open(self.buf, title(self), layout_for(self))
     if not win then
       return nil, err
     end
@@ -982,6 +1038,7 @@ function Session:show()
       show_output_end(self, win)
     end
   end
+  layout.raise(win)
   if self:state() == "exited" then
     self.exit_seen = true
   end
@@ -1069,11 +1126,12 @@ function Session:hide_restorable(win)
   end
 end
 
----Show the session if it is hidden in the current tab, hide it otherwise.
+---Show the session if it is hidden in the current tab, or under another session's float; hide it
+---otherwise.
 ---@return boolean|nil ok
 ---@return string|nil err
 function Session:toggle()
-  if self:is_visible() then
+  if self:is_on_top() then
     return self:hide()
   end
   local win, err = self:focus()
@@ -1137,11 +1195,16 @@ end
 ---registered, so a lookup by agent and project finds the new one from then on, while this
 ---one's job is still being stopped. If the new session fails to start, this one is left as
 ---it was. When this one's buffer can't be wiped yet (see Session:stop()), the new session
----is returned with a warning that says so.
+---is returned with a warning that says so. A side session is not restarted: its owner would be
+---left with the old one.
 ---@return duet.Session|nil session the new session
 ---@return string|nil err why the new session did not start, or, with a session, a warning:
 ---  the old buffer is wiped later
 function Session:restart()
+  if self.side then
+    return nil,
+      ("terminal: a side session is not restarted: it belongs to %s, which can start a new one"):format(self.side)
+  end
   local agent, err = require("duet.agents").get(self.agent.name)
   if not agent then
     return nil, err
@@ -1192,22 +1255,28 @@ function M.layout_of(win)
   return layout.of(win)
 end
 
----All sessions, most recently used first.
+---All sessions, most recently used first; with `{ side = false }` without the side sessions.
+---@param opts? { side?: boolean }
 ---@return duet.Session[]
-function M.list()
+function M.list(opts)
   local list = vim.tbl_values(sessions)
+  if opts and opts.side == false then
+    list = vim.tbl_filter(function(session)
+      return session.side == nil
+    end, list)
+  end
   table.sort(list, function(a, b)
     return a.last_used > b.last_used
   end)
   return list
 end
 
----The session of `agent` for `root`.
+---The session of `agent` for `root`, never a side session.
 ---@param name string agent name
 ---@param root string
 ---@return duet.Session|nil
 function M.find(name, root)
-  for _, session in pairs(sessions) do
+  for _, session in ipairs(M.list({ side = false })) do
     if session.agent.name == name and session.root == root then -- convention-ok: agent-name: a lookup by the name asked for
       return session
     end
@@ -1216,15 +1285,16 @@ function M.find(name, root)
 end
 
 ---The session for the current context: the one in the current buffer, else the most
----recently used one for the current project root. Never creates a session.
+---recently used one for the current project root. Never a side session, also in its terminal.
+---Never creates a session.
 ---@return duet.Session|nil
 function M.current()
   local here = M.session_of(0)
-  if here then
+  if here and not here.side then
     return here
   end
   local root = M.root()
-  for _, session in ipairs(M.list()) do
+  for _, session in ipairs(M.list({ side = false })) do
     if session.root == root then
       return session
     end
@@ -1232,10 +1302,10 @@ function M.current()
   return nil
 end
 
----The visible duet session in the current tab, if any.
+---The visible duet session in the current tab, if any, side sessions left out.
 ---@return duet.Session|nil
 local function visible()
-  for _, session in ipairs(M.list()) do
+  for _, session in ipairs(M.list({ side = false })) do
     if session:is_visible() then
       return session
     end
@@ -1244,8 +1314,8 @@ local function visible()
 end
 
 ---The session that commands act on: `name`'s session for the current root, or with no
----name the visible one, then current(). Never starts a session; one started for the
----commands gets the root `root()`.
+---name the visible one, then current(). Never a side session. Never starts a session; one
+---started for the commands gets the root `root()`.
 ---@param name? string agent name
 ---@return duet.Session|nil
 function M.target(name)
@@ -1258,7 +1328,7 @@ end
 local target = M.target
 
 ---Carry out `request` for `name`'s session (see duet.terminal.lifecycle): what it does
----depends only on the session's state (Session:state()) and whether it is shown.
+---depends only on the session's state (Session:state()) and whether it is shown on top.
 ---@param request duet.SessionRequest
 ---@param name? string agent name
 ---@return duet.Session|nil
@@ -1267,7 +1337,8 @@ local function handle(request, name)
   local session, err = target(name), nil
   ---@type duet.SessionLookup
   local state = session and session:state() or "none"
-  local decision = lifecycle.decide(request, state, session ~= nil and session:is_visible())
+  -- A terminal under a side session's float is brought up by a toggle, not hidden.
+  local decision = lifecycle.decide(request, state, session ~= nil and session:is_on_top())
 
   ---Show or focus the session as the decision says.
   ---@return boolean|nil ok
@@ -1346,6 +1417,56 @@ end
 ---@return string|nil err
 function M.ensure(name, opts)
   return handle((opts or {}).show and "send" or "ensure", name)
+end
+
+---@class duet.SideOpts
+---@field owner string what the session belongs to, as the user and the agent read it, e.g. "a review"
+---@field agent? string agent name (default: the target session's agent, else the `agent` option)
+---@field root? string project root (default: M.root())
+---@field hidden? boolean start the agent without showing it
+---@field tools_off? string[] names of duet's MCP tools the agent may not call: a call fails and says why
+---@field hooks_off? string[] names of duet's hooks the agent is not given; one it runs gives no decision
+
+---Whether `value` is nil or a list of strings.
+---@param value any
+---@return boolean
+local function is_names(value)
+  return value == nil
+    or vim.islist(value) and vim.iter(value):all(function(name)
+      return type(name) == "string"
+    end)
+end
+
+---Start a side session: a session of an agent next to the project's, for a feature that keeps it
+---(by the session returned, or its id) and shows, sends to and stops it itself. The commands and
+---the lookups (M.find(), M.current(), M.target()) never reach it. Its terminal is a float sized by
+---`terminal.float`, whatever `terminal.layout` is, next to the project's terminal. Always starts a
+---new one; focus does not move. Throws on invalid options.
+---@param opts duet.SideOpts
+---@return duet.Session|nil session
+---@return string|nil err
+function M.start_side(opts)
+  vim.validate("opts", opts, "table")
+  vim.validate("opts.owner", opts.owner, function(owner)
+    return type(owner) == "string" and vim.trim(owner) ~= ""
+  end, "non-blank string")
+  vim.validate("opts.agent", opts.agent, "string", true)
+  vim.validate("opts.root", opts.root, "string", true)
+  vim.validate("opts.hidden", opts.hidden, "boolean", true)
+  vim.validate("opts.tools_off", opts.tools_off, is_names, "list of strings")
+  vim.validate("opts.hooks_off", opts.hooks_off, is_names, "list of strings")
+  local main = target()
+  local agent, err = require("duet.agents").get(opts.agent or (main and main.agent.name))
+  if not agent then
+    return nil, err
+  end
+  return Session.new(agent, {
+    side = opts.owner,
+    root = opts.root and vim.fs.normalize(vim.fs.abspath(opts.root), { expand_env = false }),
+    hidden = opts.hidden,
+    tools_off = opts.tools_off,
+    hooks_off = opts.hooks_off,
+  })
 end
 
 ---Hide the session if it is visible in the current tab, otherwise open it.
@@ -1443,7 +1564,8 @@ function M.cmd_close(args, opts)
   return M.close({ stop = (opts or {}).bang, agent = args[1] })
 end
 
----What `:Duet info` shows of `session`: its id, agent and state, status (duet.status), root, run dir, the
+---What `:Duet info` shows of `session`: its id, what a side session belongs to, agent and state,
+---status (duet.status), root, run dir, the
 ---agent's conversation id when known, command line (secrets hidden, long words cut: see duet.launch's redact()) and files.
 ---@param session duet.Session
 ---@return string[]
@@ -1459,6 +1581,9 @@ local function info_lines(session)
     "root:    " .. session.root,
     "run dir: " .. session.run_dir,
   }
+  if session.side then
+    table.insert(lines, 2, "side:    belongs to " .. session.side)
+  end
   if session.conversation_id then
     lines[#lines + 1] = "conv id: " .. session.conversation_id
   end
@@ -1473,20 +1598,29 @@ local function info_lines(session)
   return lines
 end
 
----`:Duet info [agent]`: show the session commands act on (see M.target()).
+---`:Duet info [agent]`: show the session commands act on (see M.target()), then the side sessions
+---of its project (of the current one without it), of `agent` when given.
 ---@param args string[]
 ---@return boolean|nil
 ---@return string|nil err
 function M.cmd_info(args)
   local name = args[1]
   local session = target(name)
-  if not session then
+  local blocks = { session and table.concat(info_lines(session), "\n") }
+  local root = session and session.root or M.root()
+  for _, other in ipairs(M.list()) do
+    local asked = not name or other.agent.name == name -- convention-ok: agent-name: a lookup by the name asked for
+    if other.side and other.root == root and asked then
+      blocks[#blocks + 1] = table.concat(info_lines(other), "\n")
+    end
+  end
+  if #blocks == 0 then
     if name then
       return nil, ("terminal: no %s session for this project"):format(name)
     end
     return nil, "terminal: no agent session"
   end
-  vim.api.nvim_echo({ { table.concat(info_lines(session), "\n") } }, true, {})
+  vim.api.nvim_echo({ { table.concat(blocks, "\n\n") } }, true, {})
   return true
 end
 

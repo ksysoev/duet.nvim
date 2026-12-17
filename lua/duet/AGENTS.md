@@ -114,6 +114,9 @@ Details: `terminal.lua` (`read`, `read_once`, `poll`, `when_ready`), `terminal/s
 
 - **`session:state()` is the one reader** of the lifecycle fields; other code asks it or `session:is_running()`.
 - **Write with `session:write()`**, never `nvim_chan_send` or `chansend` on `session.job` (`terminal-plumbing`).
+- **A side session** (`terminal.start_side()`, `session.side`) belongs to the feature that holds it: a lookup of
+  the project's session skips it (`terminal.list({ side = false })`), it floats whatever the layout, and it is never
+  restarted. What its agent may not use is off in the broker (`broker.restrict()`).
 - **A restart releases the old session in the step that registers the new one**, so a lookup never finds both.
 - **A wipe settles the pty's writes first** (`terminal/windows.lua`): a wipe with a write pending can hang Neovim.
 - **Only `duet.terminal` sets a terminal window's config or layout**; others use `session:hide_restorable()`, may

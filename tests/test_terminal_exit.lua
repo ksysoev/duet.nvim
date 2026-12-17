@@ -90,13 +90,22 @@ local hint_cases = {
   { name = "close only", keys = { close = "q" }, hidden = false, expected = "In the terminal, press q to close it." },
   { name = "no keys, shown", keys = {}, hidden = false, expected = nil },
   { name = "no keys, hidden", keys = {}, hidden = true, expected = "Run :Duet open to see the output." },
+  {
+    name = "a side session, shown",
+    keys = { close = "q" },
+    hidden = false,
+    side = true,
+    expected = "In the terminal, press q to close it.",
+  },
+  -- :Duet open shows the project's session.
+  { name = "a side session, hidden", keys = { close = "q" }, hidden = true, side = true, expected = nil },
 }
 
 T["exit_hint()"] = MiniTest.new_set()
 for _, case in ipairs(hint_cases) do
   T["exit_hint()"][case.name] = function()
     h.reset_modules()
-    eq(require("duet.terminal.exit").exit_hint(case.keys, case.hidden), case.expected)
+    eq(require("duet.terminal.exit").exit_hint(case.keys, case.hidden, case.side), case.expected)
   end
 end
 

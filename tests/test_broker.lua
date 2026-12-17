@@ -893,4 +893,29 @@ T["prompts"]["register_prompt() rejects an invalid spec"] = function()
   end
 end
 
+T["restrict()"] = MiniTest.new_set()
+
+T["restrict()"]["refuses a tool that is off in the session, and only there"] = function()
+  run("_G.tool('off', 'return \"ran\"'); _G.tool('on', 'return \"ran\"')")
+  run("broker.restrict('s1', { tools = { 'off' }, why = 'turned off here' })")
+  -- No kind: the bridge answers an error result, not a JSON-RPC error.
+  eq(run("return { select('#', broker.submit('s1', 'off')), broker.submit('s1', 'off') }"), {
+    2,
+    vim.NIL,
+    "off: turned off here",
+  })
+  run("_G.ids = { broker.submit('s1', 'on'), (broker.submit('s2', 'off')) }")
+  wait_for("#_G.ran == 2")
+  eq(run("return { broker.poll(_G.ids[1]).result, broker.poll(_G.ids[2]).result }"), { "ran", "ran" })
+  eq(run("return _G.ran"), { "on", "off" })
+  -- Still listed; a second restriction replaces the first.
+  eq(run("return #broker.list_tools()"), 2)
+  run("broker.restrict('s1', { why = 'nothing' })")
+  eq(type(run("return (broker.submit('s1', 'off'))")), "number")
+end
+
+T["restrict()"]["throws without a reason"] = function()
+  eq(run("return (pcall(broker.restrict, 's1', { tools = { 'off' } }))"), false)
+end
+
 return T

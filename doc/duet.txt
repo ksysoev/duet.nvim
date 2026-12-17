@@ -1294,7 +1294,9 @@ diagrams ~
     name next to it (e.g. a bare `sk-…` argument) is shown, and a word of
     prose with, say, `key:` in it is hidden. Words longer than 200 bytes,
     such as the system prompt, are cut. The output is kept in |:messages|.
-    Without {agent}, acts on the shown session, else the current one.
+    Without {agent}, acts on the shown session, else the current one. The
+    side sessions of its project (|duet-terminal-side|), of {agent} when
+    given, follow, each with a line `side:` that names what it belongs to.
 
 :[range]Duet send [{text}]                                        *:Duet-send*
 :[range]Duet! send [{text}]
@@ -1803,7 +1805,8 @@ require("duet").render({template})                             *duet.render()*
 
 require("duet").status([{opts}])                              *duet.status()*
     The status of the current session (the one in the current buffer, else
-    the project's most recently used one) for a statusline: `󰚩 busy`,
+    the project's most recently used one, never a side session,
+    |duet-terminal-side|) for a statusline: `󰚩 busy`,
     `󰚩 needs you`, … (|duet-status|), and its highlight group as a second
     value. An empty string (and no group) without a session; before duet
     has started a session it loads nothing, so a statusline may call it on
@@ -3655,6 +3658,22 @@ or the directory itself outside a repository; the agent runs there. Hiding
 the terminal keeps the agent running, so reopening it shows the same
 conversation.
 
+                                                          *duet-terminal-side*
+Beside it, a project can have side sessions: more sessions of an agent, each
+started by a feature, or by your own code with |duet.terminal.start_side()|,
+and belonging to it. A side session never takes the place of the project's
+session: |:Duet|, |:Duet-send|, |:Duet-close|, |:Duet-restart|, a review's
+annotations, |duet.status()| and the terminal title (|duet-title|) pass it
+over, also when the cursor is in its terminal. With only side sessions
+running, they act as if no agent ran. Its terminal is a float sized by
+|duet-config-terminal-float|, whatever |duet-config-terminal-layout| is,
+with `(side)` in its title; when the project's terminal floats too, the one
+with the cursor is on top, else the one shown or entered last. An action `"hide"` in
+|duet-config-terminal-keys| hides it and the agent keeps running; what
+started it can show it again, also after duet hid it, as it does any
+floating terminal, for a document (|duet-tools-show|) or a file opened from it.
+|:Duet-info| lists it.
+
 Each session gets a private directory, `stdpath("run")/duet/<id>/` (mode
 0700), for the files its adapter asks for (mode 0600), such as the MCP
 config. It is removed when the agent exits, and every agent is stopped when
@@ -3674,7 +3693,8 @@ In a terminal kept after the agent exited, `i`, `a`, `I` or `A` restarts the
 agent in the same window, and `q` closes the terminal and ends the session.
 A key you map in Normal mode in |duet-config-terminal-keys| (any action but
 `"normal_mode"`) keeps that action, and the error message only names the keys
-that are left.
+that are left. A side session (|duet-terminal-side|) is not restarted: its
+terminal has only `q`.
 
 If the agent exits while its terminal is hidden and the terminal is kept,
 |:Duet-open| (or |:Duet|) first shows it, with the cursor on the last line of
@@ -3684,25 +3704,28 @@ quitting Neovim) are not reported.
 
 Terminal buffers have the filetype `duet_terminal`, a name of the form
 `duet://<agent>/<id>`, and `b:duet_session` set to the session id. Only one
-duet terminal is shown per tab page: opening another hides the first.
+duet terminal is shown per tab page: opening another hides the first. The
+float of a side session (|duet-terminal-side|) does not count: it shows
+together with that terminal, and neither hides the other.
 
 require("duet.terminal").current()                  *duet.terminal.current()*
     Return the session for the current context, or `nil`: the session of
     the current buffer, else the most recently used session for the current
-    project. Never starts a session. A session has `id`, `agent`, `root`,
-    `buf`, `job` (`nil` once exited), `exit_code` (set once exited) and the
-    methods `show()`, `hide()`, `focus()`, `toggle()`, `restart()`, `stop()`
-    and `is_visible()`. `restart()` returns the new session, with a
-    warning as a second value when the old buffer can't be wiped yet (see
-    |:Duet-restart|), or `nil` and an error. `stop()` returns `true`, or
-    `nil` and an error when the buffer can't be wiped yet; the agent is
-    stopped either way.
+    project. Never a side session (|duet-terminal-side|). Never starts a
+    session. A session has `id`, `agent`, `root`, `side` (what a side session
+    belongs to, else `nil`), `buf`, `job` (`nil` once exited), `exit_code`
+    (set once exited) and the methods `show()`, `hide()`, `focus()`,
+    `toggle()`, `restart()`, `stop()` and `is_visible()`. `restart()` returns
+    the new session, with a warning as a second value when the old buffer
+    can't be wiped yet (see |:Duet-restart|), or `nil` and an error. `stop()`
+    returns `true`, or `nil` and an error when the buffer can't be wiped yet;
+    the agent is stopped either way.
 
 require("duet.terminal").target([{agent}])            *duet.terminal.target()*
     Return the session that commands such as |:Duet-send| act on, or `nil`:
     {agent}'s session for the current project, or without {agent} the
     session shown in the current tab, else |duet.terminal.current()|. Never
-    starts a session.
+    a side session (|duet-terminal-side|). Never starts a session.
 
 require("duet.terminal").get({id})                      *duet.terminal.get()*
     Return the session with id {id} (see `b:duet_session`), or `nil`.
@@ -3721,8 +3744,42 @@ require("duet.terminal").layout_of({win})         *duet.terminal.layout_of()*
     buffer: use |duet.terminal.session_of()| on its buffer to tell whether
     it shows a terminal now.
 
-require("duet.terminal").list()                        *duet.terminal.list()*
-    Return all sessions, most recently used first.
+require("duet.terminal").list([{opts}])                *duet.terminal.list()*
+    Return all sessions, most recently used first. With `{ side = false }`,
+    the side sessions (|duet-terminal-side|) are left out.
+
+                                                  *duet.terminal.start_side()*
+require("duet.terminal").start_side({opts})
+    Start a side session (|duet-terminal-side|) and return it, or `nil` and
+    an error message. Each call starts a new one, shown in its float; the
+    cursor does not move (from a floating terminal, call `focus()` to bring
+    it up). Keep the session, or its `id` for
+    |duet.terminal.get()|: no command reaches it. Use its `show()`,
+    `focus()`, `hide()` and `stop()`, and pass it as `session` to
+    |duet.send()|; `restart()` returns `nil` and an error. Invalid {opts}
+    throw. {opts} is a table with:
+    - `owner`      `string` (required): what it belongs to, for
+                   |:Duet-info| and the agent, e.g. `"a review"`.
+    - `agent`      `string`: the agent's name (default: the agent of the
+                   session |duet.terminal.target()| gives, else the `agent`
+                   option).
+    - `root`       `string`: the project root (default: the current one).
+    - `hidden`     `boolean` (default: `false`): start it without showing it.
+    - `tools_off`  `string[]`: duet's MCP tools (|duet-tools|) its agent may
+                   not call: they stay listed, and a call fails with
+                   "<tool>: turned off in this side session, which belongs
+                   to <owner>".
+    - `hooks_off`  `string[]`: duet's hooks (`"plan_review"`, `"status"`)
+                   its agent is not given; one it runs all the same gives no
+                   decision. >lua
+        local session = assert(require("duet.terminal").start_side({
+          owner = "my plugin",
+          tools_off = { "request_review", "review_document" },
+          hooks_off = { "plan_review" },
+        }))
+        require("duet").send("Explain this repository.", {
+          session = session })
+<
 
 require("duet.terminal").ensure([{agent}] [, {opts}]) *duet.terminal.ensure()*
     Return the running session for the current project, starting the agent
@@ -4075,7 +4132,9 @@ starts focused, so with a terminal that does not report focus, a `done`
 shown in the current tab is `idle` at once. A `done` you have not seen
 notifies you once ("claude: done"), and so does each question while the
 terminal is not shown in the current tab (`needs you`, "claude: needs your
-input").
+input"). A terminal behind the float of a side session
+(|duet-terminal-side|) counts as not shown. A side session is named
+"claude (side)".
 
 duet tells when the agent is ready for a send by its screen (|duet-send|),
 not by its status. A status that disagrees with the screen at a send is
@@ -4110,8 +4169,9 @@ Events ~
 `require("duet.status").on({event}, {fn})` calls {fn} on {event} of any
 session, with a table of `session_id`, `agent` (its name), `root`, `status`
 (the status now: `starting`, `running`, `busy`, `needs_you`, `done`, `idle`
-or `exited`) and, for `turn_started`, `source`. It returns a function that
-stops it. A {fn} that throws is logged. The events:
+or `exited`), `side` (what a side session belongs to, |duet-terminal-side|;
+`nil` for any other) and, for `turn_started`, `source`. It returns a function
+that stops it. A {fn} that throws is logged. The events:
   `changed`       the status changed: a report of the agent, or its
                   lifecycle (ready for the first time, exited, stopped).
   `turn_started`  the agent started a turn: it took a prompt (`source`
@@ -4143,11 +4203,12 @@ Ghostty, kitty or WezTerm shows as the title of its tab: >
 <
 duet sets 'title' and 'titlestring' while a session is left: one that runs,
 or one that has exited with its terminal still open. Once none is left, it
-puts back the 'title' and 'titlestring' you had before; a value you set
-meanwhile is the one it puts back. With the option off (the default), duet
-never touches them.
+puts back the 'title' and 'titlestring' you had before (a side session does
+not hold them); a value you set meanwhile is the one it puts back. With the
+option off (the default), duet never touches them.
 
-The title shows one session, the most urgent of all: `needs you`, then
+The title shows one session, the most urgent of all but the side sessions
+(|duet-terminal-side|), which it passes over: `needs you`, then
 `done`, `exited`, `busy`, `idle`, `running` and `starting`
 (|duet-status|). Of sessions with the same status, it shows the one whose
 status changed last. Its task is the title the agent sets on its own terminal
@@ -4905,6 +4966,16 @@ require("duet.broker").register_hook({spec})
 require("duet.broker").unregister_hook({name})
     Remove a hook. Its pending requests are left to run.
 
+                                                    *duet.broker.restrict()*
+require("duet.broker").restrict({session_id}, {restriction})
+    Turn tools and hooks off for the agent session {session_id} from now on,
+    as |duet.terminal.start_side()| does with `tools_off` and `hooks_off`.
+    {restriction} is a table with `tools` and `hooks` (optional, lists of
+    names) and `why` (string). A call of such a tool fails with the error
+    "<tool>: <why>" and its handler does not run; the tool stays listed. Such
+    a hook is settled at once with exit code 0 and no output. A second call
+    for the session replaces the first.
+
                                                *duet.broker.register_prompt()*
 require("duet.broker").register_prompt({spec})
     Add an MCP prompt, or replace the one with the same name. {spec} has
@@ -4958,8 +5029,9 @@ require("duet.broker").submit({session_id}, {tool} [, {args} [, {opts}]])
     |uv.hrtime()|), kept as `req.started` so a handler can tell which
     of two requests the agent made first. Returns the request id,
     an integer, or `nil`, "broker: unknown tool: <tool>" (or "broker:
-    unknown hook: <name>") and `"unknown"`. The handler runs after this
-    returns.
+    unknown hook: <name>") and `"unknown"`. A tool that is off in the
+    session (|duet.broker.restrict()|) gives `nil` and "<tool>: <why>". The
+    handler runs after this returns.
 
 require("duet.broker").poll({id})                       *duet.broker.poll()*
     The request's state: `{ state = "pending" }`, or `{ state, result }`

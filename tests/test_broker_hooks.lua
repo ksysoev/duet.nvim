@@ -340,4 +340,18 @@ T["built-in hooks are registered on the registry's first use, and a user's repla
   eq(got, { { stdout = "built in", exit_code = 3 }, { exit_code = 0 } })
 end
 
+T["restrict()"] = function()
+  run("_G.hook('h', 'return { stdout = \"x\", exit_code = 2 }')")
+  -- A tool of the same name is another thing.
+  run("broker.restrict('s1', { tools = { 'h' }, why = 'off' })")
+  run("_G.id = broker.submit('s1', 'hook:h', {})")
+  wait_for("#_G.ran == 1")
+  eq(run("return broker.poll(_G.id)"), { state = "done", result = { stdout = "x", exit_code = 2 } })
+  -- Off: settled at once with no decision, without its handler.
+  run("broker.restrict('s1', { hooks = { 'h' }, why = 'off' })")
+  eq(run("return broker.poll(broker.submit('s1', 'hook:h', {}))"), { state = "done", result = { exit_code = 0 } })
+  run("_G.id = broker.submit('s2', 'hook:h', {})")
+  wait_for("#_G.ran == 2")
+end
+
 return T

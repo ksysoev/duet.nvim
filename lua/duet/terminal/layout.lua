@@ -486,22 +486,23 @@ local function share_room(axis, before)
   end
 end
 
----Open a window for `buf` with the configured layout. Focus does not move.
+---Open a window for `buf` with `layout`. Focus does not move.
 ---@param buf integer
 ---@param title string
+---@param layout "float"|"right"|"left"|"bottom"
 ---@return integer|nil win
 ---@return string|nil err e.g. an invalid border, or E11 in the command-line window
-local function open_window(buf, title)
+local function open_window(buf, title, layout)
   local opts = config()
   local editor = editor_size()
-  local cfg = size.win_config(opts.layout, opts, editor, title)
-  local axis = (opts.layout == "bottom" and "height") or (opts.layout ~= "float" and "width") or nil
+  local cfg = size.win_config(layout, opts, editor, title)
+  local axis = (layout == "bottom" and "height") or (layout ~= "float" and "width") or nil
   local before = axis and edge_frames(axis)
   local ok, win = pcall(vim.api.nvim_open_win, buf, false, cfg)
   if not ok then
     return nil, ("terminal: cannot open window: %s"):format(win)
   end
-  apply_window_options(win, opts.layout)
+  apply_window_options(win, layout)
   -- A split opened again for the terminal starts from the size the user last gave one.
   vim.w[win].duet_hand = vim.b[buf].duet_hand
   if axis then
@@ -795,10 +796,94 @@ end
 ---recorded. Focus does not move.
 ---@param buf integer
 ---@param title string
+---@param layout? "float"|"right"|"left"|"bottom" instead of `terminal.layout`
 ---@return integer|nil win
 ---@return string|nil err e.g. an invalid border, or E11 in the command-line window
-function M.open(buf, title)
-  return open_window(buf, title)
+function M.open(buf, title, layout)
+  return open_window(buf, title, layout or config().layout)
+end
+
+-- The zindex of the terminal float on top: Neovim's default, so other plugins' floats (a picker, an
+-- input) are drawn over it as before. The other terminal floats go below it, each with its own.
+local ZINDEX_TOP = 50
+
+---@param win integer
+---@return integer
+local function zindex(win)
+  return vim.api.nvim_win_get_config(win).zindex or 0
+end
+
+---The floats duet opened in the tab of `win` for other terminals than the one it shows, the top one
+---first.
+---@param win integer
+---@return integer[]
+local function other_floats(win)
+  local buf = vim.api.nvim_win_get_buf(win)
+  local floats = vim.tbl_filter(function(other)
+    return is_float(other) and M.of(other) == "float" and vim.api.nvim_win_get_buf(other) ~= buf
+  end, terminal_windows(vim.api.nvim_win_get_tabpage(win)))
+  table.sort(floats, function(a, b)
+    return zindex(a) > zindex(b)
+  end)
+  return floats
+end
+
+---Put `win`, a session's window, over the other terminal floats of its tab, which take the same
+---place (the project's terminal and the side sessions'), but under the one the cursor is in: the
+---user types there. Does nothing when `win` is not a float duet opened, or is the only one.
+---@param win integer
+function M.raise(win)
+  local others = is_float(win) and M.of(win) == "float" and other_floats(win) or {}
+  if #others == 0 then
+    return
+  end
+  local current = vim.api.nvim_get_current_win()
+  local order = { win }
+  for _, other in ipairs(others) do
+    table.insert(order, other == current and 1 or #order + 1, other)
+  end
+  for i, float in ipairs(order) do
+    vim.api.nvim_win_set_config(float, { zindex = ZINDEX_TOP + 1 - i })
+  end
+end
+
+---Whether `win`, a session's window, is a float under another session's float (see M.raise()).
+---@param win integer
+---@return boolean
+function M.covered(win)
+  local top = other_floats(win)[1]
+  return top ~= nil and is_float(win) and M.of(win) == "float" and zindex(top) > zindex(win)
+end
+
+---Cells two ranges share.
+---@param start integer
+---@param length integer
+---@param other_start integer
+---@param other_length integer
+---@return integer
+local function shared(start, length, other_start, other_length)
+  return math.max(0, math.min(start + length, other_start + other_length) - math.max(start, other_start))
+end
+
+---Whether another session's float lies over most of `win`, a session's window that is not a float:
+---with the default sizes, a side session's float over the project's split.
+---@param win integer
+---@return boolean
+function M.behind_float(win)
+  if is_float(win) then
+    return false
+  end
+  local row, col = unpack(vim.api.nvim_win_get_position(win))
+  local height, width = vim.api.nvim_win_get_height(win), vim.api.nvim_win_get_width(win)
+  for _, float in ipairs(other_floats(win)) do
+    local float_row, float_col = unpack(vim.api.nvim_win_get_position(float))
+    local rows = shared(row, height, float_row, vim.api.nvim_win_get_height(float))
+    local cols = shared(col, width, float_col, vim.api.nvim_win_get_width(float))
+    if rows * cols * 2 > height * width then
+      return true
+    end
+  end
+  return false
 end
 
 ---Make `win`, a session's window, the one terminal split of the tab: `hide` closes the others,
@@ -841,11 +926,12 @@ end
 
 ---Size of the window the configured layout opens, for a terminal started without one (see
 ---duet.terminal.size.layout_size()).
+---@param layout? "float"|"right"|"left"|"bottom" instead of `terminal.layout`
 ---@return integer width
 ---@return integer height
-function M.hidden_size()
+function M.hidden_size(layout)
   local cfg = config()
-  return size.layout_size(cfg.layout, cfg, editor_size())
+  return size.layout_size(layout or cfg.layout, cfg, editor_size())
 end
 
 ---Drop the split state duet keeps on a window (see `record_size()`), once its terminal has

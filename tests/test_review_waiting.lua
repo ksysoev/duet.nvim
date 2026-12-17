@@ -334,6 +334,31 @@ T["the agent cancels: the review stays and q sends a prompt to the agent that as
   })
 end
 
+T["the agent that asked has exited: the error of q names it, and :Duet open only for a project's session"] = function()
+  local got = child.lua([[
+    local terminal = require("duet.terminal")
+    local session = { agent = { name = "asker" } }
+    terminal.get = function()
+      return setmetatable(session, terminal.Session)
+    end
+    local errs = {}
+    for i, side in ipairs({ false, "a review" }) do
+      session.side = side or nil
+      local id, fake = _G.request("s" .. i)
+      require("duet.broker").cancel(id, "user interrupt")
+      assert(_G.wait(function()
+        return fake.exclusive == false
+      end))
+      errs[i] = fake:q("## a.lua:1 (+)\nwhy?\n")[2]
+    end
+    return errs
+  ]])
+  eq(got, {
+    "review: asker, which asked for this review, has exited: :Duet open shows its output",
+    "review: asker (side), which asked for this review, has exited",
+  })
+end
+
 T["q right after the agent cancels, before on_cancel runs, sends a prompt"] = function()
   local got = child.lua([[
     local id, fake = _G.request()

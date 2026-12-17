@@ -139,8 +139,9 @@ local function open(req, opts)
       return nil, "review: the agent that asked for this review is gone"
     end
     if not agent:is_running() then
-      return nil,
-        ("review: %s, which asked for this review, has exited: :Duet open shows its output"):format(agent.agent.name)
+      local err = ("review: %s, which asked for this review, has exited"):format(agent:label())
+      -- :Duet open never shows a side session.
+      return nil, agent.side and err or (err .. ": :Duet open shows its output")
     end
     return agent
   end, opts.prompt)
