@@ -3,8 +3,7 @@
 The agent adapters: how duet launches an agent CLI, what the agent supports, and how duet reads its screen and its hook
 payloads. Read the root `AGENTS.md` (architecture, conventions) and `lua/duet/AGENTS.md` (launch, status, broker)
 first. The contract itself is the LuaLS annotations at the top of `init.lua` (`duet.Agent`, `duet.Capabilities`,
-`duet.LaunchSpec`, `duet.LaunchPlan`, `duet.HookEvent`, `duet.HookSpec`, `duet.HookPlan`, `duet.ScreenState`, …): read
-them before you change an adapter, and change the contract there. The user's side, built-in adapters and the recipe
+`duet.LaunchSpec`, …): read them before you change an adapter, and change the contract there. The user's side, built-in adapters and the recipe
 for a new one, is the manual's `*duet-agents*` (`doc/duet.txt`): point to it rather than restate it.
 
 ## Module map
@@ -18,7 +17,7 @@ init.lua                   -- the adapter contract (annotations), registry, user
                            --   version_at_least (pure: a `--version`'s version, a gate)
 probe.lua                  -- runs the agent's CLI for :checkhealth (bounded), says why it gave nothing
 claude.lua                 -- Claude Code: MCP config, hooks and skills as files in the run dir; plan hook; status
-                           --   hooks gated on spec.version; health (sign-in, plugin dir, other plan hooks)
+                           --   hooks gated on spec.version; fork, read-only; health (sign-in, plugin dir, hooks)
 claude/screen.lua          -- Claude Code's screen: line kinds, the input box, busy (pure)
 codex.lua                  -- Codex CLI: every setting as a `-c` TOML override, no files; status through `notify`
                            --   and Codex hooks (`-c hooks.<Event>`, gated on spec.version, run once trusted);
@@ -81,11 +80,11 @@ pi/screen.lua              -- pi's screen: the input box between its rules, dial
 - **`launch(spec)` is pure**: no I/O (no files read or written, no processes run). What it needs from the CLI comes
   in the spec: `spec.version` is what `cmd` plus the adapter's `version_args` printed (run by
   `duet.launch.agent_version()`), so a flag or event that depends on the CLI's version is gated on it (Claude's
-  StopFailure and PostToolUseFailure events: `has_stop_failure`, `has_post_tool_use_failure`). What it needs from
+  `has_stop_failure`). What it needs from
   the user's own files comes from the optional `read_config(cwd)` (files only, quick; warnings one line each,
   never a throw for the user's content) as `spec.config` (Kiro's: the user's agent).
 - **Per-session files only.** Every file of the plan (`files`) lives in `spec.run_dir`; `duet.launch` writes them
-  (0600, run dir 0700) and the adapter passes them with CLI flags or environment variables. Never write to, or ask
+  (0600, run dir 0700) and the adapter passes them with CLI flags or env. Never write to, or ask
   the user to change, an agent's global config (`~/.claude.json`, `~/.claude/settings.json`, `~/.codex/config.toml`,
   `~/.copilot/`, `~/.config/opencode/`, `~/.pi/agent/`, `~/.kiro/`) or a project's. A plan's `mirrors`
   (`duet.LaunchMirror`) are the one way to reach outside the run dir: a directory of links to another directory's
@@ -101,8 +100,10 @@ pi/screen.lua              -- pi's screen: the input box between its rules, dial
   an outer session of the same CLI (`SESSION_ENV`: Claude's `CLAUDECODE`, …) and tmux's variables where the CLI would
   wrap its escapes for tmux inside Neovim's terminal (`TERMINAL_ENV`); a variable the user sets in `agents.<name>.env`
   wins.
-- An adapter calls `init.lua`'s shared helpers (the map) rather than copy them: the common `mcpServers` JSON,
-  a `SKILL.md`, a `--version`'s version and the gate on it stay in one place.
+- **Side sessions**: `spec.fork` (`capabilities.fork`: start with a copy of that conversation, the original
+  undisturbed even in a tool call) and `spec.read_only` (`capabilities.read_only`: the agent's own edit tools refused
+  on every path, over the user's `args`; keep the tools listed, so a fork reuses the prompt cache).
+- An adapter calls `init.lua`'s shared helpers (the map) rather than copy them.
 
 ### Hooks and status
 
@@ -111,13 +112,13 @@ pi/screen.lua              -- pi's screen: the input box between its rules, dial
   the events that run it. The spec has one `duet.HookSpec` per offered hook and event, its `command` the hook bridge
   (`launch.hook_command(name)`): the adapter writes them in the agent's format, so agent event names never leave it.
 - **`hook_off(name)`** says why this instance (the user's `cmd`, `args`, `env`) cannot run a duet hook, e.g. the user
-  passes their own `--settings` (Claude), or `-c notify` with duet's hooks turned off (Codex); `launch.spec()` then
+  passes their own `--settings` (Claude); `launch.spec()` then
   leaves the hook out, and the adapter's health says so.
 - **Plan review**: `read_plan(payload)` finds the plan (`{ text }` or `{ path }`) and `plan_decision(decision?,
   reason?, payload?)` answers in the agent's format (allow, deny with the reason, or nil: no decision). Both pure:
   no I/O (reading the editor's environment, as Copilot's `COPILOT_HOME`, is fine).
 - **Status**: `capabilities.status` lists the `duet.StatusEvent`s the agent reports through the hook `status`;
-  `read_status(payload)` maps a payload to one, `read_conversation(payload)` gives its conversation id and
+  `read_status(payload)` maps a payload to one, `read_conversation(payload)` its conversation id (and if empty) and
   `read_turn(payload)` its turn (one done per turn for an agent that reports a turn's end twice). An agent whose
   busy needs the user's trust (`capabilities.status_trust`: Codex's hooks) is busy from a send until one comes. An event the
   hook cannot see (an interrupt runs no hook) comes from the screen: with `capabilities.screen_busy`, `read_screen`

@@ -1,7 +1,8 @@
 -- Acceptance tests of a review's side conversation: `c` in a code review (`:Duet review`, the
 -- agent's `request_review`; issue #749), an explanation, a document review and a plan review (issue
 -- #750) asks about a line, a selection, a file or a text of the explanation. A second session
--- of the agent answers in a float over the review, and ends with it. Everything goes through the
+-- of the agent answers in a float over the review, and ends with it; Claude Code's is a read-only fork of
+-- the main one (issue #751). Everything goes through the
 -- review's keys, the `:Duet` commands and the MCP and hook bridges; the agents are the Claude-like
 -- fake, which records each prompt it takes in.
 
@@ -816,6 +817,279 @@ slow["c shows an error; the next question says it all again, to the same session
   local prompt = e.wait_for_prompts(child, 1)[1]
   first_prompt(prompt, "About mod.lua:2 (+):\n> B\n\nsecond", "HEAD~1..HEAD (1 commit)")
   eq({ #sides(), sides()[1].id }, { 1, side.id })
+end
+
+-- Issue #751: a fork of the main conversation, read-only --------------------------------------------
+
+local fork = new_set()
+T["with Claude Code"] = fork
+
+---Run `:Duet` and the hooks Claude Code runs in it: `events` of `{ event, session_id, source? }`.
+---@param events string[][]
+---@return string[] args the main agent's
+local function main_session(events)
+  e.open_claude(child)
+  e.wait_for_mode(child, "t")
+  local args = e.wait_for_info(child).args
+  for _, event in ipairs(events) do
+    local ran = e.claude_hook(child, event[1], { session_id = event[2], source = event[3] })
+    eq(ran.code, 0)
+  end
+  return args
+end
+
+-- What `c` starts the side agent with to stay read-only.
+local DENY = { "--disallowedTools", "Edit(//**)" }
+
+---The args the side agent was started with.
+---@return string[]
+local function side_args()
+  local pid = child.lua_get("vim.fn.jobpid(...)", { (assert(sides()[1].job, "no job")) })
+  return e.wait_for_info(child, function(info)
+    return info.pid == pid
+  end).args
+end
+
+---Ask about line 2 of mod.lua in a `:Duet review`, and give the side agent's first prompt and args.
+---@return string prompt
+---@return string[] args
+local function ask_side()
+  local main = e.session(child)
+  if main then
+    -- Back to the code window: the review opens from there.
+    e.type(child, "<C-q>")
+    e.wait_for_mode(child, "nt")
+    e.cmd(child, "wincmd p")
+  end
+  review("mod.lua")
+  e.type(child, "2G", "c", "why?", "<C-s>")
+  local prompt = e.wait_for_prompts(child, 1)[1]
+  return prompt, side_args()
+end
+
+---The value after the flag `name` in `args`; nil without it.
+---@param args string[]
+---@param name string
+---@return string|nil
+local function flag(args, name)
+  for i, arg in ipairs(args) do
+    if arg == name then
+      return args[i + 1]
+    end
+  end
+  return nil
+end
+
+fork["c in the review the agent waits for starts a fork that cannot edit; q answers the agent"] = function()
+  local main_args = main_session({ { "SessionStart", "m1", "startup" }, { "UserPromptSubmit", "m1" } })
+  eq({ flag(main_args, "--resume"), flag(main_args, "--disallowedTools") }, {})
+  local bridge = e.start_bridge(child, { session = e.session(child).id })
+  bridge:initialize()
+  request(bridge, 1, "request_review", { description = "Upper-cased d." })
+  wait_review()
+  show("mod.lua")
+  e.type(child, "4G", ",c", "why D?", "<C-s>")
+  local prompt = e.wait_for_prompts(child, 1)[1]
+  eq(
+    prompt,
+    require("duet.review.conversation").fork_intro(true)
+      .. "\n\nUnder review: uncommitted changes\n\nThe description of the review:\nUpper-cased d."
+      .. "\n\nAbout mod.lua:4 (+):\n> D\n\nwhy D?"
+  )
+  local side = sides()[1]
+  local run_dir = child.lua_get("require('duet.terminal').get(...).run_dir", { side.id })
+  local args = side_args()
+  eq(vim.list_slice(args, 1, 5), { "--resume", "m1", "--fork-session", DENY[1], DENY[2] })
+  eq(
+    { flag(args, "--mcp-config"), flag(args, "--settings"), flag(args, "--plugin-dir") },
+    { run_dir .. "/mcp.json", run_dir .. "/settings.json", run_dir .. "/plugin" }
+  )
+  -- A follow-up is the question alone.
+  hide()
+  e.type(child, ",c", "sure?", "<C-s>")
+  eq(e.wait_for_prompts(child, 2)[2], "About mod.lua:4 (+):\n> D\n\nsure?")
+  hide()
+  eq(bridge:response(1), nil)
+  e.type(child, ",a", "keep d", "<C-s>", ",q")
+  eq(answer(bridge, 1), { "## mod.lua:4 (+)\nkeep d\n", false })
+  bridge:assert_clean()
+end
+
+fork["in a review the agent does not wait for, the prompt does not say that it waits"] = function()
+  main_session({ { "UserPromptSubmit", "m1" } })
+  local prompt, args = ask_side()
+  eq(flag(args, "--resume"), "m1")
+  eq(vim.startswith(prompt, require("duet.review.conversation").fork_intro(false) .. "\n\nUnder review: "), true)
+end
+
+local now = new_set({
+  parametrize = {
+    { "a /clear and a prompt", { { "SessionStart", "m2", "clear" }, { "UserPromptSubmit", "m2" } }, "m2" },
+    { "a /resume", { { "SessionStart", "m3", "resume" } }, "m3" },
+    -- Nothing in it yet.
+    { "a /clear", { { "SessionStart", "m2", "clear" } } },
+  },
+})
+T["with Claude Code, after"] = now
+
+now["the fork is of the current conversation"] = function(_, events, id)
+  main_session(vim.list_extend({ { "SessionStart", "m1", "startup" }, { "UserPromptSubmit", "m1" } }, events))
+  local prompt, args = ask_side()
+  eq({ flag(args, "--resume"), flag(args, "--disallowedTools") }, { id, DENY[2] })
+  eq(vim.startswith(prompt, require("duet.review.conversation").INTRO), id == nil)
+end
+
+local fresh = new_set({
+  parametrize = {
+    { "no main session" },
+    { "no turn yet", { { "SessionStart", "m1", "startup" } } },
+    { "no id known", {} },
+  },
+})
+T["with Claude Code, nothing to fork:"] = fresh
+
+fresh["the session starts fresh, read-only, with no error"] = function(_, events)
+  if events then
+    main_session(events)
+  end
+  local prompt, args = ask_side()
+  first_prompt(prompt, "About mod.lua:2 (+):\n> B\n\nwhy?", "HEAD~1..HEAD (1 commit)")
+  eq({ args[1], args[2], flag(args, "--resume") }, DENY)
+  eq(vim.list_contains(args, "--fork-session"), false)
+  eq(e.notes(child), {})
+end
+
+fork["that exited is not forked"] = function()
+  main_session({ { "UserPromptSubmit", "m1" } })
+  e.type(child, "/exit", "<CR>")
+  wait("the agent's exit", function()
+    return child.lua_get("#require('duet.terminal').list()") == 0
+  end)
+  review("mod.lua")
+  e.type(child, "2G", "c", "why?", "<C-s>")
+  wait("the question", function()
+    return #sides() == 1 and #e.prompts(child) == 2
+  end)
+  first_prompt(e.prompts(child)[2], "About mod.lua:2 (+):\n> B\n\nwhy?", "HEAD~1..HEAD (1 commit)")
+end
+
+fork["that has not saved the conversation: the question goes to a fresh session"] = function()
+  main_session({ { "UserPromptSubmit", "m1" } })
+  child.lua("vim.env.FAKE_AGENT_LOST = 'm1'")
+  local prompt, args = ask_side()
+  first_prompt(prompt, "About mod.lua:2 (+):\n> B\n\nwhy?", "HEAD~1..HEAD (1 commit)")
+  eq({ flag(args, "--resume"), flag(args, "--disallowedTools") }, { nil, DENY[2] })
+  eq(#sides(), 1)
+end
+
+fork["that has not saved it: questions asked meanwhile go there too, and the cursor stays"] = function()
+  local ready = child.home .. "/lost"
+  main_session({ { "UserPromptSubmit", "m1" } })
+  child.lua("vim.env.FAKE_AGENT_LOST, vim.env.FAKE_AGENT_READY_FILE = 'm1', ...", { ready })
+  e.type(child, "<C-q>")
+  e.wait_for_mode(child, "nt")
+  e.cmd(child, "wincmd p")
+  review("mod.lua")
+  e.type(child, "2G", "c", "first", "<C-s>")
+  hide()
+  e.type(child, "3G", "c", "second", "<C-s>")
+  hide()
+  h.write_file(child.home, "lost", { "" })
+  local prompts = e.wait_for_prompts(child, 2)
+  first_prompt(prompts[1], "About mod.lua:2 (+):\n> B\n\nfirst", "HEAD~1..HEAD (1 commit)")
+  eq(prompts[2], "About mod.lua:3 ( ):\n> c\n\nsecond")
+  eq({ #sides(), assert(where())[2], e.mode(child) }, { 1, "new", "n" })
+end
+
+fork["that has not saved it: a question asked right at its exit loses none before it"] = function()
+  local ready = child.home .. "/lost"
+  main_session({ { "UserPromptSubmit", "m1" } })
+  child.lua("vim.env.FAKE_AGENT_LOST, vim.env.FAKE_AGENT_READY_FILE = 'm1', ...", { ready })
+  e.type(child, "<C-q>")
+  e.wait_for_mode(child, "nt")
+  e.cmd(child, "wincmd p")
+  review("mod.lua")
+  e.type(child, "2G", "c", "first", "<C-s>")
+  hide()
+  -- Asked on the turn of the exit, before the send of the first question notices it: no key is that quick.
+  local exited = child.lua(
+    [[
+    local conversation = require("duet.review.session").current().conversation
+    local fork = conversation.session
+    local ready, timeout = ...
+    vim.fn.writefile({}, ready)
+    local exited = vim.wait(timeout, function()
+      return not fork:is_running()
+    end, 1)
+    conversation:ask({ place = "mod.lua:3 ( )", lines = { "c" }, text = "second" })
+    return exited
+  ]],
+    { ready, h.timeout(5000) }
+  )
+  eq(exited, true)
+  local prompts = e.wait_for_prompts(child, 2)
+  first_prompt(prompts[1], "About mod.lua:3 ( ):\n> c\n\nsecond", "HEAD~1..HEAD (1 commit)")
+  eq(prompts[2], "About mod.lua:2 (+):\n> B\n\nfirst")
+  eq(#sides(), 1)
+end
+
+fork["that the user quits before it is ready is not started again"] = function()
+  main_session({ { "UserPromptSubmit", "m1" } })
+  -- As a Ctrl+C in a startup dialog: the agent exits with 0.
+  child.lua("vim.env.FAKE_AGENT_EXIT = '0'")
+  e.type(child, "<C-q>")
+  e.wait_for_mode(child, "nt")
+  e.cmd(child, "wincmd p")
+  review("mod.lua")
+  e.type(child, "2G", "c", "why?", "<C-s>")
+  wait("the error", function()
+    return vim.iter(e.notes(child)):any(function(note)
+      return note.msg:find("the side conversation failed", 1, true) ~= nil
+    end)
+  end)
+  h.settle(300)
+  eq(#vim.tbl_filter(function(side)
+    return side.running
+  end, sides()), 0)
+end
+
+fork["started while the review is open is forked"] = function()
+  review("mod.lua")
+  main_session({ { "UserPromptSubmit", "m1" } })
+  e.type(child, "<C-q>")
+  e.wait_for_mode(child, "nt")
+  child.lua("vim.api.nvim_set_current_win(require('duet.review.ui').current():windows().new)")
+  e.type(child, "2G", "c", "why?", "<C-s>")
+  e.wait_for_prompts(child, 1)
+  eq(flag(side_args(), "--resume"), "m1")
+end
+
+local allowed = new_set({
+  config = {
+    review = { key_guard_ms = 0 },
+    agents = { claude = { args = { "--allowedTools", "Edit", "--permission-mode", "acceptEdits" } } },
+  },
+})
+T["with args that allow edits"] = allowed
+
+allowed["only the side session denies them"] = function()
+  local main_args = main_session({ { "UserPromptSubmit", "m1" } })
+  eq(flag(main_args, "--disallowedTools"), nil)
+  local _, args = ask_side()
+  eq({ flag(args, "--allowedTools"), flag(args, "--disallowedTools") }, { "Edit", DENY[2] })
+end
+
+fork["an adapter without the capabilities starts fresh, read-only by its instructions"] = function()
+  child.lua([[
+    local claude = require("duet.agents.claude")
+    local capabilities = vim.deepcopy(claude.capabilities)
+    capabilities.fork, capabilities.read_only = nil, nil
+    require("duet.agents").register(vim.tbl_extend("force", claude, { capabilities = capabilities }))
+  ]])
+  main_session({ { "UserPromptSubmit", "m1" } })
+  local prompt, args = ask_side()
+  first_prompt(prompt, "About mod.lua:2 (+):\n> B\n\nwhy?", "HEAD~1..HEAD (1 commit)")
+  eq({ flag(args, "--resume"), flag(args, "--disallowedTools"), args[1] }, { nil, nil, "--mcp-config" })
 end
 
 -- Criterion 11 --------------------------------------------------------------------------------

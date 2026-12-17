@@ -20,6 +20,8 @@ local SPEC_GATES = {
   tool_timeout_ms = "mcp",
   system_prompt = "system_prompt",
   skills = "skills",
+  fork = "fork",
+  read_only = "read_only",
 }
 
 -- The duet hooks a session may offer (`spec.hooks`) and the capability each needs. An offer of
@@ -713,13 +715,15 @@ end
 ---@field system_prompt? string
 ---@field skills? duet.LaunchSkill[]
 ---@field tool_timeout_ms? integer
+---@field fork? string the conversation a side session starts with a copy of (duet.terminal.start_side())
+---@field read_only? boolean a side session's agent must not change files
 ---@field version? string what the agent's CLI says its version is (M.agent_version())
 ---@field config? any what the adapter's `read_config` read (read_config())
 
 ---Build the launch spec for `agent`. Pure. Optional parts in `opts` are kept only when the
 ---adapter's capabilities allow them: `mcp` and `tool_timeout_ms` need `mcp`, the hook
 ---`plan_review` needs `plan_hook`, the hook `status` needs `status`, `system_prompt` needs `system_prompt`, `skills` needs
----`skills`, `version` an adapter with `version_args`, `config` one with `read_config`. Each offered hook the agent may run becomes one entry of `spec.hooks` per event of
+---`skills`, `fork` needs `fork`, `read_only` needs `read_only`, `version` an adapter with `version_args`, `config` one with `read_config`. Each offered hook the agent may run becomes one entry of `spec.hooks` per event of
 ---the adapter's `hook_events[name]` (none: no entry), in the order of the offers, then of the
 ---events; `spec.hooks` is nil when it has none. A hook the adapter's `hook_off` says this agent
 ---cannot run (e.g. the user's `args` override what it needs) is left out.

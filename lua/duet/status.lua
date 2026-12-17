@@ -70,6 +70,7 @@ local M = {}
 ---@field turn boolean the agent is in a turn: from a busy report or a send, until a done or idle
 ---@field emitted? duet.Status the status the last "changed" gave
 ---@field at? number when the hook of the last report applied started (its `at`), if it gave one
+---@field conversation_at? number when the hook of the last payload that gave the conversation id started
 ---@field check? duet.Poll the screen check while the status is busy or needs you (see sync_check)
 ---@field check_pending? boolean the check reads at DIALOG_READ_MS (a needs you's dialog pending,
 ---  within DIALOG_WAIT_MS of the report)
@@ -620,7 +621,8 @@ end
 
 ---Run the hook `status` (duet.broker's, from the agent through `bridge/hook.lua`): the agent's
 ---conversation id in the payload, when it has one (duet.agents.read_conversation()), kept as
----`session.conversation_id`; the status event in the payload, read by the session's adapter
+---`session.conversation_id`, with whether it has had a turn, unless its hook started before the one
+---that gave the id kept; the status event in the payload, read by the session's adapter
 ---(duet.agents.read_status()), reported with the request's `started` as its `at` (the hook
 ---bridge's start), so a stale report is dropped, and its turn (duet.agents.read_turn()), so a
 ---turn's end the agent reports twice is one done. A session that is unknown or no longer runs, or
@@ -639,9 +641,12 @@ function M.hook(payload, req)
       return
     end
     local agents = require("duet.agents")
-    local conversation = agents.read_conversation(session.agent, payload)
-    if conversation then
-      session.conversation_id = conversation
+    local conversation, empty = agents.read_conversation(session.agent, payload)
+    local state = state_of(session)
+    local late = req.started and state.conversation_at and req.started < state.conversation_at
+    if conversation and not late then
+      state.conversation_at = req.started or state.conversation_at
+      session.conversation_id, session.conversation_empty = conversation, empty
       log.debug("status: session %s: conversation %s", session.id, conversation)
     end
     local event, read_err = agents.read_status(session.agent, payload)

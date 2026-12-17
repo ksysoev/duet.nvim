@@ -139,6 +139,9 @@
 --                                     below)
 --   FAKE_AGENT_VERSION=<x.y.z>        what `--version` (the first argument) prints before
 --                                     ` (Claude Code)`, then it exits 0 (default 2.1.332)
+--   FAKE_AGENT_LOST=<id>              started with `--resume <id>`, the Claude-like mode says that
+--                                     there is no such conversation and exits with 1 (once
+--                                     FAKE_AGENT_READY_FILE exists, when it is set)
 --   FAKE_AGENT_DRAFT=<text>           the box holds <text> when it first shows, as typed (no
 --                                     placeholder): the user's draft, or a prompt the agent put
 --                                     back after an interrupt (in the opencode-like mode too)
@@ -299,6 +302,7 @@ local NAMES = {
   "DIALOG_DELAY_MS",
   "ASK_WORK",
   "FEATURES",
+  "LOST",
   "DRAFT",
   "DRAFT_MS",
 }
@@ -331,6 +335,20 @@ local full_screen = claude or codex or opencode or copilot or kiro or pi
 if claude and (_G.arg or {})[1] == "--version" then
   io.write((env.FAKE_AGENT_VERSION or "2.1.332") .. " (Claude Code)\n")
   os.exit(0)
+end
+-- `--resume <id>` of a conversation that is not on disk, as Claude Code 2.1.348 answers it.
+if claude and env.FAKE_AGENT_LOST then
+  -- selene: allow(global_usage)
+  local args = _G.arg or {}
+  for i = 1, #args - 1 do
+    if args[i] == "--resume" and args[i + 1] == env.FAKE_AGENT_LOST then
+      while env.FAKE_AGENT_READY_FILE and not vim.uv.fs_stat(env.FAKE_AGENT_READY_FILE) do
+        vim.uv.sleep(20) -- wait-ok: the fake's own poll, before its event loop runs
+      end
+      io.write("No conversation found with session ID: " .. env.FAKE_AGENT_LOST .. "\r\n")
+      os.exit(1)
+    end
+  end
 end
 -- In another mode, with FAKE_AGENT_VERSION_LINE: print that line and exit (Kiro CLI's
 -- `kiro-cli 3.10.2`).

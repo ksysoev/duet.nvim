@@ -98,6 +98,25 @@ local launch_cases = {
     env = {},
     files = { [SETTINGS_PATH] = settings_json(HOOK_CMD, 120) },
   },
+  -- #751: after the user's args, so the fork wins over their --continue; before duet's other flags.
+  {
+    name = "a fork, read-only",
+    opts = { args = { "--continue", "--allowedTools", "Edit", "Write" } },
+    spec = { fork = "c1", read_only = true, mcp = MCP },
+    argv = vim.list_extend(
+      { "claude", "--continue", "--allowedTools", "Edit", "Write", "--resume", "c1", "--fork-session" },
+      { "--disallowedTools", "Edit(//**)", "--mcp-config", MCP_PATH }
+    ),
+    env = {},
+    files = { [MCP_PATH] = mcp_json({ NVIM = "/s.sock" }) },
+  },
+  {
+    name = "read-only, fresh",
+    spec = { read_only = true },
+    argv = { "claude", "--disallowedTools", "Edit(//**)" },
+    env = {},
+    files = {},
+  },
   -- Claude Code takes only the last --settings: the user's own file stays, duet's is left out.
   {
     name = "user args with --settings: no plan hook",
@@ -348,6 +367,13 @@ for _, case in ipairs(hook_cases) do
   end
 end
 
+T["launch()"]["a fork never goes on with the interrupted turn, whatever the user's env says"] = function()
+  local agent = claude()
+  agent.env = { CLAUDE_CODE_RESUME_INTERRUPTED_TURN = "1" }
+  eq(agent:launch(spec({ fork = "c1" })).env.CLAUDE_CODE_RESUME_INTERRUPTED_TURN, vim.NIL)
+  eq(agent:launch(spec({})).env.CLAUDE_CODE_RESUME_INTERRUPTED_TURN, "1")
+end
+
 T["launch()"]["hooks: none of them with --settings in the user's args"] = function()
   local agent = assert(require("duet.agents").get("claude"))
   agent.args = { "--settings", "/mine.json" }
@@ -550,6 +576,35 @@ local read_status_cases = {
 for _, case in ipairs(read_status_cases) do
   T["read_status()"][case.name] = function()
     eq({ require("duet.agents").read_status(claude(), case.payload) }, case.want)
+  end
+end
+
+T["read_conversation()"] = MiniTest.new_set()
+
+local read_conversation_cases = {
+  { name = "a prompt", payload = input({ hook_event_name = "UserPromptSubmit" }), want = { "abc", false } },
+  {
+    name = "a start: empty",
+    payload = input({ hook_event_name = "SessionStart", source = "startup" }),
+    want = { "abc", true },
+  },
+  {
+    name = "a /clear: empty",
+    payload = input({ hook_event_name = "SessionStart", source = "clear" }),
+    want = { "abc", true },
+  },
+  {
+    name = "a resume",
+    payload = input({ hook_event_name = "SessionStart", source = "resume" }),
+    want = { "abc", false },
+  },
+  { name = "no session_id", payload = { hook_event_name = "Stop", session_id = vim.NIL }, want = {} },
+  { name = "JSON null", payload = vim.NIL, want = {} },
+}
+
+for _, case in ipairs(read_conversation_cases) do
+  T["read_conversation()"][case.name] = function()
+    eq({ require("duet.agents").read_conversation(claude(), case.payload) }, case.want)
   end
 end
 

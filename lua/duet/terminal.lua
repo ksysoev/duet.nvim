@@ -35,6 +35,8 @@ local windows = require("duet.terminal.windows")
 ---  once, in order
 ---@field conversation_id string|nil the agent's conversation id, from its last payload of the hook
 ---  `status` that had one (duet.status; the adapter's read_conversation)
+---@field conversation_empty boolean|nil that conversation has had no turn yet, as far as the payload says
+---@field forked_from string|nil the id of the conversation a side session started with a copy of
 ---@field buf integer terminal buffer
 ---@field job integer|nil job id while the agent runs
 ---@field exit_code integer|nil exit code once the job has exited
@@ -521,6 +523,8 @@ end
 ---@field side? string make it a side session that belongs to this (Session.side; see M.start_side())
 ---@field tools_off? string[] duet's MCP tools a side session's agent may not call (see duet.broker.restrict())
 ---@field hooks_off? string[] duet's hooks a side session's agent is not given (the same)
+---@field fork? string the conversation a side session starts with a copy of, if its agent can
+---@field read_only? boolean a side session's agent is kept from changing files, if it can be
 
 ---Create a session and start the agent: prepare its launch plan with `duet.launch` (spec,
 ---adapter plan, files in the run dir) and spawn the job in a terminal buffer.
@@ -540,6 +544,7 @@ function Session.new(agent, opts)
   if not options then
     return nil, ("terminal: %s launch failed: %s"):format(agent.name, options_err)
   end
+  options.fork, options.read_only = opts.fork, opts.read_only
   local spec = launch.spec(agent, options)
   local plan, launch_err = launch.prepare(agent, spec)
   if not plan then
@@ -552,6 +557,7 @@ function Session.new(agent, opts)
     agent = agent,
     root = root,
     side = opts.side,
+    forked_from = spec.fork,
     run_dir = spec.run_dir,
     argv = plan.argv,
     files = vim.tbl_map(function(file)
@@ -1421,11 +1427,15 @@ end
 
 ---@class duet.SideOpts
 ---@field owner string what the session belongs to, as the user and the agent read it, e.g. "a review"
----@field agent? string agent name (default: the target session's agent, else the `agent` option)
+---@field agent? string agent name (default: the agent of `fork`, else of the target session, else the `agent` option)
 ---@field root? string project root (default: M.root())
 ---@field hidden? boolean start the agent without showing it
 ---@field tools_off? string[] names of duet's MCP tools the agent may not call: a call fails and says why
 ---@field hooks_off? string[] names of duet's hooks the agent is not given; one it runs gives no decision
+---@field fork? duet.Session start with a copy of this session's conversation, which goes on undisturbed
+---  (see conversation_of()); else fresh. The new session's `forked_from` says which it was
+---@field read_only? boolean keep the agent's own tools from changing files, for an agent that can do so
+---  (`capabilities.read_only`); its shell still can
 
 ---Whether `value` is nil or a list of strings.
 ---@param value any
@@ -1435,6 +1445,23 @@ local function is_names(value)
     or vim.islist(value) and vim.iter(value):all(function(name)
       return type(name) == "string"
     end)
+end
+
+---The conversation of `from` that a side session of `agent` in `root` can start with a copy of. Nil when
+---there is none: `from` no longer runs, is another agent's or another project's (an agent keeps its
+---conversations per directory), has had no turn yet, or has not said its conversation's id.
+---@param from duet.Session|nil
+---@param agent duet.Agent
+---@param root string
+---@return string|nil id
+local function conversation_of(from, agent, root)
+  if not from or not from:is_running() or from.conversation_empty or from.agent.name ~= agent.name then -- convention-ok: agent-name: the same agent, whichever it is
+    return nil
+  end
+  if from.root ~= root and vim.uv.fs_realpath(from.root) ~= vim.uv.fs_realpath(root) then
+    return nil
+  end
+  return from.conversation_id
 end
 
 ---Start a side session: a session of an agent next to the project's, for a feature that keeps it
@@ -1455,14 +1482,19 @@ function M.start_side(opts)
   vim.validate("opts.hidden", opts.hidden, "boolean", true)
   vim.validate("opts.tools_off", opts.tools_off, is_names, "list of strings")
   vim.validate("opts.hooks_off", opts.hooks_off, is_names, "list of strings")
-  local main = target()
+  vim.validate("opts.fork", opts.fork, "table", true)
+  vim.validate("opts.read_only", opts.read_only, "boolean", true)
+  local main = opts.fork or target()
   local agent, err = require("duet.agents").get(opts.agent or (main and main.agent.name))
   if not agent then
     return nil, err
   end
+  local root = opts.root and vim.fs.normalize(vim.fs.abspath(opts.root), { expand_env = false }) or M.root()
   return Session.new(agent, {
     side = opts.owner,
-    root = opts.root and vim.fs.normalize(vim.fs.abspath(opts.root), { expand_env = false }),
+    root = root,
+    fork = conversation_of(opts.fork, agent, root),
+    read_only = opts.read_only,
     hidden = opts.hidden,
     tools_off = opts.tools_off,
     hooks_off = opts.hooks_off,

@@ -55,7 +55,7 @@ T["first_prompt()"] = MiniTest.new_set({
 T["first_prompt()"]["has the introduction, what is reviewed and the question"] = function(_, description, expected)
   local question = { place = "a.lua:2 (+)", lines = { "x" }, text = "why?" }
   eq(
-    conversation.first_prompt(question, "main...HEAD (2 commits)", description),
+    conversation.first_prompt(question, "main...HEAD (2 commits)", description, nil, conversation.INTRO),
     conversation.INTRO
       .. "\n\nUnder review: main...HEAD (2 commits)"
       .. expected
@@ -66,9 +66,18 @@ end
 
 T["first_prompt()"]["says where the whole text is, before the description"] = function(_, description)
   local question = { place = "plan.md:2 ( )", lines = { "x" }, text = "why?" }
-  local prompt = conversation.first_prompt(question, "document: plan.md", description, "It is in /run/plan.md")
-  local start = conversation.INTRO .. "\n\nUnder review: document: plan.md\n\nIt is in /run/plan.md\n\n"
+  local prompt = conversation.first_prompt(question, "document: plan.md", description, "It is in /run/plan.md", "Hi.")
+  local start = "Hi." .. "\n\nUnder review: document: plan.md\n\nIt is in /run/plan.md\n\n"
   eq(prompt:sub(1, #start), start)
+end
+
+T["fork_intro()"] = MiniTest.new_set({ parametrize = { { true }, { false } } })
+
+T["fork_intro()"]["says what the main session does, and to leave its call alone"] = function(waits)
+  local intro = conversation.fork_intro(waits)
+  eq(intro:find("The main session is still running", 1, true) ~= nil, true)
+  eq(intro:find(" and waits for the user's review", 1, true) ~= nil, waits)
+  eq(intro:find("A tool call shown as interrupted belongs to it: never run it again.", 1, true) ~= nil, true)
 end
 
 T["copy_name()"] = MiniTest.new_set({

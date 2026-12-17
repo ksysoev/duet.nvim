@@ -55,6 +55,8 @@ local ALL = {
   system_prompt = "be nice",
   skills = { { name = "tour", description = "When asked for a tour", content = "Give the tour." } },
   tool_timeout_ms = 1000,
+  fork = "c1",
+  read_only = true,
 }
 -- The base fields every spec has; the run dir is always under run_root(), so remove() can delete it.
 local function base()
@@ -84,14 +86,26 @@ local spec_cases = {
     want = { skills = ALL.skills },
   },
   {
+    name = "fork keeps fork",
+    caps = { mcp = false, plan_hook = false, system_prompt = false, fork = true },
+    want = { fork = "c1" },
+  },
+  {
+    name = "read_only keeps read_only",
+    caps = { mcp = false, plan_hook = false, system_prompt = false, read_only = true },
+    want = { read_only = true },
+  },
+  {
     name = "all capabilities keep every part",
-    caps = { mcp = true, plan_hook = true, system_prompt = true, skills = true },
+    caps = { mcp = true, plan_hook = true, system_prompt = true, skills = true, fork = true, read_only = true },
     want = {
       mcp = MCP,
       tool_timeout_ms = 1000,
       hooks = { HOOK },
       system_prompt = "be nice",
       skills = ALL.skills,
+      fork = "c1",
+      read_only = true,
     },
   },
   {

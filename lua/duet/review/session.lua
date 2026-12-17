@@ -75,9 +75,10 @@ local M = {}
 ---words the annotations as the owner did (a `read_only` explanation)
 ---@field kind? duet.history.Kind saved with each entry of the review history, so `:Duet history`
 ---labels it (a plan review, an explanation; nil: a review)
----@field side_conversation? fun(): string|nil with it, `c` asks about a line, the lines selected, a
+---@field side_conversation? fun(): string|nil, duet.Session|nil with it, `c` asks about a line, the lines selected, a
 ---file or an entry of the owner's outline in a side conversation (duet.review.conversation), which ends with the review; it gives the
----name of the agent to ask, when the conversation starts (nil: the default)
+---name of the agent to ask, when the conversation starts (nil: the default), and that agent's own session, whose
+---conversation the side one starts with a copy of when it can (duet.terminal.start_side()'s `fork`)
 ---@field side_description? string the review's description for the agent of the side conversation
 ---(default: `description`, which may be worded for the user, e.g. with keys)
 ---@field keys? duet.review.ExtraKey[] more keys of the owner on the view, after the session's own (see
@@ -580,12 +581,15 @@ local function target_agent()
 end
 
 ---`side_conversation` of a review the user asked for: the target_agent() of now, in the tab `q` goes
----back to. In the review's own tab no agent is visible, so it may name another one there.
----@return fun(): string|nil
+---back to. In the review's own tab no agent is visible, so it may name another one there. That agent's
+---session is looked up when asked: it may start, or be restarted, while the review is open.
+---@return fun(): string|nil, duet.Session|nil
 local function ask_target()
-  local asked = target_agent()
+  local terminal = require("duet.terminal")
+  local asked, session = target_agent(), terminal.target()
+  local root = session and session.root or terminal.root()
   return function()
-    return asked
+    return asked, terminal.find(asked, root)
   end
 end
 
