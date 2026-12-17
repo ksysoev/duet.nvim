@@ -21,10 +21,11 @@ end
 ---@param given table|false
 ---@param fn fun(): any
 ---@param elapsed_ms? integer
+---@param spawn_ms? integer how long vim.system takes to start the command (default 0)
 ---@return any value what `fn` gave
 ---@return table[] calls each `{ argv, opts, ms }`
 ---@return string[] warnings
-local function stubbed(given, fn, elapsed_ms)
+local function stubbed(given, fn, elapsed_ms, spawn_ms)
   local system, warn, hrtime = vim.system, vim.health.warn, vim.uv.hrtime
   local calls, warnings = {}, {}
   local now = 0
@@ -38,6 +39,7 @@ local function stubbed(given, fn, elapsed_ms)
     end
     local call = { argv, opts }
     table.insert(calls, call)
+    now = now + (spawn_ms or 0) * 1e6
     return {
       wait = function(_, ms)
         call[3] = ms
@@ -261,6 +263,15 @@ T["env"]["is built once, when the probe is made"] = function()
   local cli = probe().new({ name = "fake", cmd = { "cli" } })
   vim.env.DUET_PROBE_A = "later"
   eq(cli.env.DUET_PROBE_A, "editor")
+end
+
+T["a slow spawn does not count toward the bound"] = function()
+  local given = { code = 0, signal = 0, stdout = "cli 1.0\n" }
+  local result, _, warnings = stubbed(given, function()
+    return probe().new(AGENT):version()
+  end, 2700, 400)
+  eq(result, { label = LABEL, out = given.stdout, result = given })
+  eq(warnings, {})
 end
 
 T["a real wrapper whose child keeps stdout open did not answer in time"] = function()
