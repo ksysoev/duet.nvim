@@ -288,7 +288,9 @@ float["over a main one that floats too: :Duet toggle brings the main one up, the
   setup_half_float("float")
   e.cmd(child, "Duet")
   e.wait_for_event(child, "ready")
-  -- Shown over the main one, though the cursor stays outside it.
+  e.normal_mode(child)
+  e.cmd(child, "wincmd p")
+  -- Shown over the main one, though the cursor stays outside both.
   start_side(2)
   e.cmd(child, "Duet toggle")
   eq(child.api.nvim_get_current_buf(), assert(main()).buf)

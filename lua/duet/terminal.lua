@@ -706,13 +706,21 @@ function Session:is_visible()
   return self:window() ~= nil
 end
 
----Whether the user can see the session in the current tab: it is shown there, and not as a float
----under another session's. With `terminal.layout = "float"` the project's terminal and a side
----session's float take the same place: the one shown or entered last is on top.
+---Whether the session is shown in the current tab, and not as a float under another session's. With
+---`terminal.layout = "float"` the project's terminal and a side session's take the same place (see
+---layout.raise()): a toggle brings the one below up.
+---@return boolean
+function Session:is_on_top()
+  local win = self:window()
+  return win ~= nil and not layout.covered(win)
+end
+
+---Whether the user can see the session in the current tab: Session:is_on_top(), and when it is a
+---split without the cursor, not behind another session's float.
 ---@return boolean
 function Session:is_in_view()
   local win = self:window()
-  return win ~= nil and not layout.covered(win)
+  return win ~= nil and self:is_on_top() and (win == vim.api.nvim_get_current_win() or not layout.behind_float(win))
 end
 
 ---Why the session's agent no longer runs in its terminal, or nil while it does.
@@ -1010,7 +1018,8 @@ function Session:write(data)
 end
 
 ---Show the session in the current tab, hiding any other duet session there (a side session's
----float hides none and stays). A float goes over the other terminal floats. Focus does not move.
+---float hides none and stays). A float goes over the
+---other terminal floats, but under the one with the cursor. Focus does not move.
 ---@return integer|nil win
 ---@return string|nil err
 function Session:show()
@@ -1117,11 +1126,12 @@ function Session:hide_restorable(win)
   end
 end
 
----Show the session if it is hidden in the current tab, hide it otherwise.
+---Show the session if it is hidden in the current tab, or under another session's float; hide it
+---otherwise.
 ---@return boolean|nil ok
 ---@return string|nil err
 function Session:toggle()
-  if self:is_visible() then
+  if self:is_on_top() then
     return self:hide()
   end
   local win, err = self:focus()
@@ -1318,7 +1328,7 @@ end
 local target = M.target
 
 ---Carry out `request` for `name`'s session (see duet.terminal.lifecycle): what it does
----depends only on the session's state (Session:state()) and whether it is in view.
+---depends only on the session's state (Session:state()) and whether it is shown on top.
 ---@param request duet.SessionRequest
 ---@param name? string agent name
 ---@return duet.Session|nil
@@ -1328,7 +1338,7 @@ local function handle(request, name)
   ---@type duet.SessionLookup
   local state = session and session:state() or "none"
   -- A terminal under a side session's float is brought up by a toggle, not hidden.
-  local decision = lifecycle.decide(request, state, session ~= nil and session:is_in_view())
+  local decision = lifecycle.decide(request, state, session ~= nil and session:is_on_top())
 
   ---Show or focus the session as the decision says.
   ---@return boolean|nil ok

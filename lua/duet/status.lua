@@ -474,7 +474,7 @@ end
 
 ---Turn each running session whose agent's last report is a done shown in the current tab idle,
 ---while Neovim has focus: the user has seen it. Runs on a later turn after BufWinEnter, TabEnter,
----WinEnter and FocusGained.
+---WinEnter, WinClosed (a float over it) and FocusGained.
 local function check_seen()
   if not focused then
     return
@@ -496,7 +496,7 @@ local function ensure_autocmds()
     return
   end
   augroup = vim.api.nvim_create_augroup("duet.status", { clear = true })
-  vim.api.nvim_create_autocmd({ "BufWinEnter", "TabEnter", "WinEnter" }, {
+  vim.api.nvim_create_autocmd({ "BufWinEnter", "TabEnter", "WinEnter", "WinClosed" }, {
     group = augroup,
     desc = "duet: a done the user sees is idle",
     callback = function()

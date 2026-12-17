@@ -3668,7 +3668,7 @@ over, also when the cursor is in its terminal. With only side sessions
 running, they act as if no agent ran. Its terminal is a float sized by
 |duet-config-terminal-float|, whatever |duet-config-terminal-layout| is,
 with `(side)` in its title; when the project's terminal floats too, the one
-shown or entered last is on top. An action `"hide"` in
+with the cursor is on top, else the one shown or entered last. An action `"hide"` in
 |duet-config-terminal-keys| hides it and the agent keeps running; what
 started it can show it again, also after duet hid it, as it does any
 floating terminal, for a document (|duet-tools-show|) or a file opened from it.
@@ -3752,7 +3752,8 @@ require("duet.terminal").list([{opts}])                *duet.terminal.list()*
 require("duet.terminal").start_side({opts})
     Start a side session (|duet-terminal-side|) and return it, or `nil` and
     an error message. Each call starts a new one, shown in its float; the
-    cursor does not move. Keep the session, or its `id` for
+    cursor does not move (from a floating terminal, call `focus()` to bring
+    it up). Keep the session, or its `id` for
     |duet.terminal.get()|: no command reaches it. Use its `show()`,
     `focus()`, `hide()` and `stop()`, and pass it as `session` to
     |duet.send()|; `restart()` returns `nil` and an error. Invalid {opts}
@@ -4131,7 +4132,9 @@ starts focused, so with a terminal that does not report focus, a `done`
 shown in the current tab is `idle` at once. A `done` you have not seen
 notifies you once ("claude: done"), and so does each question while the
 terminal is not shown in the current tab (`needs you`, "claude: needs your
-input"). A side session (|duet-terminal-side|) is named "claude (side)".
+input"). A terminal behind the float of a side session
+(|duet-terminal-side|) counts as not shown. A side session is named
+"claude (side)".
 
 duet tells when the agent is ready for a send by its screen (|duet-send|),
 not by its status. A status that disagrees with the screen at a send is

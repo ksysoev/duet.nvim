@@ -199,15 +199,59 @@ T["floats in one place"]["the one shown or entered last is in view, wherever the
     table.insert(out, views())
     side:hide()
     table.insert(out, main:is_in_view() and not side:is_in_view())
+    -- Never over the one the user types in.
     side:show()
     table.insert(out, views())
-    -- The one on top gone, the other is in view again.
+    side:toggle()
+    table.insert(out, views())
+    side:toggle()
+    table.insert(out, { side:is_visible(), main:is_in_view() })
+    return out
+  ]])
+  local main_up, side_up = { true, false, 50, 49 }, { false, true, 49, 50 }
+  eq(got, { true, side_up, main_up, side_up, side_up, main_up, true, main_up, side_up, { false, true } })
+end
+
+T["floats in one place"]["of three, the one left on top covers the other"] = function()
+  local got = child.lua([[
+    _G.side = assert(T.start_side({ owner = "a test" }))
+    local second = assert(T.start_side({ owner = "another" }))
+    local out = { main:is_in_view(), side:is_in_view(), second:is_in_view() }
+    second:hide()
+    vim.list_extend(out, { main:is_in_view(), side:is_in_view() })
+    return out
+  ]])
+  eq(got, { false, false, true, false, true })
+end
+
+T["floats in one place"]["a covered one's done turns idle when the float over it closes"] = function()
+  local got = child.lua([[
+    local status = require("duet.status")
+    _G.side = assert(T.start_side({ owner = "a test" }))
+    status.report(main, "busy")
+    status.report(main, "done")
+    local out = { status.get(main) }
+    side:hide()
+    table.insert(out, (wait(function() return status.get(main) == "idle" end)))
+    return out
+  ]])
+  eq(got, { "done", true })
+end
+
+T["a split behind the side float, with the default sizes, is not in view unless it has the cursor"] = function()
+  local got = child.lua([[
+    require("duet").setup({ agent = "fake" })
+    local main = assert(T.ensure(nil, { show = true }))
+    local side = assert(T.start_side({ owner = "a test" }))
+    local out = { main:is_visible(), main:is_on_top(), main:is_in_view(), side:is_in_view() }
+    vim.api.nvim_set_current_win(main:window())
+    table.insert(out, main:is_in_view())
+    vim.cmd.wincmd("p")
     side:hide()
     table.insert(out, main:is_in_view())
     return out
   ]])
-  local main_up, side_up = { true, false, 50, 49 }, { false, true, 49, 50 }
-  eq(got, { true, side_up, main_up, side_up, side_up, main_up, true, side_up, true })
+  eq(got, { true, true, false, true, true, true })
 end
 
 T["floats in one place"]["a covered one's done stays and notifies; a send that waits raises it"] = function()
