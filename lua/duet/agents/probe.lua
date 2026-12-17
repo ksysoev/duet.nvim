@@ -73,9 +73,12 @@ local function run(self, words, cwd)
   local label = util.shell_join(argv)
   local opts = { text = true, env = self.env, clear_env = true, cwd = cwd }
   local ms = self.timeout_ms
-  local started = vim.uv.hrtime()
+  local started = 0
   local ok, result = pcall(function()
-    return vim.system(argv, opts):wait(ms) -- convention-ok: sync-wait: a health check, bounded by timeout_ms
+    local process = vim.system(argv, opts)
+    -- From here, as wait() counts: a slow spawn is not the CLI taking its time.
+    started = vim.uv.hrtime()
+    return process:wait(ms) -- convention-ok: sync-wait: a health check, bounded by timeout_ms
   end)
   local timed_out = (vim.uv.hrtime() - started) / 1e6 >= ms
   if not ok then

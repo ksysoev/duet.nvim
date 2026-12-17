@@ -931,37 +931,16 @@ end
 ---list` refuses `-p`, and health says so for a `-p` in `args`. A `features list` that fails (a `-p` in `cmd`, an option it rejects) or has
 ---no `hooks` row leaves the check out (the hooks are reported on) and health says it could not ask.
 function M:health()
-  local env = vim.fn.environ()
-  for _, name in ipairs(unset_env()) do
-    env[name] = nil
-  end
-  env = vim.tbl_extend("force", env, self.env or {})
-  ---@param extra string[]
-  ---@param cwd? string the directory it runs in (the editor's when nil)
-  ---@return boolean ok
-  ---@return vim.SystemCompleted|string result
-  local function run(extra, cwd)
-    local argv = vim.list_extend(vim.deepcopy(self.cmd), extra)
-    return pcall(function()
-      return vim.system(argv, { text = true, env = env, clear_env = true, cwd = cwd }):wait(3000) -- convention-ok: sync-wait: a health check, 3 s at most
-    end)
-  end
-  local label = util.shell_join(vim.list_extend(vim.deepcopy(self.cmd), { "--version" }))
-  local ok, result = run({ "--version" })
-  local version_ok, version_out = false, nil
-  if not ok then
-    vim.health.warn(("%s failed: %s"):format(label, tostring(result)))
-  elseif result.code ~= 0 then
-    local detail = vim.trim(result.stderr or "")
-    vim.health.warn(("%s exited with %d%s"):format(label, result.code, detail ~= "" and (": " .. detail) or ""))
-  else
-    version_ok, version_out = true, vim.trim(result.stdout or "")
+  local cli = require("duet.agents.probe").new(self, { unset = unset_env() })
+  local probed = cli:version()
+  local version_ok, version_out = probed.out ~= nil, nil
+  if probed.out then
+    version_out = vim.trim(probed.out)
     vim.health.ok("codex version: " .. version_out)
   end
   -- A CLI that fails to say its version would fail this as well: one warning is enough.
   if version_ok then
-    local auth_ok, auth = run({ "login", "status" })
-    local report = M.auth_report(auth_ok and auth or tostring(auth))
+    local report = M.auth_report(cli:run({ "login", "status" }).result)
     vim.health[report.level](report.message, report.advice)
   end
   local status_off = self:hook_off("status")
@@ -975,24 +954,16 @@ function M:health()
   if hooks_on then
     -- Codex merges its config layers itself (the system's, the user's, a trusted project's, the
     -- managed one, the args' -c, --enable and --disable): ask it, in the root a session runs it in.
-    local extra = vim.list_extend(config_words(self.args or {}), { "features", "list" })
-    local features_label = util.shell_join(vim.list_extend(vim.deepcopy(self.cmd), vim.deepcopy(extra)))
-    local features_ok, features = run(extra, require("duet.terminal").root())
+    local words = vim.list_extend(config_words(self.args or {}), { "features", "list" })
+    local features = cli:run(words, require("duet.terminal").root())
     -- A Codex that cannot say (an error, no hooks row) is taken at its version's word, and health
     -- says it could not ask.
-    if not features_ok or type(features) ~= "table" then
-      features_unknown = ("%s failed: %s"):format(features_label, util.first_line(tostring(features)) or "")
-    elseif features.code ~= 0 then
-      local detail = util.first_line(features.stderr)
-      features_unknown = ("%s exited with %d%s"):format(
-        features_label,
-        features.code,
-        detail and (": " .. detail) or ""
-      )
+    if not features.out then
+      features_unknown = features.failure
     else
-      local value = M.features_hooks(features.stdout or "")
+      local value = M.features_hooks(features.out)
       if value == nil then
-        features_unknown = features_label .. " printed no `hooks` row"
+        features_unknown = features.label .. " printed no `hooks` row"
       elseif value == false then
         features_off = "Codex's configuration (its config files, or the -c, --enable or --disable of "
           .. "agents.codex.args) turns its hooks feature off (`codex features list`: hooks false)"
@@ -1009,7 +980,7 @@ function M:health()
   else
     -- With the user's notify, duet gives none: one of Codex's config files replaces none of duet's.
     -- (A managed config's notify replaces the user's -c notify, which is not reported.)
-    check_notify(env, hooks_on)
+    check_notify(cli.env, hooks_on)
   end
   if hooks_on and sets_profile(self.args or {}) then
     vim.health.info(

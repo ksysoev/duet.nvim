@@ -1180,25 +1180,16 @@ end
 ---and the `plugins` of their own; one only in the editor's environment is a warning, since duet's
 ---replaces it in the sessions it starts.
 function M:health()
-  local env = vim.tbl_extend("force", vim.fn.environ(), self.env or {})
-  local argv = vim.list_extend(vim.deepcopy(self.cmd), { "--version" })
-  local label = util.shell_join(argv)
-  local ok, result = pcall(function()
-    return vim.system(argv, { text = true, env = env, clear_env = true }):wait(3000) -- convention-ok: sync-wait: a health check, 3 s at most
-  end)
+  local cli = require("duet.agents.probe").new(self)
+  local probed = cli:version()
   local skills = require("duet.config").get().skills
   local flags = vim.list_extend(vim.deepcopy(self.cmd), self.args or {})
   -- The product that runs, when its version tells: the user's config is checked for it alone.
   ---@type duet.agents.opencode.Product|nil
   local product
-  if not ok then
-    vim.health.warn(("%s failed: %s"):format(label, tostring(result)))
-  elseif result.code ~= 0 then
-    local detail = vim.trim(result.stderr or "")
-    vim.health.warn(("%s exited with %d%s"):format(label, result.code, detail ~= "" and (": " .. detail) or ""))
-  else
-    local version = M.parse_version(result.stdout or "")
-    product = M.product(result.stdout or "")
+  if probed.out then
+    local version = M.parse_version(probed.out)
+    product = M.product(probed.out)
     if product then
       vim.health.ok(("%s %s"):format(product.label, product.version))
       if skills and product.major == 1 and not vim.version.ge(product.version, M.SKILLS_SINCE_V1) then
@@ -1222,7 +1213,7 @@ function M:health()
     elseif version then
       vim.health.ok("opencode version: " .. version)
     else
-      vim.health.warn(label .. " printed no version")
+      vim.health.warn(probed.label .. " printed no version")
     end
   end
   if not product then
@@ -1232,7 +1223,7 @@ function M:health()
   -- Only a v1 that takes skills gets duet's `skills.paths`, which replaces the user's own.
   if skills and product and product.major == 1 and vim.version.ge(product.version, M.SKILLS_SINCE_V1) then
     -- From where duet starts opencode: the session's root.
-    report_skill_paths(require("duet.terminal").root(), env)
+    report_skill_paths(require("duet.terminal").root(), cli.env)
   end
 
   local user = (self.env or {})[M.CONFIG_ENV]
