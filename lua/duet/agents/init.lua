@@ -678,6 +678,34 @@ function M.skill_file(adapter, dir, skill)
   return text --[[@as string]]
 end
 
+---The version in what an agent CLI's `--version` printed (`agent 1.2.3.`): the first version
+---number in it, without a `v` before it or a dot after it, else its first non-blank line, without
+---escape sequences; nil when it printed nothing. Pure.
+---@param output string
+---@return string|nil
+function M.parse_version(output)
+  local text = output:gsub("\27%[[%d;?]*[%a@]", ""):gsub("\27%][^\7]*\7", "")
+  local version = text:match("%f[%w]v?(%d+%.%d+[%w%.%-+]*)")
+  if version then
+    return (version:gsub("%.$", ""))
+  end
+  return require("duet.util").first_line(text)
+end
+
+---Whether the agent CLI whose `--version` printed `output` has a feature first released in
+---`since`: not when its version (parse_version()) parses and is before `since`; yes when `output`
+---is nil (unknown) or the version does not parse. Pure.
+---@param output string|nil what the CLI's `--version` printed (`spec.version`)
+---@param since string the first release with the feature, e.g. "1.0.21"
+---@return boolean
+function M.version_at_least(output, since)
+  if not output then
+    return true
+  end
+  local parsed = vim.version.parse(M.parse_version(output) or "")
+  return not parsed or not vim.version.lt(parsed, since)
+end
+
 local FEATURES = {
   { key = "mcp", desc = "agent → editor tools (MCP)" },
   { key = "plan_hook", desc = "plan review" },
