@@ -733,6 +733,19 @@ T["hook"]["keeps the payload's conversation id on the session, the last one; :Du
   eq(vim.tbl_contains(vim.split(child.cmd_capture("Duet info"), "\n"), "conv id: c2"), true)
 end
 
+-- #751: the hooks run in processes of their own, so the one of a `/clear` may be overtaken.
+T["hook"]["a conversation id from a hook started before the last one's is dropped"] = function()
+  start()
+  local got = child.lua([[
+    _G.hook({ status = "idle", conversation = "new", empty = true }, nil, 300)
+    _G.hook({ status = "done", conversation = "old" }, nil, 200)
+    local late = { _G.s.conversation_id, _G.s.conversation_empty }
+    _G.hook({ status = "busy", conversation = "new" }, nil, 400)
+    return { late, { _G.s.conversation_id, _G.s.conversation_empty } }
+  ]])
+  eq(got, { { "new", true }, { "new", false } })
+end
+
 T["send"] = MiniTest.new_set({ hooks = { post_case = child.stop } })
 
 -- In the child: `_G.sent(agent, text)` sends and waits for the send's turn_started.

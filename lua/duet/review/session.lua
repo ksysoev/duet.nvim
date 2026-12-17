@@ -75,9 +75,10 @@ local M = {}
 ---words the annotations as the owner did (a `read_only` explanation)
 ---@field kind? duet.history.Kind saved with each entry of the review history, so `:Duet history`
 ---labels it (a plan review, an explanation; nil: a review)
----@field side_conversation? fun(): string|nil with it, `c` asks about a line, the lines selected, a
+---@field side_conversation? fun(): string|nil, duet.Session|nil with it, `c` asks about a line, the lines selected, a
 ---file or an entry of the owner's outline in a side conversation (duet.review.conversation), which ends with the review; it gives the
----name of the agent to ask, when the conversation starts (nil: the default)
+---name of the agent to ask, when the conversation starts (nil: the default), and that agent's own session, whose
+---conversation the side one starts with a copy of when it can (duet.terminal.start_side()'s `fork`)
 ---@field side_description? string the review's description for the agent of the side conversation
 ---(default: `description`, which may be worded for the user, e.g. with keys)
 ---@field keys? duet.review.ExtraKey[] more keys of the owner on the view, after the session's own (see
@@ -572,20 +573,21 @@ function M.statusline()
 end
 
 ---The name of the agent `:Duet review` and `:Duet annotate` send to: the current tab's, else
----the default one (duet.send starts it).
----@return string
+---the default one (duet.send starts it); and its session, if it has one.
+---@return string name
+---@return duet.Session|nil session
 local function target_agent()
   local session = require("duet.terminal").target()
-  return session and session.agent.name or require("duet.config").get().agent
+  return session and session.agent.name or require("duet.config").get().agent, session
 end
 
 ---`side_conversation` of a review the user asked for: the target_agent() of now, in the tab `q` goes
 ---back to. In the review's own tab no agent is visible, so it may name another one there.
----@return fun(): string|nil
+---@return fun(): string|nil, duet.Session|nil
 local function ask_target()
-  local asked = target_agent()
+  local asked, session = target_agent()
   return function()
-    return asked
+    return asked, session
   end
 end
 

@@ -46,6 +46,8 @@ T["get()"]["returns the default agent"] = function()
     skills = true,
     status = { "busy", "done", "needs_you", "idle" },
     screen_busy = true,
+    fork = true,
+    read_only = true,
   })
 end
 
@@ -393,6 +395,24 @@ for _, case in ipairs(screen_busy_errors) do
     local ok, err = pcall(agents().register, adapter)
     eq(ok, false)
     eq(tostring(err):find(case.err, 1, true) ~= nil, true)
+  end
+end
+
+-- #751: capabilities.fork, which needs read_conversation, and capabilities.read_only.
+local side_caps_errors = {
+  { name = "fork not a boolean", caps = { fork = "yes" }, reads = true, err = "adapter.capabilities.fork:" },
+  { name = "fork without read_conversation", caps = { fork = true }, err = "fork needs read_conversation" },
+  { name = "read_only not a boolean", caps = { read_only = 1 }, err = "adapter.capabilities.read_only:" },
+}
+
+for _, case in ipairs(side_caps_errors) do
+  T["register()"]["rejects capabilities: " .. case.name] = function()
+    local adapter = fake("x", {
+      capabilities = vim.tbl_extend("force", CAPS, case.caps),
+      read_conversation = case.reads and function() end or nil,
+    })
+    local ok, err = pcall(agents().register, adapter)
+    eq({ ok, tostring(err):find(case.err, 1, true) ~= nil }, { false, true })
   end
 end
 
@@ -772,6 +792,17 @@ for _, case in ipairs(conversation_cases) do
   T["read_conversation()"][case.name] = function()
     agents().register(fake("x", { read_conversation = case.fn }))
     eq(agents().read_conversation(assert(agents().get("x")), { id = "T1" }), case.want)
+  end
+end
+
+for _, case in ipairs({ { true, true }, { false, false }, { nil, false }, { "yes", false } }) do
+  T["read_conversation()"]["empty: " .. tostring(case[1])] = function()
+    agents().register(fake("x", {
+      read_conversation = function()
+        return "T1", case[1]
+      end,
+    }))
+    eq({ agents().read_conversation(assert(agents().get("x")), {}) }, { "T1", case[2] })
   end
 end
 

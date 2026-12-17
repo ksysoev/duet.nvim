@@ -29,6 +29,8 @@ T["start_side()"]["throws on invalid options"] = function()
     { "a root that is not a path", "{ owner = 'x', root = 1 }", "opts.root" },
     { "hidden not a boolean", "{ owner = 'x', hidden = 'yes' }", "opts.hidden" },
     { "tools_off a string", "{ owner = 'x', tools_off = 'show' }", "opts.tools_off" },
+    { "fork not a session", "{ owner = 'x', fork = 'c1' }", "opts.fork" },
+    { "read_only not a boolean", "{ owner = 'x', read_only = 'yes' }", "opts.read_only" },
     { "hooks_off a set", "{ owner = 'x', hooks_off = { status = true } }", "opts.hooks_off" },
   }
   for _, case in ipairs(cases) do
@@ -82,6 +84,47 @@ T["start_side()"]["takes the agent option's agent, else the project session's; f
     focus = true,
     distinct = true,
   })
+end
+
+-- #751: `fork` and `read_only`, which the adapter gets with the capability only. Each case changes the
+-- main session (`main`) or the options (`opts`); `spec` is what launch() got.
+T["start_side()"]["fork and read_only"] = MiniTest.new_set({
+  parametrize = {
+    { "a conversation with a turn", "", { "c1", true, "c1" } },
+    { "no turn yet", "main.conversation_empty = true", { false, true, false } },
+    { "no id", "main.conversation_id = nil", { false, true, false } },
+    { "the main agent gone", "main:stop()", { false, true, false } },
+    { "another agent", "opts.agent = 'plain'", { false, false, false } },
+    { "another root", "opts.root = h.tmp_dir()", { false, true, false } },
+    { "an agent without the capabilities", "main.agent.name = 'plain' opts.agent = 'plain'", { false, false, false } },
+    { "neither asked", "opts.fork, opts.read_only = nil, nil", { false, false, false } },
+  },
+})
+
+T["start_side()"]["fork and read_only"]["work"] = function(_, change, want)
+  child.lua([[
+    local caps = { mcp = false, plan_hook = false, system_prompt = false }
+    local function launch(_, spec)
+      _G.spec = spec
+      return { argv = { "sh", "-c", "cat" } }
+    end
+    local function adapter(name, more)
+      local fields = { name = name, cmd = { "sh" }, launch = launch, capabilities = vim.tbl_extend("force", caps, more) }
+      fields.read_conversation = function() end
+      require("duet.agents").register(fields)
+    end
+    adapter("forks", { fork = true, read_only = true })
+    adapter("plain", {})
+  ]])
+  local got = child.lua(([[
+    local main = assert(T.ensure("forks"))
+    main.conversation_id = "c1"
+    local opts = { owner = "a test", hidden = true, fork = main, read_only = true }
+    %s
+    local side = assert(T.start_side(opts))
+    return { _G.spec.fork or false, _G.spec.read_only or false, side.forked_from or false }
+  ]]):format(change))
+  eq(got, want)
 end
 
 T["lookups"] = MiniTest.new_set()

@@ -43,6 +43,17 @@
 ---   after `CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT` ms without progress (30 min by default, capped at
 ---   `MCP_TOOL_TIMEOUT`; Claude Code >= 2.1.187): duet sets it to the same value, so a review
 ---   the agent waits for (request_review) is not dropped before duet's timeout.
+--- - Fork (`spec.fork`): `--resume <id> --fork-session` (2.1.348) starts with a copy of the conversation
+---   under an id of its own, also while the original waits for a tool, which shows as interrupted in
+---   the copy; the original goes on. It wins over a `--continue` or `--resume` before it, so duet's
+---   comes after the user's `args`. An id with no conversation on disk exits with 1. The id is the
+---   hooks' `session_id`: `/clear`, `/resume` and `/branch` change it, and SessionStart's `source`
+---   tells a new conversation (startup, clear) from one with turns in it.
+--- - Read-only (`spec.read_only`): `--disallowedTools "Edit(//**)"`, a deny rule on every path. It
+---   refuses Edit, Write and NotebookEdit (https://code.claude.com/docs/en/permissions; 2.1.348),
+---   wins over allow rules, acceptEdits and bypassPermissions, and adds to a `--disallowedTools` of
+---   the user's. The tools stay in the request: naming them bare removes them, and a fork would then
+---   miss most of the original's prompt cache. The shell is not covered.
 --- - Session variables: Claude Code sets `CLAUDECODE`, `CLAUDE_PID`, `CLAUDE_CODE_SESSION_ID`
 ---   and others in the processes it starts (https://code.claude.com/docs/en/env-vars). A
 ---   `claude` that inherits them runs as part of the outer session (see M.SESSION_ENV).
@@ -74,6 +85,8 @@ M.capabilities = {
   skills = true,
   status = { "busy", "done", "needs_you", "idle" },
   screen_busy = true,
+  fork = true,
+  read_only = true,
 }
 
 -- The Claude Code events that run each duet hook.
@@ -126,6 +139,9 @@ M.SESSION_ENV = {
 -- colours, so duet would read the suggestion as typed text, and a submitting send would wait
 -- for the box to be empty until it failed.
 M.SUGGESTION_ENV = { CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION = "false" }
+
+-- The deny rule of a read-only session: the files every tool of Claude Code's edits, at any path.
+M.READ_ONLY_RULE = "Edit(//**)"
 
 -- Claude's default hook timeout is 600 s; a plan review can take longer.
 M.DEFAULT_HOOK_TIMEOUT_S = 3600
@@ -247,6 +263,12 @@ function M:launch(spec)
     return path
   end
 
+  if spec.fork then
+    vim.list_extend(argv, { "--resume", spec.fork, "--fork-session" })
+  end
+  if spec.read_only then
+    vim.list_extend(argv, { "--disallowedTools", M.READ_ONLY_RULE })
+  end
   if spec.mcp then
     vim.list_extend(argv, { "--mcp-config", add_file("mcp.json", mcp_config(spec)) })
   end
@@ -282,9 +304,15 @@ function M:launch(spec)
     env.CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT = env.MCP_TOOL_TIMEOUT
   end
 
+  env = vim.tbl_extend("force", env, self.env or {})
+  if spec.fork then
+    -- With it, the copy would go on with the turn the original is in, and run its tool call again.
+    env.CLAUDE_CODE_RESUME_INTERRUPTED_TURN = vim.NIL
+  end
+
   return {
     argv = argv,
-    env = vim.tbl_extend("force", env, self.env or {}),
+    env = env,
     files = files,
   }
 end
@@ -438,6 +466,20 @@ function M:read_status(payload)
     return nil, ("status: no status for the hook event %s"):format(vim.inspect(name))
   end
   return event
+end
+
+---Claude Code's conversation id in the input of a hook: its `session_id`. Empty when the hook says that
+---it has just begun: SessionStart at a start or a `/clear`, not at a resume.
+---@param payload any the hook's input
+---@return string|nil id
+---@return boolean|nil empty
+function M:read_conversation(payload)
+  payload = util.arg(payload)
+  if type(payload) ~= "table" then
+    return nil
+  end
+  local source = util.arg(payload.hook_event_name) == "SessionStart" and util.arg(payload.source) or nil
+  return util.arg(payload.session_id), source == "startup" or source == "clear"
 end
 
 ---How a PreToolUse `matcher` (https://code.claude.com/docs/en/hooks) applies to the tool

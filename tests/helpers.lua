@@ -117,8 +117,8 @@ end
 ---@field plan_decision? fun(self: duet.Agent, decision?: string, reason?: string, payload?: any): duet.broker.HookResult
 ---@field read_status? fun(self: duet.Agent, payload: any): duet.StatusEvent|nil, string|nil default with
 ---  `capabilities.status`: the payload's `status`
----@field read_conversation? fun(self: duet.Agent, payload: any): string|nil default with
----  `capabilities.status`: the payload's `conversation`
+---@field read_conversation? fun(self: duet.Agent, payload: any): string|nil, boolean|nil default with
+---  `capabilities.status`: the payload's `conversation` and `empty`
 ---@field read_turn? fun(self: duet.Agent, payload: any): string|nil default with `capabilities.status`:
 ---  the payload's `turn`
 ---@field hook_off? fun(self: duet.Agent, name: string): string|false|nil
@@ -152,7 +152,10 @@ function H.fake_agent(spec)
   local read_conversation = spec.read_conversation
   if read_conversation == nil and capabilities.status then
     read_conversation = function(_, payload)
-      return type(payload) == "table" and payload.conversation or nil
+      if type(payload) == "table" then
+        return payload.conversation, payload.empty
+      end
+      return nil
     end
   end
   local read_turn = spec.read_turn

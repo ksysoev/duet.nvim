@@ -2029,8 +2029,9 @@ require("duet.agents").register({adapter})          *duet.agents.register()*
     without `read_plan`, `plan_decision` and `hook_events.plan_review`, and
     on one with a `status` capability that is not a non-empty list of
     status events, or without `read_status` and `hook_events.status`, on
-    one whose `hook_off` or `read_conversation` is not a function, and on
-    one whose `screen_busy` capability is not a boolean, or is `true`
+    one whose `hook_off` or `read_conversation` is not a function, on one
+    whose `fork` or `read_only` capability is not a boolean, or whose `fork`
+    is `true` without `read_conversation`, and on one whose `screen_busy` capability is not a boolean, or is `true`
     without `read_screen`.
 
 require("duet.agents").mcp_json({spec})            *duet.agents.mcp_json()*
@@ -2647,6 +2648,8 @@ Then add what the agent supports, one field at a time (all below):
 - `status` (the capability) with `read_status` and `hook_events.status`:
   the agent's status (|duet-status|), for a CLI that runs a command on its
   events, such as a turn's end.
+- `fork` and `read_only` (the capabilities): a review's side conversation
+  (|duet-review-ask|) that knows what the main one does, and cannot edit.
 - `read_screen`: readiness and the input box, from the agent's real
   screens (step 4 below).
 
@@ -2654,10 +2657,10 @@ Fields:
 - `name`          `string`
 - `cmd`           `string[]`: the command line before any added arguments.
 - `capabilities`  `{ mcp, plan_hook, system_prompt, skills?, status?,`
-                  `screen_busy?, status_trust? }`, all `boolean` but
-                  `status`. duet turns off features whose capability is
-                  `false` (or missing, for `skills`, `status`,
-                  `screen_busy` and `status_trust`). `status` lists
+                  `screen_busy?, status_trust?, fork?, read_only? }`, all
+                  `boolean` but `status`. duet turns off features whose
+                  capability is `false` (or missing, for those with a
+                  `?`). `status` lists
                   the status events the agent reports through duet's hook
                   `status` (|duet-status|): a non-empty list of `"busy"`,
                   `"done"`, `"needs_you"` and `"idle"`. Without it, the
@@ -2670,6 +2673,16 @@ Fields:
                   agent's `busy` run only once the user trusts them, while
                   its `done` always comes: until a `busy` of its own, a
                   send through duet makes it `busy` (Codex has it).
+                  `fork` says that the agent can start with a copy of one
+                  of its conversations, also while that one runs a tool,
+                  and leaves it as it is: a side session asked to
+                  (|duet.terminal.start_side()|) then gets its id as
+                  `spec.fork`. It needs `read_conversation`. `read_only`
+                  says that the agent can start with its own tools kept
+                  from changing files, whatever the user allows: a side
+                  session asked to gets `spec.read_only`. Without them it
+                  starts fresh, and only its prompt says not to change
+                  anything. Claude Code's adapter has both.
 - `hook_events`   (required with `plan_hook` or `status`)
                   `table<string, event[]>`:
                   for each duet hook the agent can run, the agent's events
@@ -2826,12 +2839,17 @@ Fields:
                   `args`, or Windows);
                   Claude Code's for every hook when they pass
                   `--settings`.
-- `read_conversation` (optional) `fun(self, payload): string|nil`: the
+- `read_conversation` (required with `fork`)
+                  `fun(self, payload): string|nil, boolean|nil`: the
                   agent's conversation id in the input of its hook
-                  `status`, or `nil`. duet keeps the last one on the
-                  session (`session.conversation_id`, |:Duet-info|). Must
-                  be pure. Codex's adapter reads a hook's `session_id`
-                  or the notification's `thread-id`.
+                  `status`, or `nil`; and `true` when that input says that
+                  the conversation has had no turn yet, so there is nothing
+                  to fork. duet keeps the last one on the session
+                  (`session.conversation_id`, |:Duet-info|). Must be pure.
+                  Claude Code's adapter reads a hook's `session_id`, with
+                  no turn yet at a `SessionStart` whose `source` is
+                  `startup` or `clear`; Codex's a hook's `session_id` or
+                  the notification's `thread-id`.
 - `read_turn`     (optional) `fun(self, payload): string|nil`: the turn the
                   input of its hook `status` belongs to, or `nil`. A
                   `"done"` of the turn whose `"done"` duet took last is
@@ -2844,6 +2862,8 @@ Fields:
 per-session directory), and optionally `mcp` (`{ name, command, env }`),
 `hooks`, `system_prompt`, `skills` (a list of
 `{ name, description, content }`: |duet-skills|) and `tool_timeout_ms`.
+In a side session it may have `fork` (a conversation id) and `read_only`
+(`true`), with the capabilities of those names (above).
 `hooks` is a list of
 `{ name, event, matcher?, command, timeout_s?, async? }`: the duet hook
 `name` (such as `plan_review`) on the agent's `event` and `matcher` from
@@ -3766,8 +3786,8 @@ require("duet.terminal").start_side({opts})
     throw. {opts} is a table with:
     - `owner`      `string` (required): what it belongs to, for
                    |:Duet-info| and the agent, e.g. `"a review"`.
-    - `agent`      `string`: the agent's name (default: the agent of the
-                   session |duet.terminal.target()| gives, else the `agent`
+    - `agent`      `string`: the agent's name (default: the agent of
+                   `fork`, else of the session |duet.terminal.target()| gives, else the `agent`
                    option).
     - `root`       `string`: the project root (default: the current one).
     - `hidden`     `boolean` (default: `false`): start it without showing it.
@@ -3777,7 +3797,17 @@ require("duet.terminal").start_side({opts})
                    to <owner>".
     - `hooks_off`  `string[]`: duet's hooks (`"plan_review"`, `"status"`)
                    its agent is not given; one it runs all the same gives no
-                   decision. >lua
+                   decision.
+    - `fork`       a session: start with a copy of its conversation, which
+                   goes on undisturbed. The new session's `forked_from` is
+                   that conversation's id, or `nil` when it started fresh:
+                   the agent cannot fork (|duet-agents-adapter|), or {opts}
+                   name another agent or root, or that session's agent does
+                   not run, has had no turn yet or has not told duet its
+                   conversation's id.
+    - `read_only`  `boolean` (default: `false`): keep the agent's own tools
+                   from changing files, when the agent can be started so
+                   (|duet-agents-adapter|). Its shell still can. >lua
         local session = assert(require("duet.terminal").start_side({
           owner = "my plugin",
           tools_off = { "request_review", "review_document" },
@@ -5603,10 +5633,20 @@ the current entry.
 The first question starts the session, with the agent that asked for the
 review, or for |:Duet-review| and |:Duet-annotate| the one of the tab the
 review was opened from (else the project's most recent one, else
-|duet-config-agent|). It starts without the conversation of the
-project's session, so its first prompt also says that this is a side
+|duet-config-agent|). Its first prompt also says that this is a side
 conversation to read and explain only, what is reviewed (the review's label)
 and the review's description, if any. Later questions go to the same session.
+
+With Claude Code, the session starts as a copy (a fork) of the conversation
+the project's session is in, so it knows what that one knows: why the code is
+the way it is, what was tried. The project's session goes on undisturbed, and
+its tool call that waits for the review, shown as interrupted in the copy, is
+still running. The session starts fresh, without that conversation, when
+there is none to copy: the project's agent does not run, has had no turn yet,
+works in another directory than the review's, or runs without duet's hooks,
+which tell duet its conversation (your `agents.claude.args` pass
+`--settings`). Other agents always start fresh. Claude Code keeps the copy
+among its own conversations: `claude --continue` may open it.
 
 In a document or plan review (|duet-review-document|), the first prompt also
 names a file with the whole text: the document's own, or, when there is none
@@ -5616,8 +5656,8 @@ A later question names the copy once the document's file has changed.
 
 The session runs the agent with your `agents.<name>.cmd` and `args`
 (|duet-config-agents|) as they are: with a flag there that resumes a
-conversation (e.g. Claude Code's `--continue`), it may open the project's
-own.
+conversation (e.g. Claude Code's `--continue`), one that starts fresh may
+open the project's own.
 
 To go back to the review, leave Terminal mode and close the float's window
 (|:close|), or bind a key to `"hide"` (|duet-config-terminal-keys|): the
@@ -5628,8 +5668,13 @@ session.
 The side conversation ends with the review: `q`, `Q`, closing the tab, or a
 newer review of the agent that takes its place stop its agent. `O` does not.
 
-The agent is told not to change anything, but duet does not prevent it: its
-own permission settings apply. It cannot open a review:
+The agent is told not to change anything. Claude Code's tools that edit files
+(`Edit`, `Write`, `NotebookEdit`) are also refused in it, for every path,
+whatever your settings or `agents.claude.args` allow. Its shell is not
+blocked, for `git log`, searches and test runs, nor are the tools of your
+other MCP servers: a change made with them is discouraged, not prevented, and
+your own permission settings apply. The other agents' edit tools are not
+blocked either. The agent cannot open a review:
 `request_review`, `review_document` and `explain` fail in it, and its plan
 mode opens no plan review (|duet-plan|). `show`, `open_file` and
 `get_context` work, and leave the review open.

@@ -71,6 +71,22 @@ T["first_prompt()"]["says where the whole text is, before the description"] = fu
   eq(prompt:sub(1, #start), start)
 end
 
+T["first_prompt()"]["starts with the introduction given"] = function(_, description)
+  local question = { place = "a.lua:2 (+)", lines = { "x" }, text = "why?" }
+  local intro = conversation.fork_intro(true)
+  local prompt = conversation.first_prompt(question, "x", description, nil, intro)
+  eq(prompt:sub(1, #intro + 19), intro .. "\n\nUnder review: x\n\n")
+end
+
+T["fork_intro()"] = MiniTest.new_set({ parametrize = { { true }, { false } } })
+
+T["fork_intro()"]["says what the main session does, and to leave its call alone"] = function(waits)
+  local intro = conversation.fork_intro(waits)
+  eq(intro:find("The main session is still running", 1, true) ~= nil, true)
+  eq(intro:find(" and waits for the user's review", 1, true) ~= nil, waits)
+  eq(intro:find("A tool call shown as interrupted belongs to it: never run it again.", 1, true) ~= nil, true)
+end
+
 T["copy_name()"] = MiniTest.new_set({
   parametrize = {
     { "plan.md", "plan.md" },

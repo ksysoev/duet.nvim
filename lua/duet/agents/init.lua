@@ -17,6 +17,10 @@ local M = {}
 ---@field version? string what `cmd` plus the adapter's `version_args` printed, trimmed (duet.launch.agent_version());
 ---  nil without `version_args` or a bridge, or when the CLI has not said it (within a second at the first
 ---  session of a root; a later answer comes to the next session there)
+---@field fork? string start with a copy of this conversation of the agent (an id its read_conversation() gave),
+---  which goes on undisturbed in its own session; only with `capabilities.fork`
+---@field read_only? boolean start unable to change files with the agent's own tools, whatever the user's
+---  settings, `args` or env allow; only with `capabilities.read_only`
 ---@field config? any what the adapter's `read_config(cwd)` returned for this session; nil without
 ---  `read_config`, when it returned nil or when it threw
 
@@ -92,6 +96,11 @@ local M = {}
 ---@field status_trust? boolean the agent runs the hooks of its busy only once the user trusts them, while its
 ---  done always comes (Codex: its hooks, and its `notify`): until a busy arrives in a session, a send through
 ---  duet makes it busy (|duet-status|)
+---@field fork? boolean the agent can start with a copy of one of its conversations, also while that one runs
+---  a tool (`spec.fork`). Requires read_conversation, which gives duet the id. Missing: a side session that
+---  would be a copy starts fresh
+---@field read_only? boolean the agent can start with its own tools barred from changing files
+---  (`spec.read_only`); its shell may still do so. Missing: only its instructions say not to
 
 ---A status event an agent reports (its adapter's read_status): it took a prompt (`busy`), ended its
 ---turn (`done`), asks the user something (`needs_you`) or waits for a prompt (`idle`).
@@ -131,8 +140,9 @@ local M = {}
 ---@field hook_off? fun(self: duet.Agent, name: string): string|false|nil pure: why this instance (its
 ---  `cmd`, `args` and `env` as the user set them) cannot run the duet hook `name`, nil or false when it
 ---  can. duet then does not offer that hook (duet.launch.spec())
----@field read_conversation? fun(self: duet.Agent, payload: any): string|nil pure: the agent's
----  conversation id in a payload of the hook `status`, nil when it has none
+---@field read_conversation? fun(self: duet.Agent, payload: any): string|nil, boolean|nil pure: the agent's
+---  conversation id in a payload of the hook `status`, nil when it has none; and true when the payload says
+---  that the conversation has had no turn yet, so there is nothing to fork. Required with `capabilities.fork`
 ---@field read_turn? fun(self: duet.Agent, payload: any): string|nil pure: the turn a payload of the hook
 ---  `status` belongs to, nil when it has none: an agent that reports a turn's end twice (Codex's Stop hook
 ---  and its `notify`) gives both the same turn, and duet.status takes one done per turn
@@ -235,7 +245,8 @@ end
 ---one whose `capabilities.status` is not a non-empty list of status events, one with it but
 ---without `read_status` and the events that run the hook `status` (`hook_events.status`), and one
 ---whose `capabilities.screen_busy` is not a boolean, or is true without `read_screen`, and one whose
----`capabilities.status_trust` is not a boolean; a malformed
+---`capabilities.status_trust`, `capabilities.fork` or `capabilities.read_only` is not a boolean, or
+---whose `capabilities.fork` is true without `read_conversation`; a malformed
 ---`hook_events`, and a `hook_off`, `read_conversation` or `read_turn` that is not a function, are too.
 ---@param adapter duet.Agent
 function M.register(adapter)
@@ -282,6 +293,12 @@ function M.register(adapter)
   vim.validate("adapter.capabilities.status_trust", adapter.capabilities.status_trust, "boolean", true)
   if screen_busy and not adapter.read_screen then
     error(("agents: %s: capabilities.screen_busy needs read_screen"):format(adapter.name), 2)
+  end
+  vim.validate("adapter.capabilities.read_only", adapter.capabilities.read_only, "boolean", true)
+  vim.validate("adapter.capabilities.fork", adapter.capabilities.fork, "boolean", true)
+  -- What a fork is of comes from the hook `status`.
+  if adapter.capabilities.fork and not adapter.read_conversation then
+    error(("agents: %s: capabilities.fork needs read_conversation"):format(adapter.name), 2)
   end
   if adapter.name == "" then
     error("agents: adapter name must not be empty", 2)
@@ -546,11 +563,12 @@ end
 ---@param agent duet.Agent
 ---@param payload any the hook's payload (decoded JSON; `vim.NIL` for null)
 ---@return string|nil id
+---@return boolean|nil empty with an id: whether the conversation has had no turn yet
 function M.read_conversation(agent, payload)
   if not agent.read_conversation then
     return nil
   end
-  local ok, result = pcall(agent.read_conversation, agent, payload)
+  local ok, result, empty = pcall(agent.read_conversation, agent, payload)
   if not ok then
     require("duet.log").error("agents: %s read_conversation failed: %s", agent.name, result)
     return nil
@@ -558,7 +576,7 @@ function M.read_conversation(agent, payload)
   if type(result) ~= "string" or result == "" then
     return nil
   end
-  return result
+  return result, empty == true
 end
 
 ---The turn a payload of the hook `status` belongs to: the adapter's `read_turn`. Nil for an

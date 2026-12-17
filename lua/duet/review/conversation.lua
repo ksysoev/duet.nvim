@@ -4,8 +4,10 @@
 --- later ones go to the same session. The agent that asked for the review, and its annotations, are
 --- not touched. The review session (duet.review.session) owns it and ends it with the review.
 ---
---- The session starts without the main agent's conversation, so its first prompt says what this is
---- and what is reviewed (first_prompt()); a later one has only the question (question_text()). A
+--- The session starts with a copy of the main agent's conversation (a fork), when the agent can and has
+--- one, and cannot edit files, when the agent can be kept from it (duet.terminal.start_side()). Its first
+--- prompt says what this is and what is reviewed (first_prompt()), which an agent without that
+--- conversation does not know; a later one has only the question (question_text()). A
 --- review of one text (a document, a plan) may have no file the agent could read: the first prompt
 --- names one, the text's own or a copy in the side session's run dir, which goes with the session.
 --- A later prompt names the copy once the text's own file holds another text.
@@ -28,9 +30,26 @@ local COPY_NAME_MAX = 100
 -- Said when the agent was told of a file that now holds another text, and no copy could be written.
 local GONE = "The file named before no longer holds the text under review: go by the lines quoted."
 
-M.INTRO = "This is a side conversation: the user has a review open in their editor and asks you about it "
-  .. "here. Only read and explain: never change, create or delete a file, and run no command that does. "
+local READ_ONLY = "Only read and explain: never change, create or delete a file, and run no command that does. "
   .. "What should change, the user writes down as annotations in the review."
+
+-- The introduction for an agent that starts without the main conversation.
+M.INTRO = "This is a side conversation: the user has a review open in their editor and asks you about it "
+  .. "here. "
+  .. READ_ONLY
+
+---The introduction for an agent that starts with a copy of the main conversation. The call the main
+---agent waits in is cut off in the copy, and the agent would offer to run it again. Pure.
+---@param waits boolean the main agent waits for the review
+---@return string
+function M.fork_intro(waits)
+  return "This is a side conversation, with a copy of the main one so far: the user has a review open in their "
+    .. "editor and asks you about it here. The main session is still running"
+    .. (waits and " and waits for the user's review" or "")
+    .. "; its work is not yours to go on with. A tool call shown as interrupted belongs to it: never run it "
+    .. "again. "
+    .. READ_ONLY
+end
 
 ---Add `lines` to `parts`, quoted.
 ---@param parts string[]
@@ -66,9 +85,10 @@ end
 ---@param title string what is reviewed, e.g. "main...HEAD (2 commits)"
 ---@param description? string
 ---@param text_at? string where the agent can read the one text reviewed, as a sentence
+---@param intro? string default: M.INTRO
 ---@return string
-function M.first_prompt(question, title, description, text_at)
-  local parts = { M.INTRO, "Under review: " .. title }
+function M.first_prompt(question, title, description, text_at, intro)
+  local parts = { intro or M.INTRO, "Under review: " .. title }
   if text_at then
     parts[#parts + 1] = text_at
   end
@@ -128,7 +148,8 @@ local function locate(text, run_dir)
 end
 
 ---@class duet.review.ConversationOpts
----@field agent fun(): string|nil the name of the agent to talk to, asked when the session starts (nil: the default)
+---@field agent fun(): string|nil, duet.Session|nil the name of the agent to talk to (nil: the default) and its
+---  own session, asked when the conversation starts
 ---@field root string the project's root, where the agent runs: the places are relative to it
 ---@field title fun(): string what is reviewed, in words
 ---@field description? string the review's description
@@ -140,6 +161,8 @@ end
 ---@field private introduced boolean the session got, or is about to get, its first prompt
 ---@field private text_at? string where the session's agent was told to read the one text reviewed
 ---@field private copied boolean that is a copy, which stays as it is
+---@field private main? duet.Session the session whose conversation this one has a copy of
+---@field private unforkable? string the id of a conversation whose copy did not start
 local Conversation = {}
 Conversation.__index = Conversation
 M.Conversation = Conversation
@@ -174,7 +197,7 @@ function Conversation:ask(question)
   local news = self:locate_text()
   local text
   if first then
-    text = M.first_prompt(question, self.opts.title(), self.opts.description, self.text_at)
+    text = self:introduce(question)
   else
     text = (news and news .. "\n\n" or "") .. M.question_text(question)
   end
@@ -184,6 +207,14 @@ function Conversation:ask(question)
   local function done(err, info)
     -- Not this conversation's session any more: ended with its review, or replaced.
     if not err or self.session ~= session then
+      return
+    end
+    local _, detail = session:state()
+    if session.forked_from and not session:is_running() and not detail.was_ready and not detail.stopped then
+      -- The agent has no such conversation any more, e.g. it does not save them: ask without it.
+      require("duet.log").warn("review: no copy of the conversation %s: %s", session.forked_from, err)
+      self.unforkable = session.forked_from
+      self:ask(question)
       return
     end
     -- Not sent, and not left in the agent's input box either: the next question says it all again.
@@ -199,6 +230,20 @@ function Conversation:ask(question)
   if not ok then
     done(err or "cannot send the question")
   end
+end
+
+---The first prompt to the session started. The main agent wrote the description of a review it waits
+---for, so a copy of its conversation has it.
+---@private
+---@param question duet.review.Question
+---@return string
+function Conversation:introduce(question)
+  local title, description = self.opts.title(), self.opts.description
+  if not self.main then
+    return M.first_prompt(question, title, description, self.text_at)
+  end
+  local waits = require("duet.review.waiting").busy(self.main.id)
+  return M.first_prompt(question, title, not waits and description or nil, self.text_at, M.fork_intro(waits))
 end
 
 ---Find where the running agent can read the one text reviewed, if there is one: asked before each
@@ -244,9 +289,15 @@ end
 ---@private
 ---@return boolean ok false: why is shown
 function Conversation:start()
+  local agent, main = self.opts.agent()
+  if main and main.conversation_id == self.unforkable then
+    main = nil
+  end
   local session, err = require("duet.terminal").start_side({
     owner = OWNER,
-    agent = self.opts.agent(),
+    agent = agent,
+    fork = main,
+    read_only = true,
     root = self.opts.root,
     tools_off = TOOLS_OFF,
     hooks_off = HOOKS_OFF,
@@ -256,7 +307,7 @@ function Conversation:start()
     return false
   end
   self:stop()
-  self.session = session
+  self.session, self.main = session, session.forked_from and main or nil
   return true
 end
 
@@ -264,7 +315,7 @@ end
 ---one.
 function Conversation:stop()
   local session = self.session
-  self.session, self.introduced, self.text_at, self.copied = nil, false, nil, false
+  self.session, self.main, self.introduced, self.text_at, self.copied = nil, nil, false, nil, false
   if session and session:state() ~= "released" then
     local ok, err = session:stop()
     if not ok then
