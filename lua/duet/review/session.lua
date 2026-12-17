@@ -75,8 +75,9 @@ local M = {}
 ---words the annotations as the owner did (a `read_only` explanation)
 ---@field kind? duet.history.Kind saved with each entry of the review history, so `:Duet history`
 ---labels it (a plan review, an explanation; nil: a review)
----@field side_conversation? boolean `c` asks about a line, the lines selected or a file in a side
----conversation (duet.review.conversation), with the agent `agent` gives; it ends with the review
+---@field side_conversation? fun(): string|nil with it, `c` asks about a line, the lines selected or
+---a file in a side conversation (duet.review.conversation), which ends with the review; it gives the
+---name of the agent to ask, when the conversation starts (nil: the default)
 ---@field keys? duet.review.ExtraKey[] more keys of the owner on the view, after the session's own (see
 ---duet.review.ViewOpts.keys), e.g. an explanation's step keys
 
@@ -208,7 +209,7 @@ function ReviewSession.new(opts)
   by_view[view] = self
   if opts.side_conversation then
     self.conversation = require("duet.review.conversation").Conversation.new({
-      agent = opts.agent,
+      agent = opts.side_conversation,
       root = view:root(),
       title = function()
         return view:title()
@@ -229,7 +230,11 @@ function ReviewSession:ask_key()
   ---@param visual boolean
   local function run(visual)
     self.view:ask(visual, function(question)
-      self.conversation:ask(question)
+      -- It comes a turn after its input: the review may have closed since, and nothing would
+      -- end a conversation started now.
+      if not self.closed then
+        self.conversation:ask(question)
+      end
     end)
   end
   return {
@@ -643,12 +648,17 @@ local function start(spec, preload)
     if not source then
       return util.notify(err or "review: cannot resolve the review", vim.log.levels.ERROR)
     end
+    -- Chosen here, in the tab `q` goes back to: in the review's own tab no agent is visible, so
+    -- target_agent() may name another one there.
+    local asked = target_agent()
     local _, open_err = open_resumable({
       source = source,
       spec = spec,
       on_submit = require("duet.review.deliver").send_review,
       agent = target_agent,
-      side_conversation = true,
+      side_conversation = function()
+        return asked
+      end,
       reopen = ("open it again with :%s"):format(require("duet.review.args").command("Duet review", spec)),
     }, preload)
     if open_err then

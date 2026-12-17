@@ -460,6 +460,41 @@ ask["after the agent exits, the next question starts a new one"] = function()
   eq({ #now, now[1].id ~= first.id, now[1].running }, { 1, true, true })
 end
 
+ask["saved right before q starts nothing"] = function()
+  review("mod.lua")
+  -- One input, so `q` is there before the question is taken in.
+  child.api.nvim_input("2Gcwhy?<C-s>q")
+  wait("the review closed", function()
+    return where() == nil
+  end)
+  h.settle(300)
+  eq({ sides(), #child.api.nvim_list_tabpages() }, { {}, 1 })
+end
+
+ask["on a context line of the old side, the new window closed, asks without the lines"] = function()
+  review("mod.lua")
+  e.cmd(child, "close")
+  eq(assert(where())[2], "old")
+  e.type(child, "1G", "c", "why?", "<C-s>")
+  first_prompt(e.wait_for_prompts(child, 1)[1], "About mod.lua:1 ( ):\n\nwhy?", "HEAD~1..HEAD (1 commit)")
+end
+
+ask["asks the agent of the tab the review was opened from, not the one used last"] = function()
+  e.open_claude(child)
+  e.cmd(child, "wincmd p")
+  local claude_tab = child.api.nvim_get_current_tabpage()
+  e.cmd(child, "tabnew")
+  child.lua([[
+    h.fake_agent({ name = "other", script = "cat" })
+    assert(require("duet.terminal").open("other"))
+  ]])
+  child.api.nvim_set_current_tabpage(claude_tab)
+  review("mod.lua")
+  e.type(child, "2G", "c", "why?", "<C-s>")
+  e.wait_for_prompts(child, 1)
+  eq(sides()[1].agent, "claude")
+end
+
 ask["is not a key of a document review"] = function()
   e.cmd(child, "Duet annotate mod.lua")
   wait_review()

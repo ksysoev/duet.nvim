@@ -51,7 +51,7 @@ function M.first_prompt(question, title, description)
 end
 
 ---@class duet.review.ConversationOpts
----@field agent? fun(): string|nil the name of the agent to talk to, asked when the session starts (nil: the default)
+---@field agent fun(): string|nil the name of the agent to talk to, asked when the session starts (nil: the default)
 ---@field root string the project's root, where the agent runs: the places are relative to it
 ---@field title fun(): string what is reviewed, in words
 ---@field description? string the review's description
@@ -130,7 +130,7 @@ end
 function Conversation:start()
   local session, err = require("duet.terminal").start_side({
     owner = OWNER,
-    agent = self.opts.agent and self.opts.agent() or nil,
+    agent = self.opts.agent(),
     root = self.opts.root,
     tools_off = TOOLS_OFF,
     hooks_off = HOOKS_OFF,

@@ -5590,9 +5590,10 @@ panel, about the file under the cursor. On the file's own buffer it is
     what happens to the error?
 <
 The first question starts the session, with the agent that asked for the
-review, or for |:Duet-review| the one `q` would send the annotations to. It
-starts without the conversation of the project's session, so its first prompt
-also says that this is a side conversation to read and explain only, what is
+review, or for |:Duet-review| the one of the tab the review was opened from
+(else the project's most recent one, else |duet-config-agent|). It starts
+without the conversation of the project's session, so its first prompt also
+says that this is a side conversation to read and explain only, what is
 reviewed (the review's label) and the review's description, if any. Later
 questions go to the same session.
 

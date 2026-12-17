@@ -691,7 +691,8 @@ end
 ---@field lines string[] the lines of that place, as the review shows them; none for a whole file
 ---@field text string the question; "" when the input was left empty
 
----The lines at `at`, from the window of its side. None for a whole file.
+---The lines at `at`, from the window of its side. None for a whole file, or when the user closed
+---that window (a context line of the old window is one of the new side).
 ---@private
 ---@param at duet.AnnotationPlace
 ---@return string[]
@@ -699,7 +700,7 @@ function Annotator:lines_at(at)
   local wins = self.target.windows()
   local win = at.side == "-" and wins.old or wins.new
   local first = at.start_line
-  if not first or not win then
+  if not first or not win or not vim.api.nvim_win_is_valid(win) then
     return {}
   end
   return vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(win), first - 1, at.end_line or first, false)
