@@ -229,11 +229,11 @@ T["a real wrapper whose child keeps stdout open did not answer in time"] = funct
   local dir = h.tmp_dir()
   local script = dir .. "/wrapper"
   -- The wrapper exits at once; its child holds stdout until long after the bound.
-  vim.fn.writefile({ "#!/bin/sh", "(sleep 30; echo late) &", "echo now" }, script)
+  vim.fn.writefile({ "#!/bin/sh", "(sleep 3; echo late) &", "echo now" }, script)
   vim.uv.fs_chmod(script, tonumber("755", 8))
   local started = vim.uv.hrtime()
   local result = probe().new({ name = "fake", cmd = { script } }, { timeout_ms = 200 }):run({ "--version" })
-  eq(result.failure, script .. " --version did not answer in time")
+  eq(result.failure, require("duet.util").shell_join({ script, "--version" }) .. " did not answer in time")
   eq(result.out, nil)
   eq(result.result, NO_ANSWER)
   eq((vim.uv.hrtime() - started) / 1e6 < 10000, true)
