@@ -6,9 +6,13 @@
 --- Nothing throws for what the CLI does. A run gives `out` (stdout, on exit 0) or `failure` (one
 --- line):
 --- - it could not run: `<label> failed: <err>`, `result` the error;
---- - no answer (`wait()` gave nil, or code 124 with signal 9, `vim.system`'s timeout):
----   `<label> did not answer in time`, `result` a code 124, signal 9 result;
---- - a non-zero exit, a real 124 included: `<label> exited with N[: stderr]`, `result` as given.
+--- - no answer: `<label> did not answer in time`, `result` a code 124, signal 9 result. That is
+---   `wait()` giving nil or code 124 with signal 9 (Neovim 0.11, 0.12), or the wait lasting the
+---   whole bound, whatever it gave: from 0.13 `vim.system` stops a CLI with SIGTERM (124, signal
+---   15), and gives a wrapper that exited, whose child keeps stdout open, its own exit (code 0, the
+---   output so far);
+--- - a non-zero exit before the bound, a real 124 included: `<label> exited with N[: stderr]`,
+---   `result` as given.
 --- Version parsing, sign-in rules and what follows a failure belong to the adapter.
 
 local util = require("duet.util")
@@ -69,9 +73,11 @@ local function run(self, words, cwd)
   local label = util.shell_join(argv)
   local opts = { text = true, env = self.env, clear_env = true, cwd = cwd }
   local ms = self.timeout_ms
+  local started = vim.uv.hrtime()
   local ok, result = pcall(function()
     return vim.system(argv, opts):wait(ms) -- convention-ok: sync-wait: a health check, bounded by timeout_ms
   end)
+  local timed_out = (vim.uv.hrtime() - started) / 1e6 >= ms
   if not ok then
     local err = tostring(result)
     local warning = ("%s failed: %s"):format(label, err)
@@ -82,7 +88,7 @@ local function run(self, words, cwd)
     },
       warning
   end
-  if result == nil or (result.code == 124 and result.signal == 9) then
+  if result == nil or (result.code == 124 and result.signal == 9) or timed_out then
     local line = label .. " did not answer in time"
     return { label = label, failure = line, result = no_answer() }, line
   end

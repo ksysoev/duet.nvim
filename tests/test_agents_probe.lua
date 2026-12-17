@@ -17,14 +17,20 @@ end
 
 ---The calls of a stubbed vim.system and the health warnings, while `fn` runs. `given` is what
 ---wait() gives (false: nil, no answer), or `{ throw = <err> }` for a command that could not run.
+---The clock (vim.uv.hrtime) is stubbed too: each wait() lasts `elapsed_ms` (default 0).
 ---@param given table|false
 ---@param fn fun(): any
+---@param elapsed_ms? integer
 ---@return any value what `fn` gave
 ---@return table[] calls each `{ argv, opts, ms }`
 ---@return string[] warnings
-local function stubbed(given, fn)
-  local system, warn = vim.system, vim.health.warn
+local function stubbed(given, fn, elapsed_ms)
+  local system, warn, hrtime = vim.system, vim.health.warn, vim.uv.hrtime
   local calls, warnings = {}, {}
+  local now = 0
+  rawset(vim.uv, "hrtime", function()
+    return now
+  end)
   -- selene: allow(incorrect_standard_library_use)
   vim.system = function(argv, opts)
     if given and given.throw then
@@ -35,6 +41,7 @@ local function stubbed(given, fn)
     return {
       wait = function(_, ms)
         call[3] = ms
+        now = now + (elapsed_ms or 0) * 1e6
         return given or nil
       end,
     }
@@ -46,6 +53,7 @@ local function stubbed(given, fn)
   -- selene: allow(incorrect_standard_library_use)
   vim.system = system
   rawset(vim.health, "warn", warn)
+  rawset(vim.uv, "hrtime", hrtime)
   eq({ ok, ok or value }, { true, true })
   return value, calls, warnings
 end
@@ -130,6 +138,36 @@ T["version()"]["%s"] = function(_, given, want, want_warnings)
   eq((result.out == nil) ~= (result.failure == nil), true)
   if not (given and given.throw) then
     eq(calls[1][1], { "env", "A=1", "my cli", "--version" })
+  end
+end
+
+-- Each case: what wait() gives, how long it took (the bound is 3000 ms), and the failure, if
+-- any. A wait that lasts the whole bound did not answer, whatever it gave (Neovim 0.13's
+-- vim.system stops a CLI with SIGTERM, and gives a wrapper that exited its own exit code).
+T["the bound ran out"] = MiniTest.new_set({
+  parametrize = {
+    { "124 with signal 15", { code = 124, signal = 15, stdout = "part", stderr = "" }, 3000, "no answer" },
+    { "124 with signal 0", { code = 124, signal = 0, stdout = "", stderr = "" }, 3001, "no answer" },
+    { "exit 0, its child keeping stdout open", { code = 0, signal = 0, stdout = "now\n" }, 3000, "no answer" },
+    { "exit 3", { code = 3, signal = 0, stdout = "", stderr = "boom" }, 3500, "no answer" },
+    { "a quick 124 with signal 15", { code = 124, signal = 15, stderr = "" }, 2999, "exited with 124" },
+    { "exit 0 just in time", { code = 0, signal = 0, stdout = "cli 1.0\n" }, 2999, nil },
+  },
+})
+
+T["the bound ran out"]["%s"] = function(_, given, elapsed_ms, want)
+  local result, _, warnings = stubbed(given, function()
+    return probe().new(AGENT):version()
+  end, elapsed_ms)
+  if want == "no answer" then
+    eq(result, { label = LABEL, failure = LABEL .. " did not answer in time", result = NO_ANSWER })
+    eq(warnings, { LABEL .. " did not answer in time" })
+  elseif want then
+    eq(result.failure, ("%s %s"):format(LABEL, want))
+    eq(result.result, given)
+  else
+    eq(result, { label = LABEL, out = given.stdout, result = given })
+    eq(warnings, {})
   end
 end
 
