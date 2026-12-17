@@ -124,6 +124,9 @@ M.UNTRUSTED_STATUS_VERSION = "1.0.119"
 -- for every tool.
 M.PLAN_VERSION = "1.0.36"
 
+-- What `copilot --version` prints before its version, on the version's line.
+local VERSION_PREFIX = "GitHub Copilot CLI "
+
 -- The first Copilot CLI that runs each duet hook as duet writes it.
 local HOOK_SINCE = {
   plan_review = M.PLAN_VERSION,
@@ -236,7 +239,7 @@ end
 ---@return boolean
 local function runs_hook(hook, version)
   local since = HOOK_SINCE[hook.name]
-  return not since or require("duet.agents").version_at_least(version, since)
+  return not since or require("duet.agents").version_at_least(version, since, VERSION_PREFIX)
 end
 
 ---Build the command line, environment and files for a session. Pure: no I/O.
@@ -642,11 +645,11 @@ local function check_plan_hooks(env)
 end
 
 ---The version in what `copilot --version` printed (`GitHub Copilot CLI 1.0.114.`):
----agents.parse_version()'s. Pure.
+---agents.parse_version()'s, after the prefix `GitHub Copilot CLI `. Pure.
 ---@param output string
 ---@return string|nil
 function M.parse_version(output)
-  return require("duet.agents").parse_version(output)
+  return require("duet.agents").parse_version(output, VERSION_PREFIX)
 end
 
 ---Report the CLI version: the whole `cmd` (a wrapper such as `npx …` reports the agent's) plus

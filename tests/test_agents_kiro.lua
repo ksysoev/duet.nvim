@@ -1238,6 +1238,36 @@ T["parse_version()"]["works"] = function(_, output, want)
   eq(require("duet.agents.kiro").parse_version(output), want)
 end
 
+T["parse_version() past a notice line"] = MiniTest.new_set({
+  parametrize = {
+    { "an older number, with the prefix", "Update available: node 0.5.1\nkiro-cli 3.10.2\n" },
+    { "a newer number, with the prefix", "Now using node v22.1.0\nkiro-cli 3.10.2\n" },
+    { "an older number, no prefix", "Update available: node 0.5.1\n3.10.2\n" },
+    { "a newer number, no prefix", "Now using node v22.1.0\nv3.10.2\n" },
+  },
+})
+
+T["parse_version() past a notice line"]["works"] = function(_, output)
+  eq(require("duet.agents.kiro").parse_version(output), "3.10.2")
+end
+
+T["launch()"]["a notice before the version leaves the plan as it is"] = MiniTest.new_set({
+  parametrize = {
+    { "an older number", "Update available: node 0.5.1\n", "kiro-cli 3.4.0\n" },
+    { "a newer number", "Now using node v22.1.0\n", "kiro-cli 3.3.0\n" },
+    { "an older number, no prefix", "Update available: node 0.5.1\n", "3.4.0\n" },
+    { "a newer number, no prefix", "Now using node v22.1.0\n", "3.3.0\n" },
+  },
+})
+
+T["launch()"]["a notice before the version leaves the plan as it is"]["works"] = function(_, notice, version)
+  local hooks = status_hooks({ "UserPromptSubmit", "Stop", "PermissionRequest", "PostToolUse" })
+  eq(
+    kiro():launch(spec({ hooks = hooks, version = notice .. version })),
+    kiro():launch(spec({ hooks = hooks, version = version }))
+  )
+end
+
 T["auth_report()"] = MiniTest.new_set({
   parametrize = {
     {

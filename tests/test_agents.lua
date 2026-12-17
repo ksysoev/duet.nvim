@@ -926,6 +926,72 @@ for _, case in ipairs(parse_version_cases) do
   end
 end
 
+-- The first line that is only a version, after the prefix, wins over a notice before it.
+local version_line_cases = {
+  { name = "past an older notice", output = "Update available: node 0.5.1\n1.10.0\n", want = "1.10.0" },
+  { name = "past a newer notice", output = "Now using node v22.1.0\n1.10.0\n", want = "1.10.0" },
+  {
+    name = "after the prefix",
+    output = "Update available: node 0.5.1\nAgent CLI 1.0.114\n",
+    prefix = "Agent CLI ",
+    want = "1.0.114",
+  },
+  {
+    name = "the prefix, a v and a trailing dot",
+    output = "Now using node v22.1.0\nAgent CLI v1.0.114.\nRun 'agent version' to check for updates.\n",
+    prefix = "Agent CLI ",
+    want = "1.0.114",
+  },
+  {
+    name = "a prerelease",
+    output = "Update available: node 0.5.1\nagent 2.0.0-beta.3+build.7\n",
+    prefix = "agent ",
+    want = "2.0.0-beta.3+build.7",
+  },
+  {
+    name = "CRLF",
+    output = "Update available: node 0.5.1\r\n  agent 3.10.2  \r\n",
+    prefix = "agent ",
+    want = "3.10.2",
+  },
+  {
+    name = "colour codes",
+    output = "Update available: node 0.5.1\n\27[1magent\27[0m \27[32m1.2.3\27[0m\n",
+    prefix = "agent ",
+    want = "1.2.3",
+  },
+  {
+    name = "the first of two version lines",
+    output = "notice\n1.2.3\nagent 4.5.6\n",
+    prefix = "agent ",
+    want = "1.2.3",
+  },
+  {
+    name = "another prefix is no version line: the first number",
+    output = "Update available: node 0.5.1\nother 1.10.0\n",
+    prefix = "agent ",
+    want = "0.5.1",
+  },
+  {
+    name = "no version-only line: the first number",
+    output = "Update available: node 0.5.1\nagent 1.10.0 (build 7)\n",
+    prefix = "agent ",
+    want = "0.5.1",
+  },
+  {
+    name = "no number at all: the first line",
+    output = "\nUpdate available\ndev build\n",
+    prefix = "agent ",
+    want = "Update available",
+  },
+}
+
+for _, case in ipairs(version_line_cases) do
+  T["parse_version()"]["a version line: " .. case.name] = function()
+    eq(agents().parse_version(case.output, case.prefix), case.want)
+  end
+end
+
 T["version_at_least()"] = MiniTest.new_set()
 
 local version_at_least_cases = {
@@ -942,6 +1008,12 @@ for _, case in ipairs(version_at_least_cases) do
   T["version_at_least()"][case.name] = function()
     eq(agents().version_at_least(case.output, "1.0.21"), case.want)
   end
+end
+
+T["version_at_least()"]["reads the version past a notice, after the prefix"] = function()
+  local output = "Update available: node 0.5.1\nagent 1.0.21\n"
+  eq(agents().version_at_least(output, "1.0.21", "agent "), true)
+  eq(agents().version_at_least("Now using node v22.1.0\nagent 1.0.20\n", "1.0.21", "agent "), false)
 end
 
 return T

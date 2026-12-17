@@ -267,6 +267,9 @@ local function json(value)
   return vim.json.encode(value)
 end
 
+-- What `kiro-cli --version` prints before its version, on the version's line.
+local VERSION_PREFIX = "kiro-cli "
+
 -- The first Kiro CLI that runs each hook event a Kiro from M.MIN_VERSION may not.
 local EVENT_SINCE = {
   PermissionRequest = M.PERMISSION_VERSION,
@@ -280,7 +283,7 @@ local EVENT_SINCE = {
 ---@return boolean
 local function runs_event(event, version)
   local since = EVENT_SINCE[event]
-  return not since or require("duet.agents").version_at_least(version, since)
+  return not since or require("duet.agents").version_at_least(version, since, VERSION_PREFIX)
 end
 
 ---The agent's `hooks` entry of each hook of the spec that this Kiro runs (runs_event()), in its
@@ -734,12 +737,12 @@ function M:read_conversation(payload)
   return nil
 end
 
----The version in what `kiro-cli --version` printed (`kiro-cli 3.10.2`): agents.parse_version()'s.
----Pure.
+---The version in what `kiro-cli --version` printed (`kiro-cli 3.10.2`): agents.parse_version()'s,
+---after the prefix `kiro-cli `. Pure.
 ---@param output string
 ---@return string|nil
 function M.parse_version(output)
-  return require("duet.agents").parse_version(output)
+  return require("duet.agents").parse_version(output, VERSION_PREFIX)
 end
 
 ---Say whether Kiro is signed in, from what `kiro-cli whoami` gave (3.10.2: `Logged in with

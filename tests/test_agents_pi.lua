@@ -757,6 +757,35 @@ T["parse_version()"]["works"] = function(_, output, want)
   eq(require("duet.agents.pi").parse_version(output), want)
 end
 
+T["parse_version() past a notice line"] = MiniTest.new_set({
+  parametrize = {
+    { "an older number, with the prefix", "Update available: node 0.5.1\npi v1.10.0\n" },
+    { "a newer number, with the prefix", "Now using node v22.1.0\npi 1.10.0\n" },
+    { "an older number, no prefix", "Update available: node 0.5.1\n1.10.0\n" },
+    { "a newer number, no prefix", "Now using node v22.1.0\nv1.10.0\n" },
+  },
+})
+
+T["parse_version() past a notice line"]["works"] = function(_, output)
+  eq(require("duet.agents.pi").parse_version(output), "1.10.0")
+end
+
+T["launch()"]["a notice before the version leaves the plan as it is"] = MiniTest.new_set({
+  parametrize = {
+    { "an older number", "Update available: node 0.5.1\n", "pi 0.84.4\n" },
+    { "a newer number", "Now using node v22.1.0\n", "pi v0.84.3\n" },
+    { "an older number, no prefix", "Update available: node 0.5.1\n", "0.84.4\n" },
+    { "a newer number, no prefix", "Now using node v22.1.0\n", "0.84.3\n" },
+  },
+})
+
+T["launch()"]["a notice before the version leaves the plan as it is"]["works"] = function(_, notice, version)
+  eq(
+    pi():launch(spec({ hooks = HOOKS, version = notice .. version })),
+    pi():launch(spec({ hooks = HOOKS, version = version }))
+  )
+end
+
 ---Run the adapter's health() with `cmd` a script of `lines` (after the shebang) and the adapter's
 ---`env`; give its reports as "<kind>: <message>", and their advice by index.
 ---@param lines string[]

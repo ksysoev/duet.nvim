@@ -1,7 +1,8 @@
 -- The review's keys against the explanation-key check (issue #565): every key duet maps on the
 -- buffers of an explanation's review (the panel, a scratch diff buffer and the file's own buffer)
 -- is one `config.check_explain_keys` refuses as an explanation key, and one the table of the
--- review's keys has (duet.review.keys, #567), so neither can fall behind what the review maps. In a child Neovim, the explanation
+-- review's keys has (duet.review.keys, #567), so neither can fall behind what the review maps; and every key that
+-- table gives the file's own buffer (`own`) is mapped there. In a child Neovim, the explanation
 -- submitted through the broker from a session of a fake agent (`cat`).
 
 local MiniTest = require("mini.test")
@@ -132,8 +133,27 @@ T["every key an explanation's review maps is refused as an explanation key"] = f
       end
     end
     table.sort(untabled)
+    -- The other way: a key of the table the file's own buffer gets (`own`), as typed or after
+    -- <LocalLeader>, that is not mapped there.
+    local own_mapped = {}
+    for _, map in ipairs(vim.api.nvim_buf_get_keymap(bufs.own, "n")) do
+      if vim.startswith(map.desc or "", "duet: ") then
+        own_mapped[vim.keycode(map.lhs)] = true
+      end
+    end
+    local unmapped = {}
+    for _, key in ipairs(K.list) do
+      if key.own then
+        local lhs = key.own == "typed" and key.lhs or ("<LocalLeader>" .. key.lhs)
+        if not own_mapped[vim.keycode(lhs)] then
+          unmapped[#unmapped + 1] = lhs
+        end
+      end
+    end
+    table.sort(unmapped)
     return {
       untabled = untabled,
+      unmapped = unmapped,
       own = vim.bo[bufs.own].buftype == "" and not vim.startswith(vim.api.nvim_buf_get_name(bufs.own), "duet://"),
       scratch = vim.bo[bufs.scratch].buftype,
       seen = vim.tbl_map(function(lhs)
@@ -148,6 +168,7 @@ T["every key an explanation's review maps is refused as an explanation key"] = f
   eq({ got.own, got.scratch, got.seen }, { true, "nofile", { true, true, true, true, true, true } })
   eq(got.missed, {})
   eq(got.untabled, {})
+  eq(got.unmapped, {})
 end
 
 return T
