@@ -678,14 +678,31 @@ function M.skill_file(adapter, dir, skill)
   return text --[[@as string]]
 end
 
----The version in what an agent CLI's `--version` printed (`agent 1.2.3.`): the first version
----number in it, without a `v` before it or a dot after it, else its first non-blank line, without
----escape sequences; nil when it printed nothing. Pure.
+-- A version: `1.2`, `1.2.3`, `1.2.3-beta.1+build.7`, a `v` before it, a dot after it (captured).
+local VERSION = "v?(%d+%.%d+[%w%.%-+]*)"
+
+---The version in what an agent CLI's `--version` printed (`agent 1.2.3.`), without escape
+---sequences, a `v` before it or a dot after it: the first line that is only a version, after
+---`prefix` (so a notice printed before it, such as `Update available: node 0.5.1`, is passed
+---over); else the first version number in it; else its first non-blank line; nil when it printed
+---nothing. Pure.
 ---@param output string
+---@param prefix? string what the CLI prints before its version on that line (e.g. `"agent "`)
 ---@return string|nil
-function M.parse_version(output)
+function M.parse_version(output, prefix)
   local text = output:gsub("\27%[[%d;?]*[%a@]", ""):gsub("\27%][^\7]*\7", "")
-  local version = text:match("%f[%w]v?(%d+%.%d+[%w%.%-+]*)")
+  local version
+  for line in text:gmatch("[^\r\n]+") do
+    line = vim.trim(line)
+    if prefix and vim.startswith(line, prefix) then
+      line = vim.trim(line:sub(#prefix + 1))
+    end
+    version = line:match("^" .. VERSION .. "$")
+    if version then
+      break
+    end
+  end
+  version = version or text:match("%f[%w]" .. VERSION)
   if version then
     return (version:gsub("%.$", ""))
   end
@@ -693,16 +710,17 @@ function M.parse_version(output)
 end
 
 ---Whether the agent CLI whose `--version` printed `output` has a feature first released in
----`since`: not when its version (parse_version()) parses and is before `since`; yes when `output`
----is nil (unknown) or the version does not parse. Pure.
+---`since`: not when its version (parse_version(), with `prefix`) parses and is before `since`; yes
+---when `output` is nil (unknown) or the version does not parse. Pure.
 ---@param output string|nil what the CLI's `--version` printed (`spec.version`)
 ---@param since string the first release with the feature, e.g. "1.0.21"
+---@param prefix? string parse_version()'s
 ---@return boolean
-function M.version_at_least(output, since)
+function M.version_at_least(output, since, prefix)
   if not output then
     return true
   end
-  local parsed = vim.version.parse(M.parse_version(output) or "")
+  local parsed = vim.version.parse(M.parse_version(output, prefix) or "")
   return not parsed or not vim.version.lt(parsed, since)
 end
 
