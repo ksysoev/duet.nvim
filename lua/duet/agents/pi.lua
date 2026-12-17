@@ -152,11 +152,7 @@ end
 ---@param version string|nil what `pi --version` printed (`spec.version`)
 ---@return boolean
 local function runs_status(version)
-  if not version then
-    return true
-  end
-  local parsed = vim.version.parse(M.parse_version(version) or "")
-  return not parsed or not vim.version.lt(parsed, M.STATUS_VERSION)
+  return require("duet.agents").version_at_least(version, M.STATUS_VERSION)
 end
 
 ---The hooks of the spec the extension runs, `{ event, command }` each, in the spec's order: the
@@ -383,23 +379,11 @@ function M:read_conversation(payload)
   return nil
 end
 
----The version in what `pi --version` printed (`1.10.0`): the first version number in it, else its
----first non-blank line, without escape sequences. Pure.
+---The version in what `pi --version` printed (`1.10.0`): agents.parse_version()'s. Pure.
 ---@param output string
 ---@return string|nil
 function M.parse_version(output)
-  local text = output:gsub("\27%[[%d;?]*[%a@]", ""):gsub("\27%][^\7]*\7", "")
-  local version = text:match("%f[%w]v?(%d+%.%d+[%w%.%-+]*)")
-  if version then
-    return (version:gsub("%.$", ""))
-  end
-  for line in text:gmatch("[^\r\n]+") do
-    local trimmed = vim.trim(line)
-    if trimmed ~= "" then
-      return trimmed
-    end
-  end
-  return nil
+  return require("duet.agents").parse_version(output)
 end
 
 ---Report the CLI version: the whole `cmd` (a wrapper such as `npx …` reports the agent's) plus
