@@ -66,8 +66,6 @@
 local screen = require("duet.agents.pi.screen")
 local utf8 = require("duet.utf8")
 
-local util = require("duet.util")
-
 local M = {}
 
 M.name = "pi"
@@ -394,24 +392,13 @@ end
 ---`env`). A version before M.MCP_VERSION is a warning: it has no MCP support, so no duet tools;
 ---one before M.STATUS_VERSION too: no agent status.
 function M:health()
-  local env = vim.tbl_extend("force", vim.fn.environ(), self.env or {})
-  local argv = vim.list_extend(vim.deepcopy(self.cmd), { "--version" })
-  local label = util.shell_join(argv)
-  local ok, result = pcall(function()
-    return vim.system(argv, { text = true, env = env, clear_env = true }):wait(3000) -- convention-ok: sync-wait: a health check, 3 s at most
-  end)
-  if not ok then
-    vim.health.warn(("%s failed: %s"):format(label, tostring(result)))
+  local probed = require("duet.agents.probe").new(self):version()
+  if not probed.out then
     return
   end
-  if result.code ~= 0 then
-    local detail = vim.trim(result.stderr or "")
-    vim.health.warn(("%s exited with %d%s"):format(label, result.code, detail ~= "" and (": " .. detail) or ""))
-    return
-  end
-  local version = M.parse_version(result.stdout or "")
+  local version = M.parse_version(probed.out)
   if not version then
-    vim.health.warn(label .. " printed no version")
+    vim.health.warn(probed.label .. " printed no version")
     return
   end
   vim.health.ok("pi version: " .. version)

@@ -727,33 +727,11 @@ end
 ---`cmd` plus `--help` lists `--plugin-dir` (M.has_plugin_dir). With `plan.enabled`, also warns
 ---about other ExitPlanMode hooks in Claude Code's settings.
 function M:health()
-  local env = vim.fn.environ()
-  for _, name in ipairs(M.SESSION_ENV) do
-    env[name] = nil
-  end
-  env = vim.tbl_extend("force", env, self.env or {})
-  ---@param extra string[]
-  ---@return boolean ok
-  ---@return vim.SystemCompleted|string result
-  local function run(extra)
-    local argv = vim.list_extend(vim.deepcopy(self.cmd), extra)
-    return pcall(function()
-      return vim.system(argv, { text = true, env = env, clear_env = true }):wait(3000) -- convention-ok: sync-wait: a health check, 3 s at most
-    end)
-  end
-  local label = util.shell_join(vim.list_extend(vim.deepcopy(self.cmd), { "--version" }))
-  local ok, result = run({ "--version" })
-  local version_ok = false
-  ---@type string|nil
-  local version_out
-  if not ok then
-    vim.health.warn(("%s failed: %s"):format(label, tostring(result)))
-  elseif result.code ~= 0 then
-    local detail = vim.trim(result.stderr or "")
-    vim.health.warn(("%s exited with %d%s"):format(label, result.code, detail ~= "" and (": " .. detail) or ""))
-  else
-    version_ok, version_out = true, result.stdout
-    vim.health.ok("claude version: " .. vim.trim(result.stdout or ""))
+  local cli = require("duet.agents.probe").new(self, { unset = M.SESSION_ENV })
+  local version_out = cli:version().out
+  local version_ok = version_out ~= nil
+  if version_out then
+    vim.health.ok("claude version: " .. vim.trim(version_out))
   end
   -- A CLI that fails to say its version would fail this as well: one warning is enough.
   local has_auth = version_ok and M.has_auth_status(version_out)
@@ -766,17 +744,16 @@ function M:health()
       )
     )
   elseif has_auth then
-    local auth_ok, auth = run({ "auth", "status" })
-    local report = M.auth_report(auth_ok and auth or tostring(auth))
+    local report = M.auth_report(cli:run({ "auth", "status" }).result)
     vim.health[report.level](report.message, report.advice)
   end
   -- The skills a session gets: none while the option is off (or every skill is empty).
   local skills = version_ok and require("duet.launch").skills() or nil
   if skills then
-    local help_ok, help = run({ "--help" })
-    if not help_ok or help.code ~= 0 then
+    local help = cli:run({ "--help" })
+    if not help.out then
       vim.health.info("skills not checked: `claude --help` failed")
-    elseif M.has_plugin_dir(help.stdout) then
+    elseif M.has_plugin_dir(help.out) then
       local commands = vim.tbl_map(function(skill)
         return ("`/%s:%s`"):format(M.PLUGIN, skill.name)
       end, skills)

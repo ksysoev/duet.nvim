@@ -663,23 +663,10 @@ function M:health()
   local plan_enabled = require("duet.config").get().plan.enabled
   -- A Copilot too old for the plan hook gets none: no other plan hook to compare with.
   local plan_too_old = false
-  local env = vim.fn.environ()
-  for _, name in ipairs(M.TERMINAL_ENV) do
-    env[name] = nil
-  end
-  env = vim.tbl_extend("force", env, self.env or {})
-  local argv = vim.list_extend(vim.deepcopy(self.cmd), { "--version" })
-  local label = util.shell_join(argv)
-  local ok, result = pcall(function()
-    return vim.system(argv, { text = true, env = env, clear_env = true }):wait(5000) -- convention-ok: sync-wait: a health check, 5 s at most
-  end)
-  if not ok then
-    vim.health.warn(("%s failed: %s"):format(label, tostring(result)))
-  elseif result.code ~= 0 then
-    local detail = vim.trim(result.stderr or "")
-    vim.health.warn(("%s exited with %d%s"):format(label, result.code, detail ~= "" and (": " .. detail) or ""))
-  else
-    local version = M.parse_version(result.stdout or "")
+  local cli = require("duet.agents.probe").new(self, { unset = M.TERMINAL_ENV, timeout_ms = 5000 })
+  local probed = cli:version()
+  if probed.out then
+    local version = M.parse_version(probed.out)
     if version then
       vim.health.ok("copilot version: " .. version)
       local parsed = vim.version.parse(version)
@@ -711,7 +698,7 @@ function M:health()
         )
       end
     else
-      vim.health.warn(label .. " printed no version")
+      vim.health.warn(probed.label .. " printed no version")
     end
   end
   vim.health.info("copilot sign-in not checked: sign in with `copilot login` or `/login` before you use it from duet")
