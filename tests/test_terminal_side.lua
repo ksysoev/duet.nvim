@@ -109,9 +109,13 @@ T["start_side()"]["fork and read_only"]["work"] = function(_, change, want)
       return { argv = { "sh", "-c", "cat" } }
     end
     local function adapter(name, more)
-      local fields = { name = name, cmd = { "sh" }, launch = launch, capabilities = vim.tbl_extend("force", caps, more) }
-      fields.read_conversation = function() end
-      require("duet.agents").register(fields)
+      h.fake_agent({
+        name = name,
+        cmd = { "sh" },
+        launch = launch,
+        capabilities = vim.tbl_extend("force", caps, more),
+        read_conversation = function() end,
+      })
     end
     adapter("forks", { fork = true, read_only = true })
     adapter("plain", {})

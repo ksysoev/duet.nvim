@@ -180,6 +180,18 @@ local function report(err)
   util.notify(("review: the side conversation failed: %s"):format(err or "unknown error"), vim.log.levels.ERROR)
 end
 
+---Whether `session` is a copy of a conversation that the agent could not start with, e.g. as it does not
+---save them: it failed before it was ready. A user who quits it at a dialog ends it with 0.
+---@param session duet.Session|nil
+---@return boolean
+local function copy_failed(session)
+  if not session or not session.forked_from then
+    return false
+  end
+  local _, detail = session:state()
+  return not detail.was_ready and not detail.stopped and (detail.code or 0) ~= 0
+end
+
 ---Ask `question`: start the agent when it does not run (never started, or exited), send it the
 ---question, and move the cursor to its float. An empty question only shows the conversation again,
 ---if there is one. Errors are shown.
@@ -190,8 +202,17 @@ function Conversation:ask(question, stay)
     self:show()
     return
   end
-  if not (self.session and self.session:is_running()) and not self:start() then
-    return
+  local before = self.session
+  if not (before and before:is_running()) then
+    local lost = copy_failed(before) and before or nil
+    if lost then
+      require("duet.log").warn("review: no copy of the conversation %s", lost.forked_from)
+      self.unforkable = lost.forked_from
+    end
+    if not self:start() then
+      return
+    end
+    self.lost = lost
   end
   local session = self.session --[[@as duet.Session]]
   local first = not self.introduced
@@ -216,15 +237,9 @@ function Conversation:ask(question, stay)
       -- Not this conversation's session any more: ended with its review, or replaced.
       return
     end
-    local _, detail = session:state()
-    local failed = not detail.was_ready and not detail.stopped and (detail.code or 0) ~= 0
-    if session.forked_from and failed then
-      -- The agent has no such conversation, e.g. it does not save them: ask without it. The user may
-      -- have gone on to something else meanwhile.
-      require("duet.log").warn("review: no copy of the conversation %s: %s", session.forked_from, err)
-      self.unforkable = session.forked_from
+    if copy_failed(session) then
+      -- Ask without it. The user may have gone on to something else meanwhile.
       self:ask(question, vim.api.nvim_get_current_buf() ~= session.buf)
-      self.lost = session
       return
     end
     -- Not sent, and not left in the agent's input box either: the next question says it all again.

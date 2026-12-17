@@ -1001,6 +1001,38 @@ fork["that has not saved it: questions asked meanwhile go there too, and the cur
   eq({ #sides(), assert(where())[2], e.mode(child) }, { 1, "new", "n" })
 end
 
+fork["that has not saved it: a question asked right at its exit loses none before it"] = function()
+  local ready = child.home .. "/lost"
+  main_session({ { "UserPromptSubmit", "m1" } })
+  child.lua("vim.env.FAKE_AGENT_LOST, vim.env.FAKE_AGENT_READY_FILE = 'm1', ...", { ready })
+  e.type(child, "<C-q>")
+  e.wait_for_mode(child, "nt")
+  e.cmd(child, "wincmd p")
+  review("mod.lua")
+  e.type(child, "2G", "c", "first", "<C-s>")
+  hide()
+  -- Asked on the turn of the exit, before the send of the first question notices it: no key is that quick.
+  local exited = child.lua(
+    [[
+    local conversation = require("duet.review.session").current().conversation
+    local fork = conversation.session
+    local ready, timeout = ...
+    vim.fn.writefile({}, ready)
+    local exited = vim.wait(timeout, function()
+      return not fork:is_running()
+    end, 1)
+    conversation:ask({ place = "mod.lua:3 ( )", lines = { "c" }, text = "second" })
+    return exited
+  ]],
+    { ready, h.timeout(5000) }
+  )
+  eq(exited, true)
+  local prompts = e.wait_for_prompts(child, 2)
+  first_prompt(prompts[1], "About mod.lua:3 ( ):\n> c\n\nsecond", "HEAD~1..HEAD (1 commit)")
+  eq(prompts[2], "About mod.lua:2 (+):\n> B\n\nfirst")
+  eq(#sides(), 1)
+end
+
 fork["that the user quits before it is ready is not started again"] = function()
   main_session({ { "UserPromptSubmit", "m1" } })
   -- As a Ctrl+C in a startup dialog: the agent exits with 0.
