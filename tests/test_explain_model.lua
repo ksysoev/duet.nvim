@@ -586,6 +586,64 @@ T["description"]["a step on a whole file (no line, no marker in the diff): as a 
   eq(model.note(walk, 1), nil)
 end
 
+T["subject"] = MiniTest.new_set({
+  parametrize = {
+    {
+      "the overview",
+      { kind = "overview" },
+      {},
+      { label = "overview", name = "the overview of the explanation", lines = { "Rename b", "", "Renamed b to B." } },
+    },
+    {
+      "a group",
+      { kind = "group", group = 1 },
+      {},
+      { label = "group 1", name = 'group 1 of the explanation, "Core"', lines = { "The rename itself." } },
+    },
+    {
+      "a group without a summary",
+      { kind = "group", group = 2 },
+      {},
+      { label = "group 2", name = 'group 2 of the explanation, "Callers"', lines = {} },
+    },
+    {
+      "a step on code, its lines moved by edits",
+      { kind = "step", step = 3, group = 2 },
+      { line = 4, end_line = 6 },
+      {
+        label = "step 2.1",
+        name = 'step 2.1 of the explanation, "A caller" (alpha.lua:4-6), in the group "Callers"',
+        lines = { "Uses B." },
+      },
+    },
+    {
+      "a text step without a note",
+      { kind = "step", step = 2, group = 1 },
+      {},
+      { label = "step 1.2", name = 'step 1.2 of the explanation, "Why", in the group "Core"', lines = {} },
+    },
+  },
+})
+
+T["subject"]["%s"] = function(_, kind, at, want)
+  eq(model.subject(assert(model.parse(args())), kind, at), want)
+end
+
+T["subject of a step on a whole file, on removed lines"] = MiniTest.new_set({
+  parametrize = { { { line = vim.NIL }, "zeta.lua" }, { { side = "old" }, "zeta.lua:2 (old side)" } },
+})
+
+T["subject of a step on a whole file, on removed lines"]["names its place"] = function(patch, place)
+  local given = args(patch)
+  if patch.line == vim.NIL then
+    given.groups[1].steps[1].line = nil
+  end
+  eq(
+    model.subject(assert(model.parse(given)), { kind = "step", step = 1, group = 1 }).name,
+    ('step 1.1 of the explanation, "The new name" (%s), in the group "Core"'):format(place)
+  )
+end
+
 T["note"] = MiniTest.new_set()
 
 T["note"]["of each position"] = MiniTest.new_set({

@@ -687,18 +687,21 @@ end
 
 ---A question about a place of the review (not an annotation: it is not saved).
 ---@class duet.review.Question
----@field place string the place as an annotation's header names it, e.g. `lua/a.lua:43-67 (+)`
----@field lines string[] the lines asked about, as the window shows them; none for a whole file
+---@field place string the place as an annotation's header names it, e.g. `lua/a.lua:43-67 (+)`; or
+---what the question is about, in words, when that has no place (duet.review.Subject.name)
+---@field lines string[] the lines asked about, as the window shows them, or the text without a
+---place; none for a whole file
 ---@field text string the question; "" when the input was left empty
+---@field context? duet.review.Subject what the review is at, when the question is about a place
 
----Open the input of a question about `at`, then call `cb` with it on a later turn, also with an
----empty text.
+---Open the input of a question, titled `title`, about `name`, then call `cb` with it on a later
+---turn, also with an empty text.
 ---@private
----@param at duet.AnnotationPlace
+---@param title string
+---@param name string the question's `place`
 ---@param lines string[] the lines to quote
 ---@param cb fun(question: duet.review.Question)
-function Annotator:ask_at(at, lines, cb)
-  local name = place(at)
+function Annotator:ask_about(title, name, lines, cb)
   local function done(text)
     -- On the next turn: the Insert mode of the input ends first, so `cb` may go to a terminal and
     -- enter Terminal mode there.
@@ -706,12 +709,29 @@ function Annotator:ask_at(at, lines, cb)
       cb({ place = name, lines = lines, text = text })
     end)
   end
-  self:open_input("", name, done, {
+  self:open_input("", title, done, {
     what = "question",
     on_empty = function()
       done("")
     end,
   })
+end
+
+---Ask about the place `at` (see ask_about()).
+---@private
+---@param at duet.AnnotationPlace
+---@param lines string[] the lines to quote
+---@param cb fun(question: duet.review.Question)
+function Annotator:ask_at(at, lines, cb)
+  local name = place(at)
+  self:ask_about(name, name, lines, cb)
+end
+
+---Ask about `subject`, which has no place in the code (see ask_about()).
+---@param subject duet.review.Subject
+---@param cb fun(question: duet.review.Question)
+function Annotator:ask_subject(subject, cb)
+  self:ask_about(subject.label, subject.name, subject.lines, cb)
 end
 
 ---Ask about rows `first` to `last` of the current window, whose place is `at` (nil: nothing). The

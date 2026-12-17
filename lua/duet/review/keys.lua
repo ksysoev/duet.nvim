@@ -27,7 +27,7 @@ M.list = {
   { name = "submit", lhs = "q", owner = true, own = "leader" },
   { name = "discard", lhs = "Q", owner = true, own = "leader" },
   { name = "flush", lhs = "O", owner = true, own = "leader" },
-  -- A code review's only (duet.review.SessionOpts.side_conversation).
+  -- Only in a review with duet.review.SessionOpts.side_conversation.
   { name = "ask", lhs = "c", owner = true, visual = true, own = "leader" },
   -- The view's "mark the file reviewed", which an explanation's "mark the step reviewed" replaces.
   { name = "mark", lhs = "r", owner = true, own = "leader" },

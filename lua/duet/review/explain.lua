@@ -505,6 +505,10 @@ function Explain:outline(current)
     on_select = function(index, how)
       self:select(index, how)
     end,
+    about = function(index)
+      local kind = self.kinds[index]
+      return kind and require("duet.review.explain.model").subject(self.walk, kind, self.at[kind.step])
+    end,
   }
 end
 
@@ -807,6 +811,8 @@ function Explain:start(opts)
   local session, err = require("duet.review.session").ReviewSession.new(vim.tbl_extend("force", opts, {
     outline = self:outline(1),
     description = (self:description_of(0)),
+    -- With the diagrams' sources, not their placeholders.
+    side_description = require("duet.review.explain.model").description(self.walk, 0),
     keys = self:keys(opts.keys, keys),
   }))
   self.session = session

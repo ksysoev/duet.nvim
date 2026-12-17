@@ -649,6 +649,50 @@ function M.position_of(walk, kind)
   return 0
 end
 
+---What an entry of the outline is about, for a question (duet.review.Outline.about), in the agent's
+---words as it wrote them (markdown and ```mermaid fences too): the overview's title and text, a group's
+---summary, or a step's note, named with its group's title and, for a step on a file, its place.
+---@param walk duet.explain.Explanation
+---@param kind duet.explain.EntryKind
+---@param at? { line?: integer, end_line?: integer } where the step's lines are now (default: as given)
+---@return duet.review.Subject
+function M.subject(walk, kind, at)
+  ---@param text string|nil
+  ---@return string[] lines without the blank lines at the end
+  local function lines_of(text)
+    return vim.split((text or ""):gsub("%s+$", ""), "\n", { plain = true, trimempty = true })
+  end
+  if kind.kind == "overview" then
+    return {
+      label = "overview",
+      name = "the overview of the explanation",
+      lines = lines_of(walk.title .. "\n\n" .. walk.overview),
+    }
+  end
+  local group = walk.groups[kind.group]
+  if kind.kind == "group" then
+    return {
+      label = ("group %d"):format(kind.group),
+      name = ('group %d of the explanation, "%s"'):format(kind.group, group.title),
+      lines = lines_of(group.summary),
+    }
+  end
+  local step = assert(M.steps(walk)[kind.step], "explain: no such step")
+  local where = ""
+  if step.file and step.line then
+    local now = at and vim.tbl_extend("force", step, { line = at.line, end_line = at.end_line }) or step
+    where = (" (%s)"):format(range_of(now))
+  elseif step.file then
+    where = (" (%s)"):format(step.file)
+  end
+  local label = ("step %d.%d"):format(step.group, step.index)
+  return {
+    label = label,
+    name = ('%s of the explanation, "%s"%s, in the group "%s"'):format(label, step.title, where, group.title),
+    lines = lines_of(step.body),
+  }
+end
+
 ---The mark of step `step`'s attention and reason where the step is the current one (the
 ---description of a step with no line, the title line of a step on code): the attention is the step's,
 ---else its group's. The group's reason goes with the group's attention: a step with an

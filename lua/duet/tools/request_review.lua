@@ -101,7 +101,6 @@ function M.call(args, req)
           source = source,
           spec = spec,
           description = description,
-          side_conversation = hooks.agent,
           reopen = ("open it again with :%s"):format(require("duet.review.args").command("Duet review", spec)),
         }))
       end,

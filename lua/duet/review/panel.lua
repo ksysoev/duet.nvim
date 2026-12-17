@@ -43,6 +43,14 @@ local ns = vim.api.nvim_create_namespace("duet.review")
 ---@field on_select? fun(index: integer, opts: duet.review.SelectOpts) called after `<CR>` or a
 ---click made the entry at `index` current (the view has asked to show it); `opts.focus` is false
 ---for a click, after which the focus stays in the panel
+---@field about? fun(index: integer): duet.review.Subject|nil what the entry at `index` is about, for
+---a question (View:ask()); nil: nothing to say of it
+
+---What an entry of an owner's outline is about: a text the owner shows, with no place in the code.
+---@class duet.review.Subject
+---@field label string a few words, for the input's title, e.g. "step 1.2"
+---@field name string what it is, in words that go on a sentence, e.g. `the overview of the explanation`
+---@field lines string[] its text; may be empty
 
 ---What the panel draws.
 ---@class duet.review.PanelModel

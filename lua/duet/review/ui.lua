@@ -65,6 +65,15 @@ local K = require("duet.review.keys")
 ---lists them after the files (a source without it: none). The view asks it each time it lists
 ---the files; when it fails, the view warns and lists none. An annotated path it does not return is
 ---gone: its annotations cannot be shown
+---@field whole_text? fun(self): duet.review.WholeText|nil optional: all that is reviewed, when it is
+---one text (a document), for an agent that has to read it; without it, or nil: files the agent finds
+---by their paths
+
+---The one text a source reviews.
+---@class duet.review.WholeText
+---@field name string a name for it, e.g. its title
+---@field lines string[] as the view shows it
+---@field path? string the absolute path of the file it was read from; that file may have changed since
 
 ---Makes the renderer of a view, in the window it is given (see duet.review.NativeOpts). It may
 ---throw, and so may the renderer's open(): the view calls both under pcall, a failure fails the
@@ -1059,14 +1068,42 @@ end
 ---Open the input of a question about the place under the cursor, or the lines of the Visual
 ---selection with `visual`, then call `cb` with it (its text "" when left empty; not called when
 ---cancelled). On the panel, about the file under the cursor as a whole.
+---
+---With an owner's outline that says what its entries are about (duet.review.Outline.about), the
+---question also carries the subject of the entry under the panel's cursor, else of the current one;
+---an entry that targets no file has no place, so the question is about its subject alone (but for
+---lines selected in the diff).
 ---@param visual boolean
 ---@param cb fun(question: duet.review.Question)
 function View:ask(visual, cb)
-  if self.panel and vim.api.nvim_get_current_win() == self:panel_window() then
-    if visual then
-      vim.cmd("normal! \27")
+  local in_panel = self.panel ~= nil and vim.api.nvim_get_current_win() == self:panel_window()
+  if in_panel and visual then
+    vim.cmd("normal! \27")
+  end
+  local index, entry ---@type integer|nil, duet.review.OutlineEntry|nil
+  if in_panel then
+    index, entry = self:panel_entry()
+  end
+  local outline = self.outline
+  if outline and not entry then
+    index = outline.current
+    entry = index and outline.entries[index]
+  end
+  local subject = outline and outline.about and index and outline.about(index) or nil
+  if subject and not (entry and entry.file) and (in_panel or not visual) then
+    self:annotate(function(a)
+      a:ask_subject(subject, cb)
+    end)
+    return
+  end
+  if subject then
+    local ask = cb
+    cb = function(question)
+      question.context = subject
+      ask(question)
     end
-    local _, entry = self:panel_entry()
+  end
+  if in_panel then
     local file = entry and entry.file
     if not file then
       require("duet.util").notify("review: no file here", vim.log.levels.WARN)
