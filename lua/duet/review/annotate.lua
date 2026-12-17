@@ -688,34 +688,17 @@ end
 ---A question about a place of the review (not an annotation: it is not saved).
 ---@class duet.review.Question
 ---@field place string the place as an annotation's header names it, e.g. `lua/a.lua:43-67 (+)`
----@field lines string[] the lines of that place, as the review shows them; none for a whole file
+---@field lines string[] the lines asked about, as the window shows them; none for a whole file
 ---@field text string the question; "" when the input was left empty
 
----The lines at `at`, from the window of its side. None for a whole file, or when the user closed
----that window (a context line of the old window is one of the new side).
+---Open the input of a question about `at`, then call `cb` with it on a later turn, also with an
+---empty text.
 ---@private
 ---@param at duet.AnnotationPlace
----@return string[]
-function Annotator:lines_at(at)
-  local wins = self.target.windows()
-  local win = at.side == "-" and wins.old or wins.new
-  local first = at.start_line
-  if not first or not win or not vim.api.nvim_win_is_valid(win) then
-    return {}
-  end
-  return vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(win), first - 1, at.end_line or first, false)
-end
-
----Open the input of a question about `at` (none: nothing), then call `cb` with it on a later turn,
----also with an empty text. The lines are those shown when the input opens.
----@private
----@param at duet.AnnotationPlace|nil
+---@param lines string[] the lines to quote
 ---@param cb fun(question: duet.review.Question)
-function Annotator:ask_at(at, cb)
-  if not at then
-    return
-  end
-  local name, lines = place(at), self:lines_at(at)
+function Annotator:ask_at(at, lines, cb)
+  local name = place(at)
   local function done(text)
     -- On the next turn: the Insert mode of the input ends first, so `cb` may go to a terminal and
     -- enter Terminal mode there.
@@ -731,23 +714,39 @@ function Annotator:ask_at(at, cb)
   })
 end
 
+---Ask about rows `first` to `last` of the current window, whose place is `at` (nil: nothing). The
+---lines quoted are those rows as shown now, not read by the place: from the old window, a place
+---between unchanged lines has new-file numbers, though removed lines were selected with them.
+---@private
+---@param at duet.AnnotationPlace|nil
+---@param first integer
+---@param last integer
+---@param cb fun(question: duet.review.Question)
+function Annotator:ask_rows(at, first, last, cb)
+  if at then
+    self:ask_at(at, vim.api.nvim_buf_get_lines(0, first - 1, last, false), cb)
+  end
+end
+
 ---Ask about the line under the cursor (see ask_at()).
 ---@param cb fun(question: duet.review.Question)
 function Annotator:ask_line(cb)
-  self:ask_at(self:line_place(), cb)
+  local row = vim.fn.line(".")
+  self:ask_rows(self:line_place(), row, row, cb)
 end
 
 ---Ask about the lines of the Visual selection, leaving Visual mode (see ask_at()).
 ---@param cb fun(question: duet.review.Question)
 function Annotator:ask_visual(cb)
-  self:ask_at(self:visual_place(), cb)
+  local first, last = vim.fn.line("v"), vim.fn.line(".")
+  self:ask_rows(self:visual_place(), math.min(first, last), math.max(first, last), cb)
 end
 
 ---Ask about the file `file` as a whole (see ask_at()).
 ---@param file string
 ---@param cb fun(question: duet.review.Question)
 function Annotator:ask_file(file, cb)
-  self:ask_at({ file = file, file_level = true }, cb)
+  self:ask_at({ file = file, file_level = true }, {}, cb)
 end
 
 ---Edit the annotation under the cursor (`e`).

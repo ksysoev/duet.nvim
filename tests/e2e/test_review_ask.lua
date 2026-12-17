@@ -188,6 +188,17 @@ ask["on a selection sends the range and its lines; on a removed line, the old on
   eq(e.wait_for_prompts(child, 2)[2], "About mod.lua:2 (-):\n> b\n\nwhy gone?")
 end
 
+ask["on a selection of the old side around a removed line quotes what was selected"] = function()
+  review("mod.lua", "old")
+  -- Upwards, too: the same lines.
+  e.type(child, "3G", "V2k", "c", "why?", "<C-s>")
+  first_prompt(
+    e.wait_for_prompts(child, 1)[1],
+    "About mod.lua:1-3 ( ):\n> a\n> b\n> c\n\nwhy?",
+    "HEAD~1..HEAD (1 commit)"
+  )
+end
+
 ask["on a line of a deleted file sends the old line"] = function()
   review("old.txt", "old")
   e.type(child, "c", "why delete it?", "<C-s>")
@@ -471,12 +482,12 @@ ask["saved right before q starts nothing"] = function()
   eq({ sides(), #child.api.nvim_list_tabpages() }, { {}, 1 })
 end
 
-ask["on a context line of the old side, the new window closed, asks without the lines"] = function()
+ask["on a context line of the old side, the new window closed, asks all the same"] = function()
   review("mod.lua")
   e.cmd(child, "close")
   eq(assert(where())[2], "old")
   e.type(child, "1G", "c", "why?", "<C-s>")
-  first_prompt(e.wait_for_prompts(child, 1)[1], "About mod.lua:1 ( ):\n\nwhy?", "HEAD~1..HEAD (1 commit)")
+  first_prompt(e.wait_for_prompts(child, 1)[1], "About mod.lua:1 ( ):\n> a\n\nwhy?", "HEAD~1..HEAD (1 commit)")
 end
 
 ask["asks the agent of the tab the review was opened from, not the one used last"] = function()

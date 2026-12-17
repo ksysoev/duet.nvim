@@ -5595,7 +5595,10 @@ review, or for |:Duet-review| the one of the tab the review was opened from
 without the conversation of the project's session, so its first prompt also
 says that this is a side conversation to read and explain only, what is
 reviewed (the review's label) and the review's description, if any. Later
-questions go to the same session.
+questions go to the same session. It runs the agent with your
+`agents.<name>.cmd` and `args` (|duet-config-agents|) as they are: with a flag
+there that resumes a conversation (e.g. Claude Code's `--continue`), it may
+open the project's own.
 
 To go back to the review, leave Terminal mode and close the float's window
 (|:close|), or bind a key to `"hide"` (|duet-config-terminal-keys|): the
