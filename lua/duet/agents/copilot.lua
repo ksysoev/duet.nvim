@@ -236,11 +236,7 @@ end
 ---@return boolean
 local function runs_hook(hook, version)
   local since = HOOK_SINCE[hook.name]
-  if not since or not version then
-    return true
-  end
-  local parsed = vim.version.parse(M.parse_version(version) or "")
-  return not parsed or not vim.version.lt(parsed, since)
+  return not since or require("duet.agents").version_at_least(version, since)
 end
 
 ---Build the command line, environment and files for a session. Pure: no I/O.
@@ -645,23 +641,12 @@ local function check_plan_hooks(env)
   end
 end
 
----The version in what `copilot --version` printed (`GitHub Copilot CLI 1.0.114.`): the first
----version number in it, else its first non-blank line. Pure.
+---The version in what `copilot --version` printed (`GitHub Copilot CLI 1.0.114.`):
+---agents.parse_version()'s. Pure.
 ---@param output string
 ---@return string|nil
 function M.parse_version(output)
-  local text = output:gsub("\27%[[%d;?]*[%a@]", ""):gsub("\27%][^\7]*\7", "")
-  local version = text:match("%f[%w]v?(%d+%.%d+[%w%.%-+]*)")
-  if version then
-    return (version:gsub("%.$", ""))
-  end
-  for line in text:gmatch("[^\r\n]+") do
-    local trimmed = vim.trim(line)
-    if trimmed ~= "" then
-      return trimmed
-    end
-  end
-  return nil
+  return require("duet.agents").parse_version(output)
 end
 
 ---Report the CLI version: the whole `cmd` (a wrapper such as `npx …` reports the agent's) plus

@@ -906,4 +906,42 @@ for _, case in ipairs(skill_file_errors) do
   end
 end
 
+T["parse_version()"] = MiniTest.new_set()
+
+local parse_version_cases = {
+  { name = "a plain version", output = "1.10.0\n", want = "1.10.0" },
+  { name = "after a prefix", output = "agent-cli 3.10.2\n", want = "3.10.2" },
+  { name = "a v before it", output = "agent v0.84.4\n", want = "0.84.4" },
+  { name = "a trailing dot", output = "Agent CLI 1.0.114.\n", want = "1.0.114" },
+  { name = "a prerelease", output = "agent 2.0.0-beta.3+build.7\n", want = "2.0.0-beta.3+build.7" },
+  { name = "colour codes", output = "\27[1magent\27[0m \27[32m1.2.3\27[0m\27]0;title\7\n", want = "1.2.3" },
+  { name = "no number: the first non-blank line", output = "\n  \n  dev build  \nmore\n", want = "dev build" },
+  { name = "nothing", output = "", want = nil },
+  { name = "blank lines only", output = " \n\t\n", want = nil },
+}
+
+for _, case in ipairs(parse_version_cases) do
+  T["parse_version()"][case.name] = function()
+    eq(agents().parse_version(case.output), case.want)
+  end
+end
+
+T["version_at_least()"] = MiniTest.new_set()
+
+local version_at_least_cases = {
+  { name = "before", output = "agent 1.0.20\n", want = false },
+  { name = "a prerelease of it is before", output = "agent 1.0.21-rc.1\n", want = false },
+  { name = "equal", output = "agent 1.0.21\n", want = true },
+  { name = "after", output = "agent v1.1.0.\n", want = true },
+  { name = "unknown", output = nil, want = true },
+  { name = "not parseable", output = "dev build\n", want = true },
+  { name = "nothing printed", output = "", want = true },
+}
+
+for _, case in ipairs(version_at_least_cases) do
+  T["version_at_least()"][case.name] = function()
+    eq(agents().version_at_least(case.output, "1.0.21"), case.want)
+  end
+end
+
 return T
