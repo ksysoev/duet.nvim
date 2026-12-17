@@ -141,4 +141,5 @@ pi/screen.lua              -- pi's screen: the input box between its rules, dial
 ### External facts
 
 - CLI flags, hook schemas and config formats change often. Verify them against the CLI's current docs or source and
-  the installed version, and update the header comment's note of what it was checked against in the same PR.
+  the installed version. Each adapter's header comment says what it was checked against (versions, flags, file
+  formats, docs): update it in the same PR.
