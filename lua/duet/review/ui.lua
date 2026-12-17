@@ -313,23 +313,30 @@ for _, key in ipairs(VIEW_KEYS) do
   VIEW_KEY[key.name] = key
 end
 
----The key of the file's own buffer for VIEW_KEYS' key `name`.
----@param name string
----@return duet.review.Key
-local function own_view_key(name)
-  local key = VIEW_KEY[name]
-  return {
-    mode = "n",
-    lhs = own_lhs(K.lhs[name]),
-    desc = key.own_desc or key.desc,
-    panel = key.panel,
-    run = key.run,
-  }
+-- The keys of the view's owners (duet.review.keys: `owner`), by lhs.
+local OWNER = {} ---@type table<string, true>
+for _, key in ipairs(K.list) do
+  if key.owner then
+    OWNER[key.lhs] = true
+  end
 end
 
--- The keys a review maps on the file's own buffer it shows on the new side.
+-- The keys a review maps on the file's own buffer it shows on the new side: every review key
+-- works there, as typed or after <LocalLeader> (own_lhs()). A key of VIEW_KEYS that is an owner's
+-- (`r`) is REAL_EXTRA's.
 ---@type duet.review.Key[]
-local REAL_KEYS = { own_view_key("next_file"), own_view_key("prev_file") }
+local REAL_KEYS = {}
+for _, key in ipairs(VIEW_KEYS) do
+  if not OWNER[K.lhs[key.name]] then
+    REAL_KEYS[#REAL_KEYS + 1] = {
+      mode = "n",
+      lhs = own_lhs(K.lhs[key.name]),
+      desc = key.own_desc or key.desc,
+      panel = key.panel,
+      run = key.run,
+    }
+  end
+end
 for _, key in ipairs(ANNOTATE_KEYS) do
   REAL_KEYS[#REAL_KEYS + 1] = {
     mode = key.mode,
@@ -337,11 +344,6 @@ for _, key in ipairs(ANNOTATE_KEYS) do
     desc = key.desc,
     run = key.run,
   }
-end
--- The view's other keys (View:map_keys()), after <LocalLeader> there: every review key works on
--- the file's own buffer.
-for _, name in ipairs({ "panel", "filter", "reload", "help" }) do
-  REAL_KEYS[#REAL_KEYS + 1] = own_view_key(name)
 end
 
 -- The keys a view's owner may add (duet.review.ViewOpts.keys) that the file's own buffer gets
