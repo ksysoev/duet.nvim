@@ -228,15 +228,28 @@ end
 T["a real wrapper whose child keeps stdout open did not answer in time"] = function()
   local dir = h.tmp_dir()
   local script = dir .. "/wrapper"
-  -- The wrapper exits at once; its child holds stdout until long after the bound.
-  vim.fn.writefile({ "#!/bin/sh", "(sleep 3; echo late) &", "echo now" }, script)
+  local pid_file = dir .. "/child.pid"
+  -- The wrapper exits at once; its child holds stdout until long after the bound, and says its
+  -- pid so the case can end it.
+  vim.fn.writefile({
+    "#!/bin/sh",
+    "sleep 60 &",
+    "echo $! > " .. vim.fn.shellescape(pid_file),
+    "echo now",
+  }, script)
   vim.uv.fs_chmod(script, tonumber("755", 8))
-  local started = vim.uv.hrtime()
-  local result = probe().new({ name = "fake", cmd = { script } }, { timeout_ms = 200 }):run({ "--version" })
-  eq(result.failure, require("duet.util").shell_join({ script, "--version" }) .. " did not answer in time")
-  eq(result.out, nil)
-  eq(result.result, NO_ANSWER)
-  eq((vim.uv.hrtime() - started) / 1e6 < 10000, true)
+  -- Long enough for the wrapper to start (a new script can take a while on macOS), so the bound
+  -- runs out on the child, not on a wrapper still starting.
+  local result = probe().new({ name = "fake", cmd = { script } }, { timeout_ms = 1000 }):run({ "--version" })
+  local pid = vim.fn.filereadable(pid_file) == 1 and tonumber(vim.fn.readfile(pid_file)[1]) or nil
+  if pid then
+    vim.uv.kill(pid, "sigkill")
+  end
+  local label = require("duet.util").shell_join({ script, "--version" })
+  eq({ ran = pid ~= nil, result = result }, {
+    ran = true,
+    result = { label = label, failure = label .. " did not answer in time", result = NO_ANSWER },
+  })
 end
 
 T["is loaded only when a health check runs"] = function()
