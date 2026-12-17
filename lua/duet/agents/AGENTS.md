@@ -4,19 +4,19 @@ The agent adapters: how duet launches an agent CLI, what the agent supports, and
 payloads. Read the root `AGENTS.md` (architecture, conventions) and `lua/duet/AGENTS.md` (launch, status, broker)
 first. The contract itself is the LuaLS annotations at the top of `init.lua` (`duet.Agent`, `duet.Capabilities`,
 `duet.LaunchSpec`, `duet.LaunchPlan`, `duet.HookEvent`, `duet.HookSpec`, `duet.HookPlan`, `duet.ScreenState`, …): read
-them before you change an adapter, and change the contract there. Each adapter's header comment says what it verified
-against its CLI (versions, flags, file formats, docs). The user's side, built-in adapters and the recipe for a new one,
-is the manual's `*duet-agents*` (`doc/duet.txt`): point to it rather than restate it.
+them before you change an adapter, and change the contract there. The user's side, built-in adapters and the recipe
+for a new one, is the manual's `*duet-agents*` (`doc/duet.txt`): point to it rather than restate it.
 
 ## Module map
 
-Paths are relative to `lua/duet/agents/`, checked by `tests/test_doc.lua` as the root's map is.
+Paths are relative to `lua/duet/agents/`, checked by `tests/test_doc.lua` like the root's.
 
 ```
 init.lua                   -- the adapter contract (annotations), registry, user overrides (get), the wrappers the
                            --   core calls (read_screen, read_plan, plan_decision, read_status, hook_off, …);
                            --   mcp_json, skill_md, skill_file (pure: files several adapters write); parse_version,
                            --   version_at_least (pure: a `--version`'s version, a gate)
+probe.lua                  -- runs the agent's CLI for :checkhealth (bounded), says why it gave nothing
 claude.lua                 -- Claude Code: MCP config, hooks and skills as files in the run dir; plan hook; status
                            --   hooks gated on spec.version; health (sign-in, plugin dir, other plan hooks)
 claude/screen.lua          -- Claude Code's screen: line kinds, the input box, busy (pure)
@@ -141,4 +141,5 @@ pi/screen.lua              -- pi's screen: the input box between its rules, dial
 ### External facts
 
 - CLI flags, hook schemas and config formats change often. Verify them against the CLI's current docs or source and
-  the installed version, and update the header comment's note of the versions and sources it was checked against in the same PR.
+  the installed version. Each adapter's header comment says what it was checked against (versions, flags,
+  formats, docs): update it in the PR.
