@@ -25,6 +25,9 @@ local COPY_DIR = "review"
 -- The longest name of that copy, in bytes: file systems allow 255.
 local COPY_NAME_MAX = 100
 
+-- Said when the agent was told of a file that now holds another text, and no copy could be written.
+local GONE = "The file named before no longer holds the text under review: go by the lines quoted."
+
 M.INTRO = "This is a side conversation: the user has a review open in their editor and asks you about it "
   .. "here. Only read and explain: never change, create or delete a file, and run no command that does. "
   .. "What should change, the user writes down as annotations in the review."
@@ -215,6 +218,7 @@ function Conversation:locate_text()
       ("review: the side conversation's agent gets no copy of the text: %s"):format(err or "unknown error"),
       vim.log.levels.WARN
     )
+    text_at = self.text_at and GONE
   end
   if text_at == self.text_at then
     return nil

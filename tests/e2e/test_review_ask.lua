@@ -682,6 +682,26 @@ agent["a document with a path: c names that path"] = function()
   bridge:assert_clean()
 end
 
+agent["a document whose file changes, with no room for a copy: c says the file is no longer it"] = function()
+  local bridge = agent_review("review_document", { title = "The module", path = "mod.lua" })
+  e.type(child, "1G", "c", "why?", "<C-s>")
+  text_file(e.wait_for_prompts(child, 1)[1])
+  hide()
+  local run_dir = child.lua_get("require('duet.terminal').get(...).run_dir", { sides()[1].id })
+  -- In the way of the copy's directory.
+  h.write_file(run_dir, "review", { "" })
+  h.write_file(child.project, "mod.lua", { "rewritten" })
+  e.type(child, "c", "still?", "<C-s>")
+  eq(
+    e.wait_for_prompts(child, 2)[2],
+    "The file named before no longer holds the text under review: go by the lines quoted.\n\n"
+      .. "About The module:1 ( ):\n> a\n\nstill?"
+  )
+  local notes = e.notes(child)
+  eq(notes[#notes].msg:find("^%[duet%] review: the side conversation's agent gets no copy of the text: ") ~= nil, true)
+  bridge:assert_clean()
+end
+
 ask[":Duet annotate names the file, or a copy while the buffer is modified"] = function()
   e.cmd(child, "Duet annotate mod.lua")
   wait_review()
