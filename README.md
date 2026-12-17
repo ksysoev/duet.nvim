@@ -46,8 +46,8 @@ without touching the code.
 ### Review loop
 
 `:Duet review` opens the agent's changes in a diff tab: annotate lines, ranges or files, and `q` sends your notes to
-the agent. The agent can ask for a review itself and wait for your annotations as the answer. `:Duet annotate`
-annotates a document.
+the agent. The agent can ask for a review itself and wait for your annotations as the answer. `c` asks about a line in a
+side conversation over the review, without ending it. `:Duet annotate` annotates a document.
 [More in the manual](https://ksysoev.github.io/duet.nvim/review.html#duet-review)
 
 <details><summary>Watch the demo</summary>

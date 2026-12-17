@@ -399,13 +399,17 @@ function Annotator:line_under_cursor()
   return found and vim.deepcopy(found) or nil
 end
 
----Open the input of an annotation in a float under the cursor. `on_save` gets the text,
----without trailing blank lines, unless it is empty.
+---Open the input of an annotation, or of the `what` given, in a float under the cursor. `on_save`
+---gets the text, without trailing blank lines, unless it is empty (then `on_empty` is called, if
+---given). A cancelled input calls neither.
 ---@private
 ---@param text string
 ---@param title string
 ---@param on_save fun(text: string)
-function Annotator:open_input(text, title, on_save)
+---@param opts? { what?: string, on_empty?: fun() }
+function Annotator:open_input(text, title, on_save, opts)
+  opts = opts or {}
+  local what = opts.what or "annotation"
   if self.input then
     self.input.finish(false, false)
   end
@@ -432,7 +436,7 @@ function Annotator:open_input(text, title, on_save)
     width = width,
     height = math.min(10, math.max(3, #lines)),
     border = "rounded",
-    title = " annotation: " .. title .. " ",
+    title = (" %s: %s "):format(what, title),
     style = "minimal",
   })
   vim.wo[win][0].wrap = true
@@ -473,6 +477,8 @@ function Annotator:open_input(text, title, on_save)
     local saved = table.concat(got, "\n")
     if vim.trim(saved) ~= "" then
       on_save(saved)
+    elseif opts.on_empty then
+      opts.on_empty()
     end
   end
   self.input = { win = win, buf = buf, finish = finish }
@@ -482,13 +488,13 @@ function Annotator:open_input(text, title, on_save)
       finish(save, true)
     end, { buffer = buf, nowait = true, desc = "duet: " .. desc })
   end
-  map({ "n", "i" }, "<C-s>", true, "save the annotation")
-  map("n", "<Esc>", false, "cancel the annotation")
-  map("n", "q", false, "cancel the annotation")
+  map({ "n", "i" }, "<C-s>", true, "save the " .. what)
+  map("n", "<Esc>", false, "cancel the " .. what)
+  map("n", "q", false, "cancel the " .. what)
   vim.api.nvim_create_autocmd("BufWriteCmd", {
     group = self.group,
     buffer = buf,
-    desc = "duet: save the annotation",
+    desc = "duet: save the " .. what,
     callback = function()
       vim.bo[buf].modified = false
       -- Closing the window from the autocommand of :w fails: on the next turn, with the text
@@ -502,7 +508,7 @@ function Annotator:open_input(text, title, on_save)
   vim.api.nvim_create_autocmd("WinLeave", {
     group = self.group,
     buffer = buf,
-    desc = "duet: cancel the annotation once its window is left",
+    desc = ("duet: cancel the %s once its window is left"):format(what),
     callback = function()
       vim.schedule(function()
         finish(false, false)
@@ -597,20 +603,26 @@ function Annotator:input_at(input)
   end)
 end
 
----Annotate the line under the cursor (`a`).
-function Annotator:add_line()
+---The place of the line under the cursor; nil, said to the user, without one.
+---@private
+---@return duet.AnnotationPlace|nil
+function Annotator:line_place()
   local file, loc = self.target.file(), self.target.location()
   if not file or not loc then
-    return util.notify("review: no line here", vim.log.levels.WARN)
+    util.notify("review: no line here", vim.log.levels.WARN)
+    return nil
   end
-  self:input_at({ file = file, side = loc.side, start_line = loc.line })
+  return { file = file, side = loc.side, start_line = loc.line }
 end
 
----Annotate rows `first` to `last` of the current window (`a` on a selection). Both ends
----must be removed lines, or neither: "-" lines have old-file numbers, the others new ones.
+---The place of rows `first` to `last` of the current window. Both ends must be removed lines,
+---or neither: "-" lines have old-file numbers, the others new ones. Nil, said to the user, when
+---they are not a place.
+---@private
 ---@param first integer
 ---@param last integer
-function Annotator:add_range(first, last)
+---@return duet.AnnotationPlace|nil
+function Annotator:range_place(first, last)
   if first > last then
     first, last = last, first
   end
@@ -618,22 +630,50 @@ function Annotator:add_range(first, last)
   local a, b = self.target.location(first), self.target.location(last)
   if not file or not a or not b then
     util.notify("review: no line here", vim.log.levels.WARN)
-    return
+    return nil
   end
   if (a.side == "-") ~= (b.side == "-") then
     util.notify("review: a range must not mix removed and other lines", vim.log.levels.ERROR)
-    return
+    return nil
   end
   local side = (a.side == "+" or b.side == "+") and "+" or a.side
   local start, stop = math.min(a.line, b.line), math.max(a.line, b.line)
-  self:input_at({ file = file, side = side, start_line = start, end_line = stop > start and stop or nil })
+  return { file = file, side = side, start_line = start, end_line = stop > start and stop or nil }
+end
+
+---The place of the lines of the Visual selection (see range_place()), leaving Visual mode.
+---@private
+---@return duet.AnnotationPlace|nil
+function Annotator:visual_place()
+  local first, last = vim.fn.line("v"), vim.fn.line(".")
+  vim.cmd("normal! \27")
+  return self:range_place(first, last)
+end
+
+---Annotate the line under the cursor (`a`).
+function Annotator:add_line()
+  local at = self:line_place()
+  if at then
+    self:input_at(at)
+  end
+end
+
+---Annotate rows `first` to `last` of the current window (see range_place()).
+---@param first integer
+---@param last integer
+function Annotator:add_range(first, last)
+  local at = self:range_place(first, last)
+  if at then
+    self:input_at(at)
+  end
 end
 
 ---Annotate the lines of the Visual selection, leaving Visual mode (`a` in Visual mode).
 function Annotator:add_visual()
-  local first, last = vim.fn.line("v"), vim.fn.line(".")
-  vim.cmd("normal! \27")
-  self:add_range(first, last)
+  local at = self:visual_place()
+  if at then
+    self:input_at(at)
+  end
 end
 
 ---Annotate the file shown as a whole (`A`).
@@ -643,6 +683,70 @@ function Annotator:add_file()
     return util.notify("review: no file here", vim.log.levels.WARN)
   end
   self:input_at({ file = file, file_level = true })
+end
+
+---A question about a place of the review (not an annotation: it is not saved).
+---@class duet.review.Question
+---@field place string the place as an annotation's header names it, e.g. `lua/a.lua:43-67 (+)`
+---@field lines string[] the lines of that place, as the review shows them; none for a whole file
+---@field text string the question; "" when the input was left empty
+
+---The lines at `at`, from the window of its side. None for a whole file.
+---@private
+---@param at duet.AnnotationPlace
+---@return string[]
+function Annotator:lines_at(at)
+  local wins = self.target.windows()
+  local win = at.side == "-" and wins.old or wins.new
+  local first = at.start_line
+  if not first or not win then
+    return {}
+  end
+  return vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(win), first - 1, at.end_line or first, false)
+end
+
+---Open the input of a question about `at` (none: nothing), then call `cb` with it on a later turn,
+---also with an empty text. The lines are those shown when the input opens.
+---@private
+---@param at duet.AnnotationPlace|nil
+---@param cb fun(question: duet.review.Question)
+function Annotator:ask_at(at, cb)
+  if not at then
+    return
+  end
+  local name, lines = place(at), self:lines_at(at)
+  local function done(text)
+    -- On the next turn: the Insert mode of the input ends first, so `cb` may go to a terminal and
+    -- enter Terminal mode there.
+    vim.schedule(function()
+      cb({ place = name, lines = lines, text = text })
+    end)
+  end
+  self:open_input("", name, done, {
+    what = "question",
+    on_empty = function()
+      done("")
+    end,
+  })
+end
+
+---Ask about the line under the cursor (see ask_at()).
+---@param cb fun(question: duet.review.Question)
+function Annotator:ask_line(cb)
+  self:ask_at(self:line_place(), cb)
+end
+
+---Ask about the lines of the Visual selection, leaving Visual mode (see ask_at()).
+---@param cb fun(question: duet.review.Question)
+function Annotator:ask_visual(cb)
+  self:ask_at(self:visual_place(), cb)
+end
+
+---Ask about the file `file` as a whole (see ask_at()).
+---@param file string
+---@param cb fun(question: duet.review.Question)
+function Annotator:ask_file(file, cb)
+  self:ask_at({ file = file, file_level = true }, cb)
 end
 
 ---Edit the annotation under the cursor (`e`).

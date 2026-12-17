@@ -988,12 +988,13 @@ review ~
         word). Read when an explanation opens: a later |duet.setup()| does
         not reach an open one's keys, and the file's own buffer gets the
         keys read when a review first shows it. The six keys must all
-        differ, and none may be a key of the review's own (`q`, `Q`, `O`, `r`,
+        differ, and none may be a key of the review's own (`q`, `Q`, `O`, `c`, `r`,
         `<Tab>`, `<S-Tab>`, `]a`, `[a`, `a`, `A`, `e`, `d`, `@`, `R`, `f`,
         `F`, `?`, `<CR>`, `]c`, `[c`, the panel's mouse keys `<LeftRelease>`,
         `<2-LeftMouse>`, `<2-LeftDrag>` and `<2-LeftRelease>` and the same
         with 3 and 4, and on the file's own buffer `<LocalLeader>` before
-        `q`, `Q`, `O`, `r`, `a`, `A`, `e`, `d`, `@`, `R`, `f`, `F` and `?`).
+        `q`, `Q`, `O`, `c`, `r`, `a`, `A`, `e`, `d`, `@`, `R`, `f`, `F` and
+        `?`).
         Nor may one be the
         start of
         another of these keys, or start with one, as typed (e.g. `]` and
@@ -1574,6 +1575,8 @@ In the file panel and the scratch diff buffers (|duet-review|):
   e d             edit or delete the annotation under the cursor.
   ]a [a           the next or previous annotation.
   @               list the annotations.
+  c               in a code review: ask about the line, or the lines selected
+                  in Visual mode, in a side conversation (|duet-review-ask|).
   ?               show the keys.
   q               submit the annotations and close the review
                   (|duet-review-session|).
@@ -1582,8 +1585,9 @@ In the file panel and the scratch diff buffers (|duet-review|):
 On the file's own buffer (the editable new side), the review's keys work
 too, those Vim uses there (to edit, move or search) after <LocalLeader>:
 <Tab>, <S-Tab>, `]a` and `[a` are mapped as above, the others follow
-<LocalLeader>: <LocalLeader>a, A, e, d, @, R, f, F, r, ?, q, Q and O
-(<LocalLeader>f, F and r only in a review with a file panel).
+<LocalLeader>: <LocalLeader>a, A, e, d, @, R, f, F, r, ?, q, Q, O and c
+(<LocalLeader>f, F and r only in a review with a file panel, <LocalLeader>c
+only in a code review).
 
 In the annotation's input float:
   <C-s>           save (Normal and Insert mode).
@@ -5290,12 +5294,15 @@ In the panel and the scratch diff buffers:
   d               delete the annotation under the cursor.
   ]a [a           the next or previous annotation, across the files.
   @               list the annotations and go to the one chosen.
+  c               ask the agent about the line under the cursor, in Visual
+                  mode the lines selected, or in the panel the file under
+                  the cursor, in a side conversation (|duet-review-ask|).
   ?               show these keys.
   q               submit and close the review and its tab (in the last tab,
                   an empty buffer is left; see |duet-review-session|).
   Q O             discard, send now (see |duet-review-session|). On the
                   file's own buffer, `q`, `Q` and `O` follow <LocalLeader>.
-In the scratch diff buffers, `a`, `d` and `e` are the review's keys, not
+In the scratch diff buffers, `a`, `c`, `d` and `e` are the review's keys, not
 Neovim's: there `dp` and `do` do not reach |dp| and |do|; use |:diffput| and
 |:diffget| instead. In Visual mode in the scratch diff buffers and the panel,
 `a` annotates, so the text objects that start with it (|aw|, |ap|, …) are not
@@ -5307,7 +5314,7 @@ others: <LocalLeader>a (also in Visual mode), <LocalLeader>A, <LocalLeader>e,
 <LocalLeader>d, <LocalLeader>@, <LocalLeader>R, <LocalLeader>f,
 <LocalLeader>F, <LocalLeader>r and <LocalLeader>? (see |maplocalleader|,
 which must be set before the review shows the buffer), and the session's
-<LocalLeader>q, Q and O. The panel's keys, <LocalLeader>f, F and r, act
+<LocalLeader>q, Q, O and c. The panel's keys, <LocalLeader>f, F and r, act
 only in a review with a file panel (an explanation's <LocalLeader>r marks
 the step). They are mapped only while a review
 shows the buffer. In the tab of a review that shows it, they act on that
@@ -5559,6 +5566,50 @@ annotations sent or discarded: one the other Neovim saved meanwhile stays.
 A file changed on disk that cannot be read is neither overwritten nor
 removed: the save (or the removal of the annotations) fails with an error
 that names it.
+
+Asking about a review ~
+                                                            *duet-review-ask*
+In a code review (|:Duet-review|, or the agent's |duet-tools-request_review|),
+`c` asks the agent a question without ending the review: why this way, what
+calls this, what happens if it fails. It opens the input of the annotations
+(|duet-review-annotations|), and <C-s> or |:w| there sends the question to a
+side conversation: a second session of the agent (|duet-terminal-side|), in a
+float over the review, which gets the cursor. Type follow-ups there as in any
+agent's terminal. Nothing is saved, and the project's own session, also one
+that waits for this review, is not disturbed and sees none of it.
+
+`c` asks about the line under the cursor; in Visual mode, about the lines
+selected (as for an annotation, not removed lines with others); in the file
+panel, about the file under the cursor. On the file's own buffer it is
+<LocalLeader>c. The question goes out with its place in the annotation format
+(|duet-annotation-format|) and the lines quoted, e.g. >
+    About lua/a.lua:12-13 (+):
+    > local ok = pcall(fn)
+    > return ok
+
+    what happens to the error?
+<
+The first question starts the session, with the agent that asked for the
+review, or for |:Duet-review| the one `q` would send the annotations to. It
+starts without the conversation of the project's session, so its first prompt
+also says that this is a side conversation to read and explain only, what is
+reviewed (the review's label) and the review's description, if any. Later
+questions go to the same session.
+
+To go back to the review, leave Terminal mode and close the float's window
+(|:close|), or bind a key to `"hide"` (|duet-config-terminal-keys|): the
+conversation goes on. The next question shows it again, and so does `c` with
+an empty one. When the agent has exited, the next question starts a new
+session.
+
+The side conversation ends with the review: `q`, `Q`, closing the tab, or a
+newer review of the agent that takes its place stop its agent. `O` does not.
+
+The agent is told not to change anything, but duet does not prevent it: its
+own permission settings apply. It cannot open a review:
+`request_review`, `review_document` and `explain` fail in it, and its plan
+mode opens no plan review (|duet-plan|). `show`, `open_file` and
+`get_context` work, and leave the review open.
 
 Sending a review ~
                                                          *duet-review-session*

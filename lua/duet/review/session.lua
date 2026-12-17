@@ -75,7 +75,9 @@ local M = {}
 ---words the annotations as the owner did (a `read_only` explanation)
 ---@field kind? duet.history.Kind saved with each entry of the review history, so `:Duet history`
 ---labels it (a plan review, an explanation; nil: a review)
----@field keys? duet.review.ExtraKey[] more keys of the owner on the view, after `q`, `Q` and `O` (see
+---@field side_conversation? boolean `c` asks about a line, the lines selected or a file in a side
+---conversation (duet.review.conversation), with the agent `agent` gives; it ends with the review
+---@field keys? duet.review.ExtraKey[] more keys of the owner on the view, after the session's own (see
 ---duet.review.ViewOpts.keys), e.g. an explanation's step keys
 
 ---@class duet.review.ReviewSession
@@ -87,6 +89,7 @@ local M = {}
 ---@field private agent_of? fun(): string|nil
 ---@field private read_only? boolean
 ---@field private kind? duet.history.Kind
+---@field private conversation? duet.review.Conversation
 ---@field reopen string how to open the review again, for messages
 local ReviewSession = {}
 ReviewSession.__index = ReviewSession
@@ -177,6 +180,7 @@ function ReviewSession.new(opts)
           self:flush()
         end,
       },
+      opts.side_conversation and self:ask_key() or nil,
     }, opts.keys or {}),
     on_shown = function(_, path)
       self:emit("shown", { path = path })
@@ -202,7 +206,50 @@ function ReviewSession.new(opts)
   end
   self.view = view
   by_view[view] = self
+  if opts.side_conversation then
+    self.conversation = require("duet.review.conversation").Conversation.new({
+      agent = opts.agent,
+      root = view:root(),
+      title = function()
+        return view:title()
+      end,
+      description = opts.description,
+    })
+    self:on("ended", function()
+      self:end_conversation()
+    end)
+  end
   return self
+end
+
+---The key that asks a question in the review's side conversation (`c`).
+---@private
+---@return duet.review.ExtraKey
+function ReviewSession:ask_key()
+  ---@param visual boolean
+  local function run(visual)
+    self.view:ask(visual, function(question)
+      self.conversation:ask(question)
+    end)
+  end
+  return {
+    lhs = require("duet.review.keys").lhs.ask,
+    desc = "ask about the line in a side conversation (Visual mode: the lines selected)",
+    run = function()
+      run(false)
+    end,
+    visual = function()
+      run(true)
+    end,
+  }
+end
+
+---End the review's side conversation, if it has one: its agent is stopped. A review that stays
+---open can start another one.
+function ReviewSession:end_conversation()
+  if self.conversation then
+    self.conversation:stop()
+  end
 end
 
 ---Let other reviews of the same annotation store open, or not (duet.review.ViewOpts.exclusive),
@@ -601,6 +648,7 @@ local function start(spec, preload)
       spec = spec,
       on_submit = require("duet.review.deliver").send_review,
       agent = target_agent,
+      side_conversation = true,
       reopen = ("open it again with :%s"):format(require("duet.review.args").command("Duet review", spec)),
     }, preload)
     if open_err then

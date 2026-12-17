@@ -208,6 +208,7 @@ local function open(req, opts)
       end)
       -- It no longer keeps reviews of the same changes out, this one and later ones.
       earlier.view:supersede()
+      earlier:end_conversation()
       earlier_note = " (the earlier one is superseded: its q sends nothing)"
     end
   end

@@ -1,0 +1,535 @@
+-- Acceptance tests of a review's side conversation (issue #749): `c` in a code review (`:Duet
+-- review`, the agent's `request_review`) asks about a line, a selection or a file. A second session
+-- of the agent answers in a float over the review, and ends with it. Everything goes through the
+-- review's keys, the `:Duet` commands and the MCP and hook bridges; the agents are the Claude-like
+-- fake, which records each prompt it takes in.
+
+local MiniTest = require("mini.test")
+local e = dofile("tests/e2e/helpers.lua")
+local h = dofile("tests/helpers.lua")
+local eq = MiniTest.expect.equality
+
+-- The child of the case running: each set's hook sets it.
+local child
+
+-- The project: mod.lua (a b c d) and old.txt are committed, then b changes to B and old.txt goes;
+-- in the worktree, d changes to D.
+local function project()
+  h.git_repo({
+    { files = { ["mod.lua"] = { "a", "b", "c", "d" }, ["old.txt"] = { "gone" } }, message = "initial" },
+    { files = { ["mod.lua"] = { "a", "B", "c", "d" }, ["old.txt"] = false }, message = "change" },
+    { files = { ["mod.lua"] = { "a", "B", "c", "D" } } },
+  }, { root = child.project })
+end
+
+---@param opts? duet.e2e.SetOpts
+---@return table set
+local function new_set(opts)
+  local set, own
+  opts = vim.tbl_extend("force", { claude = true, config = { review = { key_guard_ms = 0 } } }, opts or {})
+  opts.hooks = {
+    pre_case = function()
+      child = own
+      project()
+      e.cmd(child, "let maplocalleader = ','")
+    end,
+  }
+  set, own = e.new_set(opts)
+  return set
+end
+
+---The side sessions: their id, job and buffer, whether shown in the current tab, and whether their
+---agent runs.
+---@return { id: string, job?: integer, buf: integer, visible: boolean, running: boolean, agent: string }[]
+local function sides()
+  return child.lua([[
+    local out = {}
+    for _, s in ipairs(require("duet.terminal").list()) do
+      if s.side then
+        out[#out + 1] = {
+          id = s.id, job = s.job, buf = s.buf, visible = s:is_visible(), running = s:is_running(), agent = s.agent.name,
+        }
+      end
+    end
+    return out
+  ]])
+end
+
+---What the review of the current tab shows and where the cursor is: `{ file, window }`.
+---@return table|nil
+local function where()
+  local w = child.lua([[
+    local view = require("duet.review.ui").current()
+    if not view then
+      return vim.NIL
+    end
+    local win = vim.api.nvim_get_current_win()
+    local wins = view:windows()
+    local kind = win == wins.old and "old" or win == wins.new and "new" or win == view:panel_window() and "panel"
+      or "other"
+    return { view.shown or vim.NIL, kind }
+  ]])
+  return w ~= vim.NIL and w or nil
+end
+
+---@param what string what is waited for, for the error
+---@param fn fun(): boolean
+local function wait(what, fn)
+  if not h.wait(fn, e.TIMEOUT) then
+    error(("not seen: %s; sides: %s; notes: %s"):format(what, vim.inspect(sides()), vim.inspect(e.notes(child))), 2)
+  end
+end
+
+local function wait_review()
+  wait("a review that shows a file", function()
+    local w = where()
+    return w ~= nil and w[1] ~= vim.NIL
+  end)
+end
+
+---Show `path` from the panel, with the cursor in the window `which`.
+---@param path string
+---@param which? "old"|"new"
+local function show(path, which)
+  which = which or "new"
+  e.search(child, path)
+  e.type(child, "<CR>")
+  wait(path .. " shown", function()
+    local w = where()
+    return w ~= nil and w[1] == path and w[2] ~= "panel"
+  end)
+  if assert(where())[2] ~= which then
+    e.type(child, "<C-w>h")
+    eq(assert(where())[2], which)
+  end
+end
+
+---`:Duet review` of the last commit: both sides are scratch buffers.
+---@param path? string shown, with the cursor in its window `which`
+---@param which? "old"|"new"
+local function review(path, which)
+  e.cmd(child, "Duet review HEAD~1 HEAD")
+  wait_review()
+  if path then
+    show(path, which)
+  end
+end
+
+---Leave the float (`<C-q>`, then its window is closed), as a user without a hide key does.
+local function hide()
+  e.wait_for_mode(child, "t")
+  e.type(child, "<C-q>")
+  e.wait_for_mode(child, "nt")
+  e.cmd(child, "close")
+  eq(sides()[1].visible, false)
+end
+
+---Check that `prompt` is a first prompt that ends with `question`, for a review of `title`.
+---@param prompt string
+---@param question string
+---@param title string
+local function first_prompt(prompt, question, title)
+  local conversation = require("duet.review.conversation")
+  local start = conversation.INTRO .. "\n\nUnder review: " .. title
+  eq(prompt:sub(1, #start), start)
+  eq(prompt:sub(-#question - 2), "\n\n" .. question)
+end
+
+local T = MiniTest.new_set()
+
+local ask = new_set()
+T["c"] = ask
+
+-- Criteria 1 and 8 (q) ------------------------------------------------------------------------
+
+ask["on an added line asks in a float with a new session; q stops it"] = function()
+  review("mod.lua")
+  eq(sides(), {})
+  e.type(child, "2G", "c")
+  e.wait_for_screen(child, " question: mod.lua:2 (+) ")
+  e.type(child, "why upper case?", "<C-s>")
+  local prompt = e.wait_for_prompts(child, 1)[1]
+  first_prompt(prompt, "About mod.lua:2 (+):\n> B\n\nwhy upper case?", "HEAD~1..HEAD (1 commit)")
+  eq(prompt:find("description", 1, true), nil)
+  local side = sides()
+  eq({ #side, side[1].visible, side[1].running, side[1].agent }, { 1, true, true, "claude" })
+  -- A float over the review, with the cursor in it, in Terminal mode: the user types follow-ups.
+  e.wait_for_mode(child, "t")
+  eq(child.api.nvim_get_current_buf(), side[1].buf)
+  eq(child.api.nvim_win_get_config(0).relative, "editor")
+  e.type(child, "and then?", "<CR>")
+  eq(e.wait_for_prompts(child, 2)[2], "and then?")
+  -- The project's own session was not started.
+  eq(child.lua_get("#require('duet.terminal').list()"), 1)
+  hide()
+  eq(assert(where())[2], "new")
+  e.type(child, "q")
+  wait("no side session", function()
+    return #sides() == 0
+  end)
+  wait("its agent stopped", function()
+    return not e.job_running(child, assert(side[1].job, "no job"))
+  end)
+  eq(#child.api.nvim_list_tabpages(), 1)
+end
+
+-- Criterion 2 ---------------------------------------------------------------------------------
+
+ask["on a selection sends the range and its lines; on a removed line, the old one"] = function()
+  review("mod.lua")
+  e.type(child, "2G", "Vj", "c", "these two?", "<C-s>")
+  first_prompt(
+    e.wait_for_prompts(child, 1)[1],
+    "About mod.lua:2-3 (+):\n> B\n> c\n\nthese two?",
+    "HEAD~1..HEAD (1 commit)"
+  )
+  hide()
+  e.type(child, "<C-w>h", "2G", "c", "why gone?", "<C-s>")
+  eq(e.wait_for_prompts(child, 2)[2], "About mod.lua:2 (-):\n> b\n\nwhy gone?")
+end
+
+ask["on a line of a deleted file sends the old line"] = function()
+  review("old.txt", "old")
+  e.type(child, "c", "why delete it?", "<C-s>")
+  first_prompt(
+    e.wait_for_prompts(child, 1)[1],
+    "About old.txt:1 (-):\n> gone\n\nwhy delete it?",
+    "HEAD~1..HEAD (1 commit)"
+  )
+end
+
+ask["on removed and other lines mixed is refused, as an annotation is"] = function()
+  review("mod.lua", "old")
+  e.type(child, "1G", "Vj", "c")
+  local refused =
+    { { msg = "[duet] review: a range must not mix removed and other lines", level = vim.log.levels.ERROR } }
+  eq(
+    vim.tbl_map(function(note)
+      return { msg = note.msg, level = note.level }
+    end, e.notes(child)),
+    refused
+  )
+  eq({ e.mode(child), assert(where())[2], sides() }, { "n", "old", {} })
+end
+
+-- Criterion 3 ---------------------------------------------------------------------------------
+
+ask["after <LocalLeader> works on the file's own buffer, c there stays Vim's"] = function()
+  e.cmd(child, "Duet review")
+  wait_review()
+  show("mod.lua")
+  eq(child.bo.buftype, "")
+  e.type(child, "4G", ",c", "why D?", "<C-s>")
+  first_prompt(e.wait_for_prompts(child, 1)[1], "About mod.lua:4 (+):\n> D\n\nwhy D?", "uncommitted changes")
+  hide()
+  e.type(child, "3G", "V", "j", ",c", "both?", "<C-s>")
+  eq(e.wait_for_prompts(child, 2)[2], "About mod.lua:3-4 (+):\n> c\n> D\n\nboth?")
+  hide()
+  e.type(child, "1G", "cc", "A", "<Esc>")
+  eq(e.buffer_lines(child, "mod.lua"), { "A", "B", "c", "D" })
+end
+
+-- Criterion 4 ---------------------------------------------------------------------------------
+
+ask["on the file panel asks about the file under the cursor"] = function()
+  review()
+  eq(assert(where())[2], "panel")
+  -- The label has no file.
+  e.type(child, "gg", "c")
+  eq(e.notes(child)[1].msg, "[duet] review: no file here")
+  -- Not the file shown.
+  local other = assert(where())[1] == "mod.lua" and "old.txt" or "mod.lua"
+  e.search(child, other)
+  e.type(child, "c", "what is it for?", "<C-s>")
+  first_prompt(
+    e.wait_for_prompts(child, 1)[1],
+    ("About %s (file-level):\n\nwhat is it for?"):format(other),
+    "HEAD~1..HEAD (1 commit)"
+  )
+end
+
+-- Criteria 5 and 6 ----------------------------------------------------------------------------
+
+ask["with the float hidden asks the same session; an empty question only shows it"] = function()
+  review("mod.lua")
+  -- Nothing to show yet.
+  e.type(child, "2G", "c", "<C-s>")
+  h.settle(200)
+  eq({ sides(), assert(where())[2] }, { {}, "new" })
+
+  e.type(child, "c", "first", "<C-s>")
+  e.wait_for_prompts(child, 1)
+  local first = sides()[1]
+  hide()
+  e.type(child, "3G", "c", "second", "<C-s>")
+  eq(e.wait_for_prompts(child, 2)[2], "About mod.lua:3 ( ):\n> c\n\nsecond")
+  eq(sides(), { first })
+  hide()
+  e.type(child, "c", "<C-s>")
+  wait("the float", function()
+    return sides()[1].visible
+  end)
+  e.wait_for_mode(child, "t")
+  eq(child.api.nvim_get_current_buf(), first.buf)
+  eq({ #e.prompts(child), sides() }, { 2, { first } })
+  -- A cancelled input does nothing.
+  hide()
+  e.type(child, "c", "no", "<Esc>", "<Esc>")
+  h.settle(200)
+  eq({ #e.prompts(child), sides()[1].visible, assert(where())[2] }, { 2, false, "new" })
+  eq(e.notes(child), {})
+end
+
+-- Criterion 8 ---------------------------------------------------------------------------------
+
+local ends = new_set({ parametrize = { { "Q" }, { ":tabclose" }, { ":tabclose from the float" } } })
+T["the side session stops with"] = ends
+
+ends["the review"] = function(how)
+  review("mod.lua")
+  e.type(child, "2G", "c", "why?", "<C-s>")
+  e.wait_for_prompts(child, 1)
+  local job = assert(sides()[1].job, "no job")
+  if how == ":tabclose from the float" then
+    e.wait_for_mode(child, "t")
+    e.type(child, "<C-q>")
+    e.wait_for_mode(child, "nt")
+  else
+    hide()
+  end
+  if how == "Q" then
+    e.type(child, "Q")
+  else
+    e.cmd(child, "tabclose")
+  end
+  wait("no side session", function()
+    return #sides() == 0 and not e.job_running(child, job)
+  end)
+  eq(#child.api.nvim_list_tabpages(), 1)
+  eq(e.notes(child), {})
+end
+
+ask["O keeps the side session, and sends the annotations to the project's"] = function()
+  review("mod.lua")
+  e.type(child, "2G", "c", "why?", "<C-s>")
+  e.wait_for_prompts(child, 1)
+  local side = sides()[1]
+  hide()
+  e.type(child, "a", "rename it", "<C-s>", "O")
+  eq(e.wait_for_prompts(child, 2)[2]:find("## mod.lua:2 (+)\nrename it", 1, true) ~= nil, true)
+  eq({ sides()[1].id, sides()[1].running }, { side.id, true })
+  e.type(child, "c", "still there?", "<C-s>")
+  eq(e.wait_for_prompts(child, 3)[3], "About mod.lua:2 (+):\n> B\n\nstill there?")
+  eq(#sides(), 1)
+end
+
+-- Criteria 7, 8 (replaced) and 9 ----------------------------------------------------------------
+
+local agent = new_set()
+T["in the agent's review"] = agent
+
+---The text a call is answered with, and whether it is an error.
+---@param bridge duet.e2e.Bridge
+---@param id integer
+---@return table
+local function answer(bridge, id)
+  local response = bridge:wait_response(id)
+  assert(response.result, "not a result: " .. vim.inspect(response))
+  return { response.result.content[1].text, response.result.isError == true }
+end
+
+---@param bridge duet.e2e.Bridge
+---@param id integer
+---@param tool string
+---@param args? table
+local function request(bridge, id, tool, args)
+  bridge:request(id, "tools/call", { name = tool, arguments = args or vim.empty_dict() })
+end
+
+---Run `:Duet`, have its agent ask for a review with `request_review`, show mod.lua and ask about
+---its line 4 in the side conversation.
+---@return duet.e2e.Bridge bridge the main agent's
+---@return duet.e2e.Bridge side_bridge the side one's
+local function ask_in_agent_review()
+  e.open_claude(child)
+  e.wait_for_mode(child, "t")
+  local bridge = e.start_bridge(child, { session = e.session(child).id })
+  bridge:initialize()
+  request(bridge, 1, "request_review", { description = "Upper-cased d.\nMore to come." })
+  wait_review()
+  show("mod.lua")
+  e.type(child, "4G", ",c", "why D?", "<C-s>")
+  local prompt = e.wait_for_prompts(child, 1)[1]
+  first_prompt(prompt, "About mod.lua:4 (+):\n> D\n\nwhy D?", "uncommitted changes")
+  eq(prompt:find("\n\nThe description of the review:\nUpper-cased d.\nMore to come.\n\n", 1, true) ~= nil, true)
+  local side_bridge = e.start_bridge(child, { session = sides()[1].id })
+  side_bridge:initialize()
+  return bridge, side_bridge
+end
+
+agent["the waiting call is not answered by it, and q returns the annotations"] = function()
+  local bridge, side_bridge = ask_in_agent_review()
+  hide()
+  eq(bridge:response(1), nil)
+  e.type(child, "4G", ",a", "keep d", "<C-s>", ",q")
+  eq(answer(bridge, 1), { "## mod.lua:4 (+)\nkeep d\n", false })
+  wait("no side session", function()
+    return #sides() == 0
+  end)
+  -- The main agent got no prompt: only the side one's question was one.
+  eq(#e.prompts(child), 1)
+  bridge:assert_clean()
+  side_bridge:assert_clean()
+end
+
+agent["a newer review that replaces it stops the side session"] = function()
+  local bridge = ask_in_agent_review()
+  local old = sides()[1]
+  hide()
+  bridge:notify("notifications/cancelled", { requestId = 1, reason = "user interrupted" })
+  wait("the agent stopped waiting", function()
+    return vim.iter(e.notes(child)):any(function(note)
+      return note.msg:find("the agent stopped waiting", 1, true) ~= nil
+    end)
+  end)
+  -- The review is still open, and so is the conversation.
+  eq(sides()[1].running, true)
+  request(bridge, 2, "request_review")
+  wait("the first review replaced", function()
+    return #sides() == 0 and where() ~= nil
+  end)
+  eq(e.job_running(child, assert(old.job, "no job")), false)
+  wait_review()
+  e.type(child, "q")
+  eq(answer(bridge, 2)[2], false)
+end
+
+agent["the side agent's review tools are refused, its plan hook is off, the other tools leave the review"] = function()
+  local bridge, side_bridge = ask_in_agent_review()
+  local refused = ": turned off in this side session, which belongs to a review"
+  for i, tool in ipairs({ "request_review", "review_document", "explain" }) do
+    request(side_bridge, i, tool, { title = "x", content = "x" })
+    eq(answer(side_bridge, i), { tool .. refused, true })
+  end
+  local plan = vim.json.encode({ hook_event_name = "PreToolUse", tool_input = { plan = "# Plan" } })
+  local hook = e.start_hook(child, "plan_review", plan, { session = sides()[1].id })
+  eq({ hook:wait_exit(), hook.stdout }, { 0, "" })
+
+  local tab = child.api.nvim_get_current_tabpage()
+  request(side_bridge, 10, "get_context")
+  eq(answer(side_bridge, 10)[2], false)
+  request(side_bridge, 11, "show", { title = "Answer", content = "# Because" })
+  eq(answer(side_bridge, 11), { "shown", false })
+  request(side_bridge, 12, "open_file", { path = "mod.lua", line = 1 })
+  eq(answer(side_bridge, 12)[2], false)
+  -- The same review, still waited for, in the same tab.
+  eq({ #child.api.nvim_list_tabpages(), child.api.nvim_get_current_tabpage() }, { 2, tab })
+  eq(assert(where())[1], "mod.lua")
+  eq({ bridge:response(1), sides()[1].running }, { nil, true })
+  -- The conversation comes back, though the document or the file hid its float.
+  child.lua("vim.api.nvim_set_current_win(require('duet.review.ui').current():windows().new)")
+  e.wait_for_mode(child, "n")
+  e.type(child, "4G", ",c", "and now?", "<C-s>")
+  eq(e.wait_for_prompts(child, 2)[2], "About mod.lua:4 (+):\n> D\n\nand now?")
+  eq(sides()[1].visible, true)
+end
+
+-- Criterion 10 --------------------------------------------------------------------------------
+
+ask["after the agent exits, the next question starts a new one"] = function()
+  review("mod.lua")
+  e.type(child, "2G", "c", "first", "<C-s>")
+  e.wait_for_prompts(child, 1)
+  local first = sides()[1]
+  e.wait_for_mode(child, "t")
+  e.type(child, "/exit 3", "<CR>")
+  wait("the agent's exit", function()
+    return not sides()[1].running
+  end)
+  e.normal_mode(child)
+  -- Its terminal is kept, with the output: an empty question shows it again.
+  e.cmd(child, "close")
+  e.type(child, "c", "<C-s>")
+  wait("the exited terminal", function()
+    return sides()[1].visible
+  end)
+  e.cmd(child, "close")
+  e.type(child, "c", "second", "<C-s>")
+  first_prompt(e.wait_for_prompts(child, 3)[3], "About mod.lua:2 (+):\n> B\n\nsecond", "HEAD~1..HEAD (1 commit)")
+  local now = sides()
+  eq({ #now, now[1].id ~= first.id, now[1].running }, { 1, true, true })
+end
+
+ask["is not a key of a document review"] = function()
+  e.cmd(child, "Duet annotate mod.lua")
+  wait_review()
+  local help = table.concat(child.lua_get("require('duet.review.ui').current():help()"), "\n")
+  eq(help:find("side conversation", 1, true), nil)
+  eq(child.fn.maparg("c", "n"), "")
+end
+
+local broken = new_set({
+  claude = false,
+  config = { agent = "claude", agents = { claude = { cmd = { "/nonexistent/claude" } } } },
+})
+T["with an agent that cannot start"] = broken
+
+broken["c shows an error and the review stays usable"] = function()
+  review("mod.lua")
+  e.type(child, "2G", "c", "why?", "<C-s>")
+  wait("the error", function()
+    return #e.notes(child) > 0
+  end)
+  local note = e.notes(child)[1]
+  eq(
+    { note.level, note.msg:find("^%[duet%] review: the side conversation failed: ") ~= nil },
+    { vim.log.levels.ERROR, true }
+  )
+  eq({ sides(), e.mode(child), assert(where())[2] }, { {}, "n", "new" })
+  e.type(child, "a", "note", "<C-s>")
+  eq(child.lua_get("require('duet.review.ui').current():status().annotations"), 1)
+end
+
+local slow = new_set({
+  config = { review = { key_guard_ms = 0 }, send = { ready_timeout_ms = 300, on_ready_timeout = "fail" } },
+})
+T["with an agent that is not ready in time"] = slow
+
+slow["c shows an error; the next question says it all again, to the same session"] = function()
+  local ready = child.home .. "/ready"
+  child.lua("vim.env.FAKE_AGENT_READY_FILE = ...", { ready })
+  review("mod.lua")
+  e.type(child, "2G", "c", "first", "<C-s>")
+  wait("the error", function()
+    return #e.notes(child) > 0
+  end)
+  local msg = e.notes(child)[1].msg
+  eq(msg:find("^%[duet%] review: the side conversation failed: .*not ready for input") ~= nil, true)
+  local side = sides()[1]
+  eq(side.visible, true)
+  h.write_file(child.home, "ready", { "" })
+  e.wait_for_event(child, "ready")
+  hide()
+  e.type(child, "c", "second", "<C-s>")
+  local prompt = e.wait_for_prompts(child, 1)[1]
+  first_prompt(prompt, "About mod.lua:2 (+):\n> B\n\nsecond", "HEAD~1..HEAD (1 commit)")
+  eq({ #sides(), sides()[1].id }, { 1, side.id })
+end
+
+-- Criterion 11 --------------------------------------------------------------------------------
+
+ask["? lists it; as an explanation's key it is a clash"] = function()
+  e.cmd(child, "Duet review")
+  wait_review()
+  local help = table.concat(child.lua_get("require('duet.review.ui').current():help()"), "\n")
+  eq(help:find("\n  c              ask about the line in a side conversation", 1, true) ~= nil, true)
+  eq(help:find("and <LocalLeader> before q Q O c", 1, true) ~= nil, true)
+  e.type(child, "?")
+  eq(e.notes(child)[1].msg, "[duet] " .. help)
+  e.type(child, "q")
+  e.setup(child, { review = { explain = { next_step = "c" } } })
+  local notes = e.notes(child)
+  eq(notes[#notes].msg, "[duet] invalid config: review.explain.next_step: c is a key of the review")
+end
+
+return T
