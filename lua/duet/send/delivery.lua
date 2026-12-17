@@ -125,11 +125,11 @@ function Delivery:go(step, ...)
   self[step](self, ...)
 end
 
----Show the session if it is hidden, without moving the cursor, so the user sees what
+---Show the session if it is hidden or under another session's float, without moving the cursor, so the user sees what
 ---the agent is asking.
 function Delivery:reveal()
   local session = self.session
-  if session:is_visible() then
+  if session:is_in_view() then
     return
   end
   local win, err = session:show()

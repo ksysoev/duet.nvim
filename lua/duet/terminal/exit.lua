@@ -202,7 +202,7 @@ end
 ---@return duet.ExitKeys keys the keys duet mapped in it
 local function keep_terminal(self, group)
   -- Only the current tab counts: a terminal left open in another tab has not been seen.
-  self.exit_seen = self:is_visible()
+  self.exit_seen = self:is_in_view()
   local keys = keep_exited(self, group)
   -- In terminal mode, the next key would close the exited terminal and its output.
   if vim.api.nvim_get_current_buf() == self.buf and vim.api.nvim_get_mode().mode == "t" then

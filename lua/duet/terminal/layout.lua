@@ -803,6 +803,50 @@ function M.open(buf, title, layout)
   return open_window(buf, title, layout or config().layout)
 end
 
+-- The stacking order of duet's terminal floats: the one on top keeps Neovim's default, so other
+-- plugins' floats (a picker, an input) are drawn over it as before, and the others go under it.
+local ZINDEX_TOP, ZINDEX_UNDER = 50, 49
+
+---The other terminal floats duet opened in the tab of `win`, itself one; none for another window.
+---@param win integer
+---@return integer[]
+local function other_floats(win)
+  if not is_float(win) or M.of(win) ~= "float" then
+    return {}
+  end
+  return vim.tbl_filter(function(other)
+    return other ~= win and is_float(other) and M.of(other) == "float"
+  end, terminal_windows(vim.api.nvim_win_get_tabpage(win)))
+end
+
+---Put `win`, a session's window, over the other terminal floats of its tab, which take the same
+---place (the project's terminal and the side sessions'). Neovim alone raises only the float the
+---cursor is in. Does nothing for another window, or without other floats.
+---@param win integer
+function M.raise(win)
+  local others = other_floats(win)
+  if #others == 0 then
+    return
+  end
+  for _, other in ipairs(others) do
+    vim.api.nvim_win_set_config(other, { zindex = ZINDEX_UNDER })
+  end
+  vim.api.nvim_win_set_config(win, { zindex = ZINDEX_TOP })
+end
+
+---Whether `win`, a session's window, is a float under another terminal float (see M.raise()).
+---@param win integer
+---@return boolean
+function M.covered(win)
+  local zindex = vim.api.nvim_win_get_config(win).zindex
+  for _, other in ipairs(other_floats(win)) do
+    if vim.api.nvim_win_get_config(other).zindex > zindex then
+      return true
+    end
+  end
+  return false
+end
+
 ---Make `win`, a session's window, the one terminal split of the tab: `hide` closes the others,
 ---then the split gets its size (see fit_split()), and the windows beside it share the room that
 ---leaves in proportion to their sizes before: before the split opened, for one M.open() just

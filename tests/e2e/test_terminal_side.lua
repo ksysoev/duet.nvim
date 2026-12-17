@@ -288,8 +288,8 @@ float["over a main one that floats too: :Duet toggle brings the main one up, the
   setup_half_float("float")
   e.cmd(child, "Duet")
   e.wait_for_event(child, "ready")
+  -- Shown over the main one, though the cursor stays outside it.
   start_side(2)
-  child.lua("_G.side:focus()")
   e.cmd(child, "Duet toggle")
   eq(child.api.nvim_get_current_buf(), assert(main()).buf)
   eq(#floats(), 2)

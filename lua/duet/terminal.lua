@@ -314,8 +314,9 @@ local function setup_buffer(self)
   vim.api.nvim_create_autocmd("BufEnter", {
     group = augroup,
     buffer = buf,
-    desc = "duet: enter terminal mode",
+    desc = "duet: raise the float, enter terminal mode",
     callback = function()
+      layout.raise(vim.api.nvim_get_current_win())
       if config().auto_insert and self:is_running() then
         start_insert(self)
       end
@@ -634,6 +635,7 @@ function Session.new(agent, opts)
   require("duet.watch").refresh()
   if win then
     take_screen(self, win)
+    layout.raise(win)
   end
   return self
 end
@@ -705,20 +707,12 @@ function Session:is_visible()
 end
 
 ---Whether the user can see the session in the current tab: it is shown there, and not as a float
----under the one the cursor is in. With `terminal.layout = "float"` the project's terminal and a side
----session's float take the same place, and Neovim draws the one with the cursor on top.
+---under another session's. With `terminal.layout = "float"` the project's terminal and a side
+---session's float take the same place: the one shown or entered last is on top.
 ---@return boolean
 function Session:is_in_view()
   local win = self:window()
-  if not win then
-    return false
-  end
-  local current = vim.api.nvim_get_current_win()
-  if win == current or not (layout.of(win) == "float" and layout.of(current) == "float") then
-    return true
-  end
-  local over = M.session_of(vim.api.nvim_win_get_buf(current))
-  return over == nil or over == self
+  return win ~= nil and not layout.covered(win)
 end
 
 ---Why the session's agent no longer runs in its terminal, or nil while it does.
@@ -1016,7 +1010,7 @@ function Session:write(data)
 end
 
 ---Show the session in the current tab, hiding any other duet session there (a side session's
----float hides none and stays). Focus does not move.
+---float hides none and stays). A float goes over the other terminal floats. Focus does not move.
 ---@return integer|nil win
 ---@return string|nil err
 function Session:show()
@@ -1035,6 +1029,7 @@ function Session:show()
       show_output_end(self, win)
     end
   end
+  layout.raise(win)
   if self:state() == "exited" then
     self.exit_seen = true
   end

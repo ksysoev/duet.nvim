@@ -159,30 +159,83 @@ T["an agent that exits"]["keeps its terminal with q alone; the error names it an
   eq(child.lua_get("wait(function() return #T.list() == 0 end)"), true)
 end
 
-T["a main float under the side one with the cursor is not in view: its done stays and notifies"] = function()
+-- Both float in the same place: `_G.main` in the tab with the cursor in a code window, then `_G.side`.
+T["floats in one place"] = MiniTest.new_set({
+  hooks = {
+    pre_case = function()
+      child.lua([[
+        h.fake_agent({
+          name = "reporter",
+          cmd = { "sh", "-c", "read code; echo bye; exit $code" },
+          capabilities = { status = { "busy", "done", "needs_you", "idle" } },
+        })
+        require("duet").setup({ agent = "reporter", terminal = { layout = "float", auto_insert = false } })
+        _G.code_win = vim.api.nvim_get_current_win()
+        _G.main = assert(T.ensure(nil, { show = true }))
+        -- What is in view of the two, and the order of their windows.
+        _G.views = function()
+          local function z(s)
+            return vim.api.nvim_win_get_config(s:window()).zindex
+          end
+          return { main:is_in_view(), side:is_in_view(), z(main), z(side) }
+        end
+      ]])
+    end,
+  },
+})
+
+T["floats in one place"]["the one shown or entered last is in view, wherever the cursor is"] = function()
   local got = child.lua([[
-    h.fake_agent({
-      name = "reporter",
-      cmd = { "sh", "-c", "cat" },
-      capabilities = { status = { "busy", "done", "needs_you", "idle" } },
-    })
-    require("duet").setup({ agent = "reporter", terminal = { layout = "float" } })
-    local status = require("duet.status")
-    local main = assert(T.open())
-    local side = assert(T.start_side({ owner = "a test" }))
     local out = { main:is_in_view() }
+    _G.side = assert(T.start_side({ owner = "a test" }))
+    table.insert(out, views())
+    main:show()
+    table.insert(out, views())
     side:focus()
-    vim.list_extend(out, { main:is_visible(), main:is_in_view(), side:is_in_view() })
-    status.report(main, "busy")
-    status.report(main, "done")
-    table.insert(out, status.get(main))
-    table.insert(out, #notes)
-    main:focus()
-    out[#out + 1] = wait(function() return status.get(main) == "idle" end)
-    table.insert(out, side:is_in_view())
+    table.insert(out, views())
+    vim.api.nvim_set_current_win(code_win)
+    table.insert(out, views())
+    vim.api.nvim_set_current_win(main:window())
+    table.insert(out, views())
+    side:hide()
+    table.insert(out, main:is_in_view() and not side:is_in_view())
+    side:show()
+    table.insert(out, views())
+    -- The one on top gone, the other is in view again.
+    side:hide()
+    table.insert(out, main:is_in_view())
     return out
   ]])
-  eq(got, { true, true, false, true, "done", 1, true, false })
+  local main_up, side_up = { true, false, 50, 49 }, { false, true, 49, 50 }
+  eq(got, { true, side_up, main_up, side_up, side_up, main_up, true, side_up, true })
+end
+
+T["floats in one place"]["a covered one's done stays and notifies; a send that waits raises it"] = function()
+  local got = child.lua([[
+    local status = require("duet.status")
+    _G.side = assert(T.start_side({ owner = "a test" }))
+    status.report(main, "busy")
+    status.report(main, "done")
+    local out = { status.get(main), #notes }
+    require("duet.send.delivery").Delivery.reveal({ session = main })
+    table.insert(out, main:is_in_view())
+    main:focus()
+    table.insert(out, (wait(function() return status.get(main) == "idle" end)))
+    return out
+  ]])
+  eq(got, { "done", 1, true, true })
+end
+
+T["floats in one place"]["a covered agent's exit is not seen: :Duet open shows it first"] = function()
+  local got = child.lua([[
+    _G.side = assert(T.start_side({ owner = "a test" }))
+    main:write("3\r")
+    local out = { (wait(function() return not main:is_running() end)), (main:state()) }
+    local shown = assert(T.open())
+    vim.list_extend(out, { shown == main, main:is_in_view(), (main:state()) })
+    return out
+  ]])
+  eq(got, { true, "exited", true, true, "exited_seen" })
 end
 
 T["stop_all() stops it as the main one"] = function()
