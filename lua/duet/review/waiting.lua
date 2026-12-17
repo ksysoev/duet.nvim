@@ -28,6 +28,7 @@ local M = {}
 ---@field guard_ms integer
 ---@field on_submit fun(text: string, annotations: duet.Annotation[], info: duet.review.SubmitInfo): boolean|nil, string|nil
 ---@field agent fun(): string|nil the name of the agent that asked, for the review history
+---@field side_conversation fun(): string|nil the same: the agent `c` asks is the one that waits, in a session of its own
 
 ---@class duet.review.WaitingOpts
 ---@field name string the tool's name, the prefix of the errors the request is rejected with
@@ -212,6 +213,10 @@ local function open(req, opts)
       earlier_note = " (the earlier one is superseded: its q sends nothing)"
     end
   end
+  ---@return string|nil
+  local function asked_agent()
+    return asked_name or agent_name()
+  end
   -- Keys typed for the window the user was typing in must not submit the review.
   local typing = stop_insert()
   local err
@@ -249,9 +254,8 @@ local function open(req, opts)
       end
       return true
     end,
-    agent = function()
-      return asked_name or agent_name()
-    end,
+    agent = asked_agent,
+    side_conversation = asked_agent,
   })
   if not session then
     M.reject(req, opts.name .. ": " .. (err or "cannot open the review"):gsub("^review: ", ""))

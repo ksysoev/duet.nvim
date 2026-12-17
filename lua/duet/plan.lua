@@ -15,6 +15,9 @@ local M = {}
 M.TITLE = "plan.md"
 -- The review's description, in its header.
 M.HEADER = "Plan review: annotate, q to send feedback / approve"
+-- What the plan is, for the agent of the review's side conversation.
+M.SIDE_DESCRIPTION = "The plan another session of the agent wrote in plan mode and now waits with, until the user "
+  .. "has reviewed it. Do not carry it out."
 -- The reason of an allow (plan.approve = "allow").
 M.APPROVED = "The user approved the plan in duet."
 
@@ -60,6 +63,7 @@ end
 ---@param root string
 ---@return string[]|nil lines
 ---@return string|nil err "plan: …"
+---@return string|nil path the absolute path of the file it was read from
 function M.plan_text(agent, payload, root)
   local plan, err = require("duet.agents").read_plan(agent, payload)
   if not plan then
@@ -68,11 +72,11 @@ function M.plan_text(agent, payload, root)
   if plan.text then
     return require("duet.fsread").text_lines(plan.text)
   end
-  local lines, read_err = require("duet.review.document").read(plan.path --[[@as string]], root, "plan")
+  local lines, found = require("duet.review.document").read(plan.path --[[@as string]], root, "plan")
   if not lines then
-    return nil, read_err
+    return nil, found
   end
-  return lines
+  return lines, nil, found
 end
 
 ---Run the hook `plan_review`: open the plan's review; the request is settled once the user
@@ -99,13 +103,13 @@ function M.call(payload, req)
     )
     return M.result(agent, nil)
   end
-  local lines, err = M.plan_text(agent, payload, root)
+  local lines, err, path = M.plan_text(agent, payload, root)
   if not lines then
     log.warn("%s: no review", err)
     return M.result(agent, nil)
   end
   ---@type duet.review.Document
-  local doc = { title = M.TITLE, lines = lines, filetype = "markdown", root = root }
+  local doc = { title = M.TITLE, lines = lines, filetype = "markdown", root = root, path = path }
   -- Read now: the review's `q` answers as the option said when the plan opened.
   local approved = M.approved(agent, payload)
   waiting.hold(req)
@@ -129,6 +133,7 @@ function M.call(payload, req)
         return require("duet.review.session").ReviewSession.new(vim.tbl_extend("force", hooks, {
           document = doc,
           description = M.HEADER,
+          side_description = M.SIDE_DESCRIPTION,
           kind = "plan",
           reopen = "ask the agent to present its plan again",
         }))

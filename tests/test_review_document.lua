@@ -80,6 +80,7 @@ T["check()"] = MiniTest.new_set({
       { title = "t", lines = {}, filetype = "" },
       "document: filetype must be a non-empty string",
     },
+    { "an empty path", { title = "x", lines = {}, path = "" }, "document: path must be a non-empty string" },
   },
 })
 

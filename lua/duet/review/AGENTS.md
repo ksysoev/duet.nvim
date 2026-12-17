@@ -122,10 +122,14 @@ Details: `waiting.lua` (`WaitingOpts`, `WaitingAnswers`), `deliver.lua`.
 
 ### Side conversation
 
-- `c` is mapped only in a review opened with `side_conversation` (a code review). The session is the review's
+- `c` is mapped in a review opened with `side_conversation` (`waiting.lua` gives it to every agent's review; the
+  user's reviews pass it themselves). The session is the review's
   (`terminal.start_side()`): one per review, stopped on `ended`, with duet's review tools and plan hook off.
 - A question is not an annotation: it never enters the store. Its place and lines come from the annotator
   (`View:ask()`), so it names a place as an annotation does.
+- **What else the agent needs comes through the seams, never a branch on the kind of review**: the outline's `about`
+  (an explanation's step, or a text without a place), the source's `whole_text()` (a document: its file is named, or a
+  copy in the side session's run dir) and `side_description` (when `description` is worded for the user).
 
 ### Annotation format
 

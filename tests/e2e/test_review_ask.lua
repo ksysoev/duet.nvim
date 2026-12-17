@@ -1,5 +1,6 @@
--- Acceptance tests of a review's side conversation (issue #749): `c` in a code review (`:Duet
--- review`, the agent's `request_review`) asks about a line, a selection or a file. A second session
+-- Acceptance tests of a review's side conversation: `c` in a code review (`:Duet review`, the
+-- agent's `request_review`; issue #749), an explanation, a document review and a plan review (issue
+-- #750) asks about a line, a selection, a file or a text of the explanation. A second session
 -- of the agent answers in a float over the review, and ends with it. Everything goes through the
 -- review's keys, the `:Duet` commands and the MCP and hook bridges; the agents are the Claude-like
 -- fake, which records each prompt it takes in.
@@ -506,12 +507,233 @@ ask["asks the agent of the tab the review was opened from, not the one used last
   eq(sides()[1].agent, "claude")
 end
 
-ask["is not a key of a document review"] = function()
+-- Issue #750: explanations ----------------------------------------------------------------------
+
+local WALK = {
+  title = "Upper-case",
+  overview = "Upper-cased a line.\n\n```mermaid\nflowchart LR\n  d --> D\n```",
+  groups = {
+    {
+      title = "Core",
+      summary = "The change itself.",
+      steps = {
+        { title = "d is D", body = "**D** now.\n\nSee c.", file = "mod.lua", line = 3, end_line = 4 },
+        { title = "Why", body = "For the demo." },
+      },
+    },
+  },
+}
+
+-- The questions about WALK's texts, without the question.
+local ABOUT = {
+  overview = "About the overview of the explanation:\n> Upper-case\n>\n> Upper-cased a line.\n>\n"
+    .. "> ```mermaid\n> flowchart LR\n>   d --> D\n> ```\n\n",
+  step = '\n\nThe review is at step 1.1 of the explanation, "d is D" (mod.lua:3-4), in the group "Core":\n'
+    .. "> **D** now.\n>\n> See c.\n\n",
+  text_step = 'step 1.2 of the explanation, "Why", in the group "Core":\n> For the demo.\n\n',
+  group = 'About group 1 of the explanation, "Core":\n> The change itself.\n\n',
+}
+
+---Run `:Duet` and have its agent call `tool` with `args`, which opens a review it waits for.
+---@param tool string
+---@param args table
+---@return duet.e2e.Bridge
+local function agent_review(tool, args)
+  e.open_claude(child)
+  e.wait_for_mode(child, "t")
+  local bridge = e.start_bridge(child, { session = e.session(child).id })
+  bridge:initialize()
+  request(bridge, 1, tool, args)
+  wait_review()
+  return bridge
+end
+
+local explanation = new_set({ parametrize = { { false }, { true } } })
+T["in an explanation, read_only"] = explanation
+
+explanation["c sends the step's note, or the text without a place, and q the annotations"] = function(read_only)
+  local bridge = agent_review("explain", vim.tbl_extend("force", WALK, { read_only = read_only }))
+  -- The overview, the panel focused.
+  eq(assert(where())[2], "panel")
+  e.type(child, "c")
+  e.wait_for_screen(child, " question: overview ")
+  e.type(child, "what for?", "<C-s>")
+  local first = e.wait_for_prompts(child, 1)[1]
+  first_prompt(first, ABOUT.overview .. "what for?", "uncommitted changes")
+  -- The description has the diagram, not the placeholder the panel shows.
+  eq({ first:find(" gm", 1, true), select(2, first:gsub("flowchart LR", "")) }, { nil, 2 })
+  hide()
+
+  -- A step on code: its lines.
+  e.type(child, "]s")
+  wait("the step's line", function()
+    return assert(where())[2] == "new" and child.fn.line(".") == 3
+  end)
+  e.type(child, "j", ",c", "why D?", "<C-s>")
+  eq(e.wait_for_prompts(child, 2)[2], "About mod.lua:4 (+):\n> D" .. ABOUT.step .. "why D?")
+  hide()
+  e.type(child, "Vk", ",c", "both?", "<C-s>")
+  eq(e.wait_for_prompts(child, 3)[3], "About mod.lua:3-4 (+):\n> c\n> D" .. ABOUT.step .. "both?")
+  hide()
+
+  -- A text step leaves the cursor in the diff: about its text; about lines once some are selected.
+  e.type(child, "]s", ",c", "really?", "<C-s>")
+  eq(e.wait_for_prompts(child, 4)[4], "About " .. ABOUT.text_step .. "really?")
+  hide()
+  e.type(child, "4GV", ",c", "here?", "<C-s>")
+  eq(e.wait_for_prompts(child, 5)[5], "About mod.lua:4 (+):\n> D\n\nThe review is at " .. ABOUT.text_step .. "here?")
+  hide()
+
+  e.type(child, "4G", ",a", "keep d", "<C-s>")
+  eq(bridge:response(1), nil)
+  e.type(child, ",q")
+  local text = answer(bridge, 1)
+  local annotations = "## mod.lua:4 (+)\nkeep d\n"
+  if read_only then
+    annotations = require("duet.tools.explain").READ_ONLY_INSTRUCTIONS .. "\n\n" .. annotations
+  end
+  eq(text, { annotations, false })
+  wait("no side session", function()
+    return #sides() == 0
+  end)
+  bridge:assert_clean()
+end
+
+agent["an explanation's panel: c asks about the entry under the cursor"] = function()
+  local bridge = agent_review("explain", WALK)
+  -- Not the current entry (the overview): a step on a file, a group, a text step.
+  e.search(child, "d is D")
+  e.type(child, "c", "this file?", "<C-s>")
+  first_prompt(
+    e.wait_for_prompts(child, 1)[1],
+    "About mod.lua (file-level):" .. ABOUT.step .. "this file?",
+    "uncommitted changes"
+  )
+  hide()
+  e.search(child, "1. Core")
+  e.type(child, "c", "why a group?", "<C-s>")
+  eq(e.wait_for_prompts(child, 2)[2], ABOUT.group .. "why a group?")
+  hide()
+  e.search(child, "1.2 Why")
+  e.type(child, "c", "really?", "<C-s>")
+  eq(e.wait_for_prompts(child, 3)[3], "About " .. ABOUT.text_step .. "really?")
+  hide()
+  -- The description is the current entry's.
+  e.type(child, "gg", "c", "what for?", "<C-s>")
+  eq(e.wait_for_prompts(child, 4)[4], ABOUT.overview .. "what for?")
+  bridge:assert_clean()
+end
+
+-- Issue #750: document reviews ------------------------------------------------------------------
+
+---The file a first prompt names as the whole text under review, and the rest of its line.
+---@param prompt string
+---@return string path
+---@return string rest
+local function text_file(prompt)
+  local path, rest = prompt:match("\n\nThe whole text under review[^\n]* is in the file (%S+)([^\n]*)\n\n")
+  return assert(path, "no file named in: " .. prompt), rest
+end
+
+agent["a document of content: c names a copy of it, removed with the session"] = function()
+  local content = "# Spec\n\n1. Read\n2. Write\n"
+  local bridge = agent_review("review_document", { title = "docs/settings.json", content = content })
+  e.type(child, "3G", "c", "why read?", "<C-s>")
+  local prompt = e.wait_for_prompts(child, 1)[1]
+  first_prompt(prompt, "About docs/settings.json:3 ( ):\n> 1. Read\n\nwhy read?", "document: docs/settings.json")
+  local path, rest = text_file(prompt)
+  local run_dir = child.lua_get("require('duet.terminal').get(...).run_dir", { sides()[1].id })
+  eq({ path, rest }, { run_dir .. "/review/settings.json", "" })
+  eq(table.concat(vim.fn.readfile(path, "b"), "\n"), content)
+  eq(vim.fn.getfperm(path), "rw-------")
+  hide()
+  e.type(child, "Vj", "c", "both?", "<C-s>")
+  eq(e.wait_for_prompts(child, 2)[2], "About docs/settings.json:3-4 ( ):\n> 1. Read\n> 2. Write\n\nboth?")
+  hide()
+  e.type(child, "3G", "a", "no", "<C-s>", "q")
+  eq(answer(bridge, 1), { "## docs/settings.json:3 ( )\nno\n", false })
+  wait("the copy removed", function()
+    return #sides() == 0 and vim.uv.fs_stat(run_dir) == nil
+  end)
+  bridge:assert_clean()
+end
+
+agent["a document with a path: c names that path"] = function()
+  local bridge = agent_review("review_document", { title = "The module", path = "mod.lua" })
+  e.type(child, "1G", "c", "why?", "<C-s>")
+  local prompt = e.wait_for_prompts(child, 1)[1]
+  first_prompt(prompt, "About The module:1 ( ):\n> a\n\nwhy?", "document: The module")
+  local path, rest = text_file(prompt)
+  eq({ vim.uv.fs_realpath(path), rest }, { vim.uv.fs_realpath(child.project .. "/mod.lua"), "" })
+  bridge:assert_clean()
+end
+
+ask[":Duet annotate names the file, or a copy while the buffer is modified"] = function()
   e.cmd(child, "Duet annotate mod.lua")
   wait_review()
-  local help = table.concat(child.lua_get("require('duet.review.ui').current():help()"), "\n")
-  eq(help:find("side conversation", 1, true), nil)
-  eq(child.fn.maparg("c", "n"), "")
+  e.type(child, "4G", "c", "why D?", "<C-s>")
+  local prompt = e.wait_for_prompts(child, 1)[1]
+  first_prompt(prompt, "About mod.lua:4 ( ):\n> D\n\nwhy D?", "document: mod.lua")
+  local file = text_file(prompt)
+  eq(vim.uv.fs_realpath(file), vim.uv.fs_realpath(child.project .. "/mod.lua"))
+  hide()
+  e.type(child, "q")
+  wait("the review closed", function()
+    return where() == nil and #sides() == 0
+  end)
+
+  e.cmd(child, "edit mod.lua")
+  e.type(child, "ccnot saved", "<Esc>")
+  e.cmd(child, "Duet annotate")
+  wait_review()
+  e.type(child, "1G", "c", "and now?", "<C-s>")
+  local copy, rest = text_file(e.wait_for_prompts(child, 2)[2])
+  eq(vim.fn.readfile(copy), { "not saved", "B", "c", "D" })
+  eq(rest:find("mod.lua does not hold this text now)", 1, true) ~= nil, true)
+end
+
+-- Issue #750: plan reviews ----------------------------------------------------------------------
+
+local plan_review = new_set({ parametrize = { { false }, { true } } })
+T["in a plan review, annotated"] = plan_review
+
+plan_review["c works while the hook waits, and q gives the decision it gave"] = function(annotated)
+  e.open_claude(child)
+  e.wait_for_mode(child, "t")
+  local payload = vim.json.encode({
+    hook_event_name = "PreToolUse",
+    tool_name = "ExitPlanMode",
+    tool_input = { plan = "# Plan\n\n1. Parse it\n" },
+  })
+  local hook = e.start_hook(child, "plan_review", payload, { session = e.session(child).id })
+  wait_review()
+  e.type(child, "3G", "c", "why parse?", "<C-s>")
+  local prompt = e.wait_for_prompts(child, 1)[1]
+  first_prompt(prompt, "About plan.md:3 ( ):\n> 1. Parse it\n\nwhy parse?", "document: plan.md")
+  eq(prompt:find(require("duet.plan").SIDE_DESCRIPTION, 1, true) ~= nil, true)
+  eq(vim.fn.readfile((text_file(prompt))), { "# Plan", "", "1. Parse it" })
+  hide()
+  eq(hook.stdout, "")
+  if annotated then
+    e.type(child, "a", "no parsing", "<C-s>")
+  end
+  e.type(child, "q")
+  eq(hook:wait_exit(), 0)
+  if annotated then
+    local decision = vim.json.decode(hook.stdout).hookSpecificOutput
+    eq(decision.permissionDecision, "deny")
+    eq(
+      decision.permissionDecisionReason:sub(-#"\n\n## plan.md:3 ( )\nno parsing\n"),
+      "\n\n## plan.md:3 ( )\nno parsing\n"
+    )
+  else
+    eq(hook.stdout, "")
+  end
+  wait("no side session", function()
+    return #sides() == 0
+  end)
+  -- The main agent got no prompt.
+  eq(#e.prompts(child), 1)
 end
 
 local broken = new_set({

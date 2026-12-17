@@ -1575,8 +1575,8 @@ In the file panel and the scratch diff buffers (|duet-review|):
   e d             edit or delete the annotation under the cursor.
   ]a [a           the next or previous annotation.
   @               list the annotations.
-  c               in a code review: ask about the line, or the lines selected
-                  in Visual mode, in a side conversation (|duet-review-ask|).
+  c               ask about the line, or the lines selected in Visual mode,
+                  in a side conversation (|duet-review-ask|).
   ?               show the keys.
   q               submit the annotations and close the review
                   (|duet-review-session|).
@@ -1586,8 +1586,7 @@ On the file's own buffer (the editable new side), the review's keys work
 too, those Vim uses there (to edit, move or search) after <LocalLeader>:
 <Tab>, <S-Tab>, `]a` and `[a` are mapped as above, the others follow
 <LocalLeader>: <LocalLeader>a, A, e, d, @, R, f, F, r, ?, q, Q, O and c
-(<LocalLeader>f, F and r only in a review with a file panel, <LocalLeader>c
-only in a code review).
+(<LocalLeader>f, F and r only in a review with a file panel).
 
 In the annotation's input float:
   <C-s>           save (Normal and Insert mode).
@@ -3296,6 +3295,9 @@ The tools ~
                covered"). A tour that covers every change has neither.
                Keys, besides the review's
                (|duet-review-session|):
+               - `c`: ask about the step, or the overview, in a side
+                 conversation (|duet-review-ask|), also with `read_only`;
+                 the call goes on waiting.
                - `]s` / `[s` (|duet-config-review-explain|): the next
                  and the previous step, across the groups; `[s` from the
                  first step goes to the overview. A step on a file shows
@@ -5569,9 +5571,10 @@ that names it.
 
 Asking about a review ~
                                                             *duet-review-ask*
-In a code review (|:Duet-review|, or the agent's |duet-tools-request_review|),
-`c` asks the agent a question without ending the review: why this way, what
-calls this, what happens if it fails. It opens the input of the annotations
+In any review (|:Duet-review|, |:Duet-annotate|, or one the agent asked for: a
+review of its changes, a document, its plan, an explanation), `c` asks the
+agent a question without ending the review: why this way, what calls this,
+what happens if it fails. It opens the input of the annotations
 (|duet-review-annotations|), and <C-s> or |:w| there sends the question to a
 side conversation: a second session of the agent (|duet-terminal-side|), in a
 float over the review, which gets the cursor. Type follow-ups there as in any
@@ -5589,16 +5592,31 @@ panel, about the file under the cursor. On the file's own buffer it is
 
     what happens to the error?
 <
+In an explanation (|duet-tools-explain|), the question also carries where the
+explanation is: the current step (in the panel, the one under the cursor),
+its group's title and its note. The overview and a text-only step have no
+place in the code: while one is current, `c` asks about its text, also with
+the cursor in the diff; select lines there to ask about them. In the panel,
+`c` on a group asks about its title and summary, and on the description about
+the current entry.
+
 The first question starts the session, with the agent that asked for the
-review, or for |:Duet-review| the one of the tab the review was opened from
-(else the project's most recent one, else |duet-config-agent|). It starts
-without the conversation of the project's session, so its first prompt also
-says that this is a side conversation to read and explain only, what is
-reviewed (the review's label) and the review's description, if any. Later
-questions go to the same session. It runs the agent with your
-`agents.<name>.cmd` and `args` (|duet-config-agents|) as they are: with a flag
-there that resumes a conversation (e.g. Claude Code's `--continue`), it may
-open the project's own.
+review, or for |:Duet-review| and |:Duet-annotate| the one of the tab the
+review was opened from (else the project's most recent one, else
+|duet-config-agent|). It starts without the conversation of the
+project's session, so its first prompt also says that this is a side
+conversation to read and explain only, what is reviewed (the review's label)
+and the review's description, if any. Later questions go to the same session.
+
+In a document or plan review (|duet-review-document|), the first prompt also
+names a file with the whole text: the document's own, or, when there is none
+or it holds another text than the review shows (e.g. the buffer is modified),
+a copy in the session's private directory, which is removed with the session.
+
+The session runs the agent with your `agents.<name>.cmd` and `args`
+(|duet-config-agents|) as they are: with a flag there that resumes a
+conversation (e.g. Claude Code's `--continue`), it may open the project's
+own.
 
 To go back to the review, leave Terminal mode and close the float's window
 (|:close|), or bind a key to `"hide"` (|duet-config-terminal-keys|): the
@@ -5772,6 +5790,8 @@ these differences:
   `A` the whole document as `## <title> (file-level)`. "hunk" in a text
   means nothing special.
 - `q`, `Q` and `O` work as in |duet-review-session|.
+- `c` asks the agent about a line or a selection, in a side conversation
+  whose agent is told where to read the whole text (|duet-review-ask|).
 The annotations are saved by the title and a hash of the text: a review of
 the same title and text shows the ones left there, and one of a changed
 text starts without any.
@@ -5803,6 +5823,8 @@ The review's header says what `q` does. Then:
   (Claude Code shows its approval dialog after an allow without it), and
   Claude leaves plan mode without asking.
 - `Q`, or closing the tab, gives no decision, even with `"allow"`.
+- `c` asks about the plan in a side conversation (|duet-review-ask|) while
+  Claude waits. It decides nothing: `q` and `Q` do as above.
 - Past |duet-config-plan-timeout| Claude ends the hook and goes on without
   a decision; the review stays open and `q` sends the annotations as a prompt, as
   |:Duet-review| does, with the instructions to answer questions

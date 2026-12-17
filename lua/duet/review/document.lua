@@ -10,6 +10,7 @@ local M = {}
 ---@field lines string[] the text
 ---@field filetype? string default: the filetype of the title, else markdown
 ---@field root? string the project's root, for the annotation store and messages (default: the current tab's project)
+---@field path? string the absolute path of the file the text is from, if any: an agent is told to read it there
 
 ---Check a document: a non-empty one-line title and a list of lines.
 ---@param doc any
@@ -38,6 +39,9 @@ function M.check(doc)
   if doc.root ~= nil and (type(doc.root) ~= "string" or doc.root == "") then
     return "document: root must be a non-empty string"
   end
+  if doc.path ~= nil and (type(doc.path) ~= "string" or doc.path == "") then
+    return "document: path must be a non-empty string"
+  end
   return nil
 end
 
@@ -45,6 +49,7 @@ end
 ---@class duet.review.DocumentSource: duet.review.SourceLike
 ---@field private title string
 ---@field private lines string[]
+---@field private path? string
 local DocumentSource = {}
 DocumentSource.__index = DocumentSource
 
@@ -107,6 +112,12 @@ function DocumentSource:own_buffer()
   return false
 end
 
+---The document's text.
+---@return duet.review.WholeText
+function DocumentSource:whole_text()
+  return { name = self.title, lines = self.lines, path = self.path }
+end
+
 ---The review source of `doc` (checked with check() first).
 ---@param doc duet.review.Document
 ---@return duet.review.DocumentSource
@@ -115,6 +126,7 @@ function M.source(doc)
     root = doc.root or require("duet.terminal").root(),
     title = doc.title,
     lines = doc.lines,
+    path = doc.path,
   }, DocumentSource)
 end
 

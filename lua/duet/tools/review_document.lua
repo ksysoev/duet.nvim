@@ -33,22 +33,21 @@ local function parse(args, root)
   if title ~= nil and vim.trim(title) == "" then
     title = nil
   end
-  local lines
+  local lines, path
   if values.content then
     if not title then
       return nil, "review_document: title is required with content"
     end
     lines = require("duet.buf").lines((values.content:gsub("\r\n", "\n")))
   else
-    local read_err
-    lines, read_err = require("duet.review.document").read(values.path, root, "review_document")
+    lines, path = require("duet.review.document").read(values.path, root, "review_document")
     if not lines then
-      return nil, read_err
+      return nil, path
     end
     title = title or values.path
   end
   ---@type duet.review.Document
-  local doc = { title = vim.trim(title), lines = lines, root = root }
+  local doc = { title = vim.trim(title), lines = lines, root = root, path = path }
   local doc_err = require("duet.review.document").check(doc)
   if doc_err then
     return nil, (doc_err:gsub("^document: ", "review_document: "))

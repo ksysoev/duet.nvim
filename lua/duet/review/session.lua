@@ -75,9 +75,11 @@ local M = {}
 ---words the annotations as the owner did (a `read_only` explanation)
 ---@field kind? duet.history.Kind saved with each entry of the review history, so `:Duet history`
 ---labels it (a plan review, an explanation; nil: a review)
----@field side_conversation? fun(): string|nil with it, `c` asks about a line, the lines selected or
----a file in a side conversation (duet.review.conversation), which ends with the review; it gives the
+---@field side_conversation? fun(): string|nil with it, `c` asks about a line, the lines selected, a
+---file or an entry of the owner's outline in a side conversation (duet.review.conversation), which ends with the review; it gives the
 ---name of the agent to ask, when the conversation starts (nil: the default)
+---@field side_description? string the review's description for the agent of the side conversation
+---(default: `description`, which may be worded for the user, e.g. with keys)
 ---@field keys? duet.review.ExtraKey[] more keys of the owner on the view, after the session's own (see
 ---duet.review.ViewOpts.keys), e.g. an explanation's step keys
 
@@ -214,7 +216,8 @@ function ReviewSession.new(opts)
       title = function()
         return view:title()
       end,
-      description = opts.description,
+      description = opts.side_description or opts.description,
+      whole_text = opts.source.whole_text and opts.source:whole_text() or nil,
     })
     self:on("ended", function()
       self:end_conversation()
@@ -576,6 +579,16 @@ local function target_agent()
   return session and session.agent.name or require("duet.config").get().agent
 end
 
+---`side_conversation` of a review the user asked for: the target_agent() of now, in the tab `q` goes
+---back to. In the review's own tab no agent is visible, so it may name another one there.
+---@return fun(): string|nil
+local function ask_target()
+  local asked = target_agent()
+  return function()
+    return asked
+  end
+end
+
 ---Open a review session the user asked for (|:Duet-review|, |:Duet-annotate|). When its
 ---annotation store holds saved annotations and no view of it is open, ask first: resume them,
 ---or start fresh (once the review has opened, they are cleared and then saved in the history
@@ -648,17 +661,12 @@ local function start(spec, preload)
     if not source then
       return util.notify(err or "review: cannot resolve the review", vim.log.levels.ERROR)
     end
-    -- Chosen here, in the tab `q` goes back to: in the review's own tab no agent is visible, so
-    -- target_agent() may name another one there.
-    local asked = target_agent()
     local _, open_err = open_resumable({
       source = source,
       spec = spec,
       on_submit = require("duet.review.deliver").send_review,
       agent = target_agent,
-      side_conversation = function()
-        return asked
-      end,
+      side_conversation = ask_target(),
       reopen = ("open it again with :%s"):format(require("duet.review.args").command("Duet review", spec)),
     }, preload)
     if open_err then
@@ -783,7 +791,7 @@ function M.cmd_annotate(args, opts)
       return nil, abs
     end
     ---@cast abs string
-    doc = { title = document_title(abs), lines = lines }
+    doc = { title = document_title(abs), lines = lines, path = abs }
     reopen = "open it again with :Duet annotate " .. path
   else
     local win, found = util.code_window()
@@ -797,6 +805,7 @@ function M.cmd_annotate(args, opts)
       title = file and document_title(file) or "untitled",
       lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false),
       filetype = ft ~= "" and ft or nil,
+      path = file,
     }
     -- The annotations are kept for the same text: the buffer's, not the file on disk.
     reopen = "open it again with :Duet annotate in that buffer"
@@ -805,6 +814,7 @@ function M.cmd_annotate(args, opts)
     document = doc,
     on_submit = require("duet.review.deliver").send_review,
     agent = target_agent,
+    side_conversation = ask_target(),
     reopen = reopen,
   })
 end
