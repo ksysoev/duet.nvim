@@ -280,11 +280,7 @@ local EVENT_SINCE = {
 ---@return boolean
 local function runs_event(event, version)
   local since = EVENT_SINCE[event]
-  if not since or not version then
-    return true
-  end
-  local parsed = vim.version.parse(M.parse_version(version) or "")
-  return not parsed or not vim.version.lt(parsed, since)
+  return not since or require("duet.agents").version_at_least(version, since)
 end
 
 ---The agent's `hooks` entry of each hook of the spec that this Kiro runs (runs_event()), in its
@@ -738,17 +734,12 @@ function M:read_conversation(payload)
   return nil
 end
 
----The version in what `kiro-cli --version` printed (`kiro-cli 3.10.2`): the first version number
----in it, else its first non-blank line, without escape sequences. Pure.
+---The version in what `kiro-cli --version` printed (`kiro-cli 3.10.2`): agents.parse_version()'s.
+---Pure.
 ---@param output string
 ---@return string|nil
 function M.parse_version(output)
-  local text = output:gsub("\27%[[%d;?]*[%a@]", ""):gsub("\27%][^\7]*\7", "")
-  local version = text:match("%f[%w]v?(%d+%.%d+[%w%.%-+]*)")
-  if version then
-    return (version:gsub("%.$", ""))
-  end
-  return util.first_line(text)
+  return require("duet.agents").parse_version(output)
 end
 
 ---Say whether Kiro is signed in, from what `kiro-cli whoami` gave (3.10.2: `Logged in with

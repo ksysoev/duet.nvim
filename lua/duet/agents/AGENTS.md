@@ -15,7 +15,8 @@ Paths are relative to `lua/duet/agents/`, checked by `tests/test_doc.lua` as the
 ```
 init.lua                   -- the adapter contract (annotations), registry, user overrides (get), the wrappers the
                            --   core calls (read_screen, read_plan, plan_decision, read_status, hook_off, …);
-                           --   mcp_json, skill_md, skill_file (pure: files several adapters write)
+                           --   mcp_json, skill_md, skill_file (pure: files several adapters write); parse_version,
+                           --   version_at_least (pure: a `--version`'s version, a gate)
 claude.lua                 -- Claude Code: MCP config, hooks and skills as files in the run dir; plan hook; status
                            --   hooks gated on spec.version; health (sign-in, plugin dir, other plan hooks)
 claude/screen.lua          -- Claude Code's screen: line kinds, the input box, busy (pure)
@@ -43,8 +44,7 @@ kiro/agent.lua             -- Kiro: the user's agent, from the Kiro home only: w
 kiro/front_matter.lua      -- Kiro: a Markdown agent's YAML front matter, a strict subset (pure)
 pi.lua                     -- pi: system prompt, skills and an extension that registers the MCP server
                            --   (`pi.registerMcpServer`) and runs the status hooks (spawned on pi's events,
-                           --   gated on spec.version) as files in the run dir; health (version,
-                           --   MCP from 0.99, status from 0.84.4)
+                           --   gated on spec.version) as files in the run dir; health (version, MCP, status)
 pi/screen.lua              -- pi's screen: the input box between its rules, dialogs, busy (pure)
 ```
 
@@ -101,8 +101,8 @@ pi/screen.lua              -- pi's screen: the input box between its rules, dial
   an outer session of the same CLI (`SESSION_ENV`: Claude's `CLAUDECODE`, …) and tmux's variables where the CLI would
   wrap its escapes for tmux inside Neovim's terminal (`TERMINAL_ENV`); a variable the user sets in `agents.<name>.env`
   wins.
-- An adapter that writes the MCP server as the common `mcpServers` JSON uses `agents.mcp_json(spec)`, and skills as
-  `SKILL.md` files `agents.skill_file(adapter, dir, skill)`, so the formats stay in one place.
+- An adapter calls `init.lua`'s shared helpers (the map) rather than copy them: the common `mcpServers` JSON,
+  a `SKILL.md`, a `--version`'s version and the gate on it stay in one place.
 
 ### Hooks and status
 
