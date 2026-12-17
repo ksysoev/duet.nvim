@@ -8,6 +8,7 @@
 --- and what is reviewed (first_prompt()); a later one has only the question (question_text()). A
 --- review of one text (a document, a plan) may have no file the agent could read: the first prompt
 --- names one, the text's own or a copy in the side session's run dir, which goes with the session.
+--- A later prompt names the copy once the text's own file holds another text.
 
 local util = require("duet.util")
 local M = {}
@@ -102,9 +103,10 @@ end
 ---@param run_dir string
 ---@return string|nil sentence
 ---@return string|nil err the copy could not be written
+---@return boolean copied
 local function locate(text, run_dir)
   if text.path and holds(text.path, text.lines) then
-    return ("The whole text under review is in the file %s"):format(text.path)
+    return ("The whole text under review is in the file %s"):format(text.path), nil, false
   end
   local copy = vim.fs.joinpath(run_dir, COPY_DIR, M.copy_name(text.name))
   -- A line break within a line stands for a NUL, as in a buffer's lines.
@@ -113,13 +115,13 @@ local function locate(text, run_dir)
   end, text.lines))
   local ok, err = require("duet.launch").write(run_dir, { { path = copy, content = content } })
   if not ok then
-    return nil, err
+    return nil, err, false
   end
   local sentence = ("The whole text under review, as the user sees it, is in the file %s"):format(copy)
   if text.path then
     sentence = ("%s (%s does not hold this text now)"):format(sentence, text.path)
   end
-  return sentence
+  return sentence, nil, true
 end
 
 ---@class duet.review.ConversationOpts
@@ -133,7 +135,8 @@ end
 ---@field private opts duet.review.ConversationOpts
 ---@field private session? duet.Session
 ---@field private introduced boolean the session got, or is about to get, its first prompt
----@field private text_at? string where the session's agent can read the one text reviewed
+---@field private text_at? string where the session's agent was told to read the one text reviewed
+---@field private copied boolean that is a copy, which stays as it is
 local Conversation = {}
 Conversation.__index = Conversation
 M.Conversation = Conversation
@@ -142,7 +145,7 @@ M.Conversation = Conversation
 ---@param opts duet.review.ConversationOpts
 ---@return duet.review.Conversation
 function Conversation.new(opts)
-  return setmetatable({ opts = opts, introduced = false }, Conversation)
+  return setmetatable({ opts = opts, introduced = false, copied = false }, Conversation)
 end
 
 ---@param err string|nil
@@ -164,8 +167,14 @@ function Conversation:ask(question)
   end
   local session = self.session --[[@as duet.Session]]
   local first = not self.introduced
-  local text = first and M.first_prompt(question, self.opts.title(), self.opts.description, self.text_at)
-    or M.question_text(question)
+  local told, copied = self.text_at, self.copied
+  local news = self:locate_text()
+  local text
+  if first then
+    text = M.first_prompt(question, self.opts.title(), self.opts.description, self.text_at)
+  else
+    text = (news and news .. "\n\n" or "") .. M.question_text(question)
+  end
   self.introduced = true
   ---@param err? string
   ---@param info? duet.SendInfo
@@ -175,8 +184,11 @@ function Conversation:ask(question)
       return
     end
     -- Not sent, and not left in the agent's input box either: the next question says it all again.
-    if first and not (info and info.pasted) then
-      self.introduced = false
+    if not (info and info.pasted) then
+      self.introduced = not first and self.introduced
+      if news then
+        self.text_at, self.copied = told, copied
+      end
     end
     report(err)
   end
@@ -184,6 +196,31 @@ function Conversation:ask(question)
   if not ok then
     done(err or "cannot send the question")
   end
+end
+
+---Find where the running agent can read the one text reviewed, if there is one: asked before each
+---question, as the text's own file may change while the review shows it. Without a file for it (said
+---to the user), the question still goes out, with the lines quoted.
+---@private
+---@return string|nil news where it is now, when the agent was not told so
+function Conversation:locate_text()
+  local whole = self.opts.whole_text
+  if not whole or self.copied then
+    return nil
+  end
+  local session = self.session --[[@as duet.Session]]
+  local text_at, err, copied = locate(whole, session.run_dir)
+  if not text_at then
+    util.notify(
+      ("review: the side conversation's agent gets no copy of the text: %s"):format(err or "unknown error"),
+      vim.log.levels.WARN
+    )
+  end
+  if text_at == self.text_at then
+    return nil
+  end
+  self.text_at, self.copied = text_at, copied
+  return text_at
 end
 
 ---Show the conversation and move the cursor to it, also once its agent has exited (its last
@@ -216,17 +253,6 @@ function Conversation:start()
   end
   self:stop()
   self.session = session
-  if self.opts.whole_text then
-    -- On the turn the agent started, so its run dir is there: its exit, which removes it, comes later.
-    self.text_at, err = locate(self.opts.whole_text, session.run_dir)
-    if not self.text_at then
-      -- The question still goes out, with the lines quoted.
-      util.notify(
-        ("review: the side conversation's agent gets no copy of the text: %s"):format(err or "unknown error"),
-        vim.log.levels.WARN
-      )
-    end
-  end
   return true
 end
 
@@ -234,7 +260,7 @@ end
 ---one.
 function Conversation:stop()
   local session = self.session
-  self.session, self.introduced, self.text_at = nil, false, nil
+  self.session, self.introduced, self.text_at, self.copied = nil, false, nil, false
   if session and session:state() ~= "released" then
     local ok, err = session:stop()
     if not ok then

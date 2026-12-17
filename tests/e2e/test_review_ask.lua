@@ -665,6 +665,20 @@ agent["a document with a path: c names that path"] = function()
   first_prompt(prompt, "About The module:1 ( ):\n> a\n\nwhy?", "document: The module")
   local path, rest = text_file(prompt)
   eq({ vim.uv.fs_realpath(path), rest }, { vim.uv.fs_realpath(child.project .. "/mod.lua"), "" })
+  hide()
+  -- The same text: not said again. Another one in the file: a copy, said once.
+  e.type(child, "c", "and?", "<C-s>")
+  eq(e.wait_for_prompts(child, 2)[2], "About The module:1 ( ):\n> a\n\nand?")
+  hide()
+  h.write_file(child.project, "mod.lua", { "rewritten" })
+  e.type(child, "c", "still?", "<C-s>")
+  local third = e.wait_for_prompts(child, 3)[3]
+  local copy = third:match("^The whole text under review, as the user sees it, is in the file (%S+) ")
+  eq(vim.fn.readfile(assert(copy, third)), { "a", "B", "c", "D" })
+  eq(vim.endswith(third, "\n\nAbout The module:1 ( ):\n> a\n\nstill?"), true)
+  hide()
+  e.type(child, "c", "sure?", "<C-s>")
+  eq(e.wait_for_prompts(child, 4)[4], "About The module:1 ( ):\n> a\n\nsure?")
   bridge:assert_clean()
 end
 

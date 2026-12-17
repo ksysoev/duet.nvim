@@ -5612,6 +5612,7 @@ In a document or plan review (|duet-review-document|), the first prompt also
 names a file with the whole text: the document's own, or, when there is none
 or it holds another text than the review shows (e.g. the buffer is modified),
 a copy in the session's private directory, which is removed with the session.
+A later question names the copy once the document's file has changed.
 
 The session runs the agent with your `agents.<name>.cmd` and `args`
 (|duet-config-agents|) as they are: with a flag there that resumes a
