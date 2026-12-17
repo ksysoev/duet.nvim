@@ -34,11 +34,14 @@ local ROOT = vim.fs.dirname(vim.fs.dirname(SELF))
 
 local MARKER = "^%-%-%s*convention%-ok:%s*([%w%-]+):%s*%S"
 
--- The built-in adapters: the modules lua/duet/agents/<name>.lua.
+-- The modules of lua/duet/agents/ that are not an adapter: the registry and the health probe.
+local NOT_ADAPTERS = { init = true, probe = true }
+
+-- The built-in adapters: the other modules lua/duet/agents/<name>.lua.
 local ADAPTERS = {}
 for _, file in ipairs(vim.fn.globpath(ROOT .. "/lua/duet/agents", "*.lua", true, true)) do
   local name = vim.fn.fnamemodify(file, ":t:r")
-  if name ~= "init" then
+  if not NOT_ADAPTERS[name] then
     table.insert(ADAPTERS, name)
   end
 end
@@ -252,7 +255,7 @@ end
 ---@return string|nil
 local function adapter_of(rel)
   local name = rel:match("^lua/duet/agents/([%w_]+)%.lua$") or rel:match("^lua/duet/agents/([%w_]+)/")
-  return name ~= "init" and name or nil
+  return not NOT_ADAPTERS[name] and name or nil
 end
 
 ---Why `code` branches on an agent's name in `rel`, or nil.
@@ -427,6 +430,8 @@ T["agent-name"] = MiniTest.new_set({
     { "the Claude adapter", "lua/duet/agents/claude.lua", { 'if self.name == "claude" then' }, {} },
     { "the Claude adapter's screen", "lua/duet/agents/claude/screen.lua", { 'if a == "claude" then' }, {} },
     { "another adapter's name", "lua/duet/agents/codex.lua", { 'if other == "claude" then' }, { "1 agent-name" } },
+    { "the health probe", "lua/duet/agents/probe.lua", { 'if name == "claude" then' }, { "1 agent-name" } },
+    { "agent.name in the probe", "lua/duet/agents/probe.lua", { "if agent.name == x then" }, { "1 agent-name" } },
     { "the default agent", "lua/duet/config.lua", { '  agent = "claude",' }, {} },
     { "another field's name", "lua/duet/health.lua", { "if check.name == name then" }, {} },
     { "a name in a comment", "lua/duet/send.lua", { 'f() -- if agent.name == "claude"' }, {} },
@@ -646,6 +651,7 @@ T["sync-wait"] = MiniTest.new_set({
     { "vim.wait", "bridge/rpc.lua", { "vim.wait(ms, function() return done end)" }, {} },
     { "a health check", "lua/duet/health.lua", { "local r = vim.system(cmd):wait(ms)" }, {} },
     { "the exec wait", "lua/duet/terminal/exec.lua", { "local r = vim.system(cmd):wait(ms)" }, {} },
+    { "the health probe", "lua/duet/agents/probe.lua", { "local r = vim.system(cmd):wait(ms)" }, { "1 sync-wait" } },
     { "a wait in a comment", "lua/duet/terminal/exec.lua", { "-- SystemObj:wait() would wait again" }, {} },
     {
       "a marked line",
@@ -687,6 +693,8 @@ T["the built-in adapters are known"] = function()
   eq(vim.tbl_contains(ADAPTERS, "opencode"), true)
   eq(vim.tbl_contains(ADAPTERS, "pi"), true)
   eq(vim.tbl_contains(ADAPTERS, "kiro"), true)
+  eq(vim.tbl_contains(ADAPTERS, "init"), false)
+  eq(vim.tbl_contains(ADAPTERS, "probe"), false)
 end
 
 T["the plugin's sources follow the conventions"] = function()

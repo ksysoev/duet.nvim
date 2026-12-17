@@ -16,6 +16,7 @@ Paths are relative to `lua/duet/agents/`, checked by `tests/test_doc.lua` as the
 init.lua                   -- the adapter contract (annotations), registry, user overrides (get), the wrappers the
                            --   core calls (read_screen, read_plan, plan_decision, read_status, hook_off, …);
                            --   mcp_json, skill_md, skill_file (pure: files several adapters write)
+probe.lua                  -- runs an agent's CLI once for its health check, bounded; says why it gave nothing
 claude.lua                 -- Claude Code: MCP config, hooks and skills as files in the run dir; plan hook; status
                            --   hooks gated on spec.version; health (sign-in, plugin dir, other plan hooks)
 claude/screen.lua          -- Claude Code's screen: line kinds, the input box, busy (pure)
@@ -86,9 +87,9 @@ pi/screen.lua              -- pi's screen: the input box between its rules, dial
   never a throw for the user's content) as `spec.config` (Kiro's: the user's agent).
 - **Per-session files only.** Every file of the plan (`files`) lives in `spec.run_dir`; `duet.launch` writes them
   (0600, run dir 0700) and the adapter passes them with CLI flags or environment variables. Never write to, or ask
-  the user to change, an agent's global config (`~/.claude.json`, `~/.claude/settings.json`, `~/.codex/config.toml`,
-  `~/.copilot/`, `~/.config/opencode/`, `~/.pi/agent/`, `~/.kiro/`) or a project's. A plan's `mirrors`
-  (`duet.LaunchMirror`) are the one way to reach outside the run dir: a directory of links to another directory's
+  the user to change, an agent's global config (`~/.claude.json`, `~/.codex/config.toml`, `~/.kiro/`, …) or a
+  project's. A plan's `mirrors` (`duet.LaunchMirror`) are the one way to reach outside the run dir: a directory of
+  links to another directory's
   entries, made after the files, so the agent finds the user's own config next to duet's files (Kiro's `KIRO_HOME`);
   a plan's `dirs` are empty directories a mirror does not link over (Kiro's `session-relationships/`).
   Where duet's value replaces the user's own (Codex's `developer_instructions`) or the user's own flag displaces
@@ -141,4 +142,4 @@ pi/screen.lua              -- pi's screen: the input box between its rules, dial
 ### External facts
 
 - CLI flags, hook schemas and config formats change often. Verify them against the CLI's current docs or source and
-  the installed version, and update the header comment's note of the versions and sources it was checked against in the same PR.
+  the installed version, and update the header comment's note of what it was checked against in the same PR.

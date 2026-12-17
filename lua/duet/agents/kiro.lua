@@ -825,35 +825,14 @@ end
 
 ---The CLI's part of M:health(): its version, then, when it gave one, the sign-in.
 function M:health_cli()
-  local env = vim.tbl_extend("force", vim.fn.environ(), self.env or {})
-  ---@param extra string[]
-  ---@return boolean ok
-  ---@return vim.SystemCompleted|string|nil result nil when it did not answer in time
-  local function run(extra)
-    local argv = vim.list_extend(vim.deepcopy(self.cmd), extra)
-    return pcall(function()
-      return vim.system(argv, { text = true, env = env, clear_env = true }):wait(3000) -- convention-ok: sync-wait: a health check, 3 s at most
-    end)
-  end
-  local label = util.shell_join(vim.list_extend(vim.deepcopy(self.cmd), { "--version" }))
-  local ok, result = run({ "--version" })
-  if not ok then
-    vim.health.warn(("%s failed: %s"):format(label, tostring(result)))
+  local cli = require("duet.agents.probe").new(self)
+  local probed = cli:version()
+  if not probed.out then
     return
   end
-  if result == nil or (type(result) == "table" and result.code == 124 and result.signal == 9) then
-    vim.health.warn(label .. " did not answer in time")
-    return
-  end
-  ---@cast result vim.SystemCompleted
-  if result.code ~= 0 then
-    local detail = vim.trim(result.stderr or "")
-    vim.health.warn(("%s exited with %d%s"):format(label, result.code, detail ~= "" and (": " .. detail) or ""))
-    return
-  end
-  local version = M.parse_version(result.stdout or "")
+  local version = M.parse_version(probed.out)
   if not version then
-    vim.health.warn(label .. " printed no version")
+    vim.health.warn(probed.label .. " printed no version")
     return
   end
   vim.health.ok("kiro-cli version: " .. version)
@@ -868,8 +847,7 @@ function M:health_cli()
       ("kiro-cli %s reports no needs you (its PermissionRequest hook is from %s)"):format(version, M.PERMISSION_VERSION)
     )
   end
-  local auth_ok, auth = run({ "whoami" })
-  local report = auth_ok and M.auth_report(auth) or M.auth_report(tostring(auth))
+  local report = M.auth_report(cli:run({ "whoami" }).result)
   vim.health[report.level](report.message, report.advice)
 end
 
