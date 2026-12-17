@@ -118,6 +118,10 @@ local prompts = {}
 ---@type table<integer, duet.broker.Request>
 local requests = {}
 local last_id = 0
+-- What each session may not call, by session id (M.restrict()). Kept for the editor's life: ids are
+-- never used again, and an agent being stopped may still call.
+---@type table<string, { tools: table<string, true>, hooks: table<string, true>, why: string }>
+local restricted = {}
 -- Registers the built-in tools and prompts once; defined at the bottom of this file.
 local load_builtin
 ---@type duet.Poll|nil
@@ -734,6 +738,40 @@ local function lookup(key)
   return spec, "tool"
 end
 
+---A set of `names`.
+---@param names string[]|nil
+---@return table<string, true>
+local function name_set(names)
+  local set = {}
+  for _, name in ipairs(names or {}) do
+    set[name] = true
+  end
+  return set
+end
+
+---@class duet.broker.Restriction
+---@field tools? string[] names of the tools that are off
+---@field hooks? string[] names of the hooks that are off
+---@field why string after "<tool>: ", what a refused call is told, e.g. "turned off in this session"
+
+---Turn tools and hooks off for session `session_id`, from now on: submit() refuses a call of such
+---a tool, saying why, and settles such a hook with no decision. The others, and other sessions,
+---are as before; the tools stay listed. A second call replaces the first.
+---@param session_id string
+---@param restriction duet.broker.Restriction
+function M.restrict(session_id, restriction)
+  vim.validate("session_id", session_id, "string")
+  vim.validate("restriction", restriction, "table")
+  vim.validate("restriction.tools", restriction.tools, "table", true)
+  vim.validate("restriction.hooks", restriction.hooks, "table", true)
+  vim.validate("restriction.why", restriction.why, "string")
+  restricted[session_id] = {
+    tools = name_set(restriction.tools),
+    hooks = name_set(restriction.hooks),
+    why = restriction.why,
+  }
+end
+
 ---Submit a call of `tool`, or of a hook as "hook:<name>" with its payload as `args`. The
 ---handler runs on the next event-loop turn; the id comes back at once.
 ---@param session_id string the agent session the call comes from
@@ -741,7 +779,8 @@ end
 ---@param args? table
 ---@param opts? duet.broker.SubmitOpts
 ---@return integer|nil id
----@return string|nil err e.g. "broker: unknown tool: x", "broker: unknown hook: x"
+---@return string|nil err e.g. "broker: unknown tool: x", "broker: unknown hook: x", or why the tool is
+---  off in this session (M.restrict(); no kind)
 ---@return duet.broker.ErrorKind|nil kind "unknown" for an unknown tool or hook
 function M.submit(session_id, tool, args, opts)
   vim.validate("session_id", session_id, "string")
@@ -763,12 +802,21 @@ function M.submit(session_id, tool, args, opts)
     return nil, kind, "unknown"
   end
   ---@cast kind duet.broker.Kind
+  local off = restricted[session_id]
+  if off and kind == "tool" and off.tools[spec.name] then
+    log.debug("broker: %s from session %s refused: %s", tool, session_id, off.why)
+    return nil, ("%s: %s"):format(tool, off.why)
+  end
   last_id = last_id + 1
   local req = Request.new(last_id, session_id, tool, kind, args or {}, opts.chan, opts.started)
   requests[req.id] = req
   log.debug("broker: request %d (%s) from session %s", req.id, tool, session_id)
   if req.chan then
     start_watch()
+  end
+  if off and kind == "hook" and off.hooks[spec.name] then
+    req:resolve({ exit_code = 0 })
+    return req.id
   end
   local timeout_ms, timeout_err = timeout_of(spec, req.args, tool)
   if timeout_err then

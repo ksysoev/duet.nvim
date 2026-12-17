@@ -1,7 +1,7 @@
 ---@brief The terminal title (#535): with `title.enabled`, Neovim's 'title' and 'titlestring' show
 --- the agent status of this Neovim and a short title of the agent's task, `<icon> <task>`, which a
 --- terminal such as Ghostty shows as its tab title. The session shown is the most urgent of all
---- sessions (M.URGENCY; among those with the same status, the one whose status changed last). The
+--- sessions, side sessions left out (M.URGENCY; among those with the same status, the one whose status changed last). The
 --- task is the title the agent sets on its own terminal (`b:term_title`, OSC 0/2) without its
 --- leading spinner, else `<agent> · <project folder>`, and the text is cut with `…` at
 --- `title.width` display cells. duet takes the options over while a session is left (running, or
@@ -258,7 +258,7 @@ function M.update()
   local opts = require("duet.config").get().title
   local list = {}
   if opts.enabled and package.loaded["duet.terminal"] then
-    list = require("duet.terminal").list()
+    list = require("duet.terminal").list({ side = false })
   end
   if #list == 0 then
     release()

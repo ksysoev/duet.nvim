@@ -978,6 +978,19 @@ for _, case in ipairs(option_cases) do
   end
 end
 
+T["options()"]["leaves out the hooks that are off"] = function()
+  require("duet.config").setup({})
+  local function names(hooks_off)
+    local opts = assert(launch().options(agent(EVERY), "s1", "/w", hooks_off))
+    return vim.tbl_map(function(hook)
+      return hook.name
+    end, opts.hooks)
+  end
+  eq(names(), { "plan_review", "status" })
+  eq(names({ "plan_review" }), { "status" })
+  eq(names({ "status", "plan_review", "unknown" }), {})
+end
+
 T["options()"]["adds registered parts to the built-in prompt, in order, a replaced one in its place"] = function()
   local L = launch()
   L.register_system_prompt("one", "first part")

@@ -53,6 +53,7 @@ local M = {}
 ---@field session_id string
 ---@field agent string the agent's name
 ---@field root string the session's project root
+---@field side? string what a side session belongs to (duet.Session.side); nil for the project's session
 ---@field status duet.Status the session's status now
 ---@field source? "agent"|"send" what started a turn (turn_started only): the agent's report, or a send
 
@@ -211,6 +212,7 @@ local function emit(event, session, source)
     session_id = session.id,
     agent = session.agent.name,
     root = session.root,
+    side = session.side,
     status = M.get(session),
     source = source,
   }
@@ -612,7 +614,7 @@ function M.report(session, event, opts)
   local notice = NOTICES[now]
   local unseen = (now == "done" and not seen) or (now == "needs_you" and not visible)
   if notice and unseen and (is_changed or now == "needs_you") then
-    require("duet.util").notify(notice:format(session.agent.name))
+    require("duet.util").notify(notice:format(session:label()))
   end
 end
 
@@ -729,17 +731,17 @@ end
 local root_cache
 
 ---The session duet.status() shows: the one in the current buffer, else the most recently used one
----of the current project (as duet.terminal.current()), nil without one. Cheap enough for every
----statusline redraw: no root is looked up without sessions, and the root of the cwd is kept
----until the cwd changes.
+---of the current project (as duet.terminal.current(), never a side session), nil without one. Cheap
+---enough for every statusline redraw: no root is looked up without such sessions, and the root of
+---the cwd is kept until the cwd changes.
 ---@return duet.Session|nil
 function M.current()
   local terminal = require("duet.terminal")
   local here = terminal.session_of(0)
-  if here then
+  if here and not here.side then
     return here
   end
-  local list = terminal.list()
+  local list = terminal.list({ side = false })
   if #list == 0 then
     return nil
   end

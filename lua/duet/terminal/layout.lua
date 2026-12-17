@@ -486,22 +486,23 @@ local function share_room(axis, before)
   end
 end
 
----Open a window for `buf` with the configured layout. Focus does not move.
+---Open a window for `buf` with `layout`. Focus does not move.
 ---@param buf integer
 ---@param title string
+---@param layout "float"|"right"|"left"|"bottom"
 ---@return integer|nil win
 ---@return string|nil err e.g. an invalid border, or E11 in the command-line window
-local function open_window(buf, title)
+local function open_window(buf, title, layout)
   local opts = config()
   local editor = editor_size()
-  local cfg = size.win_config(opts.layout, opts, editor, title)
-  local axis = (opts.layout == "bottom" and "height") or (opts.layout ~= "float" and "width") or nil
+  local cfg = size.win_config(layout, opts, editor, title)
+  local axis = (layout == "bottom" and "height") or (layout ~= "float" and "width") or nil
   local before = axis and edge_frames(axis)
   local ok, win = pcall(vim.api.nvim_open_win, buf, false, cfg)
   if not ok then
     return nil, ("terminal: cannot open window: %s"):format(win)
   end
-  apply_window_options(win, opts.layout)
+  apply_window_options(win, layout)
   -- A split opened again for the terminal starts from the size the user last gave one.
   vim.w[win].duet_hand = vim.b[buf].duet_hand
   if axis then
@@ -795,10 +796,11 @@ end
 ---recorded. Focus does not move.
 ---@param buf integer
 ---@param title string
+---@param layout? "float"|"right"|"left"|"bottom" instead of `terminal.layout`
 ---@return integer|nil win
 ---@return string|nil err e.g. an invalid border, or E11 in the command-line window
-function M.open(buf, title)
-  return open_window(buf, title)
+function M.open(buf, title, layout)
+  return open_window(buf, title, layout or config().layout)
 end
 
 ---Make `win`, a session's window, the one terminal split of the tab: `hide` closes the others,
@@ -841,11 +843,12 @@ end
 
 ---Size of the window the configured layout opens, for a terminal started without one (see
 ---duet.terminal.size.layout_size()).
+---@param layout? "float"|"right"|"left"|"bottom" instead of `terminal.layout`
 ---@return integer width
 ---@return integer height
-function M.hidden_size()
+function M.hidden_size(layout)
   local cfg = config()
-  return size.layout_size(cfg.layout, cfg, editor_size())
+  return size.layout_size(layout or cfg.layout, cfg, editor_size())
 end
 
 ---Drop the split state duet keeps on a window (see `record_size()`), once its terminal has
