@@ -704,6 +704,23 @@ function Session:is_visible()
   return self:window() ~= nil
 end
 
+---Whether the user can see the session in the current tab: it is shown there, and not as a float
+---under the one the cursor is in. With `terminal.layout = "float"` the project's terminal and a side
+---session's float take the same place, and Neovim draws the one with the cursor on top.
+---@return boolean
+function Session:is_in_view()
+  local win = self:window()
+  if not win then
+    return false
+  end
+  local current = vim.api.nvim_get_current_win()
+  if win == current or not (layout.of(win) == "float" and layout.of(current) == "float") then
+    return true
+  end
+  local over = M.session_of(vim.api.nvim_win_get_buf(current))
+  return over == nil or over == self
+end
+
 ---Why the session's agent no longer runs in its terminal, or nil while it does.
 ---@return string|nil err the agent exited, or was stopped
 function Session:ended()
@@ -1306,7 +1323,7 @@ end
 local target = M.target
 
 ---Carry out `request` for `name`'s session (see duet.terminal.lifecycle): what it does
----depends only on the session's state (Session:state()) and whether it is shown.
+---depends only on the session's state (Session:state()) and whether it is in view.
 ---@param request duet.SessionRequest
 ---@param name? string agent name
 ---@return duet.Session|nil
@@ -1315,7 +1332,8 @@ local function handle(request, name)
   local session, err = target(name), nil
   ---@type duet.SessionLookup
   local state = session and session:state() or "none"
-  local decision = lifecycle.decide(request, state, session ~= nil and session:is_visible())
+  -- A terminal under a side session's float is brought up by a toggle, not hidden.
+  local decision = lifecycle.decide(request, state, session ~= nil and session:is_in_view())
 
   ---Show or focus the session as the decision says.
   ---@return boolean|nil ok

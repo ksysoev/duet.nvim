@@ -284,6 +284,19 @@ float["beside a main one that floats too, the one with the cursor is on top"] = 
   eq(#floats(), 2)
 end
 
+float["over a main one that floats too: :Duet toggle brings the main one up, then hides it"] = function()
+  setup_half_float("float")
+  e.cmd(child, "Duet")
+  e.wait_for_event(child, "ready")
+  start_side(2)
+  child.lua("_G.side:focus()")
+  e.cmd(child, "Duet toggle")
+  eq(child.api.nvim_get_current_buf(), assert(main()).buf)
+  eq(#floats(), 2)
+  e.cmd(child, "Duet toggle")
+  eq({ assert(main()).visible, side_visible() }, { false, true })
+end
+
 -- Criterion 4 -----------------------------------------------------------------------------
 
 float["the hide key hides it, its agent runs on, and the owner shows it again"] = function()

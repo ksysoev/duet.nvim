@@ -159,6 +159,32 @@ T["an agent that exits"]["keeps its terminal with q alone; the error names it an
   eq(child.lua_get("wait(function() return #T.list() == 0 end)"), true)
 end
 
+T["a main float under the side one with the cursor is not in view: its done stays and notifies"] = function()
+  local got = child.lua([[
+    h.fake_agent({
+      name = "reporter",
+      cmd = { "sh", "-c", "cat" },
+      capabilities = { status = { "busy", "done", "needs_you", "idle" } },
+    })
+    require("duet").setup({ agent = "reporter", terminal = { layout = "float" } })
+    local status = require("duet.status")
+    local main = assert(T.open())
+    local side = assert(T.start_side({ owner = "a test" }))
+    local out = { main:is_in_view() }
+    side:focus()
+    vim.list_extend(out, { main:is_visible(), main:is_in_view(), side:is_in_view() })
+    status.report(main, "busy")
+    status.report(main, "done")
+    table.insert(out, status.get(main))
+    table.insert(out, #notes)
+    main:focus()
+    out[#out + 1] = wait(function() return status.get(main) == "idle" end)
+    table.insert(out, side:is_in_view())
+    return out
+  ]])
+  eq(got, { true, true, false, true, "done", 1, true, false })
+end
+
 T["stop_all() stops it as the main one"] = function()
   local got = child.lua([[
     local side, main = assert(T.start_side({ owner = "a test", hidden = true })), assert(T.ensure())

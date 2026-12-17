@@ -481,7 +481,7 @@ local function check_seen()
   end
   local seen = {}
   for session, state in pairs(states) do
-    if state.reported == "done" and session:is_running() and session:is_visible() then
+    if state.reported == "done" and session:is_running() and session:is_in_view() then
       seen[#seen + 1] = session
     end
   end
@@ -588,7 +588,7 @@ function M.report(session, event, opts)
   if turn then
     state.turn = turn == "turn_started"
   end
-  local visible = session:is_visible()
+  local visible = session:is_in_view()
   local seen = visible and focused
   if event == "idle" and state.reported == "done" then
     -- The user has not seen the done yet (seen, it would be idle): it stays until they do.

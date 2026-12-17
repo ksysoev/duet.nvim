@@ -3670,7 +3670,9 @@ running, they act as if no agent ran. Its terminal is a float sized by
 with `(side)` in its title; when the project's terminal floats too, the one
 with the cursor is on top. An action `"hide"` in
 |duet-config-terminal-keys| hides it and the agent keeps running; what
-started it can show it again. |:Duet-info| lists it.
+started it can show it again, also after duet hid it, as it does any
+floating terminal, for a document (|duet-tools-show|) or a file opened from it.
+|:Duet-info| lists it.
 
 Each session gets a private directory, `stdpath("run")/duet/<id>/` (mode
 0700), for the files its adapter asks for (mode 0600), such as the MCP
