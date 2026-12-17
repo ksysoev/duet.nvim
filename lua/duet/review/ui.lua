@@ -238,26 +238,105 @@ local function own_lhs(lhs)
   return OWN[lhs] == "typed" and lhs or ("<LocalLeader>" .. lhs)
 end
 
--- The keys a review maps on the file's own buffer it shows on the new side.
----@type duet.review.Key[]
-local REAL_KEYS = {
+---@class duet.review.ViewKey
+---@field name string the key's name in duet.review.keys (its lhs: K.lhs[name])
+---@field desc string the description on the panel and the scratch buffers
+---@field own_desc? string the description on the file's own buffer, where it differs (default:
+---`desc`); `r` is an owner's key there (REAL_EXTRA), which runs this one only as its fallback
+---@field panel? boolean a key of the file panel's: mapped only on a view with a panel
+---@field run fun(view: duet.review.View)
+
+-- The view's keys but the annotation keys, each action written once: View:map_keys() maps them
+-- on the panel and the scratch buffers, REAL_KEYS (and, for `r`, REAL_EXTRA) on the file's own
+-- buffer.
+---@type duet.review.ViewKey[]
+local VIEW_KEYS = {
   {
-    mode = "n",
-    lhs = own_lhs(K.lhs.next_file),
-    desc = "next file",
+    name = "next_file",
+    desc = "next file of the review",
+    own_desc = "next file",
     run = function(view)
       view:step(1)
     end,
   },
   {
-    mode = "n",
-    lhs = own_lhs(K.lhs.prev_file),
-    desc = "previous file",
+    name = "prev_file",
+    desc = "previous file of the review",
+    own_desc = "previous file",
     run = function(view)
       view:step(-1)
     end,
   },
+  {
+    name = "panel",
+    desc = "show or hide the file panel",
+    panel = true,
+    run = function(view)
+      view:toggle_panel()
+    end,
+  },
+  {
+    name = "mark",
+    desc = "mark the file reviewed",
+    panel = true,
+    run = function(view)
+      view:toggle_reviewed()
+    end,
+  },
+  {
+    name = "filter",
+    desc = "list only the files not reviewed",
+    panel = true,
+    run = function(view)
+      view:toggle_filter()
+    end,
+  },
+  {
+    name = "reload",
+    desc = "reload the review",
+    run = function(view)
+      view:reload()
+    end,
+  },
+  {
+    name = "help",
+    desc = "review keys",
+    run = function(view)
+      require("duet.util").notify(table.concat(view:help(), "\n"))
+    end,
+  },
 }
+
+-- VIEW_KEYS by name.
+local VIEW_KEY = {} ---@type table<string, duet.review.ViewKey>
+for _, key in ipairs(VIEW_KEYS) do
+  VIEW_KEY[key.name] = key
+end
+
+-- The keys of the view's owners (duet.review.keys: `owner`), by lhs.
+local OWNER = {} ---@type table<string, true>
+for _, key in ipairs(K.list) do
+  if key.owner then
+    OWNER[key.lhs] = true
+  end
+end
+
+-- The keys a review maps on the file's own buffer it shows on the new side: every review key
+-- works there, as typed or after <LocalLeader> (own_lhs()). A key of VIEW_KEYS that is an owner's
+-- (`r`) is REAL_EXTRA's.
+---@type duet.review.Key[]
+local REAL_KEYS = {}
+for _, key in ipairs(VIEW_KEYS) do
+  if not OWNER[K.lhs[key.name]] then
+    REAL_KEYS[#REAL_KEYS + 1] = {
+      mode = "n",
+      lhs = own_lhs(K.lhs[key.name]),
+      desc = key.own_desc or key.desc,
+      panel = key.panel,
+      run = key.run,
+    }
+  end
+end
 for _, key in ipairs(ANNOTATE_KEYS) do
   REAL_KEYS[#REAL_KEYS + 1] = {
     mode = key.mode,
@@ -266,44 +345,6 @@ for _, key in ipairs(ANNOTATE_KEYS) do
     run = key.run,
   }
 end
--- The view's other keys (View:map_keys()), after <LocalLeader> there: every review key works on
--- the file's own buffer.
-vim.list_extend(REAL_KEYS, {
-  {
-    mode = "n",
-    lhs = own_lhs(K.lhs.panel),
-    desc = "show or hide the file panel",
-    panel = true,
-    run = function(view)
-      view:toggle_panel()
-    end,
-  },
-  {
-    mode = "n",
-    lhs = own_lhs(K.lhs.filter),
-    desc = "list only the files not reviewed",
-    panel = true,
-    run = function(view)
-      view:toggle_filter()
-    end,
-  },
-  {
-    mode = "n",
-    lhs = own_lhs(K.lhs.reload),
-    desc = "reload the review",
-    run = function(view)
-      view:reload()
-    end,
-  },
-  {
-    mode = "n",
-    lhs = own_lhs(K.lhs.help),
-    desc = "review keys",
-    run = function(view)
-      require("duet.util").notify(table.concat(view:help(), "\n"))
-    end,
-  },
-})
 
 -- The keys a view's owner may add (duet.review.ViewOpts.keys) that the file's own buffer gets
 -- after <LocalLeader> (duet.review.keys: `owner`): there they run the view's key of that lhs; a
@@ -329,7 +370,7 @@ for _, lhs in ipairs(REAL_EXTRA) do
       if key then
         key.run(view)
       elseif mark then
-        view:toggle_reviewed()
+        VIEW_KEY.mark.run(view)
       end
     end,
   }
@@ -2066,12 +2107,14 @@ function View:map_keys(buf, panel)
   local function map(lhs, fn, desc)
     vim.keymap.set("n", lhs, fn, { buffer = buf, nowait = true, desc = "duet: " .. desc })
   end
-  map(K.lhs.next_file, function()
-    self:step(1)
-  end, "next file of the review")
-  map(K.lhs.prev_file, function()
-    self:step(-1)
-  end, "previous file of the review")
+  -- Without a panel, there is nothing to show, mark or filter.
+  for _, key in ipairs(VIEW_KEYS) do
+    if not key.panel or self.has_panel then
+      map(K.lhs[key.name], function()
+        key.run(self)
+      end, key.desc)
+    end
+  end
   if panel then
     map(K.lhs.open, function()
       self:open_under_cursor()
@@ -2088,24 +2131,6 @@ function View:map_keys(buf, panel)
       map(multi.release, "<Nop>", "the rest of a double click")
     end
   end
-  -- Without a panel, there is nothing to show, mark or filter.
-  if self.has_panel then
-    map(K.lhs.panel, function()
-      self:toggle_panel()
-    end, "show or hide the file panel")
-    map(K.lhs.mark, function()
-      self:toggle_reviewed()
-    end, "mark the file reviewed")
-    map(K.lhs.filter, function()
-      self:toggle_filter()
-    end, "list only the files not reviewed")
-  end
-  map(K.lhs.reload, function()
-    self:reload()
-  end, "reload the review")
-  map(K.lhs.help, function()
-    require("duet.util").notify(table.concat(self:help(), "\n"))
-  end, "review keys")
   for _, key in ipairs(ANNOTATE_KEYS) do
     vim.keymap.set(key.mode, key.lhs, function()
       key.run(self)
