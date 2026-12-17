@@ -85,10 +85,10 @@ end
 ---@param title string what is reviewed, e.g. "main...HEAD (2 commits)"
 ---@param description? string
 ---@param text_at? string where the agent can read the one text reviewed, as a sentence
----@param intro? string default: M.INTRO
+---@param intro string M.INTRO, or M.fork_intro()'s
 ---@return string
 function M.first_prompt(question, title, description, text_at, intro)
-  local parts = { intro or M.INTRO, "Under review: " .. title }
+  local parts = { intro, "Under review: " .. title }
   if text_at then
     parts[#parts + 1] = text_at
   end
@@ -163,6 +163,7 @@ end
 ---@field private copied boolean that is a copy, which stays as it is
 ---@field private main? duet.Session the session whose conversation this one has a copy of
 ---@field private unforkable? string the id of a conversation whose copy did not start
+---@field private lost? duet.Session the copy that did not start: its questions go to the session after it
 local Conversation = {}
 Conversation.__index = Conversation
 M.Conversation = Conversation
@@ -183,7 +184,8 @@ end
 ---question, and move the cursor to its float. An empty question only shows the conversation again,
 ---if there is one. Errors are shown.
 ---@param question duet.review.Question
-function Conversation:ask(question)
+---@param stay? boolean leave the cursor where it is
+function Conversation:ask(question, stay)
   if question.text == "" then
     self:show()
     return
@@ -205,16 +207,24 @@ function Conversation:ask(question)
   ---@param err? string
   ---@param info? duet.SendInfo
   local function done(err, info)
-    -- Not this conversation's session any more: ended with its review, or replaced.
-    if not err or self.session ~= session then
+    if not err then
+      return
+    elseif self.lost == session then
+      self:ask(question, true)
+      return
+    elseif self.session ~= session then
+      -- Not this conversation's session any more: ended with its review, or replaced.
       return
     end
     local _, detail = session:state()
-    if session.forked_from and not session:is_running() and not detail.was_ready and not detail.stopped then
-      -- The agent has no such conversation any more, e.g. it does not save them: ask without it.
+    local failed = not detail.was_ready and not detail.stopped and (detail.code or 0) ~= 0
+    if session.forked_from and failed then
+      -- The agent has no such conversation, e.g. it does not save them: ask without it. The user may
+      -- have gone on to something else meanwhile.
       require("duet.log").warn("review: no copy of the conversation %s: %s", session.forked_from, err)
       self.unforkable = session.forked_from
-      self:ask(question)
+      self:ask(question, vim.api.nvim_get_current_buf() ~= session.buf)
+      self.lost = session
       return
     end
     -- Not sent, and not left in the agent's input box either: the next question says it all again.
@@ -226,24 +236,19 @@ function Conversation:ask(question)
     end
     report(err)
   end
-  local ok, err = require("duet.send").send(text, { session = session, focus = true, on_done = done })
+  local ok, err = require("duet.send").send(text, { session = session, focus = not stay, on_done = done })
   if not ok then
     done(err or "cannot send the question")
   end
 end
 
----The first prompt to the session started. The main agent wrote the description of a review it waits
----for, so a copy of its conversation has it.
+---The first prompt to the session started.
 ---@private
 ---@param question duet.review.Question
 ---@return string
 function Conversation:introduce(question)
-  local title, description = self.opts.title(), self.opts.description
-  if not self.main then
-    return M.first_prompt(question, title, description, self.text_at)
-  end
-  local waits = require("duet.review.waiting").busy(self.main.id)
-  return M.first_prompt(question, title, not waits and description or nil, self.text_at, M.fork_intro(waits))
+  local intro = self.main and M.fork_intro(require("duet.review.waiting").busy(self.main.id)) or M.INTRO
+  return M.first_prompt(question, self.opts.title(), self.opts.description, self.text_at, intro)
 end
 
 ---Find where the running agent can read the one text reviewed, if there is one: asked before each
@@ -315,7 +320,8 @@ end
 ---one.
 function Conversation:stop()
   local session = self.session
-  self.session, self.main, self.introduced, self.text_at, self.copied = nil, nil, false, nil, false
+  self.session, self.main, self.lost = nil, nil, nil
+  self.introduced, self.text_at, self.copied = false, nil, false
   if session and session:state() ~= "released" then
     local ok, err = session:stop()
     if not ok then

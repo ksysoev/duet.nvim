@@ -573,21 +573,23 @@ function M.statusline()
 end
 
 ---The name of the agent `:Duet review` and `:Duet annotate` send to: the current tab's, else
----the default one (duet.send starts it); and its session, if it has one.
----@return string name
----@return duet.Session|nil session
+---the default one (duet.send starts it).
+---@return string
 local function target_agent()
   local session = require("duet.terminal").target()
-  return session and session.agent.name or require("duet.config").get().agent, session
+  return session and session.agent.name or require("duet.config").get().agent
 end
 
 ---`side_conversation` of a review the user asked for: the target_agent() of now, in the tab `q` goes
----back to. In the review's own tab no agent is visible, so it may name another one there.
+---back to. In the review's own tab no agent is visible, so it may name another one there. That agent's
+---session is looked up when asked: it may start, or be restarted, while the review is open.
 ---@return fun(): string|nil, duet.Session|nil
 local function ask_target()
-  local asked, session = target_agent()
+  local terminal = require("duet.terminal")
+  local asked, session = target_agent(), terminal.target()
+  local root = session and session.root or terminal.root()
   return function()
-    return asked, session
+    return asked, terminal.find(asked, root)
   end
 end
 

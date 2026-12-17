@@ -890,11 +890,11 @@ fork["c in the review the agent waits for starts a fork that cannot edit; q answ
   show("mod.lua")
   e.type(child, "4G", ",c", "why D?", "<C-s>")
   local prompt = e.wait_for_prompts(child, 1)[1]
-  -- The main agent wrote the description: the fork knows it.
   eq(
     prompt,
     require("duet.review.conversation").fork_intro(true)
-      .. "\n\nUnder review: uncommitted changes\n\nAbout mod.lua:4 (+):\n> D\n\nwhy D?"
+      .. "\n\nUnder review: uncommitted changes\n\nThe description of the review:\nUpper-cased d."
+      .. "\n\nAbout mod.lua:4 (+):\n> D\n\nwhy D?"
   )
   local side = sides()[1]
   local run_dir = child.lua_get("require('duet.terminal').get(...).run_dir", { side.id })
@@ -980,6 +980,56 @@ fork["that has not saved the conversation: the question goes to a fresh session"
   first_prompt(prompt, "About mod.lua:2 (+):\n> B\n\nwhy?", "HEAD~1..HEAD (1 commit)")
   eq({ flag(args, "--resume"), flag(args, "--disallowedTools") }, { nil, DENY[2] })
   eq(#sides(), 1)
+end
+
+fork["that has not saved it: questions asked meanwhile go there too, and the cursor stays"] = function()
+  local ready = child.home .. "/lost"
+  main_session({ { "UserPromptSubmit", "m1" } })
+  child.lua("vim.env.FAKE_AGENT_LOST, vim.env.FAKE_AGENT_READY_FILE = 'm1', ...", { ready })
+  e.type(child, "<C-q>")
+  e.wait_for_mode(child, "nt")
+  e.cmd(child, "wincmd p")
+  review("mod.lua")
+  e.type(child, "2G", "c", "first", "<C-s>")
+  hide()
+  e.type(child, "3G", "c", "second", "<C-s>")
+  hide()
+  h.write_file(child.home, "lost", { "" })
+  local prompts = e.wait_for_prompts(child, 2)
+  first_prompt(prompts[1], "About mod.lua:2 (+):\n> B\n\nfirst", "HEAD~1..HEAD (1 commit)")
+  eq(prompts[2], "About mod.lua:3 ( ):\n> c\n\nsecond")
+  eq({ #sides(), assert(where())[2], e.mode(child) }, { 1, "new", "n" })
+end
+
+fork["that the user quits before it is ready is not started again"] = function()
+  main_session({ { "UserPromptSubmit", "m1" } })
+  -- As a Ctrl+C in a startup dialog: the agent exits with 0.
+  child.lua("vim.env.FAKE_AGENT_EXIT = '0'")
+  e.type(child, "<C-q>")
+  e.wait_for_mode(child, "nt")
+  e.cmd(child, "wincmd p")
+  review("mod.lua")
+  e.type(child, "2G", "c", "why?", "<C-s>")
+  wait("the error", function()
+    return vim.iter(e.notes(child)):any(function(note)
+      return note.msg:find("the side conversation failed", 1, true) ~= nil
+    end)
+  end)
+  h.settle(300)
+  eq(#vim.tbl_filter(function(side)
+    return side.running
+  end, sides()), 0)
+end
+
+fork["started while the review is open is forked"] = function()
+  review("mod.lua")
+  main_session({ { "UserPromptSubmit", "m1" } })
+  e.type(child, "<C-q>")
+  e.wait_for_mode(child, "nt")
+  child.lua("vim.api.nvim_set_current_win(require('duet.review.ui').current():windows().new)")
+  e.type(child, "2G", "c", "why?", "<C-s>")
+  e.wait_for_prompts(child, 1)
+  eq(flag(side_args(), "--resume"), "m1")
 end
 
 local allowed = new_set({

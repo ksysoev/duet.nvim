@@ -55,7 +55,7 @@ T["first_prompt()"] = MiniTest.new_set({
 T["first_prompt()"]["has the introduction, what is reviewed and the question"] = function(_, description, expected)
   local question = { place = "a.lua:2 (+)", lines = { "x" }, text = "why?" }
   eq(
-    conversation.first_prompt(question, "main...HEAD (2 commits)", description),
+    conversation.first_prompt(question, "main...HEAD (2 commits)", description, nil, conversation.INTRO),
     conversation.INTRO
       .. "\n\nUnder review: main...HEAD (2 commits)"
       .. expected
@@ -66,16 +66,9 @@ end
 
 T["first_prompt()"]["says where the whole text is, before the description"] = function(_, description)
   local question = { place = "plan.md:2 ( )", lines = { "x" }, text = "why?" }
-  local prompt = conversation.first_prompt(question, "document: plan.md", description, "It is in /run/plan.md")
-  local start = conversation.INTRO .. "\n\nUnder review: document: plan.md\n\nIt is in /run/plan.md\n\n"
+  local prompt = conversation.first_prompt(question, "document: plan.md", description, "It is in /run/plan.md", "Hi.")
+  local start = "Hi." .. "\n\nUnder review: document: plan.md\n\nIt is in /run/plan.md\n\n"
   eq(prompt:sub(1, #start), start)
-end
-
-T["first_prompt()"]["starts with the introduction given"] = function(_, description)
-  local question = { place = "a.lua:2 (+)", lines = { "x" }, text = "why?" }
-  local intro = conversation.fork_intro(true)
-  local prompt = conversation.first_prompt(question, "x", description, nil, intro)
-  eq(prompt:sub(1, #intro + 19), intro .. "\n\nUnder review: x\n\n")
 end
 
 T["fork_intro()"] = MiniTest.new_set({ parametrize = { { true }, { false } } })
