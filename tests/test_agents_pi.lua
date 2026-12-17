@@ -167,6 +167,126 @@ for _, case in ipairs(launch_cases) do
   end
 end
 
+-- Side sessions: a fork (`--fork <id>`, the user's flags it exits with left out) and read-only (one
+-- `--exclude-tools`, with the user's merged in), after the user's args and before duet's flags.
+local SIDE_ARGS = {
+  "--model",
+  "sonnet",
+  "--continue",
+  "-xt",
+  "ls",
+  "-r",
+  "--session",
+  "x.jsonl",
+  "--exclude-tools",
+  "a, b,write",
+  "--session-id",
+  "y",
+  "-c",
+}
+local fork_cases = {
+  {
+    name = "neither: the user's args as they are",
+    spec = { system_prompt = "hi" },
+    argv = vim.list_extend(vim.list_extend({ "pi" }, SIDE_ARGS), { "--append-system-prompt", PROMPT_FILE }),
+  },
+  {
+    name = "a fork: without the user's flags it exits with",
+    spec = { system_prompt = "hi", fork = "p1" },
+    argv = {
+      "pi",
+      "--model",
+      "sonnet",
+      "-xt",
+      "ls",
+      "--exclude-tools",
+      "a, b,write",
+      "--fork",
+      "p1",
+      "--append-system-prompt",
+      PROMPT_FILE,
+    },
+  },
+  {
+    name = "read-only: one --exclude-tools, the user's last one merged in",
+    spec = { system_prompt = "hi", read_only = true },
+    argv = vim.list_extend({
+      "pi",
+      "--model",
+      "sonnet",
+      "--continue",
+      "-r",
+      "--session",
+      "x.jsonl",
+      "--session-id",
+      "y",
+      "-c",
+      "--exclude-tools",
+      "edit,write,a,b",
+    }, { "--append-system-prompt", PROMPT_FILE }),
+  },
+  {
+    name = "a read-only fork",
+    spec = { system_prompt = "hi", fork = "p1", read_only = true },
+    argv = {
+      "pi",
+      "--model",
+      "sonnet",
+      "--fork",
+      "p1",
+      "--exclude-tools",
+      "edit,write,a,b",
+      "--append-system-prompt",
+      PROMPT_FILE,
+    },
+  },
+  {
+    name = "both, an unknown version: tried",
+    spec = { fork = "p1", read_only = true, version = "garbage" },
+    argv = { "pi", "--model", "sonnet", "--fork", "p1", "--exclude-tools", "edit,write,a,b" },
+  },
+  {
+    name = "both, the first versions with them",
+    spec = { fork = "p1", read_only = true, version = "0.77.0" },
+    argv = { "pi", "--model", "sonnet", "--fork", "p1", "--exclude-tools", "edit,write,a,b" },
+  },
+  {
+    name = "a pi without --exclude-tools: no exclusions",
+    spec = { fork = "p1", read_only = true, version = "pi 0.76.0" },
+    argv = { "pi", "--model", "sonnet", "-xt", "ls", "--exclude-tools", "a, b,write", "--fork", "p1" },
+  },
+  {
+    name = "a pi without --fork: fresh, and says why",
+    spec = { fork = "p1", version = "0.59.0" },
+    argv = vim.list_extend({ "pi" }, SIDE_ARGS),
+    fork_off = "pi 0.59.0 has no --fork (it needs 0.60.0)",
+  },
+  {
+    name = "the user's --no-session: fresh, and says why",
+    args = { "--no-session", "--continue" },
+    spec = { fork = "p1", read_only = true },
+    argv = { "pi", "--no-session", "--continue", "--exclude-tools", "edit,write" },
+    fork_off = "agents.pi.args pass --no-session: no session of the main one is saved",
+  },
+}
+
+for _, case in ipairs(fork_cases) do
+  T["launch()"]["side sessions: " .. case.name] = function()
+    require("duet.config").setup({ agents = { pi = { args = case.args or SIDE_ARGS } } })
+    local plan = pi():launch(spec(case.spec))
+    eq(plan.argv, case.argv)
+    eq(plan.fork_off, case.fork_off)
+  end
+end
+
+T["launch()"]["gets a fork and read-only from duet.launch, its capabilities"] = function()
+  local launch = require("duet.launch")
+  local options = assert(launch.options(pi(), "s1", "/work"))
+  options.fork, options.read_only = "p1", true
+  local s = launch.spec(pi(), options)
+  eq({ s.fork, s.read_only }, { "p1", true })
+end
+
 T["launch()"]["the extension registers the server under its name, and tells a pi without MCP"] = function()
   local source = files(pi():launch(spec({ mcp = MCP })))[EXTENSION]
   eq(source:find('\nconst name = "duet";\n', 1, true) ~= nil, true)
@@ -338,15 +458,16 @@ local function run_extension(source, events)
     "mod.default({ on: (name, fn) => (handlers[name] ??= []).push(fn) });",
     "const ctx = { sessionManager: { getSessionId: () => 'pi-1' }, isIdle: () => false };",
     "let undef = true;",
-    "for (const [name, event, mode] of JSON.parse(process.argv[3])) {",
-    "  const c = mode === 'bare' ? {} : { ...ctx, isIdle: () => mode === 'idle' };",
+    "for (const [name, event, mode, entries] of JSON.parse(process.argv[3])) {",
+    "  const manager = { ...ctx.sessionManager, getEntries: () => entries };",
+    "  const c = mode === 'bare' ? {} : { ...ctx, sessionManager: manager, isIdle: () => mode === 'idle' };",
     "  for (const fn of handlers[name]) undef = fn(event, c) === undefined && undef;",
     "}",
     "const leaked = 'DUET_HOOK_TIME' in process.env;",
     "console.log(JSON.stringify({ events: Object.keys(handlers), undefined: undef, leaked }));",
   }, runner)
   local args = vim.tbl_map(function(e)
-    return { e[1], e[2], e[3] or vim.NIL }
+    return { e[1], e[2], e[3] or vim.NIL, e[4] or vim.NIL }
   end, events)
   local result = vim.system({ "node", runner, ext, vim.json.encode(args) }, { text = true }):wait(h.timeout(10000))
   eq({ result.code, result.stderr }, { 0, "" })
@@ -486,6 +607,38 @@ T["launch()"]["status hooks"]["a hook command that cannot start does not reach p
     { { "input", { type = "input" } } }
   )
   eq(ran, { events = { "input" }, undefined = true, leaked = false })
+end
+
+T["launch()"]["status hooks"]["session_start says whether the session has a message to fork (node)"] = function()
+  if vim.fn.executable("node") ~= 1 then
+    MiniTest.skip("node is not executable")
+  end
+  local out = h.tmp_dir() .. "/payloads"
+  local command = { "sh", "-c", 'printf "%s\\n" "$1" >> "$0"', out }
+  local hooks = { { name = "status", event = "session_start", command = command } }
+  local function message(role)
+    return { type = "message", message = { role = role } }
+  end
+  run_extension(require("duet.agents.pi").extension_source(spec({ hooks = hooks })), {
+    { "session_start", { type = "session_start", reason = "startup" }, "idle", {} },
+    { "session_start", { type = "session_start", reason = "new" }, "idle", { { type = "model_change" } } },
+    { "session_start", { type = "session_start", reason = "resume" }, "idle", { message("user") } },
+    { "session_start", { type = "session_start", reason = "fork" }, "idle", { message("assistant") } },
+    { "session_start", { type = "session_start", reason = "reload" }, "idle", { message("toolResult") } },
+    -- No getEntries() to call: no field.
+    { "session_start", { type = "session_start", reason = "other" }, "idle" },
+  })
+  local lines
+  h.wait(function()
+    lines = vim.fn.filereadable(out) == 1 and vim.fn.readfile(out) or {}
+    return #lines == 6
+  end, 5000)
+  local got = {}
+  for _, line in ipairs(lines) do
+    local p = vim.json.decode(line)
+    got[p.reason] = p.empty == nil and "none" or p.empty
+  end
+  eq(got, { startup = true, new = true, resume = false, fork = false, reload = true, other = "none" })
 end
 
 T["capabilities"] = function()
@@ -713,16 +866,22 @@ end
 
 T["read_conversation()"] = MiniTest.new_set({
   parametrize = {
-    { "the session id", { hook_event_name = "input", session_id = "0193-abc" }, "0193-abc" },
-    { "an empty id", { session_id = "" }, nil },
-    { "not a string", { session_id = 7 }, nil },
-    { "none", {}, nil },
-    { "not an object", "x", nil },
+    { "the session id", { hook_event_name = "input", session_id = "0193-abc" }, { "0193-abc", false } },
+    {
+      "a session with no message yet",
+      { hook_event_name = "session_start", session_id = "p1", empty = true },
+      { "p1", true },
+    },
+    { "one with a message", { hook_event_name = "session_start", session_id = "p1", empty = false }, { "p1", false } },
+    { "an empty id", { session_id = "" }, {} },
+    { "not a string", { session_id = 7 }, {} },
+    { "none", {}, {} },
+    { "not an object", "x", {} },
   },
 })
 
 T["read_conversation()"]["works"] = function(_, payload, want)
-  eq(pi():read_conversation(payload), want)
+  eq({ require("duet.agents").read_conversation(pi(), payload) }, want)
 end
 
 T["format_ref()"] = MiniTest.new_set({

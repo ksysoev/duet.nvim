@@ -30,6 +30,21 @@
 ---   frontmatter: `name`, `description`); one per skill, `skills/<name>/` in the run dir. pi lists
 ---   them as `/skill:<name>`. On a name collision pi keeps the first skill it finds.
 --- - `pi --version` prints `1.10.0`.
+--- - Fork (`spec.fork`; CHANGELOG, args.js, checked with 1.10.0 in tmux: a fork while the original
+---   ran a bash call, which went on and finished): `--fork <path|id>` (M.FORK_VERSION) starts with a
+---   copy of the session under a new id. It exits with 1 combined with `--session`, `--continue`
+---   (`-c`), `--resume` (`-r`) or `--no-session`, and forks under a `--session-id` given with it
+---   (exiting with 1 when that one exists): a fork leaves the user's out of `args`; with their
+---   `--no-session` the original is not saved, so the session starts fresh (`fork_off`). An unknown
+---   id exits with 1 ("No session found matching …"). pi writes a session's file only once it has a
+---   user or assistant message, so the extension's `session_start` payload says whether it has one
+---   (`empty`; M:read_conversation()).
+--- - Read-only (`spec.read_only`): `--exclude-tools edit,write` (`-xt`, M.READ_ONLY_VERSION) removes
+---   pi's tools that edit files from the request, after every other selection (MCP tools too).
+---   Only the last `--exclude-tools` counts (args.js assigns it), so the user's are merged into
+---   duet's one. A fork then has other tools than the original's, and so misses its prompt cache.
+---   bash stays, and can still write. A pi before 0.77.0 has no flag for it: only the prompt says
+---   not to edit.
 --- - The TUI: Enter submits, Shift+Enter adds a line. `@` opens a file search that inserts a plain
 ---   path, so a file reference is a plain path.
 --- - The screen (M:read_screen, duet.agents.pi.screen; read the same from 0.84.4, checked with
@@ -50,7 +65,8 @@
 ---   not settled yet (another extension's `input` or `before_agent_start` may ask before the run
 ---   starts), else idle) and `session_start` (idle). On each it runs duet's hook command (`hooks`, one JSON line) with
 ---   duet's own payload as its last argument, `{ hook_event_name, session_id, idle, aborted?,
----   reason?, kind? }` (`ctx.sessionManager.getSessionId()`, `ctx.isIdle()`; no prompt text):
+---   reason?, kind?, empty? }` (`ctx.sessionManager.getSessionId()`, `ctx.isIdle()`; `empty` at
+---   `session_start`: no user or assistant message in `getEntries()`; no prompt text):
 ---   `child_process.spawn`, detached, stdio ignored, unref'd, errors swallowed, so pi never waits
 ---   for it or fails with it (`pi.exec` would await it). The handler first takes
 ---   `process.hrtime.bigint()` (libuv's monotonic clock, as `vim.uv.hrtime()`) and gives it in
@@ -80,6 +96,8 @@ M.capabilities = {
   skills = true,
   status = { "busy", "done", "needs_you", "idle" },
   screen_busy = true,
+  fork = true,
+  read_only = true,
 }
 
 -- The pi events the extension runs each duet hook on (see M:read_status). No matchers.
@@ -98,6 +116,12 @@ M.hook_events = {
 M.MCP_VERSION = "0.99.0"
 -- The first pi with every event of the hook `status` (`ui_prompt_start` and `ui_prompt_end`).
 M.STATUS_VERSION = "0.84.4"
+-- The first pi with `--fork <id>`.
+M.FORK_VERSION = "0.60.0"
+-- The first pi with `--exclude-tools`.
+M.READ_ONLY_VERSION = "0.77.0"
+-- pi's tools that edit files, which a read-only session excludes.
+M.EDIT_TOOLS = { "edit", "write" }
 -- What `pi --version` may print before its version, on the version's line.
 local VERSION_PREFIX = "pi "
 
@@ -212,6 +236,13 @@ local REPORT = {
   "  } catch {}",
   "  if (pending) idle = false;",
   '  if (typeof idle === "boolean") out.idle = idle;',
+  "  // A session with no user or assistant message yet: pi has saved no file of it to fork.",
+  '  if (name === "session_start") {',
+  "    try {",
+  "      out.empty = !ctx.sessionManager.getEntries().some((entry) =>",
+  '        entry.type === "message" && (entry.message.role === "user" || entry.message.role === "assistant"));',
+  "    } catch {}",
+  "  }",
   '  for (const key of ["aborted", "reason", "kind"]) {',
   "    if (event && event[key] !== undefined) out[key] = event[key];",
   "  }",
@@ -269,13 +300,99 @@ function M.extension_source(spec)
   return table.concat(lines, "\n")
 end
 
+-- The user's flags `--fork` exits with (each with whether it takes a value), which a fork leaves out.
+local FORK_CONFLICTS = {
+  ["--continue"] = false,
+  ["-c"] = false,
+  ["--resume"] = false,
+  ["-r"] = false,
+  ["--session"] = true,
+  ["--session-id"] = true,
+}
+
+---`words` without the flags of `flags` (a name and whether it takes the next word as its value),
+---the others in order; and the values of those that take one, in order. Pure.
+---@param words string[]
+---@param flags table<string, boolean>
+---@return string[] kept
+---@return string[] values
+local function drop_flags(words, flags)
+  local kept, values = {}, {}
+  local i = 1
+  while i <= #words do
+    local word = words[i]
+    if flags[word] == nil then
+      kept[#kept + 1] = word
+    elseif flags[word] and words[i + 1] then
+      values[#values + 1] = words[i + 1]
+      i = i + 1
+    end
+    i = i + 1
+  end
+  return kept, values
+end
+
+---The flags of a fork of `spec.fork`, and `args` without those it conflicts with; or why there is
+---none (no flags then; nil when `spec.fork` is not set). Pure.
+---@param spec duet.LaunchSpec
+---@param args string[] the user's
+---@return string[] args
+---@return string[] flags
+---@return string|nil fork_off
+local function fork_flags(spec, args)
+  if not spec.fork then
+    return args, {}, nil
+  end
+  if not require("duet.agents").version_at_least(spec.version, M.FORK_VERSION, VERSION_PREFIX) then
+    local version = M.parse_version(spec.version or "")
+    return args, {}, ("pi %s has no --fork (it needs %s)"):format(version, M.FORK_VERSION)
+  end
+  if vim.list_contains(args, "--no-session") then
+    return args, {}, "agents.pi.args pass --no-session: no session of the main one is saved"
+  end
+  return (drop_flags(args, FORK_CONFLICTS)), { "--fork", spec.fork }, nil
+end
+
+---The flags of a read-only session (one `--exclude-tools`: M.EDIT_TOOLS, then the user's own), and
+---`args` without the user's: pi takes only the last one. None before M.READ_ONLY_VERSION. Pure.
+---@param spec duet.LaunchSpec
+---@param args string[] the user's
+---@return string[] args
+---@return string[] flags
+local function read_only_flags(spec, args)
+  local agents = require("duet.agents")
+  if not spec.read_only or not agents.version_at_least(spec.version, M.READ_ONLY_VERSION, VERSION_PREFIX) then
+    return args, {}
+  end
+  local kept, lists = drop_flags(args, { ["--exclude-tools"] = true, ["-xt"] = true })
+  local tools, seen = {}, {}
+  local function add(name)
+    name = vim.trim(name)
+    if name ~= "" and not seen[name] then
+      seen[name] = true
+      tools[#tools + 1] = name
+    end
+  end
+  for _, name in ipairs(M.EDIT_TOOLS) do
+    add(name)
+  end
+  for name in (lists[#lists] or ""):gmatch("[^,]+") do
+    add(name)
+  end
+  return kept, { "--exclude-tools", table.concat(tools, ",") }
+end
+
 ---Build the command line, environment and files for a session. Pure: no I/O.
 ---@param spec duet.LaunchSpec
 ---@return duet.LaunchPlan
 function M:launch(spec)
   vim.validate("spec", spec, "table")
   vim.validate("spec.run_dir", spec.run_dir, "string")
-  local argv = vim.list_extend(vim.deepcopy(self.cmd), vim.deepcopy(self.args or {}))
+  -- The user's args (without what a fork or read-only replaces), then the fork, then the exclusions.
+  local args, fork, fork_off = fork_flags(spec, vim.deepcopy(self.args or {}))
+  local excluded
+  args, excluded = read_only_flags(spec, args)
+  local argv = vim.list_extend(vim.list_extend(vim.list_extend(vim.deepcopy(self.cmd), args), fork), excluded)
   local env = vim.tbl_extend("force", {}, self.env or {})
   local files = {}
 
@@ -296,7 +413,7 @@ function M:launch(spec)
     add_file(dir .. "/SKILL.md", require("duet.agents").skill_file("pi", M.SKILLS_DIR, skill))
     vim.list_extend(argv, { "--skill", vim.fs.joinpath(spec.run_dir, dir) })
   end
-  return { argv = argv, env = env, files = files }
+  return { argv = argv, env = env, files = files, fork_off = fork_off }
 end
 
 ---Refer to a file in a prompt: `path`, `path (line 10)` or `path (lines 10-20)`. No `@`: in pi's
@@ -365,16 +482,18 @@ function M:read_status(payload)
   return event
 end
 
----The session id in duet's payload of a pi event: `session_id`, nil without one. Pure.
+---The session id in duet's payload of a pi event: `session_id`, nil without one; and whether the
+---session has no message yet (`session_start`'s `empty`), so pi has saved nothing to fork. Pure.
 ---@param payload any the hook's last argument
----@return string|nil
+---@return string|nil id
+---@return boolean|nil empty
 function M:read_conversation(payload)
   if type(payload) ~= "table" then
     return nil
   end
   local id = payload.session_id
   if type(id) == "string" and id ~= "" then
-    return id
+    return id, payload.empty == true
   end
   return nil
 end

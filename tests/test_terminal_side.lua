@@ -98,6 +98,7 @@ T["start_side()"]["fork and read_only"] = MiniTest.new_set({
     { "another root", "opts.root = h.tmp_dir()", { false, true, false } },
     { "an agent without the capabilities", "main.agent.name = 'plain' opts.agent = 'plain'", { false, false, false } },
     { "neither asked", "opts.fork, opts.read_only = nil, nil", { false, false, false } },
+    { "a plan that declines the fork", "_G.fork_off = 'too old'", { "c1", true, false } },
   },
 })
 
@@ -106,7 +107,7 @@ T["start_side()"]["fork and read_only"]["work"] = function(_, change, want)
     local caps = { mcp = false, plan_hook = false, system_prompt = false }
     local function launch(_, spec)
       _G.spec = spec
-      return { argv = { "sh", "-c", "cat" } }
+      return { argv = { "sh", "-c", "cat" }, fork_off = _G.fork_off }
     end
     local function adapter(name, more)
       h.fake_agent({
@@ -121,6 +122,7 @@ T["start_side()"]["fork and read_only"]["work"] = function(_, change, want)
     adapter("plain", {})
   ]])
   local got = child.lua(([[
+    _G.fork_off = nil
     local main = assert(T.ensure("forks"))
     main.conversation_id = "c1"
     local opts = { owner = "a test", hidden = true, fork = main, read_only = true }

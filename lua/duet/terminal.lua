@@ -36,7 +36,8 @@ local windows = require("duet.terminal.windows")
 ---@field conversation_id string|nil the agent's conversation id, from its last payload of the hook
 ---  `status` that had one (duet.status; the adapter's read_conversation)
 ---@field conversation_empty boolean|nil that conversation has had no turn yet, as far as the payload says
----@field forked_from string|nil the id of the conversation a side session started with a copy of
+---@field forked_from string|nil the id of the conversation a side session started with a copy of; nil when
+---  it started fresh, also when the adapter declined the fork (its plan's `fork_off`)
 ---@field buf integer terminal buffer
 ---@field job integer|nil job id while the agent runs
 ---@field exit_code integer|nil exit code once the job has exited
@@ -557,7 +558,7 @@ function Session.new(agent, opts)
     agent = agent,
     root = root,
     side = opts.side,
-    forked_from = spec.fork,
+    forked_from = not plan.fork_off and spec.fork or nil,
     run_dir = spec.run_dir,
     argv = plan.argv,
     files = vim.tbl_map(function(file)

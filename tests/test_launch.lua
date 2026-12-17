@@ -341,6 +341,16 @@ local check_errors = {
     plan = { argv = { "fake" }, skills_off = "" },
     err = "launch: plan skills_off must be a string",
   },
+  {
+    name = "fork_off not a string",
+    plan = { argv = { "fake" }, fork_off = true },
+    err = "launch: plan fork_off must be a string",
+  },
+  {
+    name = "fork_off empty",
+    plan = { argv = { "fake" }, fork_off = "" },
+    err = "launch: plan fork_off must be a string",
+  },
 }
 
 for _, case in ipairs(check_errors) do
@@ -387,6 +397,10 @@ end
 
 T["check()"]["keeps skills_off"] = function()
   eq(launch().check({ argv = { "fake" }, skills_off = "too old" }, RUN).skills_off, "too old")
+end
+
+T["check()"]["keeps fork_off"] = function()
+  eq(launch().check({ argv = { "fake" }, fork_off = "too old" }, RUN).fork_off, "too old")
 end
 
 T["check()"]["keeps vim.NIL in env"] = function()
@@ -812,6 +826,34 @@ T["prepare()"]["$DUET_LOG_LEVEL: the agent env's, else the editor's, unless the 
     a.env = case.env
     local plan = assert(launch().prepare(a, spec_in_tmp()))
     eq({ case.name, plan.env.DUET_LOG_LEVEL }, { case.name, case.want })
+  end
+end
+
+T["prepare()"]["logs a plan's fork_off, once, when the spec asks for a fork"] = function()
+  local a = agent(nil, function()
+    return { argv = { "fake" }, fork_off = "too old" }
+  end)
+  local cases = {
+    { name = "fork asked", fork = "c1", want = 1 },
+    { name = "none asked", fork = nil, want = 0 },
+  }
+  local log = require("duet.log")
+  for _, case in ipairs(cases) do
+    local debug, debugged = log.debug, {}
+    ---@diagnostic disable-next-line: duplicate-set-field -- a stub, restored below
+    log.debug = function(fmt, ...)
+      debugged[#debugged + 1] = fmt:format(...)
+    end
+    local spec = spec_in_tmp()
+    spec.fork = case.fork
+    local ok, plan = pcall(launch().prepare, a, spec)
+    log.debug = debug
+    assert(ok, plan)
+    eq({ case.name, assert(plan).fork_off }, { case.name, "too old" })
+    local found = vim.tbl_filter(function(line)
+      return line == "launch: fake starts fresh, not a fork: too old"
+    end, debugged)
+    eq({ case.name, #found }, { case.name, case.want })
   end
 end
 

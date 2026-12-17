@@ -73,6 +73,22 @@
 ---   a wrapper that replaces the notify) and no hook ends as idle from the screen: read_screen's `busy`
 ---   (`capabilities.screen_busy`), from the status row Codex draws above the composer while a
 ---   turn runs (`• Working (0s • esc to interrupt)`; see duet.agents.codex.screen.busy).
+--- - Fork (`spec.fork`; checked with codex-cli 0.178.0 in tmux, and its source: codex-rs/cli/src/main.rs
+---   `finalize_fork_interactive`, utils/cli shared_options.rs `apply_subcommand_overrides`): `codex
+---   fork <id>` (M.FORK_SINCE) starts with a copy of the thread under an id of its own, also while
+---   the original waits for a tool call, which shows as "Conversation interrupted" in the copy; the
+---   original goes on. After `fork` it takes the whole interactive option set: the root's `-c` come
+---   first, its own after, and a sandbox or approval choice after `fork` replaces the root's. An id
+---   with no saved session exits with 1 ("No saved session found with ID …"). The id is the hooks'
+---   `session_id`, the notify's `thread-id` (M:read_conversation()): until the hooks are trusted
+---   and no turn has ended, duet has none, and the session starts fresh.
+--- - Read-only (`spec.read_only`): `--sandbox read-only --ask-for-approval never`, last, so they
+---   apply to the fork too. The sandbox covers apply_patch and the shell (a write is "operation not
+---   permitted"); `never`: an edit is refused at once rather than offered to the user, who could
+---   approve it. The same flag twice at one level is an error (clap), so duet drops the user's own
+---   sandbox and approval flags from `args` (drop_permission_flags()); `cmd` is left as it is (it
+---   may be a wrapper). A `-c` (`sandbox_mode`, `approval_policy`, `default_permissions`) stays:
+---   the flags win over it.
 --- - Session variables: Codex sets `CODEX_SANDBOX`, `CODEX_SANDBOX_NETWORK_DISABLED` and the ids
 ---   of its session, thread and tool call in the commands it runs (see M.SESSION_ENV).
 --- - tmux: with `TMUX` or `TMUX_PANE` set, Codex wraps the escapes it writes (its OSC 9 desktop
@@ -99,6 +115,28 @@ M.capabilities = {
   screen_busy = true,
   -- Its hooks run only once the user trusts them; its notify always does.
   status_trust = true,
+  fork = true,
+  read_only = true,
+}
+
+-- The first Codex release with `codex fork <id>` (absent in 0.80.0).
+M.FORK_SINCE = "0.81.0"
+-- What `codex --version` prints before its version.
+local VERSION_PREFIX = "codex-cli "
+
+-- The flags of a read-only session: after the user's args and duet's `-c`, they win over both.
+M.READ_ONLY_FLAGS = { "--sandbox", "read-only", "--ask-for-approval", "never" }
+
+-- The user's flags that choose a sandbox or an approval policy, with a value (`-s X`, `-sX`,
+-- `-s=X`, `--sandbox X`, `--sandbox=X`; the same for `-a`) or without one. A read-only session
+-- leaves them out: given twice, Codex refuses to start, and a bypass would defeat the sandbox.
+local PERMISSION_VALUE_FLAGS = { short = { "-s", "-a" }, long = { "--sandbox", "--ask-for-approval" } }
+local PERMISSION_SWITCHES = {
+  ["--dangerously-bypass-approvals-and-sandbox"] = true,
+  ["--yolo"] = true,
+  ["--full-auto"] = true,
+  ["--approve-for-me"] = true,
+  ["--not-so-yolo"] = true,
 }
 
 -- The event of Codex's `notify` (its payload's `type`), which the first status entry of this
@@ -362,13 +400,60 @@ local function hooks_kept_out(agent)
   return M.hooks_off(agent)
 end
 
+---`words` without the flags that choose a sandbox or an approval policy (PERMISSION_VALUE_FLAGS,
+---with their values, and PERMISSION_SWITCHES), the others in order. Pure.
+---@param words string[]
+---@return string[]
+local function drop_permission_flags(words)
+  local out = {}
+  local skip = false
+  for _, word in ipairs(words) do
+    local drop = false
+    if skip then
+      skip, drop = false, true
+    elseif PERMISSION_SWITCHES[word] then
+      drop = true
+    else
+      for _, flag in ipairs(PERMISSION_VALUE_FLAGS.long) do
+        if word == flag then
+          skip, drop = true, true
+        elseif vim.startswith(word, flag .. "=") then
+          drop = true
+        end
+      end
+      for _, flag in ipairs(PERMISSION_VALUE_FLAGS.short) do
+        if word == flag then
+          skip, drop = true, true
+        elseif vim.startswith(word, flag) and #word > 2 then
+          drop = true
+        end
+      end
+    end
+    if not drop then
+      out[#out + 1] = word
+    end
+  end
+  return out
+end
+
 ---Build the command line and environment for a session. Pure: no I/O, no files.
 ---@param spec duet.LaunchSpec
 ---@return duet.LaunchPlan
 function M:launch(spec)
   vim.validate("spec", spec, "table")
   vim.validate("spec.run_dir", spec.run_dir, "string")
-  local argv = vim.list_extend(vim.deepcopy(self.cmd), vim.deepcopy(self.args or {}))
+  local args = vim.deepcopy(self.args or {})
+  if spec.read_only then
+    args = drop_permission_flags(args)
+  end
+  local argv = vim.list_extend(vim.deepcopy(self.cmd), args)
+  local fork_off
+  if spec.fork and require("duet.agents").version_at_least(spec.version, M.FORK_SINCE, VERSION_PREFIX) then
+    vim.list_extend(argv, { "fork", spec.fork })
+  elseif spec.fork then
+    local version = require("duet.agents").parse_version(spec.version, VERSION_PREFIX)
+    fork_off = ("codex %s has no `codex fork` (it needs %s)"):format(version, M.FORK_SINCE)
+  end
   local env = {}
   for _, name in ipairs(unset_env()) do
     env[name] = vim.NIL
@@ -415,11 +500,15 @@ function M:launch(spec)
       add("hooks." .. hook.event, toml_hook(hook), hook.command)
     end
   end
+  if spec.read_only then
+    vim.list_extend(argv, M.READ_ONLY_FLAGS)
+  end
 
   return {
     argv = argv,
     env = vim.tbl_extend("force", env, self.env or {}),
     files = {},
+    fork_off = fork_off,
   }
 end
 

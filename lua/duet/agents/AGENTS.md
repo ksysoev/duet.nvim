@@ -21,7 +21,7 @@ claude.lua                 -- Claude Code: MCP config, hooks and skills as files
 claude/screen.lua          -- Claude Code's screen: line kinds, the input box, busy (pure)
 codex.lua                  -- Codex CLI: every setting as a `-c` TOML override, no files; status through `notify`
                            --   and Codex hooks (`-c hooks.<Event>`, gated on spec.version, run once trusted);
-                           --   health (sign-in, hooks)
+                           --   fork, read-only; health (sign-in, hooks)
 codex/screen.lua           -- Codex's screen: the composer, its input rows, dialogs, busy (pure)
 copilot.lua                -- GitHub Copilot CLI: MCP config, skills, hooks (the plugin's hooks.json) and
                            --   system prompt as files in the run dir; plan hook; status and plan hooks gated
@@ -43,7 +43,7 @@ kiro/agent.lua             -- Kiro: the user's agent, from the Kiro home only: w
 kiro/front_matter.lua      -- Kiro: a Markdown agent's YAML front matter, a strict subset (pure)
 pi.lua                     -- pi: system prompt, skills and an extension that registers the MCP server
                            --   (`pi.registerMcpServer`) and runs the status hooks (spawned on pi's events,
-                           --   gated on spec.version) as files in the run dir; health (version, MCP, status)
+                           --   gated on spec.version) as files in the run dir; fork, read-only; health
 pi/screen.lua              -- pi's screen: the input box between its rules, dialogs, busy (pure)
 ```
 
@@ -67,10 +67,8 @@ pi/screen.lua              -- pi's screen: the input box between its rules, dial
 ### Registration
 
 - `register(adapter)` throws on a malformed adapter (a programmer error): see its comment in `init.lua` for the list
-  (`is_ready`/`read_input` instead of `read_screen`, `capabilities.plan_hook` without `read_plan`, `plan_decision`
-  and `hook_events.plan_review`, `capabilities.status` without `read_status` and `hook_events.status`,
-  `capabilities.screen_busy` without `read_screen`, …). A new required pairing gets a check there and a case in
-  `tests/test_agents.lua`.
+  (`is_ready`/`read_input` instead of `read_screen`, `capabilities.plan_hook` without `read_plan`, `capabilities.fork`
+  without `read_conversation`, …). A new required pairing gets a check there and a case in `tests/test_agents.lua`.
 - Built-in adapters load lazily (the `builtin` table); a user's `register()` of the same name replaces one.
 - `agents.get(name)` gives a fresh instance with the user's `agents.<name>` overrides (`cmd`, `args`, `env`) applied:
   an adapter reads `self.cmd`, `self.args` and `self.env`, never its defaults.
@@ -79,9 +77,8 @@ pi/screen.lua              -- pi's screen: the input box between its rules, dial
 
 - **`launch(spec)` is pure**: no I/O (no files read or written, no processes run). What it needs from the CLI comes
   in the spec: `spec.version` is what `cmd` plus the adapter's `version_args` printed (run by
-  `duet.launch.agent_version()`), so a flag or event that depends on the CLI's version is gated on it (Claude's
-  `has_stop_failure`). What it needs from
-  the user's own files comes from the optional `read_config(cwd)` (files only, quick; warnings one line each,
+  `duet.launch.agent_version()`), so a flag or event that depends on the CLI's version is gated on it
+  (`has_stop_failure`). What it needs from the user's own files comes from the optional `read_config(cwd)` (files only, quick; warnings one line each,
   never a throw for the user's content) as `spec.config` (Kiro's: the user's agent).
 - **Per-session files only.** Every file of the plan (`files`) lives in `spec.run_dir`; `duet.launch` writes them
   (0600, run dir 0700) and the adapter passes them with CLI flags or env. Never write to, or ask
@@ -101,8 +98,9 @@ pi/screen.lua              -- pi's screen: the input box between its rules, dial
   wrap its escapes for tmux inside Neovim's terminal (`TERMINAL_ENV`); a variable the user sets in `agents.<name>.env`
   wins.
 - **Side sessions**: `spec.fork` (`capabilities.fork`: start with a copy of that conversation, the original
-  undisturbed even in a tool call) and `spec.read_only` (`capabilities.read_only`: the agent's own edit tools refused
-  on every path, over the user's `args`; keep the tools listed, so a fork reuses the prompt cache).
+  undisturbed even in a tool call; declined with the plan's `fork_off`, e.g. by version) and `spec.read_only`
+  (`capabilities.read_only`: the agent's own edit tools refused on every path, over the user's `args`, of which the
+  adapter drops what conflicts; tools kept listed where the CLI can, so a fork reuses the prompt cache).
 - An adapter calls `init.lua`'s shared helpers (the map) rather than copy them.
 
 ### Hooks and status
@@ -135,8 +133,8 @@ pi/screen.lua              -- pi's screen: the input box between its rules, dial
   can load it on its own.
 - **Tested against captures.** `tests/captures/<agent>/*.screen` hold real screens (and hand-built variants) with
   what the adapter must read; `tests/test_agents_<agent>.lua` runs every one of its agent. A change to how the CLI
-  draws a screen comes with a capture of it (`tests/AGENTS.md`, "Capture files"), and a change to the Claude,
-  opencode, Copilot, Kiro or pi reading with the fake's mode updated to match (Claude-like:
+  draws a screen comes with a capture of it (`tests/AGENTS.md`, "Capture files"), and a change to an agent's
+  reading with the fake's mode updated to match (Claude-like:
   `tests/e2e/fixtures/claude_screen.lua`; the others: their modes in `tests/e2e/fixtures/fake_agent.lua`).
 
 ### External facts

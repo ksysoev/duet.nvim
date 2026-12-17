@@ -82,6 +82,8 @@ local M = {}
 ---  that name (an agent that refuses a link there). Missing means none
 ---@field skills_off? string why the agent takes none of `spec.skills` (e.g. its version is unknown): the
 ---  session then records no skills, so duet's MCP prompts of those names stay listed. Missing: it takes them all
+---@field fork_off? string why the agent was not given `spec.fork` (e.g. its version has no fork): the session
+---  starts fresh, its `forked_from` nil. Missing: it was
 
 ---@class duet.Capabilities
 ---@field mcp boolean the agent can attach duet's MCP server

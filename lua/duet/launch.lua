@@ -818,7 +818,8 @@ local function check_paths(plan, run_dir)
 end
 
 ---Check an adapter's launch plan. Pure. Every file, mirror and dir's `path` must be strictly
----inside `run_dir`, a mirror's `source` an absolute path, and `skills_off` a non-empty string.
+---inside `run_dir`, a mirror's `source` an absolute path, and `skills_off` and `fork_off` non-empty
+---strings.
 ---@param plan any what the adapter's `launch` returned
 ---@param run_dir string
 ---@return duet.LaunchPlan|nil plan a new plan, with `env`, `files`, `mirrors` and `dirs` defaulting
@@ -851,6 +852,9 @@ function M.check(plan, run_dir)
   if plan.skills_off ~= nil and (type(plan.skills_off) ~= "string" or plan.skills_off == "") then
     return nil, "launch: plan skills_off must be a string"
   end
+  if plan.fork_off ~= nil and (type(plan.fork_off) ~= "string" or plan.fork_off == "") then
+    return nil, "launch: plan fork_off must be a string"
+  end
   return {
     argv = vim.list_extend({}, plan.argv),
     env = vim.tbl_extend("force", {}, plan.env or {}),
@@ -858,6 +862,7 @@ function M.check(plan, run_dir)
     mirrors = vim.list_extend({}, plan.mirrors or {}),
     dirs = vim.list_extend({}, plan.dirs or {}),
     skills_off = plan.skills_off,
+    fork_off = plan.fork_off,
   }
 end
 
@@ -1035,6 +1040,9 @@ function M.prepare(agent, spec)
   end
   if plan.skills_off and spec.skills and #spec.skills > 0 then
     require("duet.log").debug("launch: %s takes no skills: %s", agent.name, plan.skills_off)
+  end
+  if plan.fork_off and spec.fork then
+    require("duet.log").debug("launch: %s starts fresh, not a fork: %s", agent.name, plan.fork_off)
   end
   -- Before the files are written, so a failure here leaves no run dir behind.
   local address, server_err = server()
