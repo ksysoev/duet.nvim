@@ -63,6 +63,14 @@
 ---   question, the model picker) nor the sidebar with the focus; `busy`
 ---   (`capabilities.screen_busy`) from the footer's left part (not the model label): a spinner
 ---   glyph at its start, `Working` or `ctrl+c interrupt`.
+--- - No fork at launch (1.0.128, its changelog and cli-command-reference): `--resume` and
+---   `--session-id` reopen the same session; only `/fork`, inside a session (from 1.0.45), copies
+---   one. A side session starts fresh.
+--- - Read-only (`spec.read_only`; docs …/copilot-cli/allowing-tools, cli-command-reference, 1.0.128):
+---   `--deny-tool=write` (M.READ_ONLY_FLAG, last), the tool kind "File creation or modification".
+---   A deny wins over `--allow-all`, `--yolo`, `--allow-all-tools`, an `--allow-tool` and approvals
+---   saved earlier. The tools stay listed; a call is refused without a prompt. The shell is not
+---   covered: a shell command can still write.
 --- - tmux: with `TMUX` set, Copilot wraps the escapes it writes (its OSC 7501 program status) in
 ---   tmux's DCS passthrough, which Neovim's terminal shows as text (see M.TERMINAL_ENV).
 
@@ -84,7 +92,12 @@ M.capabilities = {
   skills = true,
   status = { "busy", "done", "needs_you", "idle" },
   screen_busy = true,
+  -- No fork: Copilot CLI forks only from inside a session (`/fork`).
+  read_only = true,
 }
+
+-- The flag of a read-only session, last: one word, so no variadic option before it takes more.
+M.READ_ONLY_FLAG = "--deny-tool=write"
 
 -- The tool that ends Copilot CLI's plan mode: the plan hook's matcher.
 M.PLAN_TOOL = "exit_plan_mode"
@@ -293,6 +306,9 @@ function M:launch(spec)
     local user = env[M.INSTRUCTIONS_ENV]
     env[M.INSTRUCTIONS_ENV] =
       M.instructions_dirs(vim.fs.joinpath(spec.run_dir, M.INSTRUCTIONS_DIR), type(user) == "string" and user or nil)
+  end
+  if spec.read_only then
+    argv[#argv + 1] = M.READ_ONLY_FLAG
   end
   return { argv = argv, env = env, files = files }
 end

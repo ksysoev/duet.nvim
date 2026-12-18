@@ -106,6 +106,32 @@
 ---   opencode, so the plugin uses none.
 ---   A v1 older than 1.1.1, or a version duet cannot read, gets no plugin, so no status (the
 ---   hook's `spec.hooks` go unused).
+--- - Fork (`spec.fork`; source of opencode-ai at tag v1.19.6, packages/opencode/src/cli/cmd/tui.ts,
+---   cli/tui/validate-session.ts, session/session.ts; `--fork` came in commit 84c5df19c7, first in
+---   v1.1.54, M.FORK_SINCE_V1): v1's TUI takes `--session <id> --fork` (without `--session` or
+---   `--continue`: "--fork requires --continue or --session"), which copies the session's messages
+---   and parts under new ids into a new session ("<title> (fork #N)"); the original is untouched.
+---   An unknown id exits with 1. The id (`ses_…`) is the status plugin's `session.status`
+---   `sessionID` (M:read_conversation()). A fork leaves the user's `-c`, `--continue`, `-s`,
+---   `--session` and `--fork` out of `args` (drop_session_flags()). v2 (@opencode/cli 2.6.3, tag
+---   v2.6.3, packages/cli/src/commands/commands.ts, handlers/default.ts) has no `--fork` for its
+---   TUI, only `opencode mini` and `run`, and `-s <id>` of an unknown id makes a new session of
+---   that id: a v2, a v1 before 1.1.54 and a version that tells neither start fresh (`fork_off`).
+--- - Read-only (`spec.read_only`), in the config (M.config_content). v1 (permission/index.ts,
+---   agent/agent.ts, config/config.ts at v1.19.6): `permission.edit = "deny"`; edit, write and
+---   apply_patch all ask `edit`, and a deny of every pattern hides them from the model. The last
+---   rule that matches wins (`findLast`), so the deny goes last in the user's own inline
+---   `permission` (a string one becomes `{ "*": <it> }`), spliced in after encoding. Configs merge
+---   deeply, `OPENCODE_CONFIG_CONTENT` after the global and project ones, so it wins over theirs;
+---   not over an administrator's managed config, the variable `OPENCODE_PERMISSION` (merged last),
+---   an agent's own `agent.<name>.permission.edit` (an agent's rules come after the top-level
+---   ones), nor a `"*"` key after `edit` in the user's own config file. `--yolo` and the like
+---   approve only what is not denied. v2 (@opencode/cli 2.6.3: core/src/tool.ts,
+---   core/src/managed-policy.ts, permission.ts): the rule `{ action = "edit", resource = "*",
+---   effect = "deny" }` last in `permissions` (hides edit, write and patch, whose action is `edit`)
+---   and the policy `{ action = "tool.use", resource = "edit:*", effect = "deny" }` last in
+---   `policies` (refuses each call, for every agent: an agent's own `permissions` cannot lift a
+---   policy); lists of configs are joined. The shell (`bash`) can still write.
 --- - The screen (M:read_screen, duet.agents.opencode.screen; v1 1.19.6 and v2 2.5.1 in tmux): a
 ---   send waits for the input box, not a dialog drawn over it (the command palette, the model
 ---   picker, v2's What's new), a permission request or a question, which replace it; `busy`
@@ -130,6 +156,9 @@ M.capabilities = {
   -- opencode v1 from 1.1.1 (M.STATUS_SINCE_V1) and any v2, through duet's plugin.
   status = { "busy", "done", "needs_you", "idle" },
   screen_busy = true,
+  -- v1 from 1.1.54 (M.FORK_SINCE_V1): `--session <id> --fork`.
+  fork = true,
+  read_only = true,
 }
 
 -- The opencode events duet's plugin sends to the hook `status` (see M:read_status). No matchers.
@@ -195,6 +224,15 @@ M.SKILLS_DIR = "skills"
 
 -- The first opencode v1 that reads `skills`.
 M.SKILLS_SINCE_V1 = "1.1.43"
+
+-- The first opencode v1 whose TUI takes `--fork` (with `--session <id>`).
+M.FORK_SINCE_V1 = "1.1.54"
+M.FORK_FLAG = "--fork"
+
+-- What a read-only session denies: v1's `permission.edit` (edit, write and apply_patch all ask
+-- `edit`), and v2's permission rule and managed policy of the same tools.
+M.READ_ONLY_V2_PERMISSION = { action = "edit", resource = "*", effect = "deny" }
+M.READ_ONLY_V2_POLICY = { action = "tool.use", resource = "edit:*", effect = "deny" }
 
 -- The plugin in the run dir that reports the status (M.plugin_source), named in the config's
 -- `plugin`; a name unlikely to be a user's plugin's. Its dir holds no `package.json`.
@@ -726,6 +764,68 @@ local function merge_plugins(value, dir)
   return list
 end
 
+---The user's `key` (a list; nil or null: an empty one) with a copy of `entry` last. Throws
+---(`error(msg, 0)`) when it is not a list.
+---@param value any the user's value, decoded
+---@param key string
+---@param entry table
+---@return table
+local function append_entry(value, key, entry)
+  local list = value
+  if list == nil or list == vim.NIL then
+    list = {}
+  elseif type(list) ~= "table" or not vim.islist(list) then
+    error(("opencode: agents.opencode.env.%s: `%s` is not a list"):format(M.CONFIG_ENV, key), 0)
+  end
+  list[#list + 1] = vim.deepcopy(entry)
+  return list
+end
+
+---The user's `permission` (v1's) for a read-only session, without its `edit` (duet's deny replaces
+---it): an object as it is, a string (one action for every tool) as `{ "*": <it> }`, nil or null as
+---an empty object. Throws (`error(msg, 0)`) for anything else.
+---@param value any the user's `permission`, decoded
+---@return table
+local function user_permission(value)
+  if value == nil or value == vim.NIL then
+    return {}
+  elseif type(value) == "string" then
+    return { ["*"] = value }
+  elseif not is_object(value) then
+    error(("opencode: agents.opencode.env.%s: `permission` is not an object or a string"):format(M.CONFIG_ENV), 0)
+  end
+  value.edit = nil
+  return value
+end
+
+---The JSON text of `config` (the user's merged with duet's) for a read-only session, its edit
+---tools denied. A v2 (by spec.version): M.READ_ONLY_V2_PERMISSION last in `permissions`, and
+---M.READ_ONLY_V2_POLICY last in `policies`. Else (a v1, or a version that tells neither: v2 reads
+---v1's form too): `permission` last, the user's rules (user_permission()) then `"edit":"deny"`
+---last in it. opencode v1 takes the last rule that matches a tool (permission/index.ts,
+---`findLast`) and vim.json.encode() keeps no key order, so the deny is spliced in after the
+---user's `"*"`, which would else match last. Throws (`error(msg, 0)`) for a user value it cannot
+---merge. Pure.
+---@param spec duet.LaunchSpec
+---@param config table
+---@return string
+local function encode_read_only(spec, config)
+  local product = spec.version and M.product(spec.version)
+  if product and product.major == 2 then
+    config.permissions = append_entry(config.permissions, "permissions", M.READ_ONLY_V2_PERMISSION)
+    config.policies = append_entry(config.policies, "policies", M.READ_ONLY_V2_POLICY)
+    return vim.json.encode(config)
+  end
+  local permission = user_permission(config.permission)
+  config.permission = nil
+  local rules = next(permission) == nil and "{" or vim.json.encode(permission):sub(1, -2) .. ","
+  rules = rules .. '"edit":"deny"}'
+  if next(config) == nil then
+    return '{"permission":' .. rules .. "}"
+  end
+  return vim.json.encode(config):sub(1, -2) .. ',"permission":' .. rules .. "}"
+end
+
 ---Which server v2 runs with by the flags in `argv` (the user's `cmd` and `args`): `"standalone"`
 ---for M.STANDALONE_FLAG, `"server"` for `--server <url>` or `--server=<url>`, nil without either.
 ---@param argv string[]
@@ -751,10 +851,15 @@ end
 ---offers the hook `status` to a v1 from 1.1.1 or a v2), v1's: the user's `plugin` list first,
 ---then the `file://` URL of duet's plugin file (once); v2's: the user's `plugins` list first, then
 ---the path of duet's plugin dir (once); the other list is left as it is. nil when the spec offers
----neither an MCP server, a system prompt, skills it takes nor the status plugin (the user's value
----then goes to opencode as it is). Pure.
+---neither an MCP server, a system prompt, skills it takes, the status plugin nor a read-only
+---session (the user's value then goes to opencode as it is). A read-only session (spec.read_only)
+---denies the edit tools: for a v2 (by spec.version), the user's `permissions` list first, then
+---M.READ_ONLY_V2_PERMISSION, and their `policies` list first, then M.READ_ONLY_V2_POLICY; for a v1
+---or a version that tells neither product (v2 reads v1's form too), the user's `permission` (an
+---object, or a string for every tool) with `"edit":"deny"` last in it (encode_read_only()). Pure.
 ---Throws (`error(msg, 0)`) for a user value that is not a JSON object (or whose `mcp`,
----`instructions`, `skills`, `plugin` or `plugins` duet cannot merge), and for a path or an
+---`instructions`, `skills`, `plugin`, `plugins`, `permission`, `permissions` or `policies` duet
+---cannot merge), and for a path or an
 ---environment value that is not valid UTF-8, which JSON must be: duet.launch reports it.
 ---@param spec duet.LaunchSpec
 ---@param user? string the user's `OPENCODE_CONFIG_CONTENT`, from `agents.opencode.env`
@@ -770,7 +875,7 @@ function M.config_content(spec, user)
   local plugin_path = major == 1 and vim.fs.joinpath(spec.run_dir, M.PLUGIN_FILE)
     or major == 2 and vim.fs.joinpath(spec.run_dir, M.PLUGIN_DIR_V2)
     or nil
-  if not mcp and not prompt_file and not skills_dir and not plugin_path then
+  if not mcp and not prompt_file and not skills_dir and not plugin_path and not spec.read_only then
     return nil
   end
   local bad = utf8.find_invalid({ mcp, prompt_file, skills_dir, plugin_path })
@@ -820,7 +925,63 @@ function M.config_content(spec, user)
     ---@cast plugin_path -nil
     config.plugins = merge_plugins(config.plugins, plugin_path)
   end
+  if spec.read_only then
+    return encode_read_only(spec, config)
+  end
   return vim.json.encode(config)
+end
+
+-- The user's flags that pick the session the TUI opens (or fork it), which a fork leaves out of
+-- `args`: they would pick another one than the main session's.
+local SESSION_SWITCHES = { ["-c"] = true, ["--continue"] = true, [M.FORK_FLAG] = true }
+local SESSION_VALUE_FLAGS = { short = "-s", long = "--session" }
+
+---`words` without the flags that pick a session (SESSION_SWITCHES; `-s X`, `-sX`, `-s=X`,
+---`--session X`, `--session=X`), the others in order. Pure.
+---@param words string[]
+---@return string[]
+local function drop_session_flags(words)
+  local out = {}
+  local skip = false
+  for _, word in ipairs(words) do
+    if skip then
+      skip = false
+    elseif word == SESSION_VALUE_FLAGS.short or word == SESSION_VALUE_FLAGS.long then
+      skip = true
+    elseif
+      not SESSION_SWITCHES[word]
+      and not vim.startswith(word, SESSION_VALUE_FLAGS.long .. "=")
+      and not (vim.startswith(word, SESSION_VALUE_FLAGS.short) and not vim.startswith(word, "--"))
+    then
+      out[#out + 1] = word
+    end
+  end
+  return out
+end
+
+---The flags of a fork of `spec.fork` (`--session <id> --fork`, an opencode v1 from
+---M.FORK_SINCE_V1), and `args` without those that pick a session; or why there is none (no flags
+---then, `args` as they are; nil when `spec.fork` is not set). Pure.
+---@param spec duet.LaunchSpec
+---@param args string[] the user's
+---@return string[] args
+---@return string[] flags
+---@return string|nil fork_off
+local function fork_flags(spec, args)
+  if not spec.fork then
+    return args, {}, nil
+  end
+  local product = spec.version and M.product(spec.version)
+  if not product then
+    return args, {}, "duet cannot tell opencode's version, so not whether it can fork"
+  end
+  if product.major == 2 then
+    return args, {}, "opencode v2 has no --fork for its TUI (only `opencode mini` and `opencode run` take one)"
+  end
+  if not vim.version.ge(product.version, M.FORK_SINCE_V1) then
+    return args, {}, ("opencode %s has no --fork (it needs %s)"):format(product.version, M.FORK_SINCE_V1)
+  end
+  return drop_session_flags(args), { "--session", spec.fork, M.FORK_FLAG }, nil
 end
 
 ---Build the command line, environment and files for a session. Pure: no I/O. The system prompt
@@ -831,7 +992,10 @@ end
 ---v2 (status_plugin): v1's in M.PLUGIN_FILE, which the config's `plugin` names, v2's in the
 ---`index.js` of M.PLUGIN_DIR_V2, whose dir its `plugins` names. A v2 (by spec.version) runs with
 ---M.STANDALONE_FLAG right after `cmd`, unless `cmd` or `args` pick its server already
----(server_choice).
+---(server_choice). A fork (spec.fork) adds `--session <id> --fork` after the user's `args`, which
+---leave out their flags that pick a session (fork_flags); an opencode that cannot fork (a v2, a
+---v1 before M.FORK_SINCE_V1, a version that tells neither) starts fresh, and the plan's
+---`fork_off` says why. A read-only session's denial is in the config (M.config_content).
 ---@param spec duet.LaunchSpec
 ---@return duet.LaunchPlan
 function M:launch(spec)
@@ -842,7 +1006,8 @@ function M:launch(spec)
   if product and product.major == 2 and not server_choice(vim.list_extend(vim.deepcopy(self.cmd), self.args or {})) then
     argv[#argv + 1] = M.STANDALONE_FLAG
   end
-  vim.list_extend(argv, vim.deepcopy(self.args or {}))
+  local args, fork, fork_off = fork_flags(spec, vim.deepcopy(self.args or {}))
+  vim.list_extend(vim.list_extend(argv, args), fork)
   local env = vim.tbl_extend("force", {}, self.env or {})
   local files = {}
   local skills_off
@@ -871,7 +1036,7 @@ function M:launch(spec)
   if content then
     env[M.CONFIG_ENV] = content
   end
-  return { argv = argv, env = env, files = files, skills_off = skills_off }
+  return { argv = argv, env = env, files = files, skills_off = skills_off, fork_off = fork_off }
 end
 
 ---Refer to a file in a prompt: `path`, `path (line 10)` or `path (lines 10-20)`. No `@`: in

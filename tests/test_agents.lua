@@ -81,6 +81,7 @@ T["get()"]["returns the built-in copilot adapter, with its status and plan hook"
     skills = true,
     status = { "busy", "done", "needs_you", "idle" },
     screen_busy = true,
+    read_only = true,
   })
   eq(type(agent.read_status), "function")
   eq(#agent.hook_events.status, 6)

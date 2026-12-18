@@ -311,6 +311,185 @@ T["launch()"]["gets what duet.launch offers an opencode session"] = function()
   eq(plugin.content:find("const command = " .. vim.json.encode(s.hooks[1].command) .. ";", 1, true) ~= nil, true)
 end
 
+-- Side sessions: a fork (`--session <id> --fork` after the user's args, without their flags that
+-- pick a session; an opencode v1 from 1.1.54 only) and read-only (in the config).
+local SIDE_ARGS = {
+  "--model",
+  "x/y",
+  "-c",
+  "--session",
+  "ses_a",
+  "-s",
+  "ses_b",
+  "--continue",
+  "-sses_c",
+  "--session=ses_d",
+  "--fork",
+  "--agent",
+  "plan",
+}
+local fork_cases = {
+  {
+    name = "neither: the user's args as they are",
+    spec = { version = "1.19.6" },
+    argv = vim.list_extend({ "opencode" }, SIDE_ARGS),
+  },
+  {
+    name = "a fork: without the user's flags that pick a session",
+    spec = { version = "1.19.6", fork = "ses_m" },
+    argv = { "opencode", "--model", "x/y", "--agent", "plan", "--session", "ses_m", "--fork" },
+  },
+  {
+    name = "a fork with the first v1 that has one",
+    spec = { version = "1.1.54", fork = "ses_m" },
+    argv = { "opencode", "--model", "x/y", "--agent", "plan", "--session", "ses_m", "--fork" },
+  },
+  {
+    name = "a v1 without --fork: fresh, and says why",
+    spec = { version = "1.1.53", fork = "ses_m" },
+    argv = vim.list_extend({ "opencode" }, SIDE_ARGS),
+    fork_off = "opencode 1.1.53 has no --fork (it needs 1.1.54)",
+  },
+  {
+    name = "a v2: fresh, and says why",
+    spec = { version = "opencode v2.6.3", fork = "ses_m" },
+    argv = vim.list_extend({ "opencode", "--standalone" }, SIDE_ARGS),
+    fork_off = "opencode v2 has no --fork for its TUI (only `opencode mini` and `opencode run` take one)",
+  },
+  {
+    name = "an unknown version: fresh, and says why",
+    spec = { fork = "ses_m" },
+    argv = vim.list_extend({ "opencode" }, SIDE_ARGS),
+    fork_off = "duet cannot tell opencode's version, so not whether it can fork",
+  },
+  {
+    name = "read-only: the command line as it is",
+    spec = { version = "1.19.6", read_only = true },
+    argv = vim.list_extend({ "opencode" }, SIDE_ARGS),
+  },
+}
+
+for _, case in ipairs(fork_cases) do
+  T["launch()"]["side sessions: " .. case.name] = function()
+    require("duet.config").setup({ agents = { opencode = { args = SIDE_ARGS } } })
+    local plan = opencode():launch(spec(case.spec))
+    eq(plan.argv, case.argv)
+    eq(plan.fork_off, case.fork_off)
+  end
+end
+
+local V2_PERMISSION = { action = "edit", resource = "*", effect = "deny" }
+local V2_POLICY = { action = "tool.use", resource = "edit:*", effect = "deny" }
+
+-- Read-only sessions: the config denies the edit tools, merged into the user's inline config.
+local read_only_cases = {
+  {
+    name = "v1, nothing else offered: a config of the deny alone",
+    spec = { version = "1.19.6" },
+    config = { permission = { edit = "deny" } },
+  },
+  {
+    name = "v1: the user's permission object kept, theirs for edit replaced",
+    user = '{"permission":{"*":"allow","bash":{"git *":"allow"},"edit":"allow"},"model":"m"}',
+    spec = { version = "1.19.6", mcp = MCP },
+    config = {
+      permission = { ["*"] = "allow", bash = { ["git *"] = "allow" }, edit = "deny" },
+      model = "m",
+      mcp = { duet = server() },
+    },
+  },
+  {
+    name = "v1: the user's permission string, for every tool",
+    user = '{"permission":"allow"}',
+    spec = { version = "1.19.6" },
+    config = { permission = { ["*"] = "allow", edit = "deny" } },
+  },
+  {
+    name = "v1: the user's empty permission and null",
+    user = '{"permission":{},"x":null}',
+    spec = { version = "1.19.6" },
+    config = { permission = { edit = "deny" }, x = vim.NIL },
+  },
+  {
+    name = "a version that tells neither: v1's form, which v2 reads too",
+    spec = { version = "garbage" },
+    config = { permission = { edit = "deny" } },
+  },
+  {
+    name = "v2: a permission rule and a policy",
+    spec = { version = "opencode v2.6.3" },
+    config = { permissions = { V2_PERMISSION }, policies = { V2_POLICY } },
+  },
+  {
+    name = "v2: after the user's own rules and policies, their v1 permission as it is",
+    user = '{"permissions":[{"action":"edit","resource":"*","effect":"allow"}],'
+      .. '"policies":[{"action":"x","resource":"*","effect":"allow"}],"permission":{"edit":"allow"}}',
+    spec = { version = "opencode v2.6.3" },
+    config = {
+      permissions = { { action = "edit", resource = "*", effect = "allow" }, V2_PERMISSION },
+      policies = { { action = "x", resource = "*", effect = "allow" }, V2_POLICY },
+      permission = { edit = "allow" },
+    },
+  },
+}
+
+for _, case in ipairs(read_only_cases) do
+  T["launch()"]["read-only: " .. case.name] = function()
+    require("duet.config").setup({ agents = { opencode = { env = { OPENCODE_CONFIG_CONTENT = case.user } } } })
+    local main = opencode():launch(spec(case.spec))
+    local main_config = main.env.OPENCODE_CONFIG_CONTENT
+    eq(main_config == nil or not raw(main):find('"deny"', 1, true), true)
+    local side = opencode():launch(spec(vim.tbl_extend("force", case.spec, { read_only = true })))
+    eq(content(side), case.config)
+    eq(side.files, main.files)
+  end
+end
+
+T["launch()"]["read-only: v1's deny is the last rule, after the user's catch-all"] = function()
+  local user = '{"permission":{"edit":"allow","*":"allow","read":"allow","bash":"ask","webfetch":"allow"}}'
+  require("duet.config").setup({ agents = { opencode = { env = { OPENCODE_CONFIG_CONTENT = user } } } })
+  local text = raw(opencode():launch(spec({ version = "1.19.6", read_only = true, mcp = MCP })))
+  -- The permission object ends with the deny, and has no other `edit`.
+  eq(text:find('"edit":"deny"}', 1, true) ~= nil, true)
+  local _, edits = text:gsub('"edit":', "")
+  eq(edits, 1)
+  local permission = text:match('"permission":(%b{})')
+  eq(vim.endswith(assert(permission, "no permission"), ',"edit":"deny"}'), true)
+  eq(vim.json.decode(text).permission["*"], "allow")
+end
+
+T["launch()"]["read-only: refuses a user config duet cannot merge"] = MiniTest.new_set({
+  parametrize = {
+    { "1.19.6", '{"permission":["x"]}', "`permission` is not an object or a string" },
+    { "1.19.6", '{"permission":3}', "`permission` is not an object or a string" },
+    { "opencode v2.6.3", '{"permissions":{"a":1}}', "`permissions` is not a list" },
+    { "opencode v2.6.3", '{"policies":"x"}', "`policies` is not a list" },
+  },
+})
+
+T["launch()"]["read-only: refuses a user config duet cannot merge"]["works"] = function(version, user, what)
+  require("duet.config").setup({ agents = { opencode = { env = { OPENCODE_CONFIG_CONTENT = user } } } })
+  local ok, err = pcall(opencode().launch, opencode(), spec({ version = version, read_only = true }))
+  eq({ ok, err }, { false, "opencode: agents.opencode.env.OPENCODE_CONFIG_CONTENT: " .. what })
+  -- The main session takes it as it is.
+  eq(opencode():launch(spec({ version = version })).env.OPENCODE_CONFIG_CONTENT, user)
+end
+
+T["launch()"]["gets a fork and read-only from duet.launch, its capabilities"] = function()
+  local cli = h.tmp_dir() .. "/opencode"
+  vim.fn.writefile({ "#!/bin/sh", 'echo "1.19.6"' }, cli)
+  vim.uv.fs_chmod(cli, tonumber("755", 8))
+  require("duet.config").setup({ agents = { opencode = { cmd = { cli } } } })
+  local launch = require("duet.launch")
+  local options = assert(launch.options(opencode(), "s1", h.tmp_dir()))
+  options.fork, options.read_only = "ses_m", true
+  local s = launch.spec(opencode(), options)
+  eq({ s.fork, s.read_only }, { "ses_m", true })
+  local plan = opencode():launch(s)
+  eq(vim.list_slice(plan.argv, #plan.argv - 2), { "--session", "ses_m", "--fork" })
+  eq(assert(content(plan)).permission, { edit = "deny" })
+end
+
 T["launch()"]["skills"] = MiniTest.new_set()
 
 local SKILL = { name = "explain", description = "Explain a change", content = "Walk through it." }
@@ -1085,6 +1264,7 @@ T["capabilities"] = function()
   eq(agent.capabilities.screen_busy, true)
   eq(require("duet.agents").reads_busy(agent), true)
   eq(agent.capabilities.status, { "busy", "done", "needs_you", "idle" })
+  eq({ agent.capabilities.fork, agent.capabilities.read_only }, { true, true })
 end
 
 -- Every capture: read_screen gives the input it shows (without the box's `┃` margin) and

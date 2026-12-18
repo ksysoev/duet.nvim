@@ -713,6 +713,85 @@ T["launch()"]["bases duet's agent on the user's: writes no null"] = function()
   eq(text:find("null", 1, true), nil)
 end
 
+-- Read-only side sessions: duet's agent file without Kiro's write tools and with a deny of every
+-- file write, last; the main session's file as it was.
+local WRITE_TOOLS = { "fs_write", "fs_append", "str_replace", "delete_file" }
+local WRITE_DENY = { capability = "fs_write", match = { "**" }, effect = "deny" }
+local READ_ALLOW = { capability = "fs_read", match = { "./**" }, effect = "allow" }
+
+local read_only_cases = {
+  {
+    name = "the built-in default agent: after its read allow",
+    want = { tools = { "*" }, excludedTools = WRITE_TOOLS, permissions = { rules = { READ_ALLOW, WRITE_DENY } } },
+  },
+  {
+    name = "a user agent with every tool, no exclusions or rules",
+    user = { name = "mine", tools = { "*" } },
+    want = { tools = { "*" }, excludedTools = WRITE_TOOLS, permissions = { rules = { WRITE_DENY } } },
+  },
+  {
+    name = "a user agent's exclusions and rules first, a tool excluded once",
+    user = {
+      name = "mine",
+      tools = { "*" },
+      excludedTools = { "web_fetch", "fs_write" },
+      permissions = { mode = "x", rules = { { capability = "shell", effect = "allow" } } },
+    },
+    want = {
+      tools = { "*" },
+      excludedTools = { "web_fetch", "fs_write", "fs_append", "str_replace", "delete_file" },
+      permissions = { mode = "x", rules = { { capability = "shell", effect = "allow" }, WRITE_DENY } },
+    },
+  },
+  {
+    name = "a user agent's values that are not lists: replaced",
+    user = { name = "mine", tools = { "*" }, excludedTools = "fs_write", permissions = { rules = { a = 1 } } },
+    want = { tools = { "*" }, excludedTools = WRITE_TOOLS, permissions = { rules = { WRITE_DENY } } },
+  },
+  {
+    name = "a user agent's permissions that is not an object: replaced",
+    user = { name = "mine", tools = { "*" }, permissions = { "x" } },
+    want = { tools = { "*" }, excludedTools = WRITE_TOOLS, permissions = { rules = { WRITE_DENY } } },
+  },
+}
+
+for _, case in ipairs(read_only_cases) do
+  T["launch()"]["read-only: " .. case.name] = function()
+    local user = case.user and { name = "mine", path = "/x", agent = case.user } or nil
+    local main = agent_file(kiro():launch(spec({ config = vim.deepcopy(user) })))
+    local agent = agent_file(kiro():launch(spec({ config = vim.deepcopy(user), read_only = true })))
+    eq({ tools = agent.tools, excludedTools = agent.excludedTools, permissions = agent.permissions }, case.want)
+    -- The rest as the main session's, which has none of it.
+    eq(main.excludedTools, case.user and case.user.excludedTools)
+    for _, rule in ipairs(main.permissions and main.permissions.rules or {}) do
+      eq(rule.effect == "deny", false)
+    end
+    agent.excludedTools, agent.permissions, main.excludedTools, main.permissions = nil, nil, nil, nil
+    eq(agent, main)
+  end
+end
+
+T["launch()"]["read-only: the command line as the main session's"] = function()
+  require("duet.config").setup({ agents = { kiro = { args = { "--model", "m", "--trust-all-tools" } } } })
+  local main = kiro():launch(spec())
+  local side = kiro():launch(spec({ read_only = true }))
+  eq(side.argv, main.argv)
+  eq(side.fork_off, nil)
+end
+
+T["launch()"]["gets read-only but no fork from duet.launch, its capabilities"] = function()
+  vim.env.KIRO_HOME = h.tmp_dir()
+  local cli = h.tmp_dir() .. "/kiro-cli"
+  vim.fn.writefile({ "#!/bin/sh", 'echo "kiro-cli 3.10.2"' }, cli)
+  vim.uv.fs_chmod(cli, tonumber("755", 8))
+  require("duet.config").setup({ agents = { kiro = { cmd = { cli } } } })
+  local launch = require("duet.launch")
+  local options = assert(launch.options(kiro(), "s1", "/work"))
+  options.fork, options.read_only = "k1", true
+  local s = launch.spec(kiro(), options)
+  eq({ s.fork, s.read_only }, { nil, true })
+end
+
 ---The adapter, with `args` and its Kiro home `<root>/home`, after writing `user_files` under a
 ---new temp dir `root` (each path relative to it, `{ws}` and `{home}` in a content replaced).
 ---@param user_files table<string, string>

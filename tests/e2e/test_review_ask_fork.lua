@@ -1,8 +1,10 @@
--- Acceptance tests of a review's side conversation (`c`) with Codex CLI and pi (issue #752): it starts
--- as a read-only fork of the main session's conversation, once duet knows its id from the status
--- hook, and fresh, still read-only, without one. Everything goes through `:Duet`, `:Duet review`, the
--- review's keys and the hook commands the CLIs run; the agents are the fake in its Codex-like and
--- pi-like modes, which record their arguments and each prompt they take in. Claude Code's fork is in
+-- Acceptance tests of a review's side conversation (`c`) with Codex CLI, pi and opencode v1: it
+-- starts as a read-only fork of the main session's conversation, once duet knows its id from the
+-- status hook, and fresh, still read-only, without one. With Copilot CLI and Kiro CLI, which
+-- cannot fork at launch, it starts fresh and read-only. Everything goes through `:Duet`, `:Duet
+-- review`, the review's keys and the hook commands the CLIs (or opencode's plugin) run; the agents
+-- are the fake in its Codex-like, pi-like, opencode-like, Copilot-like and Kiro-like modes, which
+-- record their arguments, environment and each prompt they take in. Claude Code's fork is in
 -- tests/e2e/test_review_ask.lua.
 
 local MiniTest = require("mini.test")
@@ -62,13 +64,19 @@ local function side_run_dir()
   ]])
 end
 
----The args the side agent was started with.
----@return string[]
-local function side_args()
+---What the side agent wrote of itself at its start (its args and env).
+---@return table
+local function side_info()
   local pid = child.lua_get("vim.fn.jobpid(...)", { (assert(side_jobs()[1], "no side job")) })
   return e.wait_for_info(child, function(info)
     return info.pid == pid
-  end).args
+  end)
+end
+
+---The args the side agent was started with.
+---@return string[]
+local function side_args()
+  return side_info().args
 end
 
 ---From the main agent's terminal, ask about line 2 of mod.lua in a `:Duet review` of the last commit,
@@ -265,6 +273,129 @@ pi["c starts pi with --fork <id> and duet's files, without its edit tools"] = fu
   e.wait_for_mode(child, "t")
   e.type(child, "and then?", "<CR>")
   eq(e.wait_for_prompts(child, 2)[2], "and then?")
+end
+
+-- opencode -----------------------------------------------------------------------------------
+
+---Open the agent of a `{ opencode = true }` set (v1 1.19.6) and give the hook command of duet's
+---status plugin in its run dir, with the agent's environment to run it in.
+---@return string[] command
+---@return table<string, string> env
+local function open_opencode()
+  e.cmd(child, "Duet")
+  e.wait_for_mode(child, "t")
+  e.wait_for_event(child, "ready")
+  local session = assert(e.session(child))
+  local source = table.concat(vim.fn.readfile(session.run_dir .. "/plugin/duet-nvim-status.js"), "\n")
+  local line = assert(source:match("\nconst command = (%b[]);\n"), "no command in the plugin")
+  return vim.json.decode(line), e.wait_for_info(child).env
+end
+
+---Run the status hook as duet's plugin runs it, with opencode v1's `session.status` of the session
+---`id` on stdin. Waits for its exit.
+---@param command string[]
+---@param env table<string, string>
+---@param id string
+local function opencode_busy(command, env, id)
+  local payload = { id = "evt_1", type = "session.status", properties = { sessionID = id, status = { type = "busy" } } }
+  local hook = e.start_hook(child, nil, vim.json.encode(payload), {
+    command = command,
+    env = { NVIM = env.NVIM, DUET_SESSION = env.DUET_SESSION, DUET_LUA_DIR = env.DUET_LUA_DIR },
+  })
+  eq(hook:wait_exit(), 0)
+end
+
+---The `permission` of the OPENCODE_CONFIG_CONTENT in `env`, decoded (nil without either).
+---@param env table<string, string>
+---@return table|nil
+local function opencode_permission(env)
+  local text = env.OPENCODE_CONFIG_CONTENT
+  return text and vim.json.decode(text).permission or nil
+end
+
+local opencode = new_set({ opencode = true })
+T["with opencode"] = opencode
+
+opencode["c starts opencode v1 with --session <id> --fork, its edit tools denied"] = function()
+  local command, env = open_opencode()
+  eq(opencode_permission(env), nil)
+  opencode_busy(command, env, "ses_m1")
+  local prompt, args = ask_side()
+  eq(intro(prompt), "fork")
+  eq(vim.list_slice(args, #args - 2), { "--session", "ses_m1", "--fork" })
+  eq(opencode_permission(side_info().env), { edit = "deny" })
+  -- A follow-up goes to the same session.
+  e.wait_for_mode(child, "t")
+  e.type(child, "and then?", "<CR>")
+  eq(e.wait_for_prompts(child, 2)[2], "and then?")
+  eq(#side_jobs(), 1)
+end
+
+opencode["without a conversation id the session starts fresh, its edit tools denied"] = function()
+  open_opencode()
+  local prompt, args = ask_side()
+  eq(intro(prompt), "fresh")
+  eq({ index(args, "--fork"), index(args, "--session") }, {})
+  eq(opencode_permission(side_info().env), { edit = "deny" })
+end
+
+-- Copilot CLI and Kiro CLI ---------------------------------------------------------------------
+
+---Set duet up with `agent` as the agent, its `cmd` the fake agent's in that agent's mode, its
+---`--version` `version`, and `env` over the fake's.
+---@param agent "copilot"|"kiro"
+---@param version string
+---@param env? table<string, string>
+local function setup_fake(agent, version, env)
+  child.lua(
+    [[
+    local agent, env = ...
+    local cmd = require("duet.agents").get("fake").cmd
+    require("duet").setup({ agent = agent, agents = { [agent] = { cmd = cmd, env = env } }, review = { key_guard_ms = 0 } })
+  ]],
+    {
+      agent,
+      vim.tbl_extend("force", {
+        FAKE_AGENT_MODE = agent,
+        FAKE_AGENT_RECORD = e.record_path(child),
+        FAKE_AGENT_EVENTS = e.events_path(child),
+        FAKE_AGENT_INFO = e.info_path(child),
+        FAKE_AGENT_PROMPTS = e.prompts_path(child),
+        FAKE_AGENT_VERSION_LINE = version,
+      }, env or {}),
+    }
+  )
+  e.cmd(child, "Duet")
+  e.wait_for_mode(child, "t")
+  e.wait_for_event(child, "ready")
+end
+
+local others = new_set()
+T["with Copilot CLI and Kiro CLI"] = others
+
+others["c starts Copilot CLI fresh, with --deny-tool=write last"] = function()
+  setup_fake("copilot", "GitHub Copilot CLI 1.0.128.")
+  eq(index(e.wait_for_info(child).args, "--deny-tool=write"), nil)
+  eq(e.copilot_hook(child, "UserPromptSubmit", { session_id = "c1" }).code, 0)
+  local prompt, args = ask_side()
+  eq(intro(prompt), "fresh")
+  eq(args[#args], "--deny-tool=write")
+end
+
+others["c starts Kiro CLI fresh, its agent file without the write tools, writes denied"] = function()
+  setup_fake("kiro", "kiro-cli 3.10.2", { KIRO_HOME = h.tmp_dir() })
+  local main = assert(e.session(child))
+  local function agent_file(run_dir)
+    return vim.json.decode(table.concat(vim.fn.readfile(run_dir .. "/kiro-home/agents/duet-nvim.json"), "\n"))
+  end
+  eq(agent_file(main.run_dir).excludedTools, nil)
+  local prompt, args = ask_side()
+  eq(intro(prompt), "fresh")
+  eq(vim.list_slice(args, 1, 4), { "chat", "--v3", "--agent", "duet-nvim" })
+  local agent = agent_file(side_run_dir())
+  eq(agent.excludedTools, { "fs_write", "fs_append", "str_replace", "delete_file" })
+  local rules = agent.permissions.rules
+  eq(rules[#rules], { capability = "fs_write", match = { "**" }, effect = "deny" })
 end
 
 return T
