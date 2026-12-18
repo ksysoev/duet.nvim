@@ -744,6 +744,17 @@ local read_only_cases = {
     },
   },
   {
+    name = "a V2 user agent: both added, its V2 fields kept",
+    user = {
+      name = "mine",
+      tools = { "*" },
+      allowedTools = { "fs_read" },
+      toolsSettings = { fs_write = { allowedPaths = { "docs/**" } } },
+    },
+    want = { tools = { "*" }, excludedTools = WRITE_TOOLS, permissions = { rules = { WRITE_DENY } } },
+    keep = { allowedTools = { "fs_read" }, toolsSettings = { fs_write = { allowedPaths = { "docs/**" } } } },
+  },
+  {
     name = "a user agent's values that are not lists: replaced",
     user = { name = "mine", tools = { "*" }, excludedTools = "fs_write", permissions = { rules = { a = 1 } } },
     want = { tools = { "*" }, excludedTools = WRITE_TOOLS, permissions = { rules = { WRITE_DENY } } },
@@ -765,6 +776,9 @@ for _, case in ipairs(read_only_cases) do
     eq(main.excludedTools, case.user and case.user.excludedTools)
     for _, rule in ipairs(main.permissions and main.permissions.rules or {}) do
       eq(rule.effect == "deny", false)
+    end
+    for key, value in pairs(case.keep or {}) do
+      eq(agent[key], value)
     end
     agent.excludedTools, agent.permissions, main.excludedTools, main.permissions = nil, nil, nil, nil
     eq(agent, main)

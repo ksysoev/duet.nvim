@@ -936,25 +936,29 @@ end
 local SESSION_SWITCHES = { ["-c"] = true, ["--continue"] = true, [M.FORK_FLAG] = true }
 local SESSION_VALUE_FLAGS = { short = "-s", long = "--session" }
 
----`words` without the flags that pick a session (SESSION_SWITCHES; `-s X`, `-sX`, `-s=X`,
----`--session X`, `--session=X`), the others in order. Pure.
+---`words` without the flags that pick a session (SESSION_SWITCHES; `-s` or `--session`, with the
+---next word as its value unless that starts with `-`; `--session=X`), the others in order; from a
+---`--` on, every word is kept. A `-sX` is left as it is: yargs reads it as a group of short flags,
+---not as `-s X`. Pure.
 ---@param words string[]
 ---@return string[]
 local function drop_session_flags(words)
   local out = {}
-  local skip = false
-  for _, word in ipairs(words) do
-    if skip then
-      skip = false
+  local i = 1
+  while i <= #words do
+    local word = words[i]
+    if word == "--" then
+      vim.list_extend(out, words, i)
+      break
     elseif word == SESSION_VALUE_FLAGS.short or word == SESSION_VALUE_FLAGS.long then
-      skip = true
-    elseif
-      not SESSION_SWITCHES[word]
-      and not vim.startswith(word, SESSION_VALUE_FLAGS.long .. "=")
-      and not (vim.startswith(word, SESSION_VALUE_FLAGS.short) and not vim.startswith(word, "--"))
-    then
+      local value = words[i + 1]
+      if value and not vim.startswith(value, "-") then
+        i = i + 1
+      end
+    elseif not SESSION_SWITCHES[word] and not vim.startswith(word, SESSION_VALUE_FLAGS.long .. "=") then
       out[#out + 1] = word
     end
+    i = i + 1
   end
   return out
 end
@@ -992,7 +996,8 @@ end
 ---v2 (status_plugin): v1's in M.PLUGIN_FILE, which the config's `plugin` names, v2's in the
 ---`index.js` of M.PLUGIN_DIR_V2, whose dir its `plugins` names. A v2 (by spec.version) runs with
 ---M.STANDALONE_FLAG right after `cmd`, unless `cmd` or `args` pick its server already
----(server_choice). A fork (spec.fork) adds `--session <id> --fork` after the user's `args`, which
+---(server_choice). A fork (spec.fork) adds `--session <id> --fork` after the user's `args` (before
+---their `--`), which
 ---leave out their flags that pick a session (fork_flags); an opencode that cannot fork (a v2, a
 ---v1 before M.FORK_SINCE_V1, a version that tells neither) starts fresh, and the plan's
 ---`fork_off` says why. A read-only session's denial is in the config (M.config_content).
@@ -1007,7 +1012,13 @@ function M:launch(spec)
     argv[#argv + 1] = M.STANDALONE_FLAG
   end
   local args, fork, fork_off = fork_flags(spec, vim.deepcopy(self.args or {}))
-  vim.list_extend(vim.list_extend(argv, args), fork)
+  -- The fork's flags before a `--` of the user's, after which every word is positional.
+  local dashes = (vim.iter(ipairs(args)):find(function(_, word)
+    return word == "--"
+  end)) or (#args + 1)
+  vim.list_extend(argv, args, 1, dashes - 1)
+  vim.list_extend(argv, fork)
+  vim.list_extend(argv, args, dashes)
   local env = vim.tbl_extend("force", {}, self.env or {})
   local files = {}
   local skills_off

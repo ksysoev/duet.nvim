@@ -322,7 +322,6 @@ local SIDE_ARGS = {
   "-s",
   "ses_b",
   "--continue",
-  "-sses_c",
   "--session=ses_d",
   "--fork",
   "--agent",
@@ -368,6 +367,28 @@ local fork_cases = {
     argv = vim.list_extend({ "opencode" }, SIDE_ARGS),
   },
 }
+
+-- What a fork drops of the user's args: only the flags that pick a session, and their values.
+T["launch()"]["a fork drops only the flags that pick a session"] = MiniTest.new_set({
+  parametrize = {
+    { "a value that starts like -s: kept", { "--prompt", "-summarize", "-sX" }, { "--prompt", "-summarize", "-sX" } },
+    { "a bare -s before a flag: that flag kept", { "-s", "--model", "x/y" }, { "--model", "x/y" } },
+    { "a bare --session last", { "--model", "x/y", "--session" }, { "--model", "x/y" } },
+    {
+      "after --: kept, the fork before it",
+      { "-c", "--model", "m", "--", "-s", "ses_a" },
+      { "--model", "m" },
+      { "--", "-s", "ses_a" },
+    },
+  },
+})
+
+T["launch()"]["a fork drops only the flags that pick a session"]["works"] = function(_, args, kept, after)
+  require("duet.config").setup({ agents = { opencode = { args = args } } })
+  local plan = opencode():launch(spec({ version = "1.19.6", fork = "ses_m" }))
+  local want = vim.list_extend(vim.list_extend({ "opencode" }, kept), { "--session", "ses_m", "--fork" })
+  eq(plan.argv, vim.list_extend(want, after or {}))
+end
 
 for _, case in ipairs(fork_cases) do
   T["launch()"]["side sessions: " .. case.name] = function()

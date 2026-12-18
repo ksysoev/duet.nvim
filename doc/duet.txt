@@ -2394,10 +2394,13 @@ fork for its TUI. Edits are denied in `OPENCODE_CONFIG_CONTENT`: for 1.x
 (and a version duet cannot tell) `permission.edit` is `deny`, last in
 your own `permission` (a string there becomes the rule for `*`); for 2.x
 a `deny` of the action `edit` goes last in `permissions`, and one of
-`tool.use` on `edit:*` last in `policies`. opencode then hides its
-`edit`, `write` and `apply_patch` tools. With 1.x, an agent's own
-`permission.edit` in your configuration, or `OPENCODE_PERMISSION` in the
-environment, can allow edits again; its shell can still write.
+`tool.use` on `edit:*` last in `policies`. opencode then hides its tools
+that edit files (1.x: `edit`, `write` and `apply_patch`; 2.x: `edit`,
+`write` and `patch`). With 1.x, some settings can allow edits again: an
+agent's own `permission.edit` in your configuration, `OPENCODE_PERMISSION`
+in the environment, an administrator's managed configuration, or a `"*"`
+key after `edit` in the `permission` of your own configuration file. Its
+shell can still write.
 
 pi                                                            *duet-agents-pi*
 
@@ -2620,8 +2623,12 @@ Their agent file adds Kiro's file-writing tools (`fs_write`,
 rule last in `permissions.rules` that denies `fs_write` of every path,
 which wins over your rules and `--trust-all-tools`. A user agent's
 `excludedTools` or `permissions.rules` that is not a list is replaced.
-Its shell can still write, and with `--trust-all-tools` it runs without
-asking.
+With an agent of yours in the older V2 format, duet adds both too, and
+relies on Kiro's upgrade of the copy on load to keep them (not checked).
+Kiro's plan mode (`/plan` or <S-Tab>) and the default agent it hands an
+approved plan to run without duet's agent file (above), so without these
+denials. Its shell can still write, and with `--trust-all-tools` it runs
+without asking.
 
 Writing an adapter                                       *duet-agents-adapter*
 

@@ -125,7 +125,11 @@
 ---   `--trust-all-tools`). The tool ids are the docs' (tools page), not confirmed in the 3.10.2
 ---   binary: the deny is what refuses a write, the exclusion only hides the tools. A user agent's
 ---   `excludedTools` or `permissions.rules` that is not a list (`permissions` not an object) is
----   replaced: duet cannot add to it. A shell command can still write.
+---   replaced: duet cannot add to it. A user agent in the V2 format (e.g. `toolsSettings`,
+---   `allowedTools`) gets both fields too, which Kiro's upgrade of the copy on load must keep:
+---   not checked. Kiro's plan mode (`/plan`, Shift+Tab: its built-in Plan agent) and the default
+---   agent an approved plan hands over to run without duet's agent file (the plan hook bullet), so
+---   without its read-only. A shell command can still write.
 --- - The screen (M:read_screen, duet.agents.kiro.screen; 3.10.2 in tmux): a send waits for the
 ---   input box, not Kiro's start-up (`Initializing`), a dialog that replaces the box (the folder
 ---   trust, a permission request) nor a picker under it (`/model`, `/agent`); `busy`
