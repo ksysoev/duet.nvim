@@ -2269,6 +2269,13 @@ the focus: it waits until you close or answer it
 (`copilot login`) before you use it from duet: duet does not check the
 sign-in.
 
+Side conversations (|duet-review-ask|) start fresh: Copilot CLI cannot
+fork a session at launch (only `/fork`, inside one). They run with
+`--deny-tool=write`, last on the command line: Copilot refuses a file
+edit or a new file at once, whatever your `--allow-all`, `--yolo`,
+`--allow-tool` or saved approvals allow. Its shell is not covered, and
+can still write.
+
 opencode                                                *duet-agents-opencode*
 
 Use opencode for one session with `:Duet toggle opencode` (|:Duet-toggle|),
@@ -2376,6 +2383,28 @@ Set up opencode (its provider and sign-in) before you use it from duet:
 until its input box names a model (without one, opencode 2.x shows
 `No provider selected`), a send waits, as <Enter> there would open the
 dialog to connect a provider.
+
+Side conversations (|duet-review-ask|) with opencode 1.x (1.1.54 or later)
+start with `--session <id> --fork` of the main session, once duet knows its
+session from the status plugin; before that, fresh. That session leaves out
+the `-c`, `--continue`, `--no-continue`, `-s`, `--session`, `--fork` and
+`--no-fork` of |duet-config-agents-args| (also as `--session=<id>`, `-s=<id>`,
+`--continue=…` or `--fork=…`), which would pick another session. opencode 2.x,
+an older 1.x and a version duet cannot tell start fresh: 2.x has no fork for
+its TUI. Edits are denied in `OPENCODE_CONFIG_CONTENT`: for 1.x (and a version
+duet cannot tell) `permission.edit` is `deny`, last in your own `permission`
+(a string there becomes the rule for `*`); for 2.x a `deny` of the action
+`edit` goes last in `permissions`, and one of `tool.use` on `edit:*` last in
+`policies`. opencode then hides its tools that edit files (1.x: `edit`,
+`write` and `apply_patch`; 2.x: `edit`, `write` and `patch`). With 1.x, some
+settings can allow edits again: an agent's own `permission.edit` in your
+configuration, `OPENCODE_PERMISSION` in the environment, an administrator's
+managed configuration, or a `"*"` key after `edit` in the `permission` of your
+own configuration file. Its shell can still write. A `permission` of another
+shape (not an object or a string), or a `permissions` or `policies` that is
+not a list, in the `OPENCODE_CONFIG_CONTENT` of |duet-config-agents-env| stops
+a side conversation from starting (the main session is not affected), and
+`:checkhealth duet` reports it as an error.
 
 pi                                                            *duet-agents-pi*
 
@@ -2591,6 +2620,20 @@ tools, system prompt, skills and agent status until you switch back:
 `/agent` and pick `duet-nvim`. Leaving plan mode with <S-Tab> before you
 approve a plan returns to duet's agent.
 
+Side conversations (|duet-review-ask|) start fresh: Kiro CLI cannot fork
+a session at launch (only `/chat save` and `/chat load`, inside one).
+Their agent file adds Kiro's file-writing tools (`fs_write`,
+`fs_append`, `str_replace`, `delete_file`) to its `excludedTools`, and a
+rule last in `permissions.rules` that denies `fs_write` of every path,
+which wins over your rules and `--trust-all-tools`. A user agent's
+`excludedTools` or `permissions.rules` that is not a list is replaced.
+With an agent of yours in the older V2 format, duet adds both too, and
+relies on Kiro's upgrade of the copy on load to keep them (not checked).
+Kiro's plan mode (`/plan` or <S-Tab>) and the default agent it hands an
+approved plan to run without duet's agent file (above), so without these
+denials. Its shell can still write, and with `--trust-all-tools` it runs
+without asking.
+
 Writing an adapter                                       *duet-agents-adapter*
 
 An adapter is a table you register with |duet.agents.register()|, in your
@@ -2703,8 +2746,9 @@ Fields:
                   from changing files, whatever the user allows: a side
                   session asked to gets `spec.read_only`. Without them it
                   starts fresh, and only its prompt says not to change
-                  anything. The adapters of Claude Code, Codex and pi
-                  have both.
+                  anything. The adapters of Claude Code, Codex, pi and
+                  opencode have both; those of Copilot CLI and Kiro CLI
+                  have `read_only`.
 - `hook_events`   (required with `plan_hook` or `status`)
                   `table<string, event[]>`:
                   for each duet hook the agent can run, the agent's events
@@ -5662,21 +5706,22 @@ review was opened from (else the project's most recent one, else
 conversation to read and explain only, what is reviewed (the review's label)
 and the review's description, if any. Later questions go to the same session.
 
-With Claude Code, Codex and pi, the session starts as a copy (a fork) of the
-conversation the project's session is in, so it knows what that one knows:
-why the code is the way it is, what was tried. The project's session goes on
-undisturbed, and its tool call that waits for the review, shown as
-interrupted in the copy, is still running. The session starts fresh, without
-that conversation, when there is none to copy: the project's agent does not
-run, has had no turn yet, works in another directory than the review's, or
-runs without duet's hooks, which tell duet its conversation (your
-`agents.claude.args` pass `--settings`; Codex's hooks not trusted yet and no
-turn ended); or when the agent's version has no fork
-(|duet-agents-codex|, |duet-agents-pi|). Other agents always start fresh.
-Each agent keeps the copy among its own conversations: `claude --continue`,
-`codex resume` or `pi --resume` may list it. pi's copy has other tools than
-the original (below), so it does not reuse its prompt cache as Claude Code's
-does.
+With Claude Code, Codex, pi and opencode 1.x (1.1.54 or later), the session
+starts as a copy (a fork) of the conversation the project's session is in, so
+it knows what that one knows: why the code is the way it is, what was tried.
+The project's session goes on undisturbed, and its tool call that waits for
+the review, shown as interrupted in the copy, is still running. The session
+starts fresh, without that conversation, when there is none to copy: the
+project's agent does not run, has had no turn yet, works in another directory
+than the review's, or runs without duet's hooks, which tell duet its
+conversation (your `agents.claude.args` pass `--settings`; Codex's hooks not
+trusted yet and no turn ended); or when the agent's version has no fork
+(|duet-agents-codex|, |duet-agents-pi|, |duet-agents-opencode|). opencode 2.x,
+Copilot CLI and Kiro CLI always start fresh: they cannot fork at launch. Each
+agent keeps the copy among its own conversations: `claude --continue`,
+`codex resume`, `pi --resume` or opencode's session list may list it. pi's
+copy has other tools than the original (below), so it does not reuse its
+prompt cache as Claude Code's does.
 
 In a document or plan review (|duet-review-document|), the first prompt also
 names a file with the whole text: the document's own, or, when there is none
@@ -5707,8 +5752,11 @@ your own permission settings apply. Codex runs the session in a read-only
 sandbox with approvals off, so neither its tools nor its shell can write;
 your `--sandbox`, `-a` or `--yolo` in `agents.codex.args` are left out of
 that session. pi runs it without its `edit` and `write` tools; its `bash`
-can still write. The other agents' edit tools are not blocked. The agent
-cannot open a review:
+can still write. opencode denies its edit tools in the session's
+configuration, Copilot CLI runs it with `--deny-tool=write`, and Kiro CLI
+with duet's agent file denying file writes; their shells can still write
+(|duet-agents-opencode|, |duet-agents-copilot|, |duet-agents-kiro|). The
+agent cannot open a review:
 `request_review`, `review_document` and `explain` fail in it, and its plan
 mode opens no plan review (|duet-plan|). `show`, `open_file` and
 `get_context` work, and leave the review open.

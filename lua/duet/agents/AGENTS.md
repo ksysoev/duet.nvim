@@ -25,19 +25,19 @@ codex.lua                  -- Codex CLI: every setting as a `-c` TOML override, 
 codex/screen.lua           -- Codex's screen: the composer, its input rows, dialogs, busy (pure)
 copilot.lua                -- GitHub Copilot CLI: MCP config, skills, hooks (the plugin's hooks.json) and
                            --   system prompt as files in the run dir; plan hook; status and plan hooks gated
-                           --   on spec.version; health (version, other plan hooks)
+                           --   on spec.version; read-only; health (version, other plan hooks)
 copilot/screen.lua         -- Copilot CLI's screen: the input box, its input rows, dialogs, busy (pure)
 opencode.lua               -- opencode: MCP server, system prompt file and skills dir in
                            --   `OPENCODE_CONFIG_CONTENT`, `skills` shaped by spec.version (v1 or v2); status
                            --   through a plugin in the run dir that runs the status hook (v1:
                            --   `plugin/duet-nvim-status.js`, v2: `plugins/duet-nvim-status/`); v2 run
-                           --   `--standalone`; health (product, version, the user's config files and value)
+                           --   `--standalone`; fork (v1), read-only; health (product, version, user config)
 opencode/screen.lua        -- opencode's screen: the input box, its input rows, dialogs, busy (pure)
 opencode/jsonc.lua         -- JSONC (pure)
 kiro.lua                   -- Kiro CLI: duet's agent file (MCP server, prompt, skills, status hooks), based
                            --   on the user's agent (`read_config`), in a session `KIRO_HOME` that mirrors the
                            --   user's Kiro home (`mirrors`); PermissionRequest gated on spec.version;
-                           --   health (version, sign-in, agent)
+                           --   read-only; health (version, sign-in, agent)
 kiro/screen.lua            -- Kiro CLI's screen: the input box, its input rows, dialogs, pickers, busy (pure)
 kiro/agent.lua             -- Kiro: the user's agent, from the Kiro home only: which one, its file
 kiro/front_matter.lua      -- Kiro: a Markdown agent's YAML front matter, a strict subset (pure)

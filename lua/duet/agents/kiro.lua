@@ -113,6 +113,24 @@
 ---   session's agent, and so does `/agent` and picking it. Kiro documents no plan hook
 ---   (https://kiro.dev/docs/hooks/types/; the hand-off to the default agent:
 ---   https://kiro.dev/docs/custom-agents/built-in/).
+--- - No fork at launch (`kiro-cli chat --help` of 3.10.2: only `--resume`, `--resume-id`,
+---   `--resume-picker`, which reopen a session; https://kiro.dev/docs/cli/chat/session-management/:
+---   a copy only from inside a session, `/chat save` then `/chat load`, or `/tangent`). A side
+---   session starts fresh.
+--- - Read-only (`spec.read_only`), in duet's agent file (M.agent_config(); the main session's is
+---   unchanged): M.WRITE_TOOLS added to its `excludedTools`, which hides them
+---   (https://kiro.dev/docs/custom-agents/configuration-reference/), and the permission rule
+---   M.WRITE_DENY (`fs_write` of `**` denied) last in its `permissions.rules`
+---   (https://kiro.dev/docs/cli/permissions/: a deny wins across every scope and over
+---   `--trust-all-tools`). The tool ids are the docs' (tools page); with 3.10.2 in tmux, a side
+---   session listed none of `fs_write` and `str_replace` (the main one lists both) and Kiro warned
+---   of nothing. The deny is what refuses a write, the exclusion only hides the tools. A user agent's
+---   `excludedTools` or `permissions.rules` that is not a list (`permissions` not an object) is
+---   replaced: duet cannot add to it. A user agent in the V2 format (e.g. `toolsSettings`,
+---   `allowedTools`) gets both fields too, which Kiro's upgrade of the copy on load must keep:
+---   not checked. Kiro's plan mode (`/plan`, Shift+Tab: its built-in Plan agent) and the default
+---   agent an approved plan hands over to run without duet's agent file (the plan hook bullet), so
+---   without its read-only. A shell command can still write.
 --- - The screen (M:read_screen, duet.agents.kiro.screen; 3.10.2 in tmux): a send waits for the
 ---   input box, not Kiro's start-up (`Initializing`), a dialog that replaces the box (the folder
 ---   trust, a permission request) nor a picker under it (`/model`, `/agent`); `busy`
@@ -141,6 +159,8 @@ M.capabilities = {
   skills = true,
   status = { "busy", "done", "needs_you" },
   screen_busy = true,
+  -- No fork: Kiro CLI copies a session only from inside one (`/chat save`, `/chat load`).
+  read_only = true,
 }
 
 -- The Kiro CLI events that run each duet hook (see M:read_status). No matchers.
@@ -173,6 +193,11 @@ M.RELATIONSHIPS_DIR = "session-relationships"
 -- In the agent's environment: the user's Kiro home the session home mirrors, so that a duet
 -- session started in the agent's terminal mirrors it too, not this session's home.
 M.MARKER = "DUET_KIRO_HOME"
+
+-- What a read-only session's agent file adds: Kiro's tools that write files, left out of the
+-- agent (`excludedTools`), and a permission rule that denies writing any file.
+M.WRITE_TOOLS = { "fs_write", "fs_append", "str_replace", "delete_file" }
+M.WRITE_DENY = { capability = "fs_write", match = { "**" }, effect = "deny" }
 
 local DESCRIPTION = "duet.nvim: the Neovim this Kiro runs in: open files, show documents, ask for reviews"
 
@@ -334,6 +359,31 @@ local function skill_resources(spec)
   return out
 end
 
+---`agent` (duet's agent file, its fields) unable to write files, for a read-only session:
+---M.WRITE_TOOLS added to its `excludedTools` (those it has not already), and M.WRITE_DENY last in
+---its `permissions.rules`. A value of either that is not a list (`permissions` not an object) is
+---replaced: duet cannot add to it. Pure.
+---@param agent table
+---@return table agent
+local function read_only(agent)
+  local excluded = agent.excludedTools
+  excluded = (type(excluded) == "table" and vim.islist(excluded)) and excluded or {}
+  for _, tool in ipairs(M.WRITE_TOOLS) do
+    if not vim.list_contains(excluded, tool) then
+      excluded[#excluded + 1] = tool
+    end
+  end
+  agent.excludedTools = excluded
+  local permissions = agent.permissions
+  permissions = (type(permissions) == "table" and not vim.islist(permissions)) and permissions or {}
+  local rules = permissions.rules
+  rules = (type(rules) == "table" and vim.islist(rules)) and rules or {}
+  rules[#rules + 1] = vim.deepcopy(M.WRITE_DENY)
+  permissions.rules = rules
+  agent.permissions = permissions
+  return agent
+end
+
 ---duet's agent based on the user's agent `user` (its fields, decoded): theirs kept, duet's added
 ---(the header).
 ---@param spec duet.LaunchSpec
@@ -392,12 +442,11 @@ local function based_on(spec, user)
   return agent
 end
 
----duet's agent: its MCP server, prompt, skills and hooks, added to the user's agent (`spec.config`,
----M:read_config()), else to what Kiro's default agent has. Pure.
+---duet's agent, as a main session has it (M.agent_config()). Pure.
 ---@param spec duet.LaunchSpec
 ---@param user_home string the user's Kiro home (M.user_home())
 ---@return table
-function M.agent_config(spec, user_home)
+local function base_config(spec, user_home)
   local config = spec.config
   if type(config) == "table" and type(config.agent) == "table" then
     return based_on(spec, config.agent)
@@ -421,6 +470,17 @@ function M.agent_config(spec, user_home)
     permissions = { rules = { { capability = "fs_read", match = { "./**" }, effect = "allow" } } },
     hooks = #hooks > 0 and hooks or nil,
   }
+end
+
+---duet's agent: its MCP server, prompt, skills and hooks, added to the user's agent (`spec.config`,
+---M:read_config()), else to what Kiro's default agent has; for a read-only session (spec.read_only)
+---unable to write files (read_only()). Pure.
+---@param spec duet.LaunchSpec
+---@param user_home string the user's Kiro home (M.user_home())
+---@return table
+function M.agent_config(spec, user_home)
+  local agent = base_config(spec, user_home)
+  return spec.read_only and read_only(agent) or agent
 end
 
 ---The agent name an `--agent <name>` or `--agent=<name>` in `args` gives (the last one), and

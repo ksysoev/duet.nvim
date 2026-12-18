@@ -283,6 +283,36 @@ T["launch()"]["requires run_dir"] = function()
   end)
 end
 
+-- Read-only side sessions: `--deny-tool=write` last, after the user's args and duet's flags; the
+-- rest as the main session's.
+local read_only_cases = {
+  { name = "nothing else", spec = {}, args = {} },
+  {
+    name = "after duet's flags and the user's args, even an allow-all",
+    spec = { mcp = MCP, skills = { SKILL }, system_prompt = "hi" },
+    args = { "--model", "x", "--allow-all-tools", "--allow-tool" },
+  },
+}
+
+for _, case in ipairs(read_only_cases) do
+  T["launch()"]["read-only: " .. case.name] = function()
+    require("duet.config").setup({ agents = { copilot = { args = case.args } } })
+    local main = copilot():launch(spec(case.spec))
+    eq(vim.list_contains(main.argv, "--deny-tool=write"), false)
+    local side = copilot():launch(spec(vim.tbl_extend("force", case.spec, { read_only = true })))
+    eq(side.argv, vim.list_extend(vim.deepcopy(main.argv), { "--deny-tool=write" }))
+    eq({ side.env, side.files, side.fork_off }, { main.env, main.files, nil })
+  end
+end
+
+T["launch()"]["gets read-only but no fork from duet.launch, its capabilities"] = function()
+  local launch = require("duet.launch")
+  local options = assert(launch.options(copilot(), "s1", "/work"))
+  options.fork, options.read_only = "c1", true
+  local s = launch.spec(copilot(), options)
+  eq({ s.fork, s.read_only }, { nil, true })
+end
+
 T["launch()"]["gets what duet.launch offers a copilot session"] = function()
   local launch = require("duet.launch")
   local s = launch.spec(copilot(), assert(launch.options(copilot(), "s1", "/work")))
