@@ -294,6 +294,8 @@ local resume_cases = {
     name = "a prompt first: no subcommand",
     args = { "--search", "fix it", "resume" },
     argv = { "codex", "--search", "fix it", "resume" },
+    -- A fork after the user's own positional words is no valid command line: not checked.
+    no_fork = true,
   },
   {
     name = "after --: no subcommand",
@@ -311,10 +313,12 @@ for _, case in ipairs(resume_cases) do
   T["launch()"]["side sessions: " .. case.name] = function()
     require("duet.config").setup({ agents = { codex = { args = case.args } } })
     eq(codex():launch(spec({ side = true })).argv, case.argv)
-    eq(
-      codex():launch(spec({ side = true, fork = "m1" })).argv,
-      vim.list_extend(vim.deepcopy(case.argv), { "fork", "m1" })
-    )
+    if not case.no_fork then
+      eq(
+        codex():launch(spec({ side = true, fork = "m1" })).argv,
+        vim.list_extend(vim.deepcopy(case.argv), { "fork", "m1" })
+      )
+    end
     eq(codex():launch(spec({})).argv, vim.list_extend({ "codex" }, case.args))
   end
 end

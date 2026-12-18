@@ -710,7 +710,8 @@ end
 ---a flag's value is the next word (`"value"`; `"optional"`: unless it starts with `-`) or, for a
 ---long flag (`--name`), after `=` in the same word (`--name=value`, any kind). From a `--` on,
 ---every word is kept. A short flag with its value in the same word (`-rX`) is kept: CLIs read it
----in different ways. Pure.
+---in different ways; so is a group of short switches (`-cd`). It knows no other flag of the CLI,
+---so a word given as another flag's value that is the name of one of `flags` is dropped too. Pure.
 ---@param words string[]
 ---@param flags table<string, duet.agents.FlagKind>
 ---@return string[]
