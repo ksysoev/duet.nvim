@@ -3105,7 +3105,11 @@ The tools ~
                  |Terminal-mode|, or in Normal mode if you had left it.
                  When the terminal floats it is hidden so the file is not
                  behind it, and the focus goes to the file whatever
-                 `focus` says (the agent is told so).
+                 `focus` says (the agent is told so). Any other duet
+                 terminal floating in the tab (a side conversation's,
+                 |duet-terminal-side|) is hidden too, and stays hidden
+                 until you show it again; when the cursor was in one, the
+                 focus goes to the file too.
                The file opens in a code window, chosen as for a link
                (|duet-links|: the current window, else the tab's last code
                window, which `get_context` reads, else the previous one,
@@ -3766,7 +3770,9 @@ with `(side)` in its title; when the project's terminal floats too, the one
 with the cursor is on top, else the one shown or entered last. An action `"hide"` in
 |duet-config-terminal-keys| hides it and the agent keeps running; what
 started it can show it again, also after duet hid it, as it does any
-floating terminal, for a document (|duet-tools-show|) or a file opened from it.
+floating terminal, for a document (|duet-tools-show|) or a file opened from
+any terminal: an agent's `open_file` (|duet-tools-open_file|) or a link
+(|duet-links|), the project's included. Nothing shows it again by itself.
 |:Duet-info| lists it.
 
 Each session gets a private directory, `stdpath("run")/duet/<id>/` (mode
@@ -4657,12 +4663,16 @@ its width or height, not taken for a size set by hand. When an autocommand
 opened or closed another window meanwhile, only the terminal splits get their
 width or height back, and the other windows are left as they are.
 (|duet-context|'s `{file}` still refers to a skipped window, and to a
-floating one: see |duet.context.editor()|.) A floating terminal is hidden
-first, so the file isn't behind it. The window is then chosen as from the
-terminal: the window Neovim enters when the float closes (its previous
-window, or the tab's first one when that is gone) is not taken first, and
-does not become the last code window. With no such window,
-the file replaces a start screen, as |:edit| would: a window whose filetype is
+floating one: see |duet.context.editor()|.) Every duet terminal that floats
+in the tab is hidden first, the agent's and any other session's (a side
+conversation's, |duet-terminal-side|), so the file isn't behind one; its agent
+keeps running, and it comes back when you ask for it (|:Duet| for the
+project's, what started it for a side session's), not by itself. When the
+file does not open they are all shown again, and the cursor goes back where it
+was. When one of them had the cursor, the window is then chosen as from the
+terminal: the window Neovim enters when the float closes (its previous window,
+or the tab's first one when that is gone) is not taken first, and does not
+become the last code window. With no such window, the file replaces a start screen, as |:edit| would: a window whose filetype is
 in |duet-config-links-replace_filetypes| (the snacks, alpha, dashboard-nvim,
 mini.starter and startify dashboards by default), unless the buffer is
 modified or a terminal, or the window is floating or sets 'winfixbuf'. The
@@ -4832,8 +4842,10 @@ require("duet.open").open({loc})
     - `end_line` (optional): the last line of a range, for the caller; the
       opener does not use it, and the cursor goes to `line`.
     - `from` (optional): the |duet-terminal| session the request comes from.
-      Its terminal, when it floats in the current tab, is hidden first, and
-      a split goes on the other side of its window. Without it, nothing is
+      Every duet terminal that floats in the current tab, its own and any
+      other session's, is hidden first (and shown again when the file does
+      not open), and a split goes on the other side of its window. Without
+      it, nothing is
       hidden and a split is made from the current window, or from the
       previous window (else the first one in the tab) when the current one
       floats. A split made from a window that is not current does not enter

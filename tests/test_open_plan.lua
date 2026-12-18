@@ -20,8 +20,10 @@ local function code(win, over, unset)
     win = win,
     code = true,
     float = false,
+    zindex = 0,
     winfixbuf = false,
     terminal = false,
+    session = false,
     modified = false,
     shown_elsewhere = false,
     bufhidden = "",
@@ -56,12 +58,15 @@ local function screen(win, over)
   return scratch(win, vim.tbl_extend("force", { filetype = "alpha" }, over or {}))
 end
 
----A duet terminal of `layout`.
+---A duet terminal of `layout`, with `over` on top.
 ---@param win integer
 ---@param layout string
+---@param over? table
 ---@return duet.open.WinFacts
-local function term(win, layout)
-  return scratch(win, { terminal = true, layout = layout, float = layout == "float" })
+local function term(win, layout, over)
+  local float = layout == "float"
+  local facts = { terminal = true, session = true, layout = layout, float = float, zindex = float and 50 or 0 }
+  return scratch(win, vim.tbl_extend("force", facts, over or {}))
 end
 
 ---A snapshot of `wins`; `opts` sets `current` (default the first window), `entered`, `last`, `previous`,
@@ -334,13 +339,34 @@ end
 T["hides()"] = MiniTest.new_set()
 
 local hides_cases = {
+  { name = "the float of the request", snap = snap({ code(1), term(2, "float") }, { from_win = 2 }), want = { 2 } },
+  { name = "a split terminal: none", snap = snap({ code(1), term(2, "right") }, { from_win = 2 }), want = {} },
   {
-    name = "float: a floating terminal of the request",
-    snap = snap({ code(1), term(2, "float") }, { from_win = 2 }),
-    want = true,
+    name = "another session's float beside the request's split",
+    snap = snap({ code(1), term(2, "right"), term(3, "float") }, { from_win = 2 }),
+    want = { 3 },
   },
-  { name = "float: a split terminal", snap = snap({ code(1), term(2, "right") }, { from_win = 2 }), want = false },
-  { name = "float: no terminal of the request", snap = snap({ code(1), term(2, "float") }), want = false },
+  {
+    name = "another session's float, the request's terminal not shown",
+    snap = snap({ code(1), term(2, "float") }),
+    want = { 2 },
+  },
+  {
+    name = "every float, the top one first",
+    snap = snap({ code(1), term(2, "float", { zindex = 50 }), term(3, "float", { zindex = 49 }) }, { from_win = 3 }),
+    want = { 2, 3 },
+  },
+  {
+    name = "floats of the same zindex: the later one first",
+    snap = snap({ code(1), term(2, "float"), term(3, "float") }, { from_win = 2 }),
+    want = { 3, 2 },
+  },
+  {
+    name = "a float of a terminal that is not duet's: none",
+    snap = snap({ code(1), scratch(2, { terminal = true, float = true, zindex = 50 }) }),
+    want = {},
+  },
+  { name = "a float that is not a terminal: none", snap = snap({ code(1), scratch(2, { float = true }) }), want = {} },
 }
 
 for _, case in ipairs(hides_cases) do

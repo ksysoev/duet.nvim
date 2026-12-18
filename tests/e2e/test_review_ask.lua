@@ -417,6 +417,28 @@ agent["a newer review that replaces it stops the side session"] = function()
   eq(answer(bridge, 2)[2], false)
 end
 
+agent["open_file from the main agent hides the conversation; an empty c shows it again"] = function()
+  local bridge = ask_in_agent_review()
+  local side = sides()[1]
+  eq(side.visible, true)
+  request(bridge, 2, "open_file", { path = "mod.lua", line = 1 })
+  eq(answer(bridge, 2), { "opened mod.lua:1", false })
+  eq(child.lua_get("vim.fn.fnamemodify(vim.api.nvim_buf_get_name(0), ':t')"), "mod.lua")
+  eq({ sides()[1].visible, sides()[1].running }, { false, true })
+  -- Nothing shows it again by itself.
+  h.settle(300)
+  eq(sides()[1].visible, false)
+  child.lua("vim.api.nvim_set_current_win(require('duet.review.ui').current():windows().new)")
+  e.wait_for_mode(child, "n")
+  -- The new side shows the file's own buffer: c is Vim's there, `,c` duet's.
+  e.type(child, ",c", "<C-s>")
+  wait("the float", function()
+    return sides()[1].visible
+  end)
+  -- The same conversation, and no question asked.
+  eq({ child.api.nvim_get_current_buf(), #e.prompts(child), #sides(), sides()[1].id }, { side.buf, 1, 1, side.id })
+end
+
 agent["the side agent's review tools are refused, its plan hook is off, the other tools leave the review"] = function()
   local bridge, side_bridge = ask_in_agent_review()
   local refused = ": turned off in this side session, which belongs to a review"

@@ -296,6 +296,91 @@ T["open()"]["shows the float of `from` shown in a split too again when the file 
   eq(child.lua_get("{ vim.api.nvim_win_get_config(0).relative, vim.api.nvim_win_get_width(0) }"), { "editor", 60 })
 end
 
+T["open()"]["hides the float of another session too, which stays hidden"] = MiniTest.new_set({
+  parametrize = { { "right" }, { "float" } },
+})
+
+T["open()"]["hides the float of another session too, which stays hidden"]["(the terminal of `from`: %s)"] = function(
+  layout
+)
+  -- A side session's float over the code window: the file is not opened under it.
+  child.cmd("edit b.lua")
+  local code = child.lua_get("vim.api.nvim_get_current_win()")
+  child.lua(("_G.agent({ terminal = { layout = %q } })"):format(layout))
+  child.lua([[_G.side = assert(require("duet.terminal").start_side({ owner = "a test" }))]])
+  eq(child.lua_get("{ s:is_visible(), side:is_visible(), vim.api.nvim_get_current_win() }"), { true, true, code })
+  local got = open({ path = root .. "/a.lua", line = 1 }, true)
+  eq({ got.win, got.cur, rel(got.name) }, { code, code, "a.lua" })
+  eq(child.lua_get("{ s:is_visible(), side:is_visible(), side:is_running() }"), { layout ~= "float", false, true })
+  eq(child.lua_get("_G.notes"), {})
+end
+
+T["open()"]["leaves the hidden float a session starts in alone"] = function()
+  -- Session:window() leaves it out: a failed open would show a terminal never shown.
+  child.cmd("edit b.lua")
+  child.lua("_G.agent()")
+  ---The facts of a hidden float of the session, the guard's start float when `guard`.
+  ---@param guard boolean
+  ---@return table
+  local function hidden_float(guard)
+    return child.lua(
+      [[
+      local win = vim.api.nvim_open_win(s.buf, false,
+        { relative = "editor", row = 0, col = 0, width = 20, height = 5, hide = true })
+      s.exec_guard.start_float = ... and win or nil
+      local facts = require("duet.open.facts")
+      local got = { session = facts.window(win).session, terminal = facts.window(win).terminal,
+        hides = #require("duet.open.plan").hides(facts.snapshot(s)) }
+      s.exec_guard.start_float = nil
+      vim.api.nvim_win_close(win, true)
+      return got
+    ]],
+      { guard }
+    )
+  end
+  eq(hidden_float(false), { session = true, terminal = true, hides = 1 })
+  eq(hidden_float(true), { session = false, terminal = true, hides = 0 })
+end
+
+T["open()"]["without `from` hides no session's float"] = function()
+  child.cmd("edit b.lua")
+  child.lua("_G.agent()")
+  child.lua([[_G.side = assert(require("duet.terminal").start_side({ owner = "a test" }))]])
+  local got = open({ path = root .. "/a.lua", line = 1 })
+  eq(rel(got.name), "a.lua")
+  eq(child.lua_get("side:is_visible()"), true)
+end
+
+T["open()"]["shows every float it hid again when the file does not open"] = MiniTest.new_set({
+  parametrize = { { "the code window" }, { "the side float" }, { "the float of `from`" } },
+})
+
+T["open()"]["shows every float it hid again when the file does not open"]["(current: %s)"] = function(current)
+  child.cmd("edit b.lua")
+  local code = child.lua_get("vim.api.nvim_get_current_win()")
+  child.lua("_G.agent({ terminal = { layout = 'float' } })")
+  child.lua([[
+    _G.side = assert(require("duet.terminal").start_side({ owner = "a test" }))
+    vim.api.nvim_create_autocmd("BufReadCmd", {
+      pattern = "*/a.lua",
+      callback = function() error("cannot read") end,
+    })
+  ]])
+  local focus = { ["the side float"] = "side", ["the float of `from`"] = "s" }
+  if focus[current] then
+    child.lua(("vim.api.nvim_set_current_win(%s:window())"):format(focus[current]))
+    child.cmd("stopinsert")
+  end
+  local got = open({ path = root .. "/a.lua", line = 1 }, true)
+  eq(got.win, nil)
+  eq(got.reason:find("cannot read", 1, true) ~= nil, true)
+  eq(child.lua_get("{ s:is_visible(), side:is_visible(), side:is_running() }"), { true, true, true })
+  -- The window that was current, or the float shown again in its place.
+  local want = focus[current] and child.lua_get(focus[current] .. ":window()") or code
+  eq(got.cur, want)
+  eq(child.lua_get("vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(...))", { code }):sub(-5), "b.lua")
+end
+
 T["open()"]["opens in a code window whose WinEnter enters another window once"] = function()
   -- The window is entered again, so the file and the cursor are there, and focused.
   child.cmd("edit a.lua")
