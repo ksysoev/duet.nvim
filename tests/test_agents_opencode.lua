@@ -366,6 +366,39 @@ local fork_cases = {
     spec = { version = "1.19.6", read_only = true },
     argv = vim.list_extend({ "opencode" }, SIDE_ARGS),
   },
+  -- A side session leaves the flags that pick a session out, fresh or a fork.
+  {
+    name = "a side session, fresh: without the user's flags that pick a session",
+    spec = { version = "1.19.6", side = true },
+    argv = { "opencode", "--model", "x/y", "--agent", "plan" },
+  },
+  {
+    name = "a side fork: the fork's flags after the user's",
+    spec = { version = "1.19.6", side = true, fork = "ses_m" },
+    argv = { "opencode", "--model", "x/y", "--agent", "plan", "--session", "ses_m", "--fork" },
+  },
+  {
+    name = "a side session of a v1 without --fork: fresh, without them",
+    spec = { version = "1.1.53", side = true, fork = "ses_m" },
+    argv = { "opencode", "--model", "x/y", "--agent", "plan" },
+    fork_off = "opencode 1.1.53 has no --fork (it needs 1.1.54)",
+  },
+  {
+    name = "a side session of a v2: fresh, without them",
+    spec = { version = "opencode v2.6.3", side = true, fork = "ses_m" },
+    argv = { "opencode", "--standalone", "--model", "x/y", "--agent", "plan" },
+    fork_off = "opencode v2 has no --fork for its TUI (only `opencode mini` and `opencode run` take one)",
+  },
+  {
+    name = "a side session of an unknown version: fresh, without them",
+    spec = { side = true },
+    argv = { "opencode", "--model", "x/y", "--agent", "plan" },
+  },
+  {
+    name = "a main session keeps them",
+    spec = { version = "opencode v2.6.3", side = false },
+    argv = vim.list_extend({ "opencode", "--standalone" }, SIDE_ARGS),
+  },
 }
 
 -- What a fork drops of the user's args: only the flags that pick a session, and their values.

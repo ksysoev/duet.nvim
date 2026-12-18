@@ -252,6 +252,73 @@ for _, case in ipairs(fork_cases) do
   end
 end
 
+-- A side session leaves a `resume` or `fork` of the user's args out, with what picks its session;
+-- the options around it stay.
+local resume_cases = {
+  {
+    name = "resume --last: out",
+    args = { "resume", "--last" },
+    argv = { "codex" },
+  },
+  {
+    name = "resume with an id, after root options with values",
+    args = { "-m", "o3", "-c", "a=1", "--enable", "x", "resume", "abc", "--search" },
+    argv = { "codex", "-m", "o3", "-c", "a=1", "--enable", "x", "--search" },
+  },
+  {
+    name = "resume --last with a prompt and its own options",
+    args = { "resume", "--last", "--all", "--include-non-interactive", "-m", "o3", "go on" },
+    argv = { "codex", "-m", "o3" },
+  },
+  {
+    name = "resume with an id and a prompt, options in = form",
+    args = { "--model=o3", "resume", "abc", "go on", "--cd=/w" },
+    argv = { "codex", "--model=o3", "--cd=/w" },
+  },
+  {
+    name = "a user's fork with an image list",
+    args = { "fork", "-i", "a.png", "b.png", "--last" },
+    argv = { "codex", "-i", "a.png", "b.png" },
+  },
+  {
+    name = "an option's value named resume is not the subcommand",
+    args = { "-p", "resume", "--search" },
+    argv = { "codex", "-p", "resume", "--search" },
+  },
+  {
+    name = "an image list takes a word named resume",
+    args = { "-i", "a.png", "resume", "--last" },
+    argv = { "codex", "-i", "a.png", "resume", "--last" },
+  },
+  {
+    name = "a prompt first: no subcommand",
+    args = { "--search", "fix it", "resume" },
+    argv = { "codex", "--search", "fix it", "resume" },
+  },
+  {
+    name = "after --: no subcommand",
+    args = { "--", "resume" },
+    argv = { "codex", "--", "resume" },
+  },
+  {
+    name = "words after a -- of the subcommand are its positionals",
+    args = { "resume", "--", "abc" },
+    argv = { "codex" },
+  },
+}
+
+for _, case in ipairs(resume_cases) do
+  T["launch()"]["side sessions: " .. case.name] = function()
+    require("duet.config").setup({ agents = { codex = { args = case.args } } })
+    eq(codex():launch(spec({ side = true })).argv, case.argv)
+    eq(
+      codex():launch(spec({ side = true, fork = "m1" })).argv,
+      vim.list_extend(vim.deepcopy(case.argv), { "fork", "m1" })
+    )
+    eq(codex():launch(spec({})).argv, vim.list_extend({ "codex" }, case.args))
+  end
+end
+
 T["launch()"]["side sessions: the user's cmd is left as it is"] = function()
   require("duet.config").setup({ agents = { codex = { cmd = { "codex", "--yolo" } } } })
   eq(codex():launch(spec({ read_only = true })).argv, vim.list_extend({ "codex", "--yolo" }, READ_ONLY))

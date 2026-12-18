@@ -34,11 +34,12 @@
 ---   ran a bash call, which went on and finished): `--fork <path|id>` (M.FORK_VERSION) starts with a
 ---   copy of the session under a new id. It exits with 1 combined with `--session`, `--continue`
 ---   (`-c`), `--resume` (`-r`) or `--no-session`, and forks under a `--session-id` given with it
----   (exiting with 1 when that one exists): a fork leaves the user's out of `args`; with their
----   `--no-session` the original is not saved, so the session starts fresh (`fork_off`). An unknown
----   id exits with 1 ("No session found matching …"). pi writes a session's file only once it has a
----   user or assistant message, so the extension's `session_start` payload says whether it has one
----   (`empty`; M:read_conversation()).
+---   (exiting with 1 when that one exists). A side session (`spec.side`), a fork or one that starts
+---   fresh, leaves those and a `--fork <path|id>` of the user's out of `args` (SIDE_FLAGS): they
+---   would open the user's session. With their `--no-session` (kept) the original is not saved, so
+---   a fork starts fresh (`fork_off`). An unknown id exits with 1 ("No session found matching …").
+---   pi writes a session's file only once it has a user or assistant message, so the extension's
+---   `session_start` payload says whether it has one (`empty`; M:read_conversation()).
 --- - Read-only (`spec.read_only`): `--exclude-tools edit,write` (`-xt`, M.READ_ONLY_VERSION) removes
 ---   pi's tools that edit files from the request, after every other selection (MCP tools too).
 ---   Only the last `--exclude-tools` counts (args.js assigns it), so the user's are merged into
@@ -310,6 +311,9 @@ local FORK_CONFLICTS = {
   ["--session-id"] = true,
 }
 
+-- The user's flags a side session leaves out of `args`: FORK_CONFLICTS and `--fork`.
+local SIDE_FLAGS = vim.tbl_extend("error", FORK_CONFLICTS, { ["--fork"] = true })
+
 ---`words` without the flags of `flags` (a name and whether it takes the next word as its value),
 ---the others in order; and the values of those that take one, in order. Pure.
 ---@param words string[]
@@ -389,7 +393,12 @@ function M:launch(spec)
   vim.validate("spec", spec, "table")
   vim.validate("spec.run_dir", spec.run_dir, "string")
   -- The user's args (without what a fork or read-only replaces), then the fork, then the exclusions.
-  local args, fork, fork_off = fork_flags(spec, vim.deepcopy(self.args or {}))
+  local args = vim.deepcopy(self.args or {})
+  if spec.side then
+    args = (drop_flags(args, SIDE_FLAGS))
+  end
+  local fork, fork_off
+  args, fork, fork_off = fork_flags(spec, args)
   local excluded
   args, excluded = read_only_flags(spec, args)
   local argv = vim.list_extend(vim.list_extend(vim.list_extend(vim.deepcopy(self.cmd), args), fork), excluded)

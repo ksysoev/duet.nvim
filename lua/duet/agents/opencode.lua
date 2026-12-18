@@ -112,12 +112,13 @@
 ---   `--continue`: "--fork requires --continue or --session"), which copies the session's messages
 ---   and parts under new ids into a new session ("<title> (fork #N)"); the original is untouched.
 ---   An unknown id exits with 1. The id (`ses_…`) is the status plugin's `session.status`
----   `sessionID` (M:read_conversation()). A fork leaves the user's `-c`, `--continue`, `-s`,
----   `--session` and `--fork` (their `=` forms and negations too) out of `args`
----   (drop_session_flags()). v2 (@opencode/cli 2.6.3, tag
----   v2.6.3, packages/cli/src/commands/commands.ts, handlers/default.ts) has no `--fork` for its
----   TUI, only `opencode mini` and `run`, and `-s <id>` of an unknown id makes a new session of
----   that id: a v2, a v1 before 1.1.54 and a version that tells neither start fresh (`fork_off`).
+---   `sessionID` (M:read_conversation()). A side session (`spec.side`), a fork or one that starts
+---   fresh, leaves the user's `-c`, `--continue`, `-s`, `--session` and `--fork` (their `=` forms
+---   and negations too; v2's root takes `-c` and `-s` too) out of `args` (drop_session_flags()).
+---   v2 (@opencode/cli 2.6.3, tag v2.6.3, packages/cli/src/commands/commands.ts,
+---   handlers/default.ts) has no `--fork` for its TUI, only `opencode mini` and `run`, and `-s
+---   <id>` of an unknown id makes a new session of that id: a v2, a v1 before 1.1.54 and a version
+---   that tells neither start fresh (`fork_off`).
 --- - Read-only (`spec.read_only`), in the config (M.config_content). v1 (permission/index.ts,
 ---   agent/agent.ts, config/config.ts at v1.19.6): `permission.edit = "deny"`; edit, write and
 ---   apply_patch all ask `edit`, and a deny of every pattern hides them from the model. The last
@@ -936,8 +937,8 @@ function M.config_content(spec, user)
   return vim.json.encode(config)
 end
 
--- The user's flags that pick the session the TUI opens (or fork it), which a fork leaves out of
--- `args`: they would pick another one than the main session's.
+-- The user's flags that pick the session the TUI opens (or fork it), which a side session leaves
+-- out of `args`: they would open the user's session, or fork another one than the main session's.
 local SESSION_SWITCHES = {
   ["-c"] = true,
   ["--continue"] = true,
@@ -1014,9 +1015,9 @@ end
 ---v2 (status_plugin): v1's in M.PLUGIN_FILE, which the config's `plugin` names, v2's in the
 ---`index.js` of M.PLUGIN_DIR_V2, whose dir its `plugins` names. A v2 (by spec.version) runs with
 ---M.STANDALONE_FLAG right after `cmd`, unless `cmd` or `args` pick its server already
----(server_choice). A fork (spec.fork) adds `--session <id> --fork` after the user's `args` (before
----their `--`), which
----leave out their flags that pick a session (fork_flags); an opencode that cannot fork (a v2, a
+---(server_choice). A side session (spec.side) leaves the user's flags that pick a session out of
+---`args` (drop_session_flags). A fork (spec.fork) adds `--session <id> --fork` after the user's `args`
+---(before their `--`; fork_flags); an opencode that cannot fork (a v2, a
 ---v1 before M.FORK_SINCE_V1, a version that tells neither) starts fresh, and the plan's
 ---`fork_off` says why. A read-only session's denial is in the config (M.config_content).
 ---@param spec duet.LaunchSpec
@@ -1029,7 +1030,12 @@ function M:launch(spec)
   if product and product.major == 2 and not server_choice(vim.list_extend(vim.deepcopy(self.cmd), self.args or {})) then
     argv[#argv + 1] = M.STANDALONE_FLAG
   end
-  local args, fork, fork_off = fork_flags(spec, vim.deepcopy(self.args or {}))
+  local args = vim.deepcopy(self.args or {})
+  if spec.side then
+    args = drop_session_flags(args)
+  end
+  local fork, fork_off
+  args, fork, fork_off = fork_flags(spec, args)
   -- The fork's flags before a `--` of the user's, after which every word is positional.
   local dashes = (vim.iter(ipairs(args)):find(function(_, word)
     return word == "--"

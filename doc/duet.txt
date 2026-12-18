@@ -2160,7 +2160,11 @@ last: Codex refuses an edit at once, from its tools and its shell alike.
 That session leaves out the `--sandbox`, `-s`, `--ask-for-approval`, `-a`,
 `--yolo`, `--full-auto` and the other bypass flags of
 |duet-config-agents-args|, which Codex would refuse twice or which would
-undo the sandbox; |duet-config-agents-cmd| is passed as it is.
+undo the sandbox; |duet-config-agents-cmd| is passed as it is. A side
+conversation also leaves out a `resume` or `fork` of
+|duet-config-agents-args| with its `--last`, `--all`,
+`--include-non-interactive`, session id and prompt, which would open
+another conversation; its other options stay.
 
 Codex runs a hook only once you trust it. At the start of a session that
 gives duet's hooks a new command, Codex shows "Hooks need review" with the
@@ -2270,7 +2274,10 @@ the focus: it waits until you close or answer it
 sign-in.
 
 Side conversations (|duet-review-ask|) start fresh: Copilot CLI cannot
-fork a session at launch (only `/fork`, inside one). They run with
+fork a session at launch (only `/fork`, inside one), and leave out the
+`--continue`, `--resume`, `-r`, `--session-id` and `--connect` of
+|duet-config-agents-args| (also as `--resume=<id>`), which would open
+another session. They run with
 `--deny-tool=write`, last on the command line: Copilot refuses a file
 edit or a new file at once, whatever your `--allow-all`, `--yolo`,
 `--allow-tool` or saved approvals allow. Its shell is not covered, and
@@ -2386,12 +2393,12 @@ dialog to connect a provider.
 
 Side conversations (|duet-review-ask|) with opencode 1.x (1.1.54 or later)
 start with `--session <id> --fork` of the main session, once duet knows its
-session from the status plugin; before that, fresh. That session leaves out
-the `-c`, `--continue`, `--no-continue`, `-s`, `--session`, `--fork` and
-`--no-fork` of |duet-config-agents-args| (also as `--session=<id>`, `-s=<id>`,
-`--continue=…` or `--fork=…`), which would pick another session. opencode 2.x,
-an older 1.x and a version duet cannot tell start fresh: 2.x has no fork for
-its TUI. Edits are denied in `OPENCODE_CONFIG_CONTENT`: for 1.x (and a version
+session from the status plugin; before that, fresh. A side conversation,
+a fork or not, leaves out the `-c`, `--continue`, `--no-continue`, `-s`,
+`--session`, `--fork` and `--no-fork` of |duet-config-agents-args| (also as
+`--session=<id>`, `-s=<id>`, `--continue=…` or `--fork=…`), which would pick
+another session. opencode 2.x, an older 1.x and a version duet cannot tell
+start fresh: 2.x has no fork for its TUI. Edits are denied in `OPENCODE_CONFIG_CONTENT`: for 1.x (and a version
 duet cannot tell) `permission.edit` is `deny`, last in your own `permission`
 (a string there becomes the rule for `*`); for 2.x a `deny` of the action
 `edit` goes last in `permissions`, and one of `tool.use` on `edit:*` last in
@@ -2473,11 +2480,12 @@ its own, makes pi look idle to the agent status (|duet-status|). Set up pi
 
 Side conversations (|duet-review-ask|) start with `--fork <id>` of the main
 session (pi 0.60.0 or later), once it has a message: pi saves a session
-only then. That session leaves out the `--continue`, `-c`, `--resume`,
-`-r`, `--session` and `--session-id` of |duet-config-agents-args|, which pi
-refuses with `--fork`; with your `--no-session` it starts fresh, as the
-main session is not saved. It runs without pi's `edit` and `write` tools
-(`--exclude-tools`, pi 0.77.0 or later), added to the tools your own
+only then. A side conversation, a fork or not, leaves out the
+`--continue`, `-c`, `--resume`, `-r`, `--session`, `--session-id` and
+`--fork` of |duet-config-agents-args|, which would open another session
+(pi refuses them with `--fork`); with your `--no-session` it starts fresh,
+as the main session is not saved. It runs without pi's `edit` and `write`
+tools (`--exclude-tools`, pi 0.77.0 or later), added to the tools your own
 `--exclude-tools` leaves out (pi takes only the last one); its `bash` can
 still write.
 
@@ -2622,6 +2630,8 @@ approve a plan returns to duet's agent.
 
 Side conversations (|duet-review-ask|) start fresh: Kiro CLI cannot fork
 a session at launch (only `/chat save` and `/chat load`, inside one).
+They leave out the `--resume`, `-r`, `--resume-id` and `--resume-picker`
+of |duet-config-agents-args|, which would open another conversation.
 Their agent file adds Kiro's file-writing tools (`fs_write`,
 `fs_append`, `str_replace`, `delete_file`) to its `excludedTools`, and a
 rule last in `permissions.rules` that denies `fs_write` of every path,
@@ -2929,7 +2939,9 @@ per-session directory), and optionally `mcp` (`{ name, command, env }`),
 `hooks`, `system_prompt`, `skills` (a list of
 `{ name, description, content }`: |duet-skills|) and `tool_timeout_ms`.
 In a side session it may have `fork` (a conversation id) and `read_only`
-(`true`), with the capabilities of those names (above).
+(`true`), with the capabilities of those names (above), and has `side`
+(`true`) for every agent: the adapter then leaves out of `args` its CLI's
+flags that open or pick a conversation.
 `hooks` is a list of
 `{ name, event, matcher?, command, timeout_s?, async? }`: the duet hook
 `name` (such as `plan_review`) on the agent's `event` and `matcher` from
@@ -5742,9 +5754,18 @@ a copy in the session's private directory, which is removed with the session.
 A later question names the copy once the document's file has changed.
 
 The session runs the agent with your `agents.<name>.cmd` and `args`
-(|duet-config-agents|) as they are: with a flag there that resumes a
-conversation (e.g. Claude Code's `--continue`), one that starts fresh may
-open the project's own.
+(|duet-config-agents|), but leaves out of the `args` the flags that would
+open a conversation of yours instead, or set its id: Claude Code's
+`--continue`, `-c`, `--resume`, `-r`, `--from-pr`, `--teleport`,
+`--session-id` and `--fork-session`; Codex's `resume` or `fork` and what
+picks its session (|duet-agents-codex|); Copilot CLI's `--continue`,
+`--resume`, `-r`, `--session-id` and `--connect` (|duet-agents-copilot|);
+opencode's and pi's session flags (|duet-agents-opencode|,
+|duet-agents-pi|); and Kiro CLI's `--resume`, `-r`, `--resume-id` and
+`--resume-picker` (|duet-agents-kiro|). A flag in `cmd` stays. The other
+way round is not covered: a later `--continue` of the project's session,
+|:Duet-restart| included, may open the side conversation, the agent's most
+recent one.
 
 To go back to the review, leave Terminal mode and close the float's window
 (|:close|), or bind a key to `"hide"` (|duet-config-terminal-keys|): the

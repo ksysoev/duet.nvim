@@ -116,7 +116,8 @@
 --- - No fork at launch (`kiro-cli chat --help` of 3.10.2: only `--resume`, `--resume-id`,
 ---   `--resume-picker`, which reopen a session; https://kiro.dev/docs/cli/chat/session-management/:
 ---   a copy only from inside a session, `/chat save` then `/chat load`, or `/tangent`). A side
----   session starts fresh.
+---   session starts fresh, and leaves the user's `-r`/`--resume`, `--resume-id <id>` and
+---   `--resume-picker` out of `args` (M.SIDE_FLAGS): with them it would open the user's conversation.
 --- - Read-only (`spec.read_only`), in duet's agent file (M.agent_config(); the main session's is
 ---   unchanged): M.WRITE_TOOLS added to its `excludedTools`, which hides them
 ---   (https://kiro.dev/docs/custom-agents/configuration-reference/), and the permission rule
@@ -673,6 +674,16 @@ function M:read_config()
   return found, shorts
 end
 
+-- The user's flags a side session leaves out of `args` (duet.agents.drop_flags()): each reopens
+-- a conversation.
+---@type table<string, duet.agents.FlagKind>
+M.SIDE_FLAGS = {
+  ["-r"] = "switch",
+  ["--resume"] = "switch",
+  ["--resume-id"] = "value",
+  ["--resume-picker"] = "switch",
+}
+
 ---Build the command line, environment, files and mirrors for a session. Pure: no I/O.
 ---@param spec duet.LaunchSpec
 ---@return duet.LaunchPlan
@@ -682,6 +693,9 @@ function M:launch(spec)
   local argv = vim.list_extend(vim.deepcopy(self.cmd), { "chat", "--v3", "--agent", M.AGENT_NAME })
   -- Their --agent names the agent duet's is based on (spec.config): Kiro takes one.
   local _, args = M.split_agent_arg(self.args or {})
+  if spec.side then
+    args = require("duet.agents").drop_flags(args, M.SIDE_FLAGS)
+  end
   vim.list_extend(argv, args)
   local user_home = M.user_home(given_home(self.env))
   local session_home = vim.fs.joinpath(spec.run_dir, M.HOME_DIR)

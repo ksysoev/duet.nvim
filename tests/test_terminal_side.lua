@@ -133,6 +133,28 @@ T["start_side()"]["fork and read_only"]["work"] = function(_, change, want)
   eq(got, want)
 end
 
+-- `side`, which every adapter gets, whatever its capabilities: a side session's spec has it, a
+-- main session's not.
+T["start_side()"]["tells the adapter it is a side session, whatever its capabilities"] = function()
+  local got = child.lua([[
+    local specs = {}
+    h.fake_agent({
+      name = "plain",
+      cmd = { "sh" },
+      capabilities = { mcp = false, plan_hook = false, system_prompt = false },
+      launch = function(_, spec)
+        specs[#specs + 1] = spec.side == nil and "nil" or spec.side
+        return { argv = { "sh", "-c", "cat" } }
+      end,
+    })
+    assert(T.ensure("plain"))
+    assert(T.start_side({ owner = "a test", agent = "plain", hidden = true }))
+    assert(T.start_side({ owner = "a test", agent = "plain", hidden = true, read_only = true }))
+    return specs
+  ]])
+  eq(got, { "nil", true, true })
+end
+
 T["lookups"] = MiniTest.new_set()
 
 T["lookups"]["find(), current(), target() and the status's session skip it, in its own terminal too"] = function()

@@ -21,6 +21,10 @@ local M = {}
 ---  which goes on undisturbed in its own session; only with `capabilities.fork`
 ---@field read_only? boolean start unable to change files with the agent's own tools, whatever the user's
 ---  settings, `args` or env allow; only with `capabilities.read_only`
+---@field side? boolean a side session (duet.terminal.start_side()): it starts a new conversation, or
+---  `fork`'s copy, never one the user's `args` pick, so the adapter leaves its CLI's flags that open,
+---  continue or pick a conversation, or set the new one's id, out of `args` (M.drop_flags()), whether
+---  it forks or not; for every agent, no capability needed
 ---@field config? any what the adapter's `read_config(cwd)` returned for this session; nil without
 ---  `read_config`, when it returned nil or when it threw
 
@@ -696,6 +700,45 @@ function M.skill_file(adapter, dir, skill)
     error(("%s: cannot write %s/%s/SKILL.md: %s"):format(adapter, dir, name, tostring(text)), 0)
   end
   return text --[[@as string]]
+end
+
+---How drop_flags() reads a flag: `"switch"` takes no value, `"value"` takes the next word, `"optional"`
+---the next word unless it starts with `-`.
+---@alias duet.agents.FlagKind "switch"|"value"|"optional"
+
+---`words` (the user's `args`) without the flags of `flags` and their values, the others in order:
+---a flag's value is the next word (`"value"`; `"optional"`: unless it starts with `-`) or, for a
+---long flag (`--name`), after `=` in the same word (`--name=value`, any kind). From a `--` on,
+---every word is kept. A short flag with its value in the same word (`-rX`) is kept: CLIs read it
+---in different ways. Pure.
+---@param words string[]
+---@param flags table<string, duet.agents.FlagKind>
+---@return string[]
+function M.drop_flags(words, flags)
+  vim.validate("words", words, "table")
+  vim.validate("flags", flags, "table")
+  local out = {}
+  local i = 1
+  while i <= #words do
+    local word = words[i]
+    local kind = flags[word]
+    local long = word:match("^(%-%-[^=]+)=")
+    if word == "--" then
+      vim.list_extend(out, words, i)
+      break
+    elseif kind == "value" then
+      i = i + 1
+    elseif kind == "optional" then
+      local value = words[i + 1]
+      if value and not vim.startswith(value, "-") then
+        i = i + 1
+      end
+    elseif not kind and not (long and flags[long]) then
+      out[#out + 1] = word
+    end
+    i = i + 1
+  end
+  return out
 end
 
 -- A version: `1.2`, `1.2.3`, `1.2.3-beta.1+build.7`, a `v` before it, a dot after it (captured).

@@ -305,6 +305,31 @@ for _, case in ipairs(read_only_cases) do
   end
 end
 
+-- A side session leaves out the user's flags that pick a session or its id; a main one keeps them.
+local side_cases = {
+  {
+    name = "switches and value flags",
+    args = { "--continue", "--model", "x", "--session-id", "s9", "--allow-all-tools" },
+    side = { "--model", "x", "--allow-all-tools" },
+  },
+  {
+    name = "an optional value, taken or not",
+    args = { "--resume", "abc", "-r", "--model", "x", "--connect", "--resume=abc", "--connect=c1" },
+    side = { "--model", "x" },
+  },
+  { name = "from a --, kept", args = { "--continue", "--", "--continue" }, side = { "--", "--continue" } },
+}
+
+for _, case in ipairs(side_cases) do
+  T["launch()"]["a side session: " .. case.name] = function()
+    require("duet.config").setup({ agents = { copilot = { args = case.args } } })
+    eq(copilot():launch(spec({ side = true })).argv, vim.list_extend({ "copilot" }, case.side))
+    -- A fork it cannot make changes nothing.
+    eq(copilot():launch(spec({ side = true, fork = "c1" })).argv, vim.list_extend({ "copilot" }, case.side))
+    eq(copilot():launch(spec({ side = false })).argv, vim.list_extend({ "copilot" }, case.args))
+  end
+end
+
 T["launch()"]["gets read-only but no fork from duet.launch, its capabilities"] = function()
   local launch = require("duet.launch")
   local options = assert(launch.options(copilot(), "s1", "/work"))

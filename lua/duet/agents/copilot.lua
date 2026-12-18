@@ -65,7 +65,9 @@
 ---   glyph at its start, `Working` or `ctrl+c interrupt`.
 --- - No fork at launch (1.0.128, its changelog and cli-command-reference): `--resume` and
 ---   `--session-id` reopen the same session; only `/fork`, inside a session (from 1.0.45), copies
----   one. A side session starts fresh.
+---   one. A side session starts fresh, and leaves the user's flags that pick a session or its id out
+---   of `args` (M.SIDE_FLAGS: `--continue`, `-r`/`--resume[=VALUE]`, `--session-id <id>`,
+---   `--connect[=ID]`; 1.0.128's cli-command-reference): with them it would open the user's session.
 --- - Read-only (`spec.read_only`; docs …/copilot-cli/allowing-tools, cli-command-reference, 1.0.128):
 ---   `--deny-tool=write` (M.READ_ONLY_FLAG, last), the tool kind "File creation or modification".
 ---   A deny wins over `--allow-all`, `--yolo`, `--allow-all-tools`, an `--allow-tool` and approvals
@@ -94,6 +96,17 @@ M.capabilities = {
   screen_busy = true,
   -- No fork: Copilot CLI forks only from inside a session (`/fork`).
   read_only = true,
+}
+
+-- The user's flags a side session leaves out of `args` (duet.agents.drop_flags()): each opens,
+-- continues or picks a session, or sets the new one's id.
+---@type table<string, duet.agents.FlagKind>
+M.SIDE_FLAGS = {
+  ["--continue"] = "switch",
+  ["-r"] = "optional",
+  ["--resume"] = "optional",
+  ["--session-id"] = "value",
+  ["--connect"] = "optional",
 }
 
 -- The flag of a read-only session, last: one word, so no variadic option before it takes more.
@@ -261,7 +274,11 @@ end
 function M:launch(spec)
   vim.validate("spec", spec, "table")
   vim.validate("spec.run_dir", spec.run_dir, "string")
-  local argv = vim.list_extend(vim.deepcopy(self.cmd), vim.deepcopy(self.args or {}))
+  local args = vim.deepcopy(self.args or {})
+  if spec.side then
+    args = require("duet.agents").drop_flags(args, M.SIDE_FLAGS)
+  end
+  local argv = vim.list_extend(vim.deepcopy(self.cmd), args)
   local env = {}
   for _, name in ipairs(M.TERMINAL_ENV) do
     env[name] = vim.NIL

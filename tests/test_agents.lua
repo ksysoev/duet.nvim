@@ -1050,4 +1050,38 @@ T["version_at_least()"]["reads the version past a notice, after the prefix"] = f
   eq(agents().version_at_least("Now using node v22.1.0\nagent 1.0.20\n", "1.0.21", "agent "), false)
 end
 
+T["drop_flags()"] = MiniTest.new_set()
+
+local DROP_FLAGS = { ["-c"] = "switch", ["--continue"] = "switch", ["-r"] = "optional", ["--resume"] = "optional" }
+DROP_FLAGS["--session-id"] = "value"
+
+local drop_flags_cases = {
+  { name = "keeps other words", words = { "--model", "x", "--verbose" }, want = { "--model", "x", "--verbose" } },
+  { name = "drops a switch", words = { "-c", "--model", "x", "--continue" }, want = { "--model", "x" } },
+  { name = "drops a value flag and its value", words = { "--session-id", "abc", "-v" }, want = { "-v" } },
+  { name = "a value flag takes a word with a dash", words = { "--session-id", "-v", "x" }, want = { "x" } },
+  { name = "a value flag at the end", words = { "-v", "--session-id" }, want = { "-v" } },
+  { name = "an optional value is taken", words = { "--resume", "abc", "-v" }, want = { "-v" } },
+  { name = "an optional value is not a flag", words = { "-r", "--model", "x" }, want = { "--model", "x" } },
+  { name = "an optional flag at the end", words = { "-v", "--resume" }, want = { "-v" } },
+  { name = "drops a long flag's = form", words = { "--resume=abc", "--session-id=x", "-v" }, want = { "-v" } },
+  { name = "drops a switch's = form", words = { "--continue=true", "-v" }, want = { "-v" } },
+  {
+    name = "keeps another flag's = form",
+    words = { "--model=x", "--resumes=y" },
+    want = { "--model=x", "--resumes=y" },
+  },
+  { name = "keeps a short flag with its value", words = { "-rabc" }, want = { "-rabc" } },
+  { name = "keeps everything from --", words = { "-c", "--", "-c", "--resume" }, want = { "--", "-c", "--resume" } },
+  { name = "nothing", words = {}, want = {} },
+}
+
+for _, case in ipairs(drop_flags_cases) do
+  T["drop_flags()"][case.name] = function()
+    local words = vim.deepcopy(case.words)
+    eq(agents().drop_flags(words, DROP_FLAGS), case.want)
+    eq(words, case.words)
+  end
+end
+
 return T
