@@ -878,6 +878,54 @@ main["wrapped again on a resize, within the diff area; only in the review's tab;
   eq(child.lua("return _G.page_buffers()"), 0)
 end
 
+main["wrapped again on a resize: the source line at the top of the view stays at its top"] = function()
+  local paras = {} ---@type string[]
+  for n = 1, 30 do
+    paras[#paras + 1] = ("Para%d %s"):format(n, vim.trim(("word "):rep(25)))
+  end
+  call("explain", walk(table.concat(paras, "\n\n")))
+  eq(
+    h.wait(function()
+      local got = page()
+      return got ~= nil and got.shown[3] ~= nil and vim.startswith(got.shown[3], "Para1 ")
+    end, e.TIMEOUT),
+    true
+  )
+  -- The reader in the page, Para20's first row at the top of the view.
+  focus_diff("old")
+  e.type(child, "gm")
+  eq(page().current, true)
+  e.type(child, "/Para20 <CR>", "zt")
+  ---The line at the top of the page's view.
+  ---@return string
+  local function top()
+    local got = assert(page())
+    return got.lines[got.topline]
+  end
+  eq(vim.startswith(top(), "Para20 "), true)
+  local float = assert(page())
+  -- A narrower editor: the text wrapped to more rows, Para20's first row still at the top.
+  child.o.columns = 80
+  eq(
+    h.wait(function()
+      local got = page()
+      return got ~= nil and #got.lines > #float.lines
+    end, e.TIMEOUT),
+    true
+  )
+  eq(vim.startswith(top(), "Para20 "), true)
+  eq(page().topline > float.topline, true)
+  close()
+end
+
+main["a diagram on a list item's line: the bullet on its first row, on screen"] = function()
+  call("explain", walk(table.concat({ "- First", "- ```mermaid", "  graph TD", "  ```", "- Last" }, "\n")))
+  local float = wait_page({ "Nums", "", "- First", "  R| graph TD", "- Last" }, "Overview")
+  local rows = screen_rows(float)
+  eq(vim.list_slice(rows, 3, 5), { "- First", "- R| graph TD", "- Last" })
+  close()
+end
+
 main["a wide diagram after a resize: over the panel from the editor's left edge"] = function()
   local wide = "graph LR; " .. ("A"):rep(200)
   call("explain", walk(fence({ wide, "B" })))
@@ -995,7 +1043,7 @@ end
 local plain = new_set({ review = { explain = { markdown = false } } })
 T["markdown off"] = plain
 
-plain["review.explain.markdown = false: the page's text as written, its diagram drawn"] = function()
+plain["review.explain.markdown = false: the page's text with its markers, its diagram drawn"] = function()
   call("explain", walk("A **b**, `c` and [d](u).\n" .. fence({ "graph LR" })))
   local float = wait_page({ "Nums", "", "A **b**, `c` and [d](u).", "R| graph LR" }, "Overview")
   eq(float.lines, float.shown)

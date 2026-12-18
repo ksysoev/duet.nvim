@@ -41,10 +41,49 @@ end
 T["lines(): the agent's markdown"] = MiniTest.new_set({
   parametrize = {
     {
-      "a paragraph wrapped at word boundaries, runs of spaces as one",
-      { md("one two three  four five six seven eight nine ten") },
+      "a paragraph wrapped at word boundaries, the white space between two words of a row kept",
+      { md("one two three  four five six   seven eight nine ten") },
       20,
-      { "18|one two three four", "20|five six seven eight", "8|nine ten" },
+      { "19|one two three  four", "16|five six   seven", "14|eight nine ten" },
+    },
+    {
+      "a code span's run of spaces kept, the gap at a row break dropped",
+      { md("call `a    b` now then") },
+      14,
+      { "11|call `a    b`", "8|now then" },
+    },
+    {
+      "tabs expanded to stops of 4 (as a description's) before the widths: no window's 'tabstop'",
+      { md({ "a\tb c d", "```", "\tx", "```" }) },
+      20,
+      { "9|a   b c d", "0|```", "5|    x", "0|```" },
+    },
+    {
+      "a table without a leading pipe: its rows as written, to its blank line",
+      {
+        md({
+          "name | what it is for here",
+          "--- | :---:",
+          "x | the longest cell of all of them",
+          "",
+          "after the table",
+        }),
+      },
+      12,
+      {
+        "26|name | what it is for here",
+        "11|--- | :---:",
+        "35|x | the longest cell of all of them",
+        "0|",
+        "9|after the",
+        "5|table",
+      },
+    },
+    {
+      "a paragraph line with a pipe, no delimiter row under it: wrapped",
+      { md({ "a | b c d e", "f" }) },
+      6,
+      { "5|a | b", "5|c d e", "1|f" },
     },
     {
       "widths as shown: emphasis, a code span and a link's URL hidden, a span kept across rows",
@@ -218,10 +257,10 @@ T["lines(): a diagram in its place"] = MiniTest.new_set({
       { { first = 2, count = 1 } },
     },
     {
-      "opened on a list item's line: the fence after its bullet",
+      "opened on a list item's line: the fence at the bullet's indent (the bullet an overlay)",
       { md({ "1. First", "2. ```mermaid", "   graph TD", "   ```" }, true) },
       {},
-      { "8|1. First", "0|2. ```", "13|   rendering…", "0|   ```" },
+      { "8|1. First", "0|   ```", "13|   rendering…", "0|   ```" },
       { { 2, 3, 3 + #"rendering…", "DuetDiagramHint" } },
       { { first = 2, count = 1 } },
     },
@@ -241,6 +280,26 @@ T["lines(): a diagram in its place"]["%s"] = function(_, parts, results, want, w
   eq(lines, want)
   eq(page.hls, want_hls)
   eq(page.blocks, want_blocks)
+end
+
+T["lines(): a diagram on a list item's line: its bullet drawn over its first row"] = function()
+  local _, page = compose({ md({ "- a", "  - ```mermaid", "    graph TD", "    ```" }, true) }, {})
+  eq(page.lines, { "- a", "    ```", "    rendering…", "    ```" })
+  eq(page.overlays, { { row = 2, col = 2, text = "-", hl = "@markup.list" } })
+  -- Not on an indent alone, nor with markdown off (the bullet is on the first row then).
+  local _, plain = compose({ md({ "  ```mermaid", "  graph TD", "  ```" }, true) }, {})
+  eq(plain.overlays, {})
+  local _, off = compose({ md({ "- ```mermaid", "  graph TD", "  ```" }, true) }, { markdown = false })
+  eq({ off.lines, off.overlays }, { { "- rendering…" }, {} })
+end
+
+T["lines(): each line's source line, shared by the rows wrapped from it and by a diagram's"] = function()
+  local _, page = compose({
+    { text = "Head", markdown = false },
+    md({ "one two three", "```mermaid", "graph", "```", "end" }, true),
+  }, { width = 8, results = { { lines = { "a", "b" } } } })
+  eq(page.lines, { "```", "Head", "```", "one two", "three", "```", "a", "b", "```", "end" })
+  eq(page.sources, { "1:1", "1:1", "1:1", "2:1", "2:1", "2:2", "2:2", "2:2", "2:2", "2:5" })
 end
 
 T["sources()"] = function()

@@ -436,7 +436,7 @@ local TABSTOP = 4
 ---`text` with each tab as the spaces up to the next tab stop (TABSTOP), from its display column.
 ---@param text string
 ---@return string
-local function expand_tabs(text)
+function M.expand_tabs(text)
   if not text:find("\t", 1, true) then
     return text
   end
@@ -460,7 +460,7 @@ end
 ---@param width integer
 ---@param out duet.markdown.Row[]
 local function add_verbatim(line, width, out)
-  local text = expand_tabs((line:gsub("%s+$", "")))
+  local text = M.expand_tabs((line:gsub("%s+$", "")))
   if vim.fn.strdisplaywidth(text) <= width then
     out[#out + 1] = { { text } }
     return

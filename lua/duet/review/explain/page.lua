@@ -7,11 +7,15 @@
 --- one that failed). Prose is wrapped to compose.PROSE_WIDTH, or the diff area's width when
 --- narrower, again on a resize. The float opens without the focus, sized to its content up to
 --- that area (scrolled beyond); a wider diagram widens it to the left, over the panel, its right
---- edge kept, up to the editor's left edge (#602). Its title is `Overview` or `Step <g>.<i>`, with
+--- edge kept, up to the editor's left edge (#602). The markdown is drawn only when the markdown
+--- and markdown_inline parsers are there and the markdown highlights query hides fence lines
+--- (`conceal_lines`, as Neovim's own does; another one on 'runtimepath' may not): else, logged
+--- once, as markdown off. Its title is `Overview` or `Step <g>.<i>`, with
 --- ` · gm, zl/zh scroll` while a line is wider than the float; a row cut there shows `→`
 --- (DuetDiagramHint) in its last column, a row with text left of the view (scrolled) `←` in its
---- first, drawn again when it scrolls (WinScrolled). A render's result keeps the reader where they
---- are (the rows of the diagrams above the view counted). It closes when a position without a page
+--- first, drawn again when it scrolls (WinScrolled). Composed again (a render's result, a resize,
+--- the option), the page keeps the reader where they are: the line at the top of the view, and
+--- the cursor's, stay on the source line they showed (keep()). It closes when a position without a page
 --- becomes current and when the explanation ends, shows only in the review's tab, and is laid out
 --- again on a resize. The explanation's diagram key (|duet-config-review-explain-diagram|, `gm`)
 --- moves the focus into it, and from it (or `q`) back to the window it came from; in it, the key
@@ -79,6 +83,51 @@ function M.markers(widths, leftcol, width)
     end
   end
   return out
+end
+
+---Whether the markdown highlights query, `texts` the texts of its files, hides a fenced block's
+---fence lines: it uses the `conceal_lines` metadata (Neovim's own does).
+---@param texts string[]
+---@return boolean
+function M.hides_fences(texts)
+  for _, text in ipairs(texts) do
+    if text:find("conceal_lines", 1, true) then
+      return true
+    end
+  end
+  return false
+end
+
+---Where line `line` (1-based) of the page `before` is in the page `after`: the same row of its
+---source line (compose's `sources`) when that line has as many rows as before, else its first
+---row; nil when the source line is gone.
+---@param before duet.explain.PageLines
+---@param after duet.explain.PageLines
+---@param line integer
+---@return integer|nil
+function M.keep(before, after, line)
+  local source = before.sources[line]
+  if not source then
+    return nil
+  end
+  ---@param page duet.explain.PageLines
+  ---@return integer|nil first
+  ---@return integer count
+  local function rows_of(page)
+    local first, count = nil, 0
+    for i, s in ipairs(page.sources) do
+      if s == source then
+        first, count = first or i, count + 1
+      end
+    end
+    return first, count
+  end
+  local from, was = rows_of(before)
+  local to, now = rows_of(after)
+  if not (from and to) then
+    return nil
+  end
+  return was == now and to + line - from or to
 end
 
 ---A region of the editor's grid: its top-left cell (0-based) and its size.
@@ -267,7 +316,8 @@ end
 
 ---Whether the page is drawn as markdown: review.explain.markdown (read now) is on and treesitter's
 ---markdown highlighting runs in `buf` (started here; stopped when the option is off). A start that
----fails is logged once, and the page drawn as markdown off.
+---fails (a parser missing, a highlights query that hides no fence line) is logged once, and the
+---page drawn as markdown off.
 ---@param buf integer
 ---@return boolean
 function Page:markdown(buf)
@@ -282,6 +332,18 @@ function Page:markdown(buf)
         if not added then
           error(("no %s parser: %s"):format(lang, why or "not found"), 0)
         end
+      end
+      -- A query that shows fence lines would show duet's fences, the float too short for them.
+      local texts = {} ---@type string[]
+      for _, file in ipairs(vim.treesitter.query.get_files("markdown", "highlights")) do
+        local f = io.open(file, "rb")
+        if f then
+          texts[#texts + 1] = f:read("*a") or ""
+          f:close()
+        end
+      end
+      if not M.hides_fences(texts) then
+        error("the markdown highlights query hides no fence line (conceal_lines)", 0)
       end
       require("duet.buf").away_from_terminal(function()
         vim.treesitter.start(buf, "markdown")
@@ -318,8 +380,8 @@ function Page:prose_width()
 end
 
 ---Compose the page again (a result, a resize, the option), write it into the float's buffer when
----it changed and show it as it should be (place()). A result that changes a diagram above the view
----keeps the reader on the rows they read.
+---it changed and show it as it should be (place()). The view's top line and the cursor's stay on
+---the source lines they showed (keep()).
 function Page:refresh()
   if self.ended or not self.parts then
     return
@@ -343,6 +405,15 @@ function Page:refresh()
     -- Above treesitter's highlights (a fenced block's).
     vim.api.nvim_buf_set_extmark(buf, ns, hl[1], hl[2], { end_col = hl[3], hl_group = hl[4], priority = 200 })
   end
+  for _, o in ipairs(page.overlays) do
+    vim.api.nvim_buf_set_extmark(
+      buf,
+      ns,
+      o.row,
+      o.col,
+      { virt_text = { { o.text, o.hl } }, virt_text_pos = "overlay", priority = 200 }
+    )
+  end
   if win then
     local wo = vim.wo[win][0]
     wo.conceallevel = markdown and 2 or 0
@@ -351,20 +422,16 @@ function Page:refresh()
         vim.fn.winrestview({ lnum = 1, col = 0, topline = 1, leftcol = 0 })
       end)
     elseif view and before then
-      -- The rows a diagram above the view gained or lost: the view moves with them.
-      local delta = 0
-      for i, block in ipairs(before.blocks) do
-        local now = page.blocks[i]
-        if now and block.first + 1 < view.topline then
-          delta = delta + now.count - block.count
-        end
-      end
-      if delta ~= 0 then
-        local count = #page.lines
+      -- The top line and the cursor's on the source lines they showed: a diagram above the view
+      -- that gained or lost rows, or the text wrapped again to another width.
+      local count = #page.lines
+      local topline = M.keep(before, page, view.topline) or view.topline
+      local lnum = M.keep(before, page, view.lnum) or view.lnum
+      if topline ~= view.topline or lnum ~= view.lnum then
         pcall(vim.api.nvim_win_call, win, function()
           vim.fn.winrestview({
-            topline = math.max(1, math.min(count, view.topline + delta)),
-            lnum = math.max(1, math.min(count, view.lnum + delta)),
+            topline = math.max(1, math.min(count, topline)),
+            lnum = math.max(1, math.min(count, lnum)),
             col = view.col,
             leftcol = view.leftcol,
           })

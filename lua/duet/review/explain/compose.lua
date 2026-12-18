@@ -5,15 +5,20 @@
 --- without `markdown`) are not markdown: with markdown on they go into a fenced block whose fence
 --- lines the runtime query hides, each row in DuetExplainPageHead. The agent's text is wrapped at
 --- word boundaries to a width (PROSE_WIDTH at most), each row's width counted as shown (the hidden
---- markers left out, markdown.hidden()): a list item's further rows under its text, a block
---- quote's after its prefix, a paragraph line's after its indent; a fenced block, a heading, a
---- table row and a thematic break as written, never wrapped; a word wider than the room on a row
---- of its own, not cut. A wrapped row never starts with a word that would change what the line is
---- (`-`, `#`, `1.`, `>`, …): the word before it goes down with it. Each ```mermaid fence of a
---- part with `diagrams` is replaced by its diagram in a fenced block at its place (its indent,
---- under a list item's bullet): the rendered lines, `rendering…` (DuetDiagramHint) while pending,
---- or the reason (DuetDiagramError) and the Mermaid source of a failure. With markdown off, no
---- fence is added and widths are the text's. Pure: no window or buffer.
+--- markers left out, markdown.hidden()), the white space between two words of a row kept: a list
+--- item's further rows under its text, a block quote's after its prefix, a paragraph line's after
+--- its indent; a fenced block, a heading, a table (its delimiter row's block, with or without a
+--- leading `|`) and a thematic break as written, never wrapped; a word wider than the room on a
+--- row of its own, not cut. Tabs are expanded to stops of 4 columns first (markdown.expand_tabs()), so a width does not
+--- depend on a window's 'tabstop'. A wrapped row never starts with a word that would change what
+--- the line is (`-`, `#`, `1.`, `>`, …): the word before it goes down with it. Each ```mermaid
+--- fence of a part with `diagrams` is replaced by its diagram in a fenced block at its place
+--- (its indent, under a list item's bullet, which an overlay draws on its first row, as a fence
+--- line is hidden): the rendered lines, `rendering…` (DuetDiagramHint) while pending, or the
+--- reason (DuetDiagramError) and the Mermaid source of a failure. Each line says which line of
+--- the source it comes from (`sources`), so a page wrapped again keeps the reader's line. With
+--- markdown off, the text is wrapped the same with its markers shown: no fence is added and the
+--- widths are the text's. Pure: no window or buffer.
 
 local M = {}
 
@@ -28,6 +33,14 @@ M.PROSE_WIDTH = 90
 ---@field first integer
 ---@field count integer
 
+---Text drawn over a row of the page from a column (0-based, bytes): a list item's bullet on the
+---first row of its diagram, whose fence line, where the bullet is in the source, is hidden.
+---@class duet.explain.PageOverlay
+---@field row integer
+---@field col integer
+---@field text string
+---@field hl string
+
 ---A page's buffer lines and what goes with them.
 ---@class duet.explain.PageLines
 ---@field lines string[] the buffer's lines
@@ -35,6 +48,8 @@ M.PROSE_WIDTH = 90
 ---@field rows integer how many lines are shown (not hidden)
 ---@field hls duet.explain.PageHl[]
 ---@field blocks duet.explain.PageBlock[] by diagram index (sources()'s order)
+---@field sources string[] by line, the source line it comes from (`<part>:<line>`): the rows wrapped from one line, or a diagram's lines, share it
+---@field overlays duet.explain.PageOverlay[]
 
 ---What a diagram's render gave: its lines, or why it failed.
 ---@class duet.explain.DiagramResult
@@ -125,8 +140,9 @@ end
 ---@class duet.explain.Composer
 ---@field opts duet.explain.ComposeOpts
 ---@field out duet.explain.PageLines
----@field head { text: string, hl: boolean }[] duet's rows not added yet (one fenced block with markdown on)
+---@field head { text: string, hl: boolean, source: string }[] duet's rows not added yet (one fenced block with markdown on)
 ---@field diagram integer the diagrams placed so far
+---@field source string the source line of the lines added now (`<part>:<line>`)
 local Composer = {}
 Composer.__index = Composer
 
@@ -138,6 +154,7 @@ function Composer:add(line, width, hidden)
   local out = self.out
   out.lines[#out.lines + 1] = line
   out.widths[#out.lines] = hidden and 0 or width
+  out.sources[#out.lines] = self.source
   if not hidden then
     out.rows = out.rows + 1
   end
@@ -186,9 +203,11 @@ function Composer:flush_head()
     fence = fence_for(vim.tbl_map(function(row)
       return row.text
     end, head))
+    self.source = head[1].source
     self:add(fence, 0, true)
   end
   for _, row in ipairs(head) do
+    self.source = row.source
     self:add(row.text, vim.fn.strdisplaywidth(row.text))
     if row.hl then
       self:hl_last(0, "DuetExplainPageHead")
@@ -199,12 +218,14 @@ function Composer:flush_head()
   end
 end
 
----Add a part of duet's own (not markdown): each line plainly wrapped to the width.
+---Add part number `n`, one of duet's own (not markdown): each line plainly wrapped to the width.
+---@param n integer
 ---@param text string
-function Composer:add_head(text)
-  for _, line in ipairs(vim.split(text, "\n", { plain = true })) do
-    for _, row in ipairs(require("duet.buf").wrap(line, self.opts.width)) do
-      self.head[#self.head + 1] = { text = row, hl = row:find("%S") ~= nil }
+function Composer:add_head(n, text)
+  local markdown = require("duet.review.markdown")
+  for i, line in ipairs(vim.split(text, "\n", { plain = true })) do
+    for _, row in ipairs(require("duet.buf").wrap(markdown.expand_tabs(line), self.opts.width)) do
+      self.head[#self.head + 1] = { text = row, hl = row:find("%S") ~= nil, source = ("%d:%d"):format(n, i) }
     end
   end
 end
@@ -237,8 +258,10 @@ function Composer:add_diagram(line, source)
   local on = self.opts.markdown
   local fence ---@type string|nil
   if on then
+    -- At the bullet's indent, not after it: a fence line is hidden, and the bullet with it. The
+    -- bullet is drawn over the first row's indent instead.
     fence = fence_for(content)
-    self:add(prefix .. fence, 0, true)
+    self:add(spaces .. fence, 0, true)
   end
   local first = #self.out.lines
   for i, text in ipairs(content) do
@@ -247,6 +270,12 @@ function Composer:add_diagram(line, source)
     if group and (i == 1 or not err) then
       self:hl_last(#lead, group)
     end
+  end
+  local bullet_at = prefix:find("%S")
+  if on and bullet_at then
+    local bullet_col = vim.fn.strdisplaywidth(prefix:sub(1, bullet_at - 1))
+    self.out.overlays[#self.out.overlays + 1] =
+      { row = first, col = bullet_col, text = vim.trim(prefix), hl = "@markup.list" }
   end
   self.out.blocks[index] = { first = first, count = #content }
   if fence then
@@ -268,26 +297,34 @@ end
 ---@param text string
 function Composer:add_wrapped(first, rest, text)
   local hidden = self.opts.markdown and require("duet.review.markdown").hidden(text) or nil
-  local words = {} ---@type { text: string, width: integer }[]
+  -- Each word with the white space before it (`gap`), kept between two words of a row: a code
+  -- span's run of spaces stays. A row's first word drops its gap.
+  local words = {} ---@type { text: string, width: integer, gap: string }[]
+  local last = 0
   local from, to = text:find("%S+")
   while from and to do
-    words[#words + 1] = { text = text:sub(from, to), width = shown_width(text, from, to, hidden) }
+    words[#words + 1] = {
+      text = text:sub(from, to),
+      width = shown_width(text, from, to, hidden),
+      gap = text:sub(last + 1, from - 1),
+    }
+    last = to
     from, to = text:find("%S+", to + 1)
   end
   local room = math.max(1, self.opts.width - vim.fn.strdisplaywidth(rest))
-  local rows = { {} } ---@type { text: string, width: integer }[][]
-  ---@param row { text: string, width: integer }[]
+  local rows = { {} } ---@type { text: string, width: integer, gap: string }[][]
+  ---@param row { text: string, width: integer, gap: string }[]
   ---@return integer
   local function width_of(row)
-    local w = math.max(0, #row - 1)
-    for _, word in ipairs(row) do
-      w = w + word.width
+    local w = 0
+    for k, word in ipairs(row) do
+      w = w + word.width + (k > 1 and vim.fn.strdisplaywidth(word.gap) or 0)
     end
     return w
   end
   for _, word in ipairs(words) do
     local row = rows[#rows]
-    if #row == 0 or width_of(row) + 1 + word.width <= room then
+    if #row == 0 or width_of(row) + vim.fn.strdisplaywidth(word.gap) + word.width <= room then
       row[#row + 1] = word
     else
       -- A new row, unless it would start with a word that makes it another block: then the
@@ -299,7 +336,7 @@ function Composer:add_wrapped(first, rest, text)
         ok = not starter(row[#row - moved + 1].text)
       end
       if ok then
-        local new = {} ---@type { text: string, width: integer }[]
+        local new = {} ---@type { text: string, width: integer, gap: string }[]
         for k = #row - moved + 1, #row do
           new[#new + 1] = row[k]
         end
@@ -315,10 +352,11 @@ function Composer:add_wrapped(first, rest, text)
   end
   for i, row in ipairs(rows) do
     local lead = i == 1 and first or rest
-    local texts = vim.tbl_map(function(word)
-      return word.text
-    end, row)
-    local line = lead .. table.concat(texts, " ")
+    local texts = {} ---@type string[]
+    for k, word in ipairs(row) do
+      texts[#texts + 1] = (k > 1 and word.gap or "") .. word.text
+    end
+    local line = lead .. table.concat(texts)
     self:add(line, vim.fn.strdisplaywidth(lead) + width_of(row))
   end
 end
@@ -350,13 +388,32 @@ function Composer:add_markdown_line(line)
   self:add_wrapped(lead, lead, line:sub(#indent + 1))
 end
 
----Add a part of the agent's markdown: its blank lines at the start and the end left out, its
----fenced blocks as written (one left open closed at its end with markdown on), its diagrams
----(with `diagrams`) in place of their fences, the rest wrapped.
+---Whether `line` is a table's delimiter row (`---|:-:`, `| --- | --- |`): cells of dashes, with
+---an optional colon at each end, between pipes (a leading and a trailing one optional).
+---@param line string
+---@return boolean
+local function delimiter_row(line)
+  if not line:find("|", 1, true) then
+    return false
+  end
+  local inner = vim.trim(line):gsub("^|", ""):gsub("|$", "")
+  for _, cell in ipairs(vim.split(inner, "|", { plain = true })) do
+    if not vim.trim(cell):find("^:?%-+:?$") then
+      return false
+    end
+  end
+  return true
+end
+
+---Add part number `n`, of the agent's markdown: its blank lines at the start and the end left
+---out, its fenced blocks and tables as written (a fenced block left open closed at its end with
+---markdown on), its diagrams (with `diagrams`) in place of their fences, the rest wrapped.
+---@param n integer
 ---@param part duet.markdown.Part
-function Composer:add_markdown(part)
+function Composer:add_markdown(n, part)
   local markdown = require("duet.review.markdown")
   local lines, dropped = markdown.lines_of(part.text)
+  lines = vim.tbl_map(markdown.expand_tabs, lines)
   -- The diagrams by the line of their opening fence (of `lines`): their source and closing line.
   local at = {} ---@type table<integer, { source: string, last: integer }>
   if part.diagrams then
@@ -365,9 +422,15 @@ function Composer:add_markdown(part)
     end
   end
   local open ---@type { char: string, length: integer }|nil
+  -- In a table, from its header row to the next blank line.
+  local in_table = false
   local i = 1
   while i <= #lines do
     local line = lines[i]
+    self.source = ("%d:%d"):format(n, i)
+    if in_table and not line:find("%S") then
+      in_table = false
+    end
     if open then
       if markdown.fence_closes(line, open.char, open.length) then
         open = nil
@@ -378,6 +441,9 @@ function Composer:add_markdown(part)
     elseif at[i] then
       self:add_diagram(line, at[i].source)
       i = at[i].last
+    elseif in_table or (line:find("|", 1, true) and lines[i + 1] and delimiter_row(lines[i + 1])) then
+      in_table = true
+      self:add_written(line)
     else
       local char, length = markdown.fence_open(line)
       if char and length then
@@ -403,16 +469,17 @@ end
 function M.lines(parts, opts)
   local self = setmetatable({
     opts = opts,
-    out = { lines = {}, widths = {}, rows = 0, hls = {}, blocks = {} },
+    out = { lines = {}, widths = {}, rows = 0, hls = {}, blocks = {}, sources = {}, overlays = {} },
     head = {},
     diagram = 0,
+    source = "",
   }, Composer)
-  for _, part in ipairs(parts) do
+  for n, part in ipairs(parts) do
     if part.markdown then
       self:flush_head()
-      self:add_markdown(part)
+      self:add_markdown(n, part)
     else
-      self:add_head(part.text)
+      self:add_head(n, part.text)
     end
   end
   self:flush_head()

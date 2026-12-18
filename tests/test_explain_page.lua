@@ -24,6 +24,39 @@ T["title()"] = function()
   eq(page.title("Step 2.1", true, "gm"), "Step 2.1 · gm, zl/zh scroll")
 end
 
+T["hides_fences()"] = function()
+  eq(page.hides_fences({ '(fenced_code_block (fenced_code_block_delimiter) @conceal (#set! conceal_lines ""))' }), true)
+  eq(page.hides_fences({ "(fenced_code_block_delimiter) @punctuation.delimiter", "; extends" }), false)
+  eq(page.hides_fences({}), false)
+end
+
+---A page's lines from their sources (compose's `sources`) only.
+---@param sources string[]
+---@return duet.explain.PageLines
+local function sourced(sources)
+  return { lines = {}, widths = {}, rows = 0, hls = {}, blocks = {}, sources = sources, overlays = {} }
+end
+
+T["keep()"] = MiniTest.new_set({
+  parametrize = {
+    { "the same page: the same line", { "1:1", "1:2", "1:2" }, { "1:1", "1:2", "1:2" }, 3, 3 },
+    {
+      "wrapped again: the first row of its source line",
+      { "1:1", "1:2", "1:2", "1:2" },
+      { "1:1", "1:1", "1:2", "1:2", "1:2", "1:2" },
+      4,
+      3,
+    },
+    { "as many rows: the same row of them", { "1:1", "1:2", "1:2" }, { "1:1", "1:1", "1:2", "1:2" }, 3, 4 },
+    { "a diagram above it grew: moved down with it", { "1:2", "1:3" }, { "1:2", "1:2", "1:2", "1:3" }, 2, 4 },
+    { "its source line gone: nil", { "1:1", "1:9" }, { "1:1" }, 2, nil },
+  },
+})
+
+T["keep()"]["%s"] = function(_, before, after, line, want)
+  eq(page.keep(sourced(before), sourced(after), line), want)
+end
+
 T["cut()"] = MiniTest.new_set({
   parametrize = {
     { "every line fits", { 3, 5 }, 5, false },
@@ -587,6 +620,46 @@ T["a page"]["markdown on: treesitter draws it, fence lines and markers hidden"] 
   eq(
     child.lua("return { vim.wo[_G.d:window()].conceallevel, vim.treesitter.highlighter.active[_G.d.buf] == nil }"),
     { 0, true }
+  )
+end
+
+T["a page"]["markdown on with a highlights query that shows fence lines: plain text, logged once"] = function()
+  child.lua([[
+    local file = vim.fn.tempname()
+    vim.fn.writefile({ "(fenced_code_block_delimiter) @punctuation.delimiter" }, file)
+    -- selene: allow(incorrect_standard_library_use)
+    vim.treesitter.query.get_files = function()
+      return { file }
+    end
+    _G.warned = {}
+    require("duet.log").warn = function(fmt, ...)
+      _G.warned[#_G.warned + 1] = fmt:format(...)
+    end
+    require("duet").setup({ review = { explain = { markdown = true } } })
+    _G.d:set(0, { { text = "Head", markdown = false }, { text = "A **b** c", markdown = true } }, "Overview")
+    _G.d:refresh()
+  ]])
+  eq(
+    child.lua([[
+      local win = _G.d:window()
+      return {
+        lines = vim.api.nvim_buf_get_lines(_G.d.buf, 0, -1, false),
+        ts = vim.treesitter.highlighter.active[_G.d.buf] ~= nil,
+        conceal = vim.wo[win].conceallevel,
+        height = vim.api.nvim_win_get_height(win),
+        warned = _G.warned,
+      }
+    ]]),
+    {
+      -- No fence added: each line shown, the float as tall as them.
+      lines = { "Head", "A **b** c" },
+      ts = false,
+      conceal = 0,
+      height = 2,
+      warned = {
+        "explain: the page drawn as plain text: the markdown highlights query hides no fence line (conceal_lines)",
+      },
+    }
   )
 end
 

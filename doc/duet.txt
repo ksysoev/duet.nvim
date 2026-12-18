@@ -1092,9 +1092,10 @@ review ~
             cut into rows of its width). In the description and on a
             page, the titles are shown as written: only the agent's text
             (the overview, a group's summary, a step's body) is markdown.
-            `false`: the text as written (a page's diagrams are still
-            drawn). Read each time the markers are drawn, and the
-            description and the page when a step is shown.
+            `false`: the text with its markers shown (a page still wraps
+            it, and still draws its diagrams). Read each time the markers
+            are drawn, the description when a step is shown, and the page
+            each time it is drawn again (a diagram's result, a resize).
 
                                                             *duet-config-plan*
 plan ~
@@ -3577,9 +3578,18 @@ The tools ~
                when it is narrower: a list item's further rows start under
                its text, and a row never starts with a word that would
                make it another block (`-`, `#`, `1.`, `>`, …). Fenced
-               blocks, diagrams, headings and tables are never wrapped.
-               With |duet-config-review-explain-markdown| `false` the page
-               shows the text as written, its diagrams still drawn.
+               blocks, diagrams, headings and tables (with or without a
+               leading `|`) are never wrapped; the spaces between two
+               words of a row are kept, and tabs are expanded to stops of
+               4 columns. Wrapped again (a resize, a diagram's result), the
+               page keeps the line at the top of its view there. The
+               markdown is drawn only with the `markdown` and
+               `markdown_inline` parsers and a markdown highlights query
+               that hides fence lines (`conceal_lines`, as Neovim's own
+               does). Without them, or with another query on
+               'runtimepath', the page is drawn as with
+               |duet-config-review-explain-markdown| `false`: the text
+               with its markers, still wrapped, its diagrams still drawn.
                It opens without the focus, as tall as its content up to
                the diff's height (scroll it beyond), with a border and
                `nowrap`. A diagram wider than that region widens the float
