@@ -122,8 +122,9 @@
 ---   (https://kiro.dev/docs/custom-agents/configuration-reference/), and the permission rule
 ---   M.WRITE_DENY (`fs_write` of `**` denied) last in its `permissions.rules`
 ---   (https://kiro.dev/docs/cli/permissions/: a deny wins across every scope and over
----   `--trust-all-tools`). The tool ids are the docs' (tools page), not confirmed in the 3.10.2
----   binary: the deny is what refuses a write, the exclusion only hides the tools. A user agent's
+---   `--trust-all-tools`). The tool ids are the docs' (tools page); with 3.10.2 in tmux, a side
+---   session listed none of `fs_write` and `str_replace` (the main one lists both) and Kiro warned
+---   of nothing. The deny is what refuses a write, the exclusion only hides the tools. A user agent's
 ---   `excludedTools` or `permissions.rules` that is not a list (`permissions` not an object) is
 ---   replaced: duet cannot add to it. A user agent in the V2 format (e.g. `toolsSettings`,
 ---   `allowedTools`) gets both fields too, which Kiro's upgrade of the copy on load must keep:
