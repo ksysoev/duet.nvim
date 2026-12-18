@@ -4666,14 +4666,13 @@ width or height back, and the other windows are left as they are.
 floating one: see |duet.context.editor()|.) Every duet terminal that floats
 in the tab is hidden first, the agent's and any other session's (a side
 conversation's, |duet-terminal-side|), so the file isn't behind one; its agent
-keeps running, and it comes back when you ask for it (|:Duet|, or what started
-a side session), not by itself. When the file does not open they are all
-shown again, and the cursor goes back where it was. When one of them had the
-cursor, the window is then chosen as from the terminal: the window Neovim
-enters when the float closes (its previous window, or the tab's first one when
-that is gone) is not taken first, and does not become the last code window.
-With no such window,
-the file replaces a start screen, as |:edit| would: a window whose filetype is
+keeps running, and it comes back when you ask for it (|:Duet| for the
+project's, what started it for a side session's), not by itself. When the
+file does not open they are all shown again, and the cursor goes back where it
+was. When one of them had the cursor, the window is then chosen as from the
+terminal: the window Neovim enters when the float closes (its previous window,
+or the tab's first one when that is gone) is not taken first, and does not
+become the last code window. With no such window, the file replaces a start screen, as |:edit| would: a window whose filetype is
 in |duet-config-links-replace_filetypes| (the snacks, alpha, dashboard-nvim,
 mini.starter and startify dashboards by default), unless the buffer is
 modified or a terminal, or the window is floating or sets 'winfixbuf'. The
