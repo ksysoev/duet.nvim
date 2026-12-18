@@ -1045,8 +1045,13 @@ T["health()"]["says a user config a side session cannot merge is an error"] = Mi
 })
 
 T["health()"]["says a user config a side session cannot merge is an error"]["works"] = function(cmd, user, ok, what)
-  local reports = health_reports({ cmd }, { OPENCODE_CONFIG_CONTENT = user })
+  local reports, advice = health_reports({ cmd }, { OPENCODE_CONFIG_CONTENT = user })
   eq(reports, { ok, "error: opencode: agents.opencode.env.OPENCODE_CONFIG_CONTENT: " .. what })
+  local key = what:match("^`(%w+)`")
+  local want = key == "permission"
+      and "Give `permission` as an object of rules, or as a string for every tool: a review's side conversation adds duet's edit deny to it"
+    or ("Give `%s` as a list: a review's side conversation adds duet's edit deny to it"):format(key)
+  eq(advice[2], { want })
 end
 
 T["check_user_config()"]["probes a read-only side session too"] = MiniTest.new_set({

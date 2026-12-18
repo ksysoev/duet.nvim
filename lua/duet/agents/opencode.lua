@@ -1370,9 +1370,10 @@ end
 ---the session's root and the agent's environment) that sets `skills.paths`, which duet's replaces
 ---(report_skill_paths). Then the config the user gives: an `OPENCODE_CONFIG_CONTENT` in
 ---`agents.opencode.env` that duet cannot merge (not a JSON object, a `skills` of another shape, a
----`plugin` or `plugins` that is not a list) is an error, with advice for the `skills`, the `plugin`
----and the `plugins` of their own; one only in the editor's environment is a warning, since duet's
----replaces it in the sessions it starts.
+---`plugin` or `plugins` that is not a list; for a read-only side session, a `permission` that is
+---not an object or a string, a `permissions` or `policies` that is not a list) is an error, with
+---advice for each of those keys of its own; one only in the editor's environment is a warning,
+---since duet's replaces it in the sessions it starts.
 function M:health()
   local cli = require("duet.agents.probe").new(self)
   local probed = cli:version()
@@ -1431,6 +1432,15 @@ function M:health()
       vim.health.error(err, { "Give `plugin` as a list of strings" })
     elseif err and err:find("`plugins`", 1, true) then
       vim.health.error(err, { "Give `plugins` as a list" })
+    elseif err and err:find("`permission`", 1, true) then
+      vim.health.error(err, {
+        "Give `permission` as an object of rules, or as a string for every tool: a review's side conversation adds duet's edit deny to it",
+      })
+    elseif err and (err:find("`permissions`", 1, true) or err:find("`policies`", 1, true)) then
+      local key = err:find("`permissions`", 1, true) and "permissions" or "policies"
+      vim.health.error(err, {
+        ("Give `%s` as a list: a review's side conversation adds duet's edit deny to it"):format(key),
+      })
     elseif err then
       vim.health.error(err, {
         "duet merges it with its own config: write it as plain JSON (no comments), an object",

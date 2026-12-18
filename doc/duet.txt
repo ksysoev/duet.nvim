@@ -2385,23 +2385,26 @@ until its input box names a model (without one, opencode 2.x shows
 dialog to connect a provider.
 
 Side conversations (|duet-review-ask|) with opencode 1.x (1.1.54 or later)
-start with `--session <id> --fork` of the main session, once duet knows
-its session from the status plugin; before that, fresh. That session
-leaves out the `-c`, `--continue`, `--no-continue`, `-s`, `--session`,
-`--fork` and `--no-fork` of |duet-config-agents-args| (also as
-`--session=<id>`, `-s=<id>`, `--continue=…` or `--fork=…`), which would
-pick another session. opencode 2.x, an older 1.x and a version duet cannot
-tell start fresh: 2.x has no fork for its TUI. Edits are denied in `OPENCODE_CONFIG_CONTENT`: for 1.x
-(and a version duet cannot tell) `permission.edit` is `deny`, last in
-your own `permission` (a string there becomes the rule for `*`); for 2.x
-a `deny` of the action `edit` goes last in `permissions`, and one of
-`tool.use` on `edit:*` last in `policies`. opencode then hides its tools
-that edit files (1.x: `edit`, `write` and `apply_patch`; 2.x: `edit`,
-`write` and `patch`). With 1.x, some settings can allow edits again: an
-agent's own `permission.edit` in your configuration, `OPENCODE_PERMISSION`
-in the environment, an administrator's managed configuration, or a `"*"`
-key after `edit` in the `permission` of your own configuration file. Its
-shell can still write.
+start with `--session <id> --fork` of the main session, once duet knows its
+session from the status plugin; before that, fresh. That session leaves out
+the `-c`, `--continue`, `--no-continue`, `-s`, `--session`, `--fork` and
+`--no-fork` of |duet-config-agents-args| (also as `--session=<id>`, `-s=<id>`,
+`--continue=…` or `--fork=…`), which would pick another session. opencode 2.x,
+an older 1.x and a version duet cannot tell start fresh: 2.x has no fork for
+its TUI. Edits are denied in `OPENCODE_CONFIG_CONTENT`: for 1.x (and a version
+duet cannot tell) `permission.edit` is `deny`, last in your own `permission`
+(a string there becomes the rule for `*`); for 2.x a `deny` of the action
+`edit` goes last in `permissions`, and one of `tool.use` on `edit:*` last in
+`policies`. opencode then hides its tools that edit files (1.x: `edit`,
+`write` and `apply_patch`; 2.x: `edit`, `write` and `patch`). With 1.x, some
+settings can allow edits again: an agent's own `permission.edit` in your
+configuration, `OPENCODE_PERMISSION` in the environment, an administrator's
+managed configuration, or a `"*"` key after `edit` in the `permission` of your
+own configuration file. Its shell can still write. A `permission` of another
+shape (not an object or a string), or a `permissions` or `policies` that is
+not a list, in the `OPENCODE_CONFIG_CONTENT` of |duet-config-agents-env| stops
+a side conversation from starting (the main session is not affected), and
+`:checkhealth duet` reports it as an error.
 
 pi                                                            *duet-agents-pi*
 
