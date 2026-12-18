@@ -34,6 +34,7 @@ opencode.lua               -- opencode: MCP server, system prompt file and skill
                            --   `--standalone`; fork (v1), read-only; health (product, version, user config)
 opencode/screen.lua        -- opencode's screen: the input box, its input rows, dialogs, busy (pure)
 opencode/jsonc.lua         -- JSONC (pure)
+opencode/ordered.lua       -- JSON that keeps an object's key order (pure)
 kiro.lua                   -- Kiro CLI: duet's agent file (MCP server, prompt, skills, status hooks), based
                            --   on the user's agent (`read_config`), in a session `KIRO_HOME` that mirrors the
                            --   user's Kiro home (`mirrors`); PermissionRequest gated on spec.version;
@@ -61,7 +62,7 @@ pi/screen.lua              -- pi's screen: the input box between its rules, dial
   check the result and give the core a value it can trust: an adapter that throws or returns nonsense is logged and fails open (no
   decision, the text as it was, nil and why), never an error in the editor or a hung agent.
 - **Agent formats stay in the adapter.** Hook payloads and answers, event names, file formats and screen layouts are
-  the adapter's; the core (`plan.lua`, `status.lua`, `send.lua`) sees only duet's types (`duet.HookPlan`,
+  the adapter's; the core sees only duet's types (`duet.HookPlan`,
   `duet.StatusEvent`, `duet.ScreenState`, `duet.broker.HookResult`).
 
 ### Registration
@@ -71,7 +72,7 @@ pi/screen.lua              -- pi's screen: the input box between its rules, dial
   without `read_conversation`, …). A new required pairing gets a check there and a case in `tests/test_agents.lua`.
 - Built-in adapters load lazily (the `builtin` table); a user's `register()` of the same name replaces one.
 - `agents.get(name)` gives a fresh instance with the user's `agents.<name>` overrides (`cmd`, `args`, `env`) applied:
-  an adapter reads `self.cmd`, `self.args` and `self.env`, never its defaults.
+  an adapter reads `self.cmd`, `.args` and `.env`, never its defaults.
 
 ### Launch
 
@@ -81,7 +82,7 @@ pi/screen.lua              -- pi's screen: the input box between its rules, dial
   (`has_stop_failure`). What it needs from the user's own files comes from the optional `read_config(cwd)` (files only, quick; warnings one line each,
   never a throw for the user's content) as `spec.config` (Kiro's: the user's agent).
 - **Per-session files only.** Every file of the plan (`files`) lives in `spec.run_dir`; `duet.launch` writes them
-  (0600, run dir 0700) and the adapter passes them with CLI flags or env. Never write to, or ask
+  and the adapter passes them with CLI flags or env. Never write to, or ask
   the user to change, an agent's global config (`~/.claude.json`, `~/.claude/settings.json`, `~/.codex/config.toml`,
   `~/.copilot/`, `~/.config/opencode/`, `~/.pi/agent/`, `~/.kiro/`) or a project's. A plan's `mirrors`
   (`duet.LaunchMirror`) are the one way to reach outside the run dir: a directory of links to another directory's
@@ -130,7 +131,7 @@ pi/screen.lua              -- pi's screen: the input box between its rules, dial
   An adapter without it is ready once its start-up output has gone quiet (`Session:read()` in `terminal.lua`), then
   whenever it runs.
 - **Screen parsing lives in `<agent>/screen.lua`**, with no I/O and no other duet modules, so the adapter tests
-  can load it on its own.
+  can load it alone.
 - **Tested against captures.** `tests/captures/<agent>/*.screen` hold real screens (and hand-built variants) with
   what the adapter must read; `tests/test_agents_<agent>.lua` runs every one of its agent. A change to how the CLI
   draws a screen comes with a capture of it (`tests/AGENTS.md`, "Capture files"), and a change to an agent's
@@ -139,6 +140,6 @@ pi/screen.lua              -- pi's screen: the input box between its rules, dial
 
 ### External facts
 
-- CLI flags, hook schemas and config formats change often. Verify them against the CLI's current docs or source and
-  the installed version. Each adapter's header comment says what it was checked against (versions, flags,
+- CLI flags, hook schemas and config formats change often: verify them against the CLI's docs or source and the
+  installed version. Each adapter's header comment says what it was checked against (versions, flags,
   formats, docs): update it in the PR.

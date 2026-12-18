@@ -2360,11 +2360,13 @@ set it in |duet-config-agents-env|: >lua
       OPENCODE_CONFIG_CONTENT = '{"model": "anthropic/claude-sonnet-4-5"}',
     } } }
 <
-duet merges it with its own: your keys stay, your MCP servers stay but one
-named `duet`, which duet's replaces, your `instructions` (a string or a
-list) come before duet's file, your `plugin` list (1.x) or `plugins`
-list (2.x) before duet's plugin, and your `skills` (an object of `paths`
-and `urls`, or a list) before duet's directory, in the shape of the
+duet merges it with its own: your keys stay, in your order at every depth
+(the order of `permission`'s rules matters to 1.x), duet's new keys after
+them; your MCP servers stay but one named `duet`, which duet's replaces;
+your `instructions` (a string or a list) come before duet's file, your
+`plugin` list (1.x) or `plugins` list (2.x) before duet's plugin, and your
+`skills` (an object of `paths` and `urls`, or a list) before duet's
+directory, in the shape of the
 opencode that runs (a list given to 1.x: its `http://` and `https://`
 entries go to `urls`, the others to `paths`; an object given to 2.x: its
 paths, then its URLs). When duet gives opencode no skills (a version it
