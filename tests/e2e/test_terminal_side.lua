@@ -590,6 +590,12 @@ opened["an open_file that fails shows both floats again, and the cursor stays wh
   eq({ got[1]:find("cannot read", 1, true) ~= nil, got[2] }, { true, true })
   eq({ #floats(), side_visible(), assert(main()).visible }, { 2, true, true })
   eq({ child.api.nvim_get_current_buf(), file_in(code) }, { side.buf, "a.lua" })
+  -- Stacked as before: the one with the cursor on top.
+  eq(
+    child.lua_get([[vim.api.nvim_win_get_config(_G.side:window()).zindex
+      > vim.api.nvim_win_get_config(require("duet.terminal").list({ side = false })[1]:window()).zindex]]),
+    true
+  )
   bridge:assert_clean()
 end
 

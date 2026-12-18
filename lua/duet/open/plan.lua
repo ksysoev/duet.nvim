@@ -17,7 +17,8 @@ local SPLIT_FROM = { right = "left", left = "right", bottom = "above" }
 ---@field zindex integer the float's 'zindex' (0 for a window that does not float)
 ---@field winfixbuf boolean
 ---@field terminal boolean it shows a duet session or a buffer with 'buftype' "terminal"
----@field session boolean it shows a duet session's terminal
+---@field session boolean it shows a duet session's terminal, and is not the hidden float the
+---session starts in
 ---@field modified boolean
 ---@field shown_elsewhere boolean its buffer is shown in another window too
 ---@field bufhidden string
@@ -81,8 +82,8 @@ end
 
 ---The duet terminals that float in the tab, hidden first when a terminal asks to open a file
 ---(the one of the request and every other session's, e.g. a side conversation over the
----code), so the file is not opened under one: the top one first (the highest 'zindex', then
----the later in the tab's list, which Neovim draws over the earlier).
+---code), so the file is not opened under one: the top one first, by 'zindex' (duet gives its
+---floats their own, see layout.raise()); on a tie, the later in the tab's list first.
 ---@param snap duet.open.Snapshot
 ---@return integer[] wins
 function M.hides(snap)

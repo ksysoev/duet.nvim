@@ -59,7 +59,10 @@ function M.window(win)
   local path = util.path_of_name(name)
   -- Before duet.review.ui loads there are no reviews.
   local review = package.loaded["duet.review.ui"]
-  local session = terminal.session_of(buf) ~= nil
+  local of = terminal.session_of(buf)
+  -- Not the hidden float a session starts in (Session:window() leaves it out too): it is
+  -- not shown, and Session:show() would show it after a failed open.
+  local session = of ~= nil and not of.exec_guard:is_float(win)
   return {
     win = win,
     code = util.is_code_window(win),
@@ -67,7 +70,7 @@ function M.window(win)
     float = util.is_float(win),
     zindex = vim.api.nvim_win_get_config(win).zindex or 0,
     winfixbuf = vim.wo[win].winfixbuf,
-    terminal = session or vim.bo[buf].buftype == "terminal",
+    terminal = of ~= nil or vim.bo[buf].buftype == "terminal",
     session = session,
     modified = vim.bo[buf].modified,
     shown_elsewhere = #vim.fn.win_findbuf(buf) > 1,

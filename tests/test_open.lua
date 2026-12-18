@@ -315,6 +315,33 @@ T["open()"]["hides the float of another session too, which stays hidden"]["(the 
   eq(child.lua_get("_G.notes"), {})
 end
 
+T["open()"]["leaves the hidden float a session starts in alone"] = function()
+  -- Session:window() leaves it out: a failed open would show a terminal never shown.
+  child.cmd("edit b.lua")
+  child.lua("_G.agent()")
+  ---The facts of a hidden float of the session, the guard's start float when `guard`.
+  ---@param guard boolean
+  ---@return table
+  local function hidden_float(guard)
+    return child.lua(
+      [[
+      local win = vim.api.nvim_open_win(s.buf, false,
+        { relative = "editor", row = 0, col = 0, width = 20, height = 5, hide = true })
+      s.exec_guard.start_float = ... and win or nil
+      local facts = require("duet.open.facts")
+      local got = { session = facts.window(win).session, terminal = facts.window(win).terminal,
+        hides = #require("duet.open.plan").hides(facts.snapshot(s)) }
+      s.exec_guard.start_float = nil
+      vim.api.nvim_win_close(win, true)
+      return got
+    ]],
+      { guard }
+    )
+  end
+  eq(hidden_float(false), { session = true, terminal = true, hides = 1 })
+  eq(hidden_float(true), { session = false, terminal = true, hides = 0 })
+end
+
 T["open()"]["without `from` hides no session's float"] = function()
   child.cmd("edit b.lua")
   child.lua("_G.agent()")
