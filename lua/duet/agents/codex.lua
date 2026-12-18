@@ -82,6 +82,14 @@
 ---   with no saved session exits with 1 ("No saved session found with ID …"). The id is the hooks'
 ---   `session_id`, the notify's `thread-id` (M:read_conversation()): until the hooks are trusted
 ---   and no turn has ended, duet has none, and the session starts fresh.
+--- - A side session (`spec.side`, fresh or a fork): Codex has no root flag that resumes; its
+---   `resume` and `fork` subcommands do (codex-rs/cli/src/main.rs and tui/src/cli.rs at rust-v0.179.0:
+---   `[SESSION_ID]`, `--last`, `--all`, `--include-non-interactive`, then the TUI's options and
+---   `[PROMPT]`). A side session leaves a `resume` or `fork` in `args` (the first word that is neither
+---   an option nor a root option's value, M.VALUE_OPTIONS) out, with `--last`, `--all`,
+---   `--include-non-interactive` and its positional words (a session id, a prompt): drop_resume().
+---   Its options stay, at the root, which takes them all. Else a fork would be `codex resume --last
+---   … fork <id>`, and a fresh side session would resume.
 --- - Read-only (`spec.read_only`): `--sandbox read-only --ask-for-approval never`, last, so they
 ---   apply to the fork too. The sandbox covers apply_patch and the shell (a write is "operation not
 ---   permitted"); `never`: an edit is refused at once rather than offered to the user, who could
@@ -126,6 +134,37 @@ local VERSION_PREFIX = "codex-cli "
 
 -- The flags of a read-only session: after the user's args and duet's `-c`, they win over both.
 M.READ_ONLY_FLAGS = { "--sandbox", "read-only", "--ask-for-approval", "never" }
+
+-- The options of the root and of `resume` and `fork` that take a value (rust-v0.179.0:
+-- CliConfigOverrides, FeatureToggles, InteractiveRemoteOptions, CloudOptions, SharedCliOptions,
+-- TuiCli), so their value is not taken for a subcommand or a positional word: `"many"` takes every
+-- word up to the next that starts with `-` (`--image`, `num_args = 1..`).
+---@type table<string, "one"|"many">
+M.VALUE_OPTIONS = {
+  ["-c"] = "one",
+  ["--config"] = "one",
+  ["--enable"] = "one",
+  ["--disable"] = "one",
+  ["--remote"] = "one",
+  ["--remote-auth-token-env"] = "one",
+  ["--env"] = "one",
+  ["-i"] = "many",
+  ["--image"] = "many",
+  ["-m"] = "one",
+  ["--model"] = "one",
+  ["--local-provider"] = "one",
+  ["-p"] = "one",
+  ["--profile"] = "one",
+  ["-s"] = "one",
+  ["--sandbox"] = "one",
+  ["-a"] = "one",
+  ["--ask-for-approval"] = "one",
+  ["-C"] = "one",
+  ["--cd"] = "one",
+  ["--add-dir"] = "one",
+}
+-- The switches of `resume` and `fork` that pick the session they open.
+local RESUME_SWITCHES = { ["--last"] = true, ["--all"] = true, ["--include-non-interactive"] = true }
 
 -- The user's flags that choose a sandbox or an approval policy, with a value (`-s X`, `-sX`,
 -- `-s=X`, `--sandbox X`, `--sandbox=X`; the same for `-a`) or without one. A read-only session
@@ -436,6 +475,63 @@ local function drop_permission_flags(words)
   return out
 end
 
+---`words` (the user's `args`) without a `resume` or `fork` subcommand and what picks its session:
+---the subcommand is the first word that is neither an option nor an option's value
+---(M.VALUE_OPTIONS), before any `--`; after it, RESUME_SWITCHES and every positional word go (the
+---session id, a prompt for it), and its options stay. `words` as they are when that first word is
+---another (a prompt, another subcommand). Pure.
+---@param words string[]
+---@return string[]
+local function drop_resume(words)
+  local i = 1
+  local sub
+  while i <= #words and not sub do
+    local word = words[i]
+    local takes = M.VALUE_OPTIONS[word]
+    if word == "--" then
+      return words
+    elseif takes == "one" then
+      i = i + 1
+    elseif takes == "many" then
+      while words[i + 1] and not vim.startswith(words[i + 1], "-") do
+        i = i + 1
+      end
+    elseif not vim.startswith(word, "-") then
+      if word ~= "resume" and word ~= "fork" then
+        return words
+      end
+      sub = i
+    end
+    i = i + 1
+  end
+  if not sub then
+    return words
+  end
+  local out = vim.list_slice(words, 1, sub - 1)
+  i = sub + 1
+  while i <= #words do
+    local word = words[i]
+    local takes = M.VALUE_OPTIONS[word]
+    if word == "--" then
+      -- Every word after it is positional.
+      break
+    elseif takes == "one" then
+      vim.list_extend(out, words, i, math.min(i + 1, #words))
+      i = i + 1
+    elseif takes == "many" then
+      out[#out + 1] = word
+      while words[i + 1] and not vim.startswith(words[i + 1], "-") do
+        i = i + 1
+        out[#out + 1] = words[i]
+      end
+    elseif vim.startswith(word, "-") and not RESUME_SWITCHES[word] then
+      out[#out + 1] = word
+    end
+    i = i + 1
+  end
+  return out
+end
+
 ---Build the command line and environment for a session. Pure: no I/O, no files.
 ---@param spec duet.LaunchSpec
 ---@return duet.LaunchPlan
@@ -443,6 +539,9 @@ function M:launch(spec)
   vim.validate("spec", spec, "table")
   vim.validate("spec.run_dir", spec.run_dir, "string")
   local args = vim.deepcopy(self.args or {})
+  if spec.side then
+    args = drop_resume(args)
+  end
   if spec.read_only then
     args = drop_permission_flags(args)
   end

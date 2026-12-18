@@ -110,6 +110,43 @@ local launch_cases = {
     env = {},
     files = { [MCP_PATH] = mcp_json({ NVIM = "/s.sock" }) },
   },
+  -- A side session leaves out the user's flags that pick a conversation or its id.
+  {
+    name = "a side session, fresh: without the user's flags that pick a conversation",
+    opts = { args = { "-c", "--resume", "abc", "--model", "x", "--session-id", "u1", "-r", "--verbose" } },
+    spec = { side = true },
+    argv = { "claude", "--model", "x", "--verbose" },
+    env = {},
+    files = {},
+  },
+  {
+    name = "a side fork: without the user's flags, then duet's",
+    opts = {
+      args = {
+        "--continue",
+        "--fork-session",
+        "--from-pr",
+        "--teleport=t",
+        "--resume=abc",
+        "--cloud",
+        "s1",
+        "--model",
+        "x",
+      },
+    },
+    spec = { side = true, fork = "c1" },
+    argv = { "claude", "--model", "x", "--resume", "c1", "--fork-session" },
+    env = {},
+    files = {},
+  },
+  {
+    name = "a main session keeps the user's flags that pick a conversation",
+    opts = { args = { "--continue", "--resume", "abc", "--session-id", "u1" } },
+    spec = { side = false },
+    argv = { "claude", "--continue", "--resume", "abc", "--session-id", "u1" },
+    env = {},
+    files = {},
+  },
   {
     name = "read-only, fresh",
     spec = { read_only = true },

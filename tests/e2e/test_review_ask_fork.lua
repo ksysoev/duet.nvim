@@ -346,12 +346,17 @@ end
 ---@param agent "copilot"|"kiro"
 ---@param version string
 ---@param env? table<string, string>
-local function setup_fake(agent, version, env)
+---@param args? string[] its `args`
+local function setup_fake(agent, version, env, args)
   child.lua(
     [[
-    local agent, env = ...
+    local agent, env, args = ...
     local cmd = require("duet.agents").get("fake").cmd
-    require("duet").setup({ agent = agent, agents = { [agent] = { cmd = cmd, env = env } }, review = { key_guard_ms = 0 } })
+    require("duet").setup({
+      agent = agent,
+      agents = { [agent] = { cmd = cmd, env = env, args = args } },
+      review = { key_guard_ms = 0 },
+    })
   ]],
     {
       agent,
@@ -363,6 +368,7 @@ local function setup_fake(agent, version, env)
         FAKE_AGENT_PROMPTS = e.prompts_path(child),
         FAKE_AGENT_VERSION_LINE = version,
       }, env or {}),
+      args or {},
     }
   )
   e.cmd(child, "Duet")
@@ -380,6 +386,16 @@ others["c starts Copilot CLI fresh, with --deny-tool=write last"] = function()
   local prompt, args = ask_side()
   eq(intro(prompt), "fresh")
   eq(args[#args], "--deny-tool=write")
+end
+
+others["c starts Copilot CLI without the --continue of its args, which the main session has"] = function()
+  setup_fake("copilot", "GitHub Copilot CLI 1.0.128.", nil, { "--continue", "--model", "m" })
+  local main_args = e.wait_for_info(child).args
+  eq({ index(main_args, "--continue") ~= nil, flag(main_args, "--model") }, { true, "m" })
+  eq(e.copilot_hook(child, "UserPromptSubmit", { session_id = "c1" }).code, 0)
+  local prompt, args = ask_side()
+  eq(intro(prompt), "fresh")
+  eq({ index(args, "--continue"), flag(args, "--model"), args[#args] }, { nil, "m", "--deny-tool=write" })
 end
 
 others["c starts Kiro CLI fresh, its agent file without the write tools, writes denied"] = function()

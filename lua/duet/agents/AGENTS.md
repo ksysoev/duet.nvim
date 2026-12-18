@@ -14,7 +14,7 @@ Paths are relative to `lua/duet/agents/`, checked by `tests/test_doc.lua` like t
 init.lua                   -- the adapter contract (annotations), registry, user overrides (get), the wrappers the
                            --   core calls (read_screen, read_plan, plan_decision, read_status, hook_off, …);
                            --   mcp_json, skill_md, skill_file (pure: files several adapters write); parse_version,
-                           --   version_at_least (pure: a `--version`'s version, a gate)
+                           --   version_at_least (pure: a `--version`'s version, a gate); drop_flags (pure)
 probe.lua                  -- runs the agent's CLI for :checkhealth (bounded), says why it gave nothing
 claude.lua                 -- Claude Code: MCP config, hooks and skills as files in the run dir; plan hook; status
                            --   hooks gated on spec.version; fork, read-only; health (sign-in, plugin dir, hooks)
@@ -97,10 +97,11 @@ pi/screen.lua              -- pi's screen: the input box between its rules, dial
   an outer session of the same CLI (`SESSION_ENV`: Claude's `CLAUDECODE`, …) and tmux's variables where the CLI would
   wrap its escapes for tmux inside Neovim's terminal (`TERMINAL_ENV`); a variable the user sets in `agents.<name>.env`
   wins.
-- **Side sessions**: `spec.fork` (`capabilities.fork`: start with a copy of that conversation, the original
-  undisturbed even in a tool call; declined with the plan's `fork_off`, e.g. by version) and `spec.read_only`
-  (`capabilities.read_only`: the agent's own edit tools refused on every path, over the user's `args`, of which the
-  adapter drops what conflicts; tools kept listed where the CLI can, so a fork reuses the prompt cache).
+- **Side sessions**: `spec.side` (ungated: drop the `args` that pick a conversation), `spec.fork`
+  (`capabilities.fork`: a copy of that conversation, the original undisturbed even in a tool call; the plan's
+  `fork_off` declines) and `spec.read_only` (`capabilities.read_only`: its own edit tools refused on every
+  path, over the user's `args`, less what conflicts; tools kept listed where the CLI can, so a fork reuses the
+  prompt cache).
 - An adapter calls `init.lua`'s shared helpers (the map) rather than copy them.
 
 ### Hooks and status
@@ -110,8 +111,7 @@ pi/screen.lua              -- pi's screen: the input box between its rules, dial
   the events that run it. The spec has one `duet.HookSpec` per offered hook and event, its `command` the hook bridge
   (`launch.hook_command(name)`): the adapter writes them in the agent's format, so agent event names never leave it.
 - **`hook_off(name)`** says why this instance (the user's `cmd`, `args`, `env`) cannot run a duet hook, e.g. the user
-  passes their own `--settings` (Claude); `launch.spec()` then
-  leaves the hook out, and the adapter's health says so.
+  passes their own `--settings` (Claude); `launch.spec()` then leaves the hook out, and the adapter's health says so.
 - **Plan review**: `read_plan(payload)` finds the plan (`{ text }` or `{ path }`) and `plan_decision(decision?,
   reason?, payload?)` answers in the agent's format (allow, deny with the reason, or nil: no decision). Both pure:
   no I/O (reading the editor's environment, as Copilot's `COPILOT_HOME`, is fine).

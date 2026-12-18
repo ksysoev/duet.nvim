@@ -49,6 +49,11 @@
 ---   comes after the user's `args`. An id with no conversation on disk exits with 1. The id is the
 ---   hooks' `session_id`: `/clear`, `/resume` and `/branch` change it, and SessionStart's `source`
 ---   tells a new conversation (startup, clear) from one with turns in it.
+--- - A side session (`spec.side`, fresh or a fork) leaves the user's flags that pick a conversation or
+---   its id out of `args` (M.SIDE_FLAGS: `-c`/`--continue`, `-r`/`--resume [value]`, `--from-pr
+---   [value]`, `--teleport [session]`, `--cloud [session_id]`, `--session-id <uuid>`,
+---   `--fork-session`; `claude --help` of 2.1.348, `--name=value` forms too): with them it would
+---   open the user's conversation.
 --- - Read-only (`spec.read_only`): `--disallowedTools "Edit(//**)"`, a deny rule on every path. It
 ---   refuses Edit, Write and NotebookEdit (https://code.claude.com/docs/en/permissions; 2.1.348),
 ---   wins over allow rules, acceptEdits and bypassPermissions, and adds to a `--disallowedTools` of
@@ -139,6 +144,21 @@ M.SESSION_ENV = {
 -- colours, so duet would read the suggestion as typed text, and a submitting send would wait
 -- for the box to be empty until it failed.
 M.SUGGESTION_ENV = { CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION = "false" }
+
+-- The user's flags a side session leaves out of `args` (duet.agents.drop_flags()): each opens,
+-- continues or picks a conversation, or sets the new one's id.
+---@type table<string, duet.agents.FlagKind>
+M.SIDE_FLAGS = {
+  ["-c"] = "switch",
+  ["--continue"] = "switch",
+  ["-r"] = "optional",
+  ["--resume"] = "optional",
+  ["--from-pr"] = "optional",
+  ["--teleport"] = "optional",
+  ["--cloud"] = "optional",
+  ["--session-id"] = "value",
+  ["--fork-session"] = "switch",
+}
 
 -- The deny rule of a read-only session: the files every tool of Claude Code's edits, at any path.
 M.READ_ONLY_RULE = "Edit(//**)"
@@ -250,7 +270,11 @@ end
 function M:launch(spec)
   vim.validate("spec", spec, "table")
   vim.validate("spec.run_dir", spec.run_dir, "string")
-  local argv = vim.list_extend(vim.deepcopy(self.cmd), vim.deepcopy(self.args or {}))
+  local args = vim.deepcopy(self.args or {})
+  if spec.side then
+    args = require("duet.agents").drop_flags(args, M.SIDE_FLAGS)
+  end
+  local argv = vim.list_extend(vim.deepcopy(self.cmd), args)
   local env = vim.deepcopy(M.SUGGESTION_ENV) ---@type table<string, any>
   for _, name in ipairs(M.SESSION_ENV) do
     env[name] = vim.NIL

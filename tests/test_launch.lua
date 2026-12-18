@@ -121,6 +121,17 @@ for _, case in ipairs(spec_cases) do
   end
 end
 
+-- `side` is information, not a demand: every adapter gets it, whatever its capabilities.
+T["spec()"]["keeps side, without a capability"] = MiniTest.new_set({
+  parametrize = { { NONE }, { { mcp = true, plan_hook = true, system_prompt = true, fork = true } } },
+})
+
+T["spec()"]["keeps side, without a capability"]["works"] = function(_, caps)
+  eq(launch().spec(agent(caps), vim.tbl_extend("force", ALL, { side = true })).side, true)
+  eq(launch().spec(agent(caps), vim.tbl_extend("force", ALL, { side = false })).side, false)
+  eq(launch().spec(agent(caps), ALL).side, nil)
+end
+
 local PLAN = { mcp = false, plan_hook = true, system_prompt = false }
 local STATUS_OFFER = { name = "status", command = { "nvim", "-l", "hook.lua", "status" }, timeout_s = 30, async = true }
 

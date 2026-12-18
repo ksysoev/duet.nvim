@@ -1101,6 +1101,27 @@ allowed["only the side session denies them"] = function()
   eq({ flag(args, "--allowedTools"), flag(args, "--disallowedTools") }, { "Edit", DENY[2] })
 end
 
+-- A side session leaves out the flags of the user's args that would open their conversation.
+local continued = new_set({
+  config = { review = { key_guard_ms = 0 }, agents = { claude = { args = { "--continue", "--model", "m" } } } },
+})
+T["with --continue in its args"] = continued
+
+continued["a fresh side session starts without it, the main one with it"] = function()
+  local main_args = main_session({ { "SessionStart", "m1", "startup" } })
+  eq(vim.list_slice(main_args, 1, 3), { "--continue", "--model", "m" })
+  local prompt, args = ask_side()
+  first_prompt(prompt, "About mod.lua:2 (+):\n> B\n\nwhy?", "HEAD~1..HEAD (1 commit)")
+  eq({ vim.list_contains(args, "--continue"), flag(args, "--model"), flag(args, "--resume") }, { false, "m", nil })
+end
+
+continued["a fork starts without it, with duet's --resume <id> --fork-session"] = function()
+  main_session({ { "UserPromptSubmit", "m1" } })
+  local _, args = ask_side()
+  eq(vim.list_contains(args, "--continue"), false)
+  eq(vim.list_slice(args, 1, 5), { "--model", "m", "--resume", "m1", "--fork-session" })
+end
+
 fork["an adapter without the capabilities starts fresh, read-only by its instructions"] = function()
   child.lua([[
     local claude = require("duet.agents.claude")

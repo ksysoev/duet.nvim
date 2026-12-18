@@ -546,6 +546,8 @@ function Session.new(agent, opts)
     return nil, ("terminal: %s launch failed: %s"):format(agent.name, options_err)
   end
   options.fork, options.read_only = opts.fork, opts.read_only
+  -- Every side session, so its adapter leaves out the user's flags that pick a conversation.
+  options.side = opts.side ~= nil or nil
   local spec = launch.spec(agent, options)
   local plan, launch_err = launch.prepare(agent, spec)
   if not plan then

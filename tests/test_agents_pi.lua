@@ -261,6 +261,38 @@ local fork_cases = {
     argv = vim.list_extend({ "pi" }, SIDE_ARGS),
     fork_off = "pi 0.59.0 has no --fork (it needs 0.60.0)",
   },
+  -- A side session leaves out the flags that pick a session, and a --fork of the user's.
+  {
+    name = "a side session, fresh: without the user's flags that pick a session",
+    args = { "--continue", "--fork", "old", "--model", "sonnet", "-r", "--session-id", "y" },
+    spec = { side = true },
+    argv = { "pi", "--model", "sonnet" },
+  },
+  {
+    name = "a side fork: its own --fork only",
+    args = { "--fork", "old", "--session", "x.jsonl", "--model", "sonnet" },
+    spec = { side = true, fork = "p1" },
+    argv = { "pi", "--model", "sonnet", "--fork", "p1" },
+  },
+  {
+    name = "a side session of a pi without --fork: fresh, without them",
+    spec = { side = true, fork = "p1", version = "0.59.0" },
+    argv = { "pi", "--model", "sonnet", "-xt", "ls", "--exclude-tools", "a, b,write" },
+    fork_off = "pi 0.59.0 has no --fork (it needs 0.60.0)",
+  },
+  {
+    name = "a side session keeps --no-session",
+    args = { "--no-session", "--continue" },
+    spec = { side = true, fork = "p1" },
+    argv = { "pi", "--no-session" },
+    fork_off = "agents.pi.args pass --no-session: no session of the main one is saved",
+  },
+  {
+    name = "a main session keeps them",
+    args = { "--fork", "old", "--continue" },
+    spec = { side = false },
+    argv = { "pi", "--fork", "old", "--continue" },
+  },
   {
     name = "the user's --no-session: fresh, and says why",
     args = { "--no-session", "--continue" },

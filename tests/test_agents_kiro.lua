@@ -793,6 +793,30 @@ T["launch()"]["read-only: the command line as the main session's"] = function()
   eq(side.fork_off, nil)
 end
 
+-- A side session leaves out the user's flags that reopen a conversation; a main one keeps them.
+local side_cases = {
+  { name = "--resume", args = { "--resume", "--model", "m" }, side = { "--model", "m" } },
+  { name = "-r and --resume-picker", args = { "-r", "--resume-picker", "--model", "m" }, side = { "--model", "m" } },
+  {
+    name = "--resume-id with its value, and an = form",
+    args = { "--resume-id", "k9", "--resume-id=k8", "--trust-all-tools" },
+    side = { "--trust-all-tools" },
+  },
+  { name = "from a --, kept", args = { "--resume", "--", "--resume" }, side = { "--", "--resume" } },
+}
+
+for _, case in ipairs(side_cases) do
+  T["launch()"]["a side session: " .. case.name] = function()
+    require("duet.config").setup({ agents = { kiro = { args = case.args } } })
+    local main = kiro():launch(spec())
+    local start = vim.list_slice(main.argv, 1, #main.argv - #case.args)
+    eq(vim.list_slice(main.argv, #start + 1), case.args)
+    eq(kiro():launch(spec({ side = true })).argv, vim.list_extend(vim.deepcopy(start), case.side))
+    -- A fork it cannot make changes nothing.
+    eq(kiro():launch(spec({ side = true, fork = "k1" })).argv, vim.list_extend(vim.deepcopy(start), case.side))
+  end
+end
+
 T["launch()"]["gets read-only but no fork from duet.launch, its capabilities"] = function()
   vim.env.KIRO_HOME = h.tmp_dir()
   local cli = h.tmp_dir() .. "/kiro-cli"
