@@ -2387,10 +2387,11 @@ dialog to connect a provider.
 Side conversations (|duet-review-ask|) with opencode 1.x (1.1.54 or later)
 start with `--session <id> --fork` of the main session, once duet knows
 its session from the status plugin; before that, fresh. That session
-leaves out the `-c`, `--continue`, `-s`, `--session` and `--fork` of
-|duet-config-agents-args|, which would pick another session. opencode
-2.x, an older 1.x and a version duet cannot tell start fresh: 2.x has no
-fork for its TUI. Edits are denied in `OPENCODE_CONFIG_CONTENT`: for 1.x
+leaves out the `-c`, `--continue`, `--no-continue`, `-s`, `--session`,
+`--fork` and `--no-fork` of |duet-config-agents-args| (also as
+`--session=<id>`, `-s=<id>`, `--continue=…` or `--fork=…`), which would
+pick another session. opencode 2.x, an older 1.x and a version duet cannot
+tell start fresh: 2.x has no fork for its TUI. Edits are denied in `OPENCODE_CONFIG_CONTENT`: for 1.x
 (and a version duet cannot tell) `permission.edit` is `deny`, last in
 your own `permission` (a string there becomes the rule for `*`); for 2.x
 a `deny` of the action `edit` goes last in `permissions`, and one of

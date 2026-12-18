@@ -375,6 +375,11 @@ T["launch()"]["a fork drops only the flags that pick a session"] = MiniTest.new_
     { "a bare -s before a flag: that flag kept", { "-s", "--model", "x/y" }, { "--model", "x/y" } },
     { "a bare --session last", { "--model", "x/y", "--session" }, { "--model", "x/y" } },
     {
+      "the forms with a value and the negations",
+      { "-s=ses_a", "--continue=true", "--no-continue", "--fork=true", "--no-fork", "--session=ses_b", "--model", "m" },
+      { "--model", "m" },
+    },
+    {
       "after --: kept, the fork before it",
       { "-c", "--model", "m", "--", "-s", "ses_a" },
       { "--model", "m" },
@@ -1018,6 +1023,44 @@ T["health()"]["says a user config whose mcp duet cannot merge is an error"] = fu
     "ok: opencode v1 (opencode-ai) 1.19.6",
     "error: opencode: agents.opencode.env.OPENCODE_CONFIG_CONTENT: `mcp` is not an object",
   })
+end
+
+-- What only a read-only side session merges: health reports it too, for the product that runs.
+T["health()"]["says a user config a side session cannot merge is an error"] = MiniTest.new_set({
+  parametrize = {
+    {
+      "echo 1.19.6",
+      '{"permission":["x"]}',
+      "ok: opencode v1 (opencode-ai) 1.19.6",
+      "`permission` is not an object or a string",
+    },
+    {
+      "echo opencode v2.5.1",
+      '{"permissions":{"a":1}}',
+      "ok: opencode v2 (@opencode/cli) 2.5.1",
+      "`permissions` is not a list",
+    },
+    { "echo opencode v2.5.1", '{"policies":"x"}', "ok: opencode v2 (@opencode/cli) 2.5.1", "`policies` is not a list" },
+  },
+})
+
+T["health()"]["says a user config a side session cannot merge is an error"]["works"] = function(cmd, user, ok, what)
+  local reports = health_reports({ cmd }, { OPENCODE_CONFIG_CONTENT = user })
+  eq(reports, { ok, "error: opencode: agents.opencode.env.OPENCODE_CONFIG_CONTENT: " .. what })
+end
+
+T["check_user_config()"]["probes a read-only side session too"] = MiniTest.new_set({
+  parametrize = {
+    { '{"permission":3}', 1, "`permission` is not an object or a string" },
+    { '{"permission":"allow"}', 1, nil },
+    { '{"policies":"x"}', 2, "`policies` is not a list" },
+    { '{"policies":"x"}', 1, nil },
+  },
+})
+
+T["check_user_config()"]["probes a read-only side session too"]["works"] = function(user, major, what)
+  local want = what and ("opencode: agents.opencode.env.OPENCODE_CONFIG_CONTENT: " .. what) or nil
+  eq(require("duet.agents.opencode").check_user_config(user, major), want)
 end
 
 T["health()"]["gives the shape of skills for a user skills duet cannot merge"] = function()

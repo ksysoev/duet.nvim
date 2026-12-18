@@ -113,7 +113,8 @@
 ---   and parts under new ids into a new session ("<title> (fork #N)"); the original is untouched.
 ---   An unknown id exits with 1. The id (`ses_…`) is the status plugin's `session.status`
 ---   `sessionID` (M:read_conversation()). A fork leaves the user's `-c`, `--continue`, `-s`,
----   `--session` and `--fork` out of `args` (drop_session_flags()). v2 (@opencode/cli 2.6.3, tag
+---   `--session` and `--fork` (their `=` forms and negations too) out of `args`
+---   (drop_session_flags()). v2 (@opencode/cli 2.6.3, tag
 ---   v2.6.3, packages/cli/src/commands/commands.ts, handlers/default.ts) has no `--fork` for its
 ---   TUI, only `opencode mini` and `run`, and `-s <id>` of an unknown id makes a new session of
 ---   that id: a v2, a v1 before 1.1.54 and a version that tells neither start fresh (`fork_off`).
@@ -294,7 +295,7 @@ local function decode_user(user)
 end
 
 ---Why the user's config cannot be merged with duet's, or nil when it can (or when there is none):
----what launch would throw. For :checkhealth.
+---what launch would throw, for a main session or a read-only side one. For :checkhealth.
 ---@param user? string
 ---@param major? integer the product that runs (1 or 2), when known: only its merge is checked
 ---@return string|nil
@@ -305,21 +306,25 @@ function M.check_user_config(user, major)
   -- A spec that offers everything a session would, for each product (or the one that runs), so
   -- every check of the merge it runs runs: with skills (each product's shape of `skills`) only
   -- while the `skills` option is on, since without them duet passes the user's `skills` as it is;
-  -- with the status hook, for each product's plugin (v1's `plugin`, v2's `plugins`).
+  -- with the status hook, for each product's plugin (v1's `plugin`, v2's `plugins`); and read-only,
+  -- as a side session (v1's `permission`, v2's `permissions` and `policies`).
   local skills = require("duet.config").get().skills
   local versions = ({ { "1.19.6" }, { "opencode v2.5.1" } })[major] or { "1.19.6", "opencode v2.5.1" }
   for _, version in ipairs(versions) do
-    local probe = {
-      run_dir = "/",
-      mcp = { name = "duet", command = { "nvim" } },
-      hooks = { { name = "status", event = "session.status", command = { "nvim" } } },
-      system_prompt = ".",
-      skills = skills and { { name = "x", description = "x", content = "x" } } or nil,
-      version = version,
-    }
-    local ok, err = pcall(M.config_content, probe, user)
-    if not ok then
-      return tostring(err)
+    for _, read_only in ipairs({ false, true }) do
+      local probe = {
+        run_dir = "/",
+        mcp = { name = "duet", command = { "nvim" } },
+        hooks = { { name = "status", event = "session.status", command = { "nvim" } } },
+        system_prompt = ".",
+        skills = skills and { { name = "x", description = "x", content = "x" } } or nil,
+        version = version,
+        read_only = read_only or nil,
+      }
+      local ok, err = pcall(M.config_content, probe, user)
+      if not ok then
+        return tostring(err)
+      end
     end
   end
   return nil
@@ -933,11 +938,19 @@ end
 
 -- The user's flags that pick the session the TUI opens (or fork it), which a fork leaves out of
 -- `args`: they would pick another one than the main session's.
-local SESSION_SWITCHES = { ["-c"] = true, ["--continue"] = true, [M.FORK_FLAG] = true }
+local SESSION_SWITCHES = {
+  ["-c"] = true,
+  ["--continue"] = true,
+  ["--no-continue"] = true,
+  [M.FORK_FLAG] = true,
+  ["--no-fork"] = true,
+}
+-- The same with a value: `--session=X`, `-s=X`, `--continue=…`, `--fork=…`.
+local SESSION_PREFIXES = { "--session=", "-s=", "--continue=", M.FORK_FLAG .. "=" }
 local SESSION_VALUE_FLAGS = { short = "-s", long = "--session" }
 
----`words` without the flags that pick a session (SESSION_SWITCHES; `-s` or `--session`, with the
----next word as its value unless that starts with `-`; `--session=X`), the others in order; from a
+---`words` without the flags that pick a session (SESSION_SWITCHES, SESSION_PREFIXES; `-s` or
+---`--session`, with the next word as its value unless that starts with `-`), the others in order; from a
 ---`--` on, every word is kept. A `-sX` is left as it is: yargs reads it as a group of short flags,
 ---not as `-s X`. Pure.
 ---@param words string[]
@@ -955,7 +968,12 @@ local function drop_session_flags(words)
       if value and not vim.startswith(value, "-") then
         i = i + 1
       end
-    elseif not SESSION_SWITCHES[word] and not vim.startswith(word, SESSION_VALUE_FLAGS.long .. "=") then
+    elseif
+      not SESSION_SWITCHES[word]
+      and not vim.iter(SESSION_PREFIXES):any(function(prefix)
+        return vim.startswith(word, prefix)
+      end)
+    then
       out[#out + 1] = word
     end
     i = i + 1
