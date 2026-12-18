@@ -25,7 +25,9 @@ M.tools = {
       .. "`line`..`end_line` is highlighted for a few seconds. The user's focus stays where it was "
       .. "(e.g. in this terminal) unless `focus` is true; but when this terminal floats over the "
       .. "editor, it is hidden so the file can be seen, and the focus goes to the file (the user "
-      .. "opens the terminal again to reply). `path` is relative to the project root, "
+      .. "opens the terminal again to reply). Any other duet terminal floating over the editor is "
+      .. "hidden too; when the user was in one, the focus goes to the file. `path` is relative to "
+      .. "the project root, "
       .. "or absolute (a file outside the project opens too). Returns what was opened, e.g. "
       .. '"opened src/main.lua:10-20" (the lines clamped to the file), or an error for a missing '
       .. "file or a directory.",

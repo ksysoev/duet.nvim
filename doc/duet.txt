@@ -3119,11 +3119,11 @@ The tools ~
                  |Terminal-mode|, or in Normal mode if you had left it.
                  When the terminal floats it is hidden so the file is not
                  behind it, and the focus goes to the file whatever
-                 `focus` says (the agent is told so). Any other duet
-                 terminal floating in the tab (a side conversation's,
-                 |duet-terminal-side|) is hidden too, and stays hidden
-                 until you show it again; when the cursor was in one, the
-                 focus goes to the file too.
+                 `focus` says. Any other duet terminal floating in the
+                 tab (a side conversation's, |duet-terminal-side|) is
+                 hidden too, and stays hidden until you show it again;
+                 when the cursor was in one, the focus goes to the file
+                 too. The agent is told of both cases.
                The file opens in a code window, chosen as for a link
                (|duet-links|: the current window, else the tab's last code
                window, which `get_context` reads, else the previous one,
