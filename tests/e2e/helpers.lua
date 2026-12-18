@@ -623,6 +623,30 @@ function E.layout(child)
   ]])
 end
 
+---The lines an explanation's page in the child's current tab shows (#745): its buffer's lines
+---but the fence lines its markdown hides; nil without a page.
+---@param child table
+---@return string[]|nil
+function E.page_lines(child)
+  local got = child.lua([[
+    for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+      local buf = vim.api.nvim_win_get_buf(win)
+      if vim.api.nvim_buf_get_name(buf):find("duet://explain-page", 1, true) then
+        local hides = vim.wo[win].conceallevel > 0
+        local out = {}
+        for _, line in ipairs(vim.api.nvim_buf_get_lines(buf, 0, -1, false)) do
+          if not (hides and line:find("^%s*[`~][`~][`~]")) then
+            out[#out + 1] = line
+          end
+        end
+        return out
+      end
+    end
+    return vim.NIL
+  ]])
+  return got ~= vim.NIL and got or nil
+end
+
 ---Notifications the child has shown, oldest first.
 ---@param child table
 ---@return { msg: string, level: integer }[]

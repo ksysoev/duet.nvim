@@ -865,8 +865,7 @@ end
 ---DuetMarkdown* group, a list item's rows under its text, a fenced block as written); without
 ---`opts`, it is drawn as the last description was. `opts.parts`: `text` in parts (joined by
 ---line breaks), only those with `markdown` drawn as markdown, and only with `opts.markdown` (e.g.
----an explanation's titles as written), a part with `hl` as written in that group (an explanation's
----diagram placeholder); nil: all of it.
+---an explanation's titles as written); nil: all of it.
 ---@param text? string
 ---@param opts? { markdown?: boolean, parts?: duet.markdown.Part[] }
 function View:set_description(text, opts)

@@ -1,8 +1,10 @@
 ---@brief An explanation on a review view (|duet-tools-explain|): the agent's tour of its
 --- changes (duet.review.explain.model) shown on a review session (duet.review.session) of
---- them. The panel lists the overview, the groups and their steps in the order given; the view's
---- description shows the overview, or the current step when it has no line (a text step, one on
---- a whole file), and nothing for a step on code, whose note is in the diff. It opens at the overview on the first
+--- them. The panel lists the overview, the groups and their steps in the order given; the
+--- overview (not empty) and a text step (no file) are shown on a page, a float over the diff
+--- (duet.review.explain.page): their whole text, its markdown drawn, each ```mermaid fence's
+--- diagram rendered in its place; the view's description is then empty. It shows a step on a
+--- whole file, and nothing for a step on code, whose note is in the diff. It opens at the overview on the first
 --- step's file (of the first step that names one), the panel focused. The step keys
 --- (|duet-config-review-explain|, `]s` and `[s` by default) move through the steps, each
 --- showing its file at its range, marked by the line number of every line of it
@@ -44,10 +46,7 @@
 --- or Insert mode): its marker, its range and the line a step key goes to move with its lines
 --- (an extmark of its own tracks them while its file is shown); one whose lines are deleted goes
 --- to the nearest line. The file read again from disk (|:checktime|) keeps each step's line number.
---- The overview's and a text step's ```mermaid fences are its diagrams
---- (duet.review.explain.diagram): a placeholder line `[diagram: <first line>] gm` in the
---- description in place of each (DuetDiagramHint), and, while that position is current, a float
---- over the diff that shows them rendered; the diagram key (`gm`) moves into it, back, or hides it.
+--- The diagram key (`gm`) moves into the page, back, or closes it for this visit of its position.
 --- Annotations are the review's, handed over as any review's are (the session's `q`, `Q`, `O`).
 
 local M = {}
@@ -90,7 +89,9 @@ local function define_highlights()
     DuetExplainStepCurrent = "Title",
     DuetExplainNote = "Comment",
     DuetExplainSummary = "Comment",
-    -- The diagrams' placeholder in the description, and a failed render's reason in their float.
+    -- duet's own lines on a page (the title, the position), a diagram's `rendering…` and the
+    -- page's cut marks, and a failed render's reason.
+    DuetExplainPageHead = "Title",
     DuetDiagramHint = "Special",
     DuetDiagramError = "Comment",
   }) do
@@ -106,7 +107,7 @@ local function define_highlights()
 end
 
 ---Whether an explanation's text draws its markdown (review.explain.markdown): the notes and
----summaries in the diff, and the description in the panel or header.
+---summaries in the diff, and the description in the panel or header (its page reads it itself).
 ---@return boolean
 local function markdown_on()
   return require("duet.config").get().review.explain.markdown == true
@@ -149,8 +150,8 @@ end
 ---@field shown_path string|nil the file the view shows (nil before the first)
 ---@field group integer|nil the augroup of its autocmds, once its session opened
 ---@field wheel_ns integer|nil the namespace of its vim.on_key() handler, once its session opened
----@field walk_keys duet.config.Explain|nil its keys (config.explain_keys()), once it started: the diagram placeholder's key
----@field diagram duet.explain.Diagram|nil the float of its diagrams (duet.review.explain.diagram), once its session opened
+---@field walk_keys duet.config.Explain|nil its keys (config.explain_keys()), once it started
+---@field page duet.explain.Page|nil the float of its pages (duet.review.explain.page), once its session opened
 local Explain = {}
 Explain.__index = Explain
 M.Explain = Explain
@@ -390,35 +391,36 @@ function Explain:mark(k, scroll)
 end
 
 ---The description at position `p` as the view draws it: in parts, its markdown while the option
----is on (read now, as the markers do), so only the agent's text is markdown (not the titles), a
----placeholder line in place of each ```mermaid fence of the overview and a text step's body
----(duet.review.explain.diagram); and those fences' sources, the float's diagrams.
+---is on (read now, as the markers do), so only the agent's text is markdown (not the titles);
+---none at a position with a page (model.page_parts()), whose text is on the page.
 ---@param p integer
 ---@return string text the parts' texts joined by line breaks
 ---@return { markdown: boolean, parts: duet.markdown.Part[] } opts
----@return string[] sources
 function Explain:description_of(p)
-  local parts = require("duet.review.explain.model").description_parts(self.walk, p)
-  local key = self.walk_keys and self.walk_keys.diagram or nil
-  local sources
-  parts, sources = require("duet.review.explain.diagram").placeholders(parts, key)
+  local model = require("duet.review.explain.model")
+  if model.page_parts(self.walk, p) then
+    return "", { markdown = markdown_on(), parts = {} }
+  end
+  local parts = model.description_parts(self.walk, p)
   local texts = {} ---@type string[]
   for i, part in ipairs(parts) do
     texts[i] = part.text
   end
   -- The view draws a part's markdown only while `markdown` is on.
-  return table.concat(texts, "\n"), { markdown = markdown_on(), parts = parts }, sources
+  return table.concat(texts, "\n"), { markdown = markdown_on(), parts = parts }
 end
 
----Describe position `p` in the view (description_of()) and show its diagrams.
+---Describe position `p` in the view (description_of()) and show its page, if it has one.
 ---@param p integer
 function Explain:describe(p)
   local session = self.session
   ---@cast session -?
-  local text, opts, sources = self:description_of(p)
-  session.view:set_description(text, opts)
-  if self.diagram then
-    self.diagram:set(p, sources)
+  local model = require("duet.review.explain.model")
+  session.view:set_description(self:description_of(p))
+  if self.page then
+    local step = self.steps[p]
+    local name = step and ("Step %d.%d"):format(step.group, step.index) or "Overview"
+    self.page:set(p, model.page_parts(self.walk, p), name)
   end
 end
 
@@ -435,7 +437,7 @@ function Explain:go(p, how)
   self.pos = p
   local view = session.view
   view:set_current(model.entry_of(self.kinds, p))
-  -- Its markdown drawn while the option is on (read now, as the markers do); its diagrams.
+  -- Its markdown drawn while the option is on (read now, as the markers do); its page.
   self:describe(p)
   -- The current step's marker, if its file is shown; else once it is ("shown").
   self:draw_markers()
@@ -683,10 +685,10 @@ function Explain:keys(owner_keys, keys)
       },
       {
         lhs = keys.diagram,
-        desc = "the explanation's diagrams: show them, move into them, or (in them) hide them",
+        desc = "the explanation's page: show it, move into it, or (in it) close it",
         run = function()
-          if self.diagram then
-            self.diagram:key()
+          if self.page then
+            self.page:key()
           end
         end,
       },
@@ -811,7 +813,7 @@ function Explain:start(opts)
   local session, err = require("duet.review.session").ReviewSession.new(vim.tbl_extend("force", opts, {
     outline = self:outline(1),
     description = (self:description_of(0)),
-    -- With the diagrams' sources, not their placeholders.
+    -- The overview's text, also when its page shows it.
     side_description = require("duet.review.explain.model").description(self.walk, 0),
     keys = self:keys(opts.keys, keys),
   }))
@@ -819,7 +821,7 @@ function Explain:start(opts)
   if not session then
     return nil, err
   end
-  self.diagram = require("duet.review.explain.diagram").Diagram.new(self.nth, {
+  self.page = require("duet.review.explain.page").Page.new(self.nth, {
     windows = function()
       return not session.closed and session.view:windows() or nil
     end,
@@ -832,9 +834,9 @@ function Explain:start(opts)
   })
   -- Its float, buffer and autocmds go with the session, however the steps below go.
   session:on("ended", function()
-    self.diagram:close()
+    self.page:close()
   end)
-  -- The overview's markdown drawn, its title as written; its diagrams.
+  -- The overview's page, or its title in the description.
   self:describe(0)
   if #left_out > 0 then
     require("duet.util").notify(
@@ -848,7 +850,7 @@ function Explain:start(opts)
   session:on("shown", function(event)
     self:on_shown(event.path)
     -- The diff's windows may have changed (a file shown alone).
-    self.diagram:place()
+    self.page:place()
   end)
   session:on("relined", function(event)
     self:on_relined(event)

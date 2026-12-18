@@ -35,7 +35,8 @@ conversation.lua           -- the side conversation `c` opens: its prompts, its 
 explain.lua                -- an explanation over a review session: outline, description, step and group keys
 explain/model.lua          -- an explanation's model: parse, check against the diff, outline, notes (pure)
 explain/markers.lua        -- an explanation's step markers: signs and notes as virtual lines, padded, scrolled
-explain/diagram.lua        -- an explanation's Mermaid diagrams in a float over the diff
+explain/page.lua           -- an explanation's page: the overview or a text step in a float
+explain/compose.lua        -- a page's lines: the text wrapped, its diagrams in place (pure)
 explain/prompt.lua         -- the explain protocol: MCP prompt, :Duet explain, the skill (pure)
 ```
 

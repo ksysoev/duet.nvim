@@ -37,7 +37,8 @@ opencode, GitHub Copilot CLI, pi and Kiro CLI are built in.
 ### Explain
 
 Ask the agent to explain its change, or run `:Duet explain`: the review tab lists its tour, the overview,
-then groups of steps, each marked in the diff. A Mermaid diagram in the tour shows in a float over the diff (`gm`).
+then groups of steps, each marked in the diff. The overview and a text-only step show on a page over the diff, their
+markdown drawn and each Mermaid diagram rendered in its place (`gm` moves into it).
 Step through with `]s` and `[s`, annotate as you go, and `q` hands your notes back. `:Duet explain PR 123`
 explains a pull request: the agent reads it with `gh`, walks you through it read-only, and answers your annotations
 without touching the code.

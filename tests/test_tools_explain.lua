@@ -111,6 +111,31 @@ local PRELUDE = [[
     local view = require("duet.review.ui").current()
     return vim.api.nvim_buf_get_lines(view:panel_buffer(), 0, -1, false)
   end
+  -- The lines of the explanation's page shown in the current tab ({} without one): the
+  -- overview's and a text step's text (#745).
+  _G.page_lines = function()
+    for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+      local buf = vim.api.nvim_win_get_buf(win)
+      if vim.api.nvim_buf_get_name(buf):find("duet://explain-page", 1, true) then
+        return vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+      end
+    end
+    return {}
+  end
+  -- Close the page shown in the current tab as the user does (`:q` in it), so it covers no cell
+  -- of the diff for this visit.
+  _G.close_page = function()
+    local from = vim.api.nvim_get_current_win()
+    for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+      if vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(win)):find("duet://explain-page", 1, true) then
+        vim.api.nvim_set_current_win(win)
+        vim.cmd("quit")
+      end
+    end
+    if vim.api.nvim_win_is_valid(from) then
+      vim.api.nvim_set_current_win(from)
+    end
+  end
   -- The label of the panel's current entry (its `>` and marks dropped): where the explanation
   -- is. A step on code has no description (#545).
   _G.current = function()
@@ -282,7 +307,7 @@ T["a context step: its file listed after the changes, also after R; it covers no
         return { file.path, file.context or false }
       end, view.files)
     end
-    local got = { files = files(), panel = vim.list_slice(_G.panel(), 7) }
+    local got = { files = files(), panel = vim.list_slice(_G.panel(), 3) }
     local listed = view.files
     view:reload()
     assert(_G.wait(function()
@@ -455,7 +480,9 @@ end
 T["the view: the outline and the overview, steps with their range highlighted, text steps without"] = function()
   child.lua("_G.walk()")
   local panel = child.lua_get("_G.panel()")
-  eq(vim.list_slice(panel, 1, 4), { "uncommitted changes", "Rename", "", "Upper-cased lines." })
+  -- The overview on its page (#745), no description in the panel.
+  eq(vim.list_slice(panel, 1, 2), { "uncommitted changes", "? help" })
+  eq(child.lua_get("_G.page_lines()"), { "```", "Rename", "", "```", "Upper-cased lines." })
   eq(vim.list_slice(panel, #panel - 5), {
     "> Overview",
     "  1. Zeta",
@@ -477,9 +504,9 @@ T["the view: the outline and the overview, steps with their range highlighted, t
   -- A step on code: the current entry, and no description (its note is in the diff).
   eq(child.lua_get("_G.current()"), "1.1 The change")
   eq(child.lua_get("vim.list_slice(_G.panel(), 1, 2)"), { "uncommitted changes", "? help" })
-  -- A text step: the diff stays, its highlight goes.
+  -- A text step: the diff stays, its highlight goes; its text on its page.
   child.lua("require('duet.review.ui').current():extra_key(']s').run()")
-  eq(child.lua_get("{ _G.highlighted('new'), _G.panel()[2], require('duet.review.ui').current().shown }"), {
+  eq(child.lua_get("{ _G.highlighted('new'), _G.page_lines()[2], require('duet.review.ui').current().shown }"), {
     {},
     "Group 1/2 · Step 2/2",
     "zeta.lua",
@@ -691,6 +718,8 @@ T["with 'number' on, the range's line numbers, changed lines too, and no others 
     for _, win in pairs(view:windows()) do
       vim.wo[win].number = true
     end
+    -- The overview's page over the diff covers the old window's numbers (#745).
+    _G.close_page()
   ]])
   local before = number_cells("new")
   -- No range yet: the numbers are as the old window's.
@@ -706,8 +735,8 @@ T["with 'number' on, the range's line numbers, changed lines too, and no others 
   local marked = number_cells("new")
   eq(marked[1], before[1])
   eq({ marked[2] ~= before[2], marked[3] ~= before[3], marked[2] == marked[3] }, { true, true, true })
-  -- The text step: the numbers are as they were.
-  child.lua("require('duet.review.ui').current():extra_key(']s').run()")
+  -- The text step: the numbers are as they were (its page closed).
+  child.lua("require('duet.review.ui').current():extra_key(']s').run(); _G.close_page()")
   eq(
     h.wait(function()
       return vim.deep_equal(number_cells("new"), before)
@@ -940,7 +969,7 @@ T["<CR> on a group goes to its first step; on the overview, to the overview"] = 
     vim.api.nvim_win_set_cursor(0, { #lines - 5, 0 })
     view:open_under_cursor()
   ]])
-  eq(child.lua_get("{ _G.panel()[2], _G.panel()[#_G.panel() - 5], _G.highlighted('old') }"), {
+  eq(child.lua_get("{ _G.page_lines()[2], _G.panel()[#_G.panel() - 5], _G.highlighted('old') }"), {
     "Rename",
     "> Overview",
     {},
@@ -1252,7 +1281,7 @@ T["<LocalLeader>r on the file's own buffer marks the current step reviewed"] = f
   child.type_keys(",r")
   eq(
     h.wait(function()
-      return child.lua_get("_G.panel()[2]") == "Group 1/2 · Step 2/2"
+      return child.lua_get("_G.page_lines()[2]") == "Group 1/2 · Step 2/2"
     end),
     true
   )

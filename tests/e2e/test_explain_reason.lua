@@ -139,20 +139,20 @@ local function wait_outline(want)
   end
 end
 
----Wait until the description's first two lines (where the step is, its group's and its own
----title) are `want`; fail with them. The panel wraps a long line: its rows are joined with spaces.
+---Wait until a text step's page (#745) shows `want` (where the step is, its group's and its own
+---title); fail with it. A long line is wrapped: its rows are joined with spaces.
 ---@param want string[]
 local function wait_description(want)
   local text = table.concat(want, " ")
   local function got()
-    return table.concat(panel() or {}, " ")
+    return table.concat(e.page_lines(child) or {}, " ")
   end
   if
     not h.wait(function()
       return (" " .. got() .. " "):find(" " .. text .. " ", 1, true) ~= nil
     end, e.TIMEOUT)
   then
-    error(("description: %s, not %s"):format(vim.inspect(panel()), vim.inspect(want)), 2)
+    error(("page: %s, not %s"):format(vim.inspect(e.page_lines(child)), vim.inspect(want)), 2)
   end
 end
 
@@ -253,7 +253,7 @@ set["reasons in the panel's marks, on a step's title in the diff and in a text s
   -- The panel is focused at the overview; ]s steps through the tour.
   e.type(child, "]s")
   wait_title(h.glyph(0xEB70) .. " step 1.1: The change [focus: public API]")
-  -- A text step: in the panel's description.
+  -- A text step: on its page (#745).
   e.type(child, "]s")
   wait_description({ "Group 1/2 · Step 2/2", "Core › Why [focus: concurrency]" })
   e.type(child, "]s")

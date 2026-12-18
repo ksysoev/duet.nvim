@@ -59,8 +59,8 @@ local ns = vim.api.nvim_create_namespace("duet.review")
 ---@field markdown? boolean draw the description's markdown (duet.review.markdown): its markers
 ---hidden, its spans in their DuetMarkdown* group over DuetReviewDescription; plain when it fails
 ---@field parts? duet.markdown.Part[] the description in parts (drawn with draw_parts(), with
----`markdown` or not), only those with `markdown` drawn as markdown, those with `hl` in that group
----(nil: all of it as `markdown` says)
+---`markdown` or not), only those with `markdown` drawn as markdown (nil: all of it as `markdown`
+---says)
 ---@field filter boolean list only the files not reviewed
 ---@field state? string the state of the file list (`error: …`, `loading files…`, `no changes`),
 ---nil once there are files
@@ -213,7 +213,7 @@ function Panel:render(follow)
     local texts, spans
     if model.markdown or model.parts then
       -- Its markdown drawn: each line's indent kept (a list's nesting, a fenced block), each span
-      -- over the description's group. In parts, also without markdown: a part's own group.
+      -- over the description's group. In parts, each drawn as its `markdown` says.
       texts, spans = require("duet.review.markdown").draw_parts(
         model.parts and require("duet.review.markdown").with_markdown(model.parts, model.markdown == true)
           or { { text = model.description, markdown = true } },

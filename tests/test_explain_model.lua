@@ -586,6 +586,50 @@ T["description"]["a step on a whole file (no line, no marker in the diff): as a 
   eq(model.note(walk, 1), nil)
 end
 
+-- #745: the overview and a text step are shown on a page, with their parts.
+T["page_parts"] = MiniTest.new_set({
+  parametrize = {
+    { "the overview", function(_) end, 0, true },
+    {
+      "an empty overview: no page",
+      function(input)
+        input.overview = ""
+      end,
+      0,
+      false,
+    },
+    {
+      "an overview of white space: no page",
+      function(input)
+        input.overview = "  \n "
+      end,
+      0,
+      false,
+    },
+    { "a text step", function(_) end, 2, true },
+    { "a step on code: no page", function(_) end, 1, false },
+    {
+      "a step on a whole file: no page (its description is the view's)",
+      function(input)
+        input.groups[1].steps[1].line = nil
+      end,
+      1,
+      false,
+    },
+  },
+})
+
+T["page_parts"]["%s"] = function(_, patch, pos, paged)
+  local input = args()
+  patch(input)
+  local walk = assert(model.parse(input))
+  local parts = model.page_parts(walk, pos)
+  eq(parts ~= nil, paged)
+  if parts then
+    eq(parts, model.description_parts(walk, pos))
+  end
+end
+
 T["subject"] = MiniTest.new_set({
   parametrize = {
     {

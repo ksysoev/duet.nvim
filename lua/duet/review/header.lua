@@ -38,7 +38,7 @@ end
 
 ---The header's lines: the label, the help key and the state, then the description; with
 ---`model.markdown`, the description's markdown drawn, wrapped to `width`; with `model.parts`, in
----parts (a part's `hl` its group).
+---parts.
 ---@param model duet.review.PanelModel
 ---@param width integer
 ---@return string[] lines

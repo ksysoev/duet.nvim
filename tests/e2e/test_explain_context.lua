@@ -366,7 +366,10 @@ local function panes()
     local buf = vim.api.nvim_win_get_buf(wins.new)
     return {
       old = wins.old ~= nil and vim.api.nvim_win_is_valid(wins.old),
-      count = #vim.api.nvim_tabpage_list_wins(0),
+      -- The panes: not a float (the explanation's page, #745).
+      count = #vim.tbl_filter(function(win)
+        return vim.api.nvim_win_get_config(win).relative == ""
+      end, vim.api.nvim_tabpage_list_wins(0)),
       name = vim.api.nvim_buf_get_name(buf),
       modifiable = vim.bo[buf].modifiable,
     }
@@ -434,7 +437,7 @@ main["a context step shows its unchanged file read-only in one pane; ]s and [s c
   e.type(child, "]s")
   eq(
     h.wait(function()
-      return panel()[2] == "Group 1/2 · Step 3/3"
+      return (e.page_lines(child) or {})[1] == "Group 1/2 · Step 3/3"
     end, e.TIMEOUT),
     true
   )
@@ -632,7 +635,7 @@ main["a context step covers no change: the changes it is next to stay not covere
   call(1, walk)
   wait_review()
   local lines = panel()
-  eq(lines[3], "1 change not covered")
+  eq(e.page_lines(child)[2], "1 change not covered")
   eq(vim.list_slice(lines, #lines - 1), { "  3. Not covered by the explanation", "    3.1 zeta.lua:2-3" })
   e.type(child, "q")
   eq(answer(1), { APPROVED, false })

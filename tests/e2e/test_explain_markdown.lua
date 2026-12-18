@@ -403,12 +403,26 @@ on["without the markdown_inline parser: the note as written, logged once, no not
     for _ in text:gmatch("markdown: drawn as plain text: markdown: no markdown_inline parser") do
       n = n + 1
     end
-    return n
+    local page = select(2, text:gsub("the page drawn as plain text: no markdown_inline parser", ""))
+    return n, page
   end
   h.wait(function()
     return logged() > 0
   end, e.TIMEOUT)
-  eq(logged(), 1)
+  -- Logged once each: the notes', and the overview's page's (#745), drawn when it opened.
+  eq({ logged() }, { 1, 1 })
+  -- Back at the overview: its page as plain text, its lines as written, no fence hidden.
+  e.type(child, "[s", "[s")
+  eq(
+    h.wait(function()
+      return e.page_lines(child) ~= nil
+    end, e.TIMEOUT),
+    true
+  )
+  eq(e.page_lines(child), { "Nums", "", "Upper-cased line 1." })
+  eq({ logged() }, { 1, 1 })
+  e.type(child, "]s")
+  wait_lines({ { { "  Calls **this**.", NOTE } } })
   -- No notification of it (the review's own notice only).
   eq(
     vim.tbl_filter(function(n)

@@ -75,8 +75,8 @@ M.explain_steps = { "next_step", "prev_step" }
 ---The explanation's group keys, added after its step keys.
 M.explain_groups = { "next_group", "prev_group", "mark_group" }
 
----The explanation's diagram key (show, focus or hide the float of its diagrams), added after its
----group keys.
+---The explanation's diagram key (show, focus or close its page, the float of the overview and a
+---text step with their diagrams), added after its group keys.
 M.explain_diagram = { "diagram" }
 
 ---The explanation's keys by their config names: the step keys, the group keys, then the diagram

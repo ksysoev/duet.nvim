@@ -1,9 +1,10 @@
 ---@brief The model of an explanation (|duet-tools-explain|): the agent's ordered tour of its
 --- changes, an overview and groups of steps, each step on a range of a file of the diff, on a
 --- range of an unchanged file (a context step) or text only. Pure: parse() checks the shape of the
---- tool's arguments, check() the steps against the diff's files, and outline(), description()
---- and note() give what the review view shows (the panel's entries, the description of the
---- overview and of a step with no line, and the note of a step on code, drawn in the diff).
+--- tool's arguments, check() the steps against the diff's files, and outline(), description(),
+--- page_parts() and note() give what the review view shows (the panel's entries, the description
+--- of a step on a whole file, the page of the overview and of a text step, and the note of a step
+--- on code, drawn in the diff).
 --- heading() gives a group's line above its first step on code; uncovered() the changes no step
 --- covers, which add_uncovered() lists as a last group. The controller is duet.review.explain.
 
@@ -731,7 +732,7 @@ end
 ---summaries in the diff are), and duet's lines around it (the titles, the position, the context
 ---note and the blank lines between) without: shown as written. {} for a step on code. The
 ---overview and a text step's body (no file) have `diagrams`: their ```mermaid fences are the
----explanation's diagrams (duet.review.explain.diagram).
+---diagrams their page shows (page_parts()).
 ---@param walk duet.explain.Explanation
 ---@param pos integer 0: the overview; k: the k-th step of steps()
 ---@return duet.markdown.Part[]
@@ -781,6 +782,23 @@ function M.description_parts(walk, pos)
     parts[#parts + 1] = { text = step.body, markdown = true, diagrams = step.file == nil or nil }
   end
   return parts
+end
+
+---The parts of the page at position `pos` (duet.review.explain.page), description_parts(): the
+---overview's when it is not empty, a text step's (one without a file); nil where there is no
+---page (an empty overview, a step on code or on a whole file), whose description is the view's.
+---@param walk duet.explain.Explanation
+---@param pos integer 0: the overview; k: the k-th step of steps()
+---@return duet.markdown.Part[]|nil
+function M.page_parts(walk, pos)
+  if pos == 0 then
+    if not walk.overview:find("%S") then
+      return nil
+    end
+  elseif assert(M.steps(walk)[pos], "explain: no such step").file then
+    return nil
+  end
+  return M.description_parts(walk, pos)
 end
 
 ---The note of a step on code while it is the current one, drawn in the diff under its title.

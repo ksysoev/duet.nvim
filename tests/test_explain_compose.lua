@@ -1,0 +1,283 @@
+-- Unit tests of duet.review.explain.compose (issue #745), in process: the lines of an
+-- explanation's page from the parts of its description. Each case gives the parts, the options
+-- and the lines expected, each written `<width>|<line>` (its width as shown; a line the markdown
+-- hides has width 0). The page as a user sees it is in tests/e2e/test_explain_diagrams.lua.
+
+local MiniTest = require("mini.test")
+local h = dofile("tests/helpers.lua")
+local eq = MiniTest.expect.equality
+
+local T = MiniTest.new_set({ hooks = { pre_case = h.reset_modules } })
+
+---The page of `parts`, its lines written `<width>|<line>`, and the rest of it.
+---@param parts duet.markdown.Part[]
+---@param opts table width, markdown (default true), results (default {})
+---@return string[] lines
+---@return duet.explain.PageLines page
+local function compose(parts, opts)
+  local page = require("duet.review.explain.compose").lines(parts, {
+    width = opts.width or 30,
+    markdown = opts.markdown ~= false,
+    results = opts.results or {},
+  })
+  local out = {} ---@type string[]
+  for i, line in ipairs(page.lines) do
+    out[i] = ("%d|%s"):format(page.widths[i], line)
+  end
+  return out, page
+end
+
+---A part of the agent's markdown.
+---@param text string|string[]
+---@param diagrams? boolean
+---@return duet.markdown.Part
+local function md(text, diagrams)
+  if type(text) == "table" then
+    text = table.concat(text, "\n")
+  end
+  return { text = text, markdown = true, diagrams = diagrams }
+end
+
+T["lines(): the agent's markdown"] = MiniTest.new_set({
+  parametrize = {
+    {
+      "a paragraph wrapped at word boundaries, runs of spaces as one",
+      { md("one two three  four five six seven eight nine ten") },
+      20,
+      { "18|one two three four", "20|five six seven eight", "8|nine ten" },
+    },
+    {
+      "widths as shown: emphasis, a code span and a link's URL hidden, a span kept across rows",
+      { md("See **two words** and `x()` in [the docs](https://example.com/a/b) now.") },
+      20,
+      { "17|See **two words** and", "20|`x()` in [the docs](https://example.com/a/b) now." },
+    },
+    {
+      "a list item's further rows under its text, a nested item's under its own",
+      { md({ "- one two three four five", "  - six seven eight nine ten", "10. eleven twelve thirteen" }) },
+      16,
+      {
+        "15|- one two three",
+        "11|  four five",
+        "13|  - six seven",
+        "14|    eight nine",
+        "7|    ten",
+        "10|10. eleven",
+        "10|    twelve",
+        "12|    thirteen",
+      },
+    },
+    {
+      "a paragraph line under a list item keeps its indent on every row",
+      { md({ "1. First:", "   which shows the call path" }) },
+      16,
+      { "9|1. First:", "14|   which shows", "16|   the call path" },
+    },
+    {
+      "a block quote: each row after its prefix",
+      { md("> one two three four five") },
+      12,
+      { "9|> one two", "12|> three four", "6|> five" },
+    },
+    {
+      "a heading, a table row, a thematic break and a setext underline as written",
+      { md({ "## A heading wider than the width", "| a | b | c | d | e | f |", "---", "Title", "=====" }) },
+      10,
+      { "33|## A heading wider than the width", "25|| a | b | c | d | e | f |", "3|---", "5|Title", "5|=====" },
+    },
+    {
+      "a word wider than the room: on a row of its own, not cut",
+      { md("a https://example.com/a/very/long/path b") },
+      12,
+      { "1|a", "36|https://example.com/a/very/long/path", "1|b" },
+    },
+    {
+      "blank lines kept, those at the start and the end left out",
+      { md({ "", "one", "", "", "two", "" }) },
+      20,
+      { "3|one", "0|", "0|", "3|two" },
+    },
+  },
+})
+
+T["lines(): the agent's markdown"]["%s"] = function(_, parts, width, want)
+  eq((compose(parts, { width = width })), want)
+end
+
+T["lines(): a wrapped row never starts another block"] = MiniTest.new_set({
+  parametrize = {
+    { "a dash would make a list item", "aaaa bbbb - cc", 10, { "4|aaaa", "9|bbbb - cc" } },
+    { "a hash would make a heading", "aaaa bbbb ## cc", 10, { "4|aaaa", "10|bbbb ## cc" } },
+    { "a number would make an ordered list", "aaaa bbbb 1. cc", 10, { "4|aaaa", "10|bbbb 1. cc" } },
+    { "a quote marker", "aaaa bbbb >x cc", 10, { "4|aaaa", "10|bbbb >x cc" } },
+    { "two starters: both go down with the word before", "aa bbbb - + cc", 10, { "2|aa", "8|bbbb - +", "2|cc" } },
+    { "no word to move: the starter stays on its row", "aaaaaaaaa - b", 10, { "11|aaaaaaaaa -", "1|b" } },
+    { "a word that only starts like one is fine", "aaaa bbbb -x #y 2.5", 10, { "9|aaaa bbbb", "9|-x #y 2.5" } },
+    { "seven hashes are no heading", "aaaa bbbb ####### c", 10, { "9|aaaa bbbb", "9|####### c" } },
+  },
+})
+
+T["lines(): a wrapped row never starts another block"]["%s"] = function(_, text, width, want)
+  eq((compose({ md(text) }, { width = width })), want)
+end
+
+T["lines(): fenced blocks"] = MiniTest.new_set({
+  parametrize = {
+    {
+      "as written, never wrapped, the fence lines hidden",
+      { md({ "Code:", "```lua", "local x = 1 -- a long line of code", "```", "After." }) },
+      { "5|Code:", "0|```lua", "34|local x = 1 -- a long line of code", "0|```", "6|After." },
+    },
+    {
+      "one left open is closed at the part's end, the next part after it",
+      { md({ "```", "**not bold**" }), { text = "Head", markdown = false } },
+      { "0|```", "12|**not bold**", "0|```", "0|```", "4|Head", "0|```" },
+    },
+    {
+      "a ```mermaid fence of a part without diagrams: as written",
+      { md({ "```mermaid", "graph LR", "```" }) },
+      { "0|```mermaid", "8|graph LR", "0|```" },
+    },
+  },
+})
+
+T["lines(): fenced blocks"]["%s"] = function(_, parts, want)
+  eq((compose(parts, { width = 20 })), want)
+end
+
+T["lines(): duet's own lines"] = MiniTest.new_set()
+
+T["lines(): duet's own lines"]["in one hidden fenced block, as written, each row in DuetExplainPageHead"] = function()
+  local lines, page = compose({
+    { text = "Group 1/2 · Step 1/3\nCore › Handle *.lua and *.vim [focus]", markdown = false },
+    md("Summary **here**."),
+    { text = "", markdown = false },
+    md("Body."),
+  }, { width = 20 })
+  eq(lines, {
+    "0|```",
+    "20|Group 1/2 · Step 1/3",
+    "19|Core › Handle *.lua",
+    "17|and *.vim [focus]",
+    "0|```",
+    "13|Summary **here**.",
+    "0|```",
+    "0|",
+    "0|```",
+    "5|Body.",
+  })
+  eq(page.hls, {
+    { 1, 0, #"Group 1/2 · Step 1/3", "DuetExplainPageHead" },
+    { 2, 0, #"Core › Handle *.lua", "DuetExplainPageHead" },
+    { 3, 0, #"and *.vim [focus]", "DuetExplainPageHead" },
+  })
+  eq(page.rows, 6)
+end
+
+T["lines(): duet's own lines"]["a fence longer than a backtick run in them"] = function()
+  local lines = compose({ { text = "Use ``` here", markdown = false } }, { width = 30 })
+  eq(lines, { "0|````", "12|Use ``` here", "0|````" })
+end
+
+-- Diagrams --------------------------------------------------------------------------------------
+
+local FLOW = md({ "Flow:", "```mermaid", "graph LR", "A-->B", "```", "Done." }, true)
+
+T["lines(): a diagram in its place"] = MiniTest.new_set({
+  parametrize = {
+    {
+      "pending: rendering… in DuetDiagramHint",
+      { FLOW },
+      {},
+      { "5|Flow:", "0|```", "10|rendering…", "0|```", "5|Done." },
+      { { 2, 0, #"rendering…", "DuetDiagramHint" } },
+      { { first = 2, count = 1 } },
+    },
+    {
+      "rendered: its lines, never wrapped",
+      { FLOW },
+      { { lines = { "+------------------------+", "| A |---->| B |" } } },
+      { "5|Flow:", "0|```", "26|+------------------------+", "15|| A |---->| B |", "0|```", "5|Done." },
+      {},
+      { { first = 2, count = 2 } },
+    },
+    {
+      "failed: the reason on one line in DuetDiagramError, then the source",
+      { FLOW },
+      { { err = "diagrams: bad\ndiagram" } },
+      { "5|Flow:", "0|```", "21|diagrams: bad diagram", "8|graph LR", "5|A-->B", "0|```", "5|Done." },
+      { { 2, 0, #"diagrams: bad diagram", "DuetDiagramError" } },
+      { { first = 2, count = 3 } },
+    },
+    {
+      "in a list item: indented under it, the list goes on",
+      { md({ "1. Flow:", "   ```mermaid", "   graph TD", "   ```", "   which shows it", "2. Next" }, true) },
+      { { lines = { "+--+" } } },
+      { "8|1. Flow:", "0|   ```", "7|   +--+", "0|   ```", "17|   which shows it", "7|2. Next" },
+      {},
+      { { first = 2, count = 1 } },
+    },
+    {
+      "opened on a list item's line: the fence after its bullet",
+      { md({ "1. First", "2. ```mermaid", "   graph TD", "   ```" }, true) },
+      {},
+      { "8|1. First", "0|2. ```", "13|   rendering…", "0|   ```" },
+      { { 2, 3, 3 + #"rendering…", "DuetDiagramHint" } },
+      { { first = 2, count = 1 } },
+    },
+    {
+      "two diagrams, each at its place and by its index; a fence longer than a backtick run",
+      { md({ "```mermaid", "a", "```", "Then:", "```mermaid", "b", "```" }, true) },
+      { [2] = { lines = { "x ``` y" } } },
+      { "0|```", "10|rendering…", "0|```", "5|Then:", "0|````", "7|x ``` y", "0|````" },
+      { { 1, 0, #"rendering…", "DuetDiagramHint" } },
+      { { first = 1, count = 1 }, { first = 5, count = 1 } },
+    },
+  },
+})
+
+T["lines(): a diagram in its place"]["%s"] = function(_, parts, results, want, want_hls, want_blocks)
+  local lines, page = compose(parts, { width = 20, results = results })
+  eq(lines, want)
+  eq(page.hls, want_hls)
+  eq(page.blocks, want_blocks)
+end
+
+T["sources()"] = function()
+  local compose_mod = require("duet.review.explain.compose")
+  eq(
+    compose_mod.sources({
+      { text = "```mermaid\nnot one\n```", markdown = true },
+      FLOW,
+      md({ "  ```mermaid", "  graph TD", "  ```", "```lua", "```mermaid", "```" }, true),
+    }),
+    { "graph LR\nA-->B", "graph TD" }
+  )
+end
+
+-- Markdown off ------------------------------------------------------------------------------------
+
+T["lines() with markdown off"] = MiniTest.new_set()
+
+T["lines() with markdown off"]["as written: no fence added, raw widths, diagrams drawn"] = function()
+  local lines, page = compose({
+    { text = "Nums", markdown = false },
+    { text = "", markdown = false },
+    md({ "A **b** and [c](u) go", "- ```mermaid", "  graph", "  ```", "```lua", "x" }, true),
+  }, { width = 16, markdown = false, results = { { lines = { "+--+", "|AB|" } } } })
+  eq(lines, {
+    "4|Nums",
+    "0|",
+    "11|A **b** and",
+    "9|[c](u) go",
+    "6|- +--+",
+    "6|  |AB|",
+    "6|```lua",
+    "1|x",
+  })
+  eq(page.hls, { { 0, 0, 4, "DuetExplainPageHead" } })
+  eq(page.blocks, { { first = 4, count = 2 } })
+  eq(page.rows, 8)
+end
+
+return T

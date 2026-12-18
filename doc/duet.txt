@@ -1050,12 +1050,12 @@ review ~
                                           *duet-config-review-explain-diagram*
         diagram ~
             `string` (default: `"gm"`)
-            Show, move into or hide the float of the explanation's
-            diagrams (|duet-explain-diagrams|): with the float shown,
-            move the focus into it; in it, hide it and go back to the
-            window you came from; hidden, show it again. Where the
-            current position has no diagram, a message says so. Its key
-            is in the placeholder line of each diagram. On the file's own
+            Show, move into or close the page of the overview or a text
+            step (|duet-explain-pages|): with the page shown, move the
+            focus into it; in it, close it for this visit and go back to
+            the window you came from; closed, show it again. Where the
+            current position has no page, a message says so. Its key is
+            in the page's title while a line is cut. On the file's own
             buffer it replaces Neovim's `gm` (to the middle of the screen
             line) while an explanation shows it.
                                         *duet-config-review-explain-sign*
@@ -1070,9 +1070,10 @@ review ~
         markdown ~
             `boolean` (default: `true`)
             Draw the inline markdown of the current step's note and a
-            group's summary in the diff, and of the explanation's
-            description in the panel (or the header without one: the
-            overview, a text step's) (see |duet-tools-explain|):
+            group's summary in the diff, of the explanation's
+            description in the panel (or the header without one: a step
+            on a whole file's) (see |duet-tools-explain|), and the
+            markdown of its pages (|duet-explain-pages|):
             bold, italic, `code`, strikethrough and a link's label in
             their |hl-DuetMarkdownStrong| … groups, the markers and a
             link's URL hidden, a list item's rows indented under its
@@ -1088,11 +1089,12 @@ review ~
             blocks are known: an indented code block (4 spaces or more) is
             read as text: put code in a fenced block, whose lines are
             shown as written, spaces kept (a line wider than the window
-            cut into rows of its width). In the description, the titles
-            are shown as written: only the agent's text (the overview, a
-            group's summary, a step's body) is markdown. `false`: the
-            text as written. Read each time the markers are drawn, and
-            the description when a step is shown.
+            cut into rows of its width). In the description and on a
+            page, the titles are shown as written: only the agent's text
+            (the overview, a group's summary, a step's body) is markdown.
+            `false`: the text as written (a page's diagrams are still
+            drawn). Read each time the markers are drawn, and the
+            description and the page when a step is shown.
 
                                                             *duet-config-plan*
 plan ~
@@ -3358,16 +3360,21 @@ The tools ~
                (`1.1 <title>`) in the order given, with `[focus]` or
                `[skim]` (each with its own reason: `[focus: <reason>]`),
                and `[context]` after a context step
-               (|hl-DuetExplainContext|); the description under the
-               label shows the title and the overview, or the current
-               step when it has no `line` (a text step, or one on a
-               whole file): "Group i/n · Step j/m" (" · context" after
-               it, and the line "Not in the diff, shown for context."
-               for a context step), its group's and its own title (with
-               the attention, the step's else its group's, and the
-               reason, the step's else its group's when the step has no
-               other attention than its group's), the group's summary
-               and the step's body. For a step on code (a `file` and a
+               (|hl-DuetExplainContext|). The overview (the title, the
+               count of changes not covered and the overview's text) and
+               a text step (one without `file`) are shown on a page over
+               the diff (|duet-explain-pages|), and the description under
+               the label is then empty; with an empty overview the
+               description shows the title and there is no page. For a
+               step on a whole file (a `file` without `line`) the
+               description shows it: "Group i/n · Step j/m" (" · context"
+               after it, and the line "Not in the diff, shown for
+               context." for a context step), its group's and its own
+               title (with the attention, the step's else its group's,
+               and the reason, the step's else its group's when the step
+               has no other attention than its group's), the group's
+               summary and the step's body; a text step's page shows the
+               same. For a step on code (a `file` and a
                `line`) the description is empty: its note is in the
                diff, under its marker (below), and the panel's current
                row says where the tour is. The description's inline
@@ -3542,45 +3549,65 @@ The tools ~
                  skipped on purpose. On another group, the panel's cursor
                  stays there.
                - `gm` (|duet-config-review-explain-diagram|; on the
-                 file's own buffer as typed): the float of the diagrams
-                 (below): move into it, back out of it (hiding it), or
-                 show it again.
-                                                    *duet-explain-diagrams*
-               Diagrams: a Mermaid diagram in the overview or in a text
-               step's body (a step without `file`), a fenced block whose
-               info string is `mermaid` (|duet-diagrams|), is shown in
-               the panel's description (the header's without a panel)
-               as one line in its place, `[diagram: <its first line>] gm`
-               (|hl-DuetDiagramHint|), after the fence's indent or list
-               bullet: a diagram in a list item stays in the item. While that position is current, a
-               float over the diff (the region of the review's diff
-               windows, not the panel; wider with the panel hidden) shows
-               its diagrams rendered by |duet-diagrams|' renderer, in the
-               order written, a rule between two, its title `Diagram` or
-               `Diagrams (N)`. It opens without the focus, sized to its
-               content up to that region, with a border and `nowrap`. A
-               diagram wider than that region widens the float to the
-               left, over the panel, its right edge kept, as far as the
-               editor's width allows. One still wider is cut: the title
-               says so (`Diagram · gm, zl/zh scroll`), each row that goes on
-               past the float's right edge shows `→` in its last column,
-               and once scrolled (`zl`, `zL` and the like) each row with
-               text left of the view shows `←` in its first
-               (|hl-DuetDiagramHint|). While a
-               render runs it shows `rendering…`; a diagram that could not
-               be rendered (no renderer, |duet-config-diagrams-cmd| set to
-               `false`, a failure) shows why on one line
-               (|hl-DuetDiagramError|), then its source as written, with
-               no notification. The float closes when a step without a
-               diagram becomes current and with the review; it shows only
-               in the review's tab, and is laid out again when the
-               editor or the review's windows are resized. `gm` with the
-               float shown moves the focus into it; in it, `q` goes back
-               to the window you came from, and `gm` does too and hides
-               the float for the rest of the explanation, until `gm`
-               shows it again. Where the current position has no diagram,
-               `gm` says so. A step on a whole file shows its fences as
-               written, as a description of another review does.
+                 file's own buffer as typed): the page (below): move
+                 into it, back out of it (closing it), or show it again.
+                                        *duet-explain-pages* *duet-explain-diagrams*
+               Pages: while the overview (when it is not empty) or a
+               text step (a step without `file`) is current, a float over
+               the diff (the region of the review's diff windows, not the
+               panel; wider with the panel hidden) shows its whole text:
+               duet's lines (the title and the count of changes not
+               covered; or where the step is, its group's and its own
+               title with the attention and reason, and the context note)
+               in |hl-DuetExplainPageHead|, the agent's text (the
+               overview; the group's summary and the step's body) with
+               its markdown drawn, and each Mermaid diagram in it, a
+               fenced block whose info string is `mermaid`
+               (|duet-diagrams|), rendered by |duet-diagrams|' renderer in
+               its place: a diagram in a list item stays in the item and
+               the list goes on. Its title is `Overview` or `Step 1.2`.
+               The page is a buffer named `duet://explain-page`, of
+               filetype `duet_explain_page`, drawn by Neovim's treesitter
+               markdown highlighting with 'conceallevel' 2: emphasis,
+               code spans and a link's brackets and URL show without
+               their markers, and the fence lines of a fenced block are
+               hidden (a render plugin that you enable for the filetype
+               `duet_explain_page` draws it instead). duet wraps the text
+               at word boundaries to 90 columns, or to the diff's width
+               when it is narrower: a list item's further rows start under
+               its text, and a row never starts with a word that would
+               make it another block (`-`, `#`, `1.`, `>`, …). Fenced
+               blocks, diagrams, headings and tables are never wrapped.
+               With |duet-config-review-explain-markdown| `false` the page
+               shows the text as written, its diagrams still drawn.
+               It opens without the focus, as tall as its content up to
+               the diff's height (scroll it beyond), with a border and
+               `nowrap`. A diagram wider than that region widens the float
+               to the left, over the panel, its right edge kept, as far as
+               the editor's width allows. One still wider is cut: the
+               title says so (`Overview · gm, zl/zh scroll`), each row that
+               goes on past the float's right edge shows `→` in its last
+               column, and once scrolled (`zl`, `zL` and the like) each
+               row with text left of the view shows `←` in its first
+               (|hl-DuetDiagramHint|). While a render runs the diagram's
+               place shows `rendering…` (|hl-DuetDiagramHint|), the text
+               around it readable; a diagram that could not be rendered
+               (no renderer, |duet-config-diagrams-cmd| set to `false`, a
+               failure) shows why on one line (|hl-DuetDiagramError|),
+               then its source as written, with no notification. A result
+               that comes while you read keeps the rows you read in view.
+               The page closes when a position without a page becomes
+               current and with the review; it shows only in the review's
+               tab, and is wrapped and laid out again when the editor or
+               the review's windows are resized. `gm` with the page shown
+               moves the focus into it; in it, `q` goes back to the
+               window you came from, and `gm` (or `:q`, <C-w>c) closes it
+               for this visit: the next page opens, and this one again
+               when you come back to it; `gm`, or <CR> on its panel
+               entry, opens it again at once. Where the current position
+               has no page, `gm` says so. A step on a whole file shows its
+               fences as written in the description, as a description of
+               another review does.
                The call waits and answers as `request_review`'s does
                (one review per agent session across `request_review`,
                `review_document` and `explain`; a cancel or
@@ -5563,15 +5590,18 @@ DuetMarkdownLink      A link's label, `[label](url)` (the URL not shown).
 DuetMarkdownStrike    `~~strikethrough~~` text. Linked to
                     `@markup.strikethrough`.
 
-An explanation's diagrams (|duet-explain-diagrams|):
+An explanation's pages (|duet-explain-pages|):
+                                                      *hl-DuetExplainPageHead*
+DuetExplainPageHead   duet's own lines on a page: the title and the count of
+                    changes not covered, or where the step is and its
+                    group's and its own title. Linked to |hl-Title|.
                                                           *hl-DuetDiagramHint*
-DuetDiagramHint       The placeholder line of a diagram in the description,
-                    `[diagram: <first line>] gm`, and in the diagrams'
-                    float the `→` and `←` of a row cut at its edge.
-                    Linked to `Special`.
+DuetDiagramHint       A diagram's `rendering…` on a page, and the `→` and
+                    `←` of a row cut at the page's edge. Linked to
+                    `Special`.
                                                          *hl-DuetDiagramError*
-DuetDiagramError      In the diagrams' float, why a diagram could not be
-                    rendered, above its source. Linked to `Comment`.
+DuetDiagramError      On a page, why a diagram could not be rendered, above
+                    its source. Linked to `Comment`.
 
 Annotations ~
                                                       *duet-annotation-format*
@@ -6039,8 +6069,8 @@ sequences. A diagram rendered once is kept for the editor's lifetime: the
 same source with the same command is not rendered again; one that failed
 is tried again the next time.
 
-The parts of duet that show markdown use it where they say so: a
-explanation's diagrams (|duet-explain-diagrams|). Without a
+The parts of duet that show markdown use it where they say so: an
+explanation's pages (|duet-explain-pages|). Without a
 renderer, when rendering is off, or when a render fails (an exit code other
 than 0, killed by a signal, no output, or longer than
 |duet-config-diagrams-timeout_ms|), the diagram is shown as its Mermaid
