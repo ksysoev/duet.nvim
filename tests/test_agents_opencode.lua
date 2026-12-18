@@ -182,6 +182,103 @@ T["launch()"]["the user's OPENCODE_CONFIG_CONTENT"]["keeps an empty object and n
   eq(text:find('"x":null', 1, true) ~= nil, true)
 end
 
+-- The key order of the user's objects, kept at every depth: opencode v1's permission rules are
+-- ordered (the last that matches wins). duet's own entries (its MCP server, v2's rule and policy)
+-- have their keys sorted.
+local DUET_SERVER = '"duet":{"command":["/bin/nvim","-l","/p/bridge/mcp.lua"],"enabled":true,'
+  .. '"environment":{"NVIM":"/s.sock"},"type":"local"}'
+local order_cases = {
+  {
+    name = "a main session's permission",
+    user = '{"permission":{"*":"ask","bash":"allow","edit":"deny","read":"allow"}}',
+    spec = { version = "1.19.6", mcp = MCP },
+    want = '{"permission":{"*":"ask","bash":"allow","edit":"deny","read":"allow"},"mcp":{' .. DUET_SERVER .. "}}",
+  },
+  {
+    name = "a pattern object and an agent's own permission",
+    user = '{"agent":{"build":{"permission":{"*":"deny","read":"allow","bash":{"*":"ask","git *":"allow"}}}},'
+      .. '"permission":{"bash":{"*":"ask","git *":"allow","git push *":"deny"},"*":"allow"}}',
+    spec = { system_prompt = "hi" },
+    want = '{"agent":{"build":{"permission":{"*":"deny","read":"allow","bash":{"*":"ask","git *":"allow"}}}},'
+      .. '"permission":{"bash":{"*":"ask","git *":"allow","git push *":"deny"},"*":"allow"},'
+      .. '"instructions":["'
+      .. PROMPT_FILE
+      .. '"]}',
+  },
+  {
+    name = "objects in lists, and an empty object and null",
+    user = '{"z":[{"b":1,"a":[{"d":true,"c":null}]}],"y":{},"x":null}',
+    spec = { system_prompt = "hi" },
+    want = '{"z":[{"b":1,"a":[{"d":true,"c":null}]}],"y":{},"x":null,"instructions":["' .. PROMPT_FILE .. '"]}',
+  },
+  {
+    name = "the keys duet merges into keep their places, a server named like duet's too",
+    user = '{"mcp":{"z":{"url":"u","type":"remote"},"duet":{"command":["mine"]},"a":{"type":"remote","url":"v"}},'
+      .. '"model":"m","instructions":"a.md"}',
+    spec = { version = "1.19.6", mcp = MCP, system_prompt = "hi" },
+    want = '{"mcp":{"z":{"url":"u","type":"remote"},'
+      .. DUET_SERVER
+      .. ',"a":{"type":"remote","url":"v"}},'
+      .. '"model":"m","instructions":["a.md","'
+      .. PROMPT_FILE
+      .. '"]}',
+  },
+  {
+    name = "a read-only v1 session: the user's rules in order, edit replaced by the deny last",
+    user = '{"model":"m","permission":{"*":"ask","edit":"allow","bash":{"*":"ask","git *":"allow"}},"theme":"t"}',
+    spec = { version = "1.19.6", read_only = true },
+    want = '{"model":"m","permission":{"*":"ask","bash":{"*":"ask","git *":"allow"},"edit":"deny"},"theme":"t"}',
+  },
+  {
+    name = "a read-only v1 session: a permission string",
+    user = '{"theme":"t","permission":"ask","model":"m"}',
+    spec = { version = "1.19.6", read_only = true },
+    want = '{"theme":"t","permission":{"*":"ask","edit":"deny"},"model":"m"}',
+  },
+  {
+    name = "a read-only v2 session: the user's rules in their key order",
+    user = '{"permissions":[{"resource":"*","effect":"allow","action":"edit"}],"model":"m"}',
+    spec = { version = "opencode v2.6.3", read_only = true },
+    want = '{"permissions":[{"resource":"*","effect":"allow","action":"edit"},'
+      .. '{"action":"edit","effect":"deny","resource":"*"}],"model":"m",'
+      .. '"policies":[{"action":"tool.use","effect":"deny","resource":"edit:*"}]}',
+  },
+}
+
+for _, case in ipairs(order_cases) do
+  T["launch()"]["the user's OPENCODE_CONFIG_CONTENT"]["keeps the key order: " .. case.name] = function()
+    require("duet.config").setup({ agents = { opencode = { env = { OPENCODE_CONFIG_CONTENT = case.user } } } })
+    eq(raw(opencode():launch(spec(case.spec))), case.want)
+  end
+end
+
+T["launch()"]["the user's OPENCODE_CONFIG_CONTENT"]["keeps the key order: duet's keys after the user's"] = function()
+  local user = '{"theme":"t","model":"m","share":"manual","autoupdate":false}'
+  require("duet.config").setup({ agents = { opencode = { env = { OPENCODE_CONFIG_CONTENT = user } } } })
+  local plan = opencode():launch(spec({
+    version = "1.19.6",
+    mcp = MCP,
+    system_prompt = "hi",
+    skills = { { name = "x", description = "x", content = "x" } },
+    hooks = { { name = "status", event = "session.status", command = { "nvim" } } },
+    read_only = true,
+  }))
+  local text = raw(plan)
+  local keys = {}
+  for key in text:gmatch('[{,]"(%w+)":') do
+    keys[#keys + 1] = key
+  end
+  -- Each top-level key once, in the order it comes: the user's, then duet's in the order it adds them.
+  local top = vim.tbl_filter(function(key)
+    return vim.list_contains(
+      { "theme", "model", "share", "autoupdate", "mcp", "instructions", "skills", "plugin", "permission" },
+      key
+    )
+  end, keys)
+  eq(top, { "theme", "model", "share", "autoupdate", "mcp", "instructions", "skills", "plugin", "permission" })
+  eq(vim.endswith(text, ',"permission":{"edit":"deny"}}'), true)
+end
+
 T["launch()"]["refuses a user config duet cannot merge"] = MiniTest.new_set({
   parametrize = {
     {

@@ -123,7 +123,8 @@
 ---   agent/agent.ts, config/config.ts at v1.19.6): `permission.edit = "deny"`; edit, write and
 ---   apply_patch all ask `edit`, and a deny of every pattern hides them from the model. The last
 ---   rule that matches wins (`findLast`), so the deny goes last in the user's own inline
----   `permission` (a string one becomes `{ "*": <it> }`), spliced in after encoding. Configs merge
+---   `permission` (a string one becomes `{ "*": <it> }`); every object of that config keeps the
+---   user's key order (duet.agents.opencode.ordered), its rules their meaning. Configs merge
 ---   deeply, `OPENCODE_CONFIG_CONTENT` after the global and project ones, so it wins over theirs;
 ---   not over an administrator's managed config, the variable `OPENCODE_PERMISSION` (merged last),
 ---   an agent's own `agent.<name>.permission.edit` (an agent's rules come after the top-level
@@ -139,6 +140,7 @@
 ---   picker, v2's What's new), a permission request or a question, which replace it; `busy`
 ---   (`capabilities.screen_busy`) from the footer's progress bar and `esc interrupt`.
 
+local ordered = require("duet.agents.opencode.ordered")
 local screen = require("duet.agents.opencode.screen")
 local utf8 = require("duet.utf8")
 
@@ -269,8 +271,9 @@ local function is_object(value)
   return type(value) == "table" and not vim.islist(value)
 end
 
----The user's config, decoded: the value of `agents.opencode.env.OPENCODE_CONFIG_CONTENT`. JSON
----null stays vim.NIL and an empty object vim.empty_dict(), so it encodes back as it was. Throws
+---The user's config, decoded: the value of `agents.opencode.env.OPENCODE_CONFIG_CONTENT`, each
+---object's key order kept (duet.agents.opencode.ordered). JSON null stays vim.NIL and an empty
+---object vim.empty_dict(), so it encodes back as it was. Throws
 ---(`error(msg, 0)`) when it is not a JSON object (JSONC comments included).
 ---@param user string
 ---@return table
@@ -279,13 +282,10 @@ local function decode_user(user)
   if bad then
     error(("opencode: agents.opencode.env.%s is not valid UTF-8, which JSON must be"):format(M.CONFIG_ENV), 0)
   end
-  local ok, decoded = pcall(vim.json.decode, user)
-  if not ok then
+  local decoded, err = ordered.decode(user)
+  if err then
     error(
-      ("opencode: agents.opencode.env.%s is not valid JSON (comments are not allowed): %s"):format(
-        M.CONFIG_ENV,
-        tostring(decoded)
-      ),
+      ("opencode: agents.opencode.env.%s is not valid JSON (comments are not allowed): %s"):format(M.CONFIG_ENV, err),
       0
     )
   end
@@ -430,7 +430,7 @@ local function merge_skills(value, shape, dir)
     if shape == "list" then
       return vim.list_extend(vim.list_extend(vim.list_extend({}, paths), urls), { dir })
     end
-    object.paths = vim.list_extend(vim.list_extend({}, paths), { dir })
+    ordered.set(object, "paths", vim.list_extend(vim.list_extend({}, paths), { dir }))
     -- What v1 reads: a list of strings, or no key (a null is a fatal config error there).
     object.urls = #urls > 0 and urls or nil
     return object
@@ -788,48 +788,45 @@ local function append_entry(value, key, entry)
 end
 
 ---The user's `permission` (v1's) for a read-only session, without its `edit` (duet's deny replaces
----it): an object as it is, a string (one action for every tool) as `{ "*": <it> }`, nil or null as
----an empty object. Throws (`error(msg, 0)`) for anything else.
+---it): an object as it is, its key order kept, a string (one action for every tool) as
+---`{ "*": <it> }`, nil or null as an empty object. Throws (`error(msg, 0)`) for anything else.
 ---@param value any the user's `permission`, decoded
 ---@return table
 local function user_permission(value)
   if value == nil or value == vim.NIL then
-    return {}
+    return vim.empty_dict()
   elseif type(value) == "string" then
-    return { ["*"] = value }
+    local permission = vim.empty_dict()
+    ordered.set(permission, "*", value)
+    return permission
   elseif not is_object(value) then
     error(("opencode: agents.opencode.env.%s: `permission` is not an object or a string"):format(M.CONFIG_ENV), 0)
   end
-  value.edit = nil
+  ordered.remove(value, "edit")
   return value
 end
 
 ---The JSON text of `config` (the user's merged with duet's) for a read-only session, its edit
 ---tools denied. A v2 (by spec.version): M.READ_ONLY_V2_PERMISSION last in `permissions`, and
 ---M.READ_ONLY_V2_POLICY last in `policies`. Else (a v1, or a version that tells neither: v2 reads
----v1's form too): `permission` last, the user's rules (user_permission()) then `"edit":"deny"`
----last in it. opencode v1 takes the last rule that matches a tool (permission/index.ts,
----`findLast`) and vim.json.encode() keeps no key order, so the deny is spliced in after the
----user's `"*"`, which would else match last. Throws (`error(msg, 0)`) for a user value it cannot
----merge. Pure.
+---v1's form too): `permission` (in the user's place, or last), the user's rules (user_permission())
+---in their order then `"edit":"deny"` last. opencode v1 takes the last rule that matches a tool
+---(permission/index.ts, `findLast`), so the deny comes after the user's `"*"`, which would else
+---match last. Throws (`error(msg, 0)`) for a user value it cannot merge. Pure.
 ---@param spec duet.LaunchSpec
 ---@param config table
 ---@return string
 local function encode_read_only(spec, config)
   local product = spec.version and M.product(spec.version)
   if product and product.major == 2 then
-    config.permissions = append_entry(config.permissions, "permissions", M.READ_ONLY_V2_PERMISSION)
-    config.policies = append_entry(config.policies, "policies", M.READ_ONLY_V2_POLICY)
-    return vim.json.encode(config)
+    ordered.set(config, "permissions", append_entry(config.permissions, "permissions", M.READ_ONLY_V2_PERMISSION))
+    ordered.set(config, "policies", append_entry(config.policies, "policies", M.READ_ONLY_V2_POLICY))
+    return ordered.encode(config)
   end
   local permission = user_permission(config.permission)
-  config.permission = nil
-  local rules = next(permission) == nil and "{" or vim.json.encode(permission):sub(1, -2) .. ","
-  rules = rules .. '"edit":"deny"}'
-  if next(config) == nil then
-    return '{"permission":' .. rules .. "}"
-  end
-  return vim.json.encode(config):sub(1, -2) .. ',"permission":' .. rules .. "}"
+  ordered.set(permission, "edit", "deny")
+  ordered.set(config, "permission", permission)
+  return ordered.encode(config)
 end
 
 ---Which server v2 runs with by the flags in `argv` (the user's `cmd` and `args`): `"standalone"`
@@ -849,8 +846,9 @@ local function server_choice(argv)
 end
 
 ---The config duet gives opencode in `OPENCODE_CONFIG_CONTENT` (JSON, one line), with the user's
----merged in: their keys kept, their MCP servers kept but one named like duet's (which duet's
----replaces), their `instructions` (a string or a list) first, then duet's file, their `skills`
+---merged in: their keys kept, in their order at every depth, duet's new ones after them
+---(duet.agents.opencode.ordered); their MCP servers kept but one named like duet's (which duet's
+---replaces, in its place), their `instructions` (a string or a list) first, then duet's file, their `skills`
 ---first, then duet's skills dir, in the shape of the opencode that runs (skills_shape, by
 ---spec.version; see merge_skills). Without skills for it (none offered, or a version that takes
 ---none) the user's `skills` is left as it is. With the status plugin (status_plugin: the spec
@@ -889,7 +887,7 @@ function M.config_content(spec, user)
     error(("opencode: cannot pass '%s': it is not valid UTF-8, which JSON must be"):format(utf8.repair(bad)), 0)
   end
 
-  local config = (user and vim.trim(user) ~= "") and decode_user(user) or {}
+  local config = (user and vim.trim(user) ~= "") and decode_user(user) or vim.empty_dict()
   if mcp then
     local servers = config.mcp
     if servers == nil or servers == vim.NIL then
@@ -898,15 +896,15 @@ function M.config_content(spec, user)
       error(("opencode: agents.opencode.env.%s: `mcp` is not an object"):format(M.CONFIG_ENV), 0)
     end
     local env = mcp.env or {}
-    servers[mcp.name] = {
+    ordered.set(servers, mcp.name, {
       type = "local",
       command = vim.deepcopy(mcp.command),
       -- An object even when empty: `[]` is not one.
       environment = next(env) == nil and vim.empty_dict() or vim.deepcopy(env),
       enabled = true,
       timeout = spec.tool_timeout_ms,
-    }
-    config.mcp = servers
+    })
+    ordered.set(config, "mcp", servers)
   end
   if prompt_file then
     local list = config.instructions
@@ -918,23 +916,23 @@ function M.config_content(spec, user)
       error(("opencode: agents.opencode.env.%s: `instructions` is not a string or a list"):format(M.CONFIG_ENV), 0)
     end
     list[#list + 1] = prompt_file
-    config.instructions = list
+    ordered.set(config, "instructions", list)
   end
   if skills_dir then
     ---@cast shape -nil
-    config.skills = merge_skills(config.skills, shape, skills_dir)
+    ordered.set(config, "skills", merge_skills(config.skills, shape, skills_dir))
   end
   if major == 1 then
     ---@cast plugin_path -nil
-    config.plugin = merge_plugin(config.plugin, vim.uri_from_fname(plugin_path))
+    ordered.set(config, "plugin", merge_plugin(config.plugin, vim.uri_from_fname(plugin_path)))
   elseif major == 2 then
     ---@cast plugin_path -nil
-    config.plugins = merge_plugins(config.plugins, plugin_path)
+    ordered.set(config, "plugins", merge_plugins(config.plugins, plugin_path))
   end
   if spec.read_only then
     return encode_read_only(spec, config)
   end
-  return vim.json.encode(config)
+  return ordered.encode(config)
 end
 
 -- The user's flags that pick the session the TUI opens (or fork it), which a side session leaves
