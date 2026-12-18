@@ -614,6 +614,10 @@ T["open_file"]["a floating terminal is hidden and the focus goes to the file"] =
     end
   ]])
   eq(description:find("when this terminal floats over the editor, it is hidden", 1, true) ~= nil, true)
+  -- And of the other duet floats (a side conversation's): the focus goes to the file from one.
+  local others = "Any other duet terminal floating over the editor is hidden too; "
+    .. "when the user was in one, the focus goes to the file."
+  eq(description:find(others, 1, true) ~= nil, true)
 end
 
 T["open_file"]["a call made in the terminal's Normal mode leaves it in Normal mode"] = function()
