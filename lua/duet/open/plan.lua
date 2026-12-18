@@ -14,8 +14,10 @@ local SPLIT_FROM = { right = "left", left = "right", bottom = "above" }
 ---@field review? boolean it is a diff window of a review (duet.review.ui), which may show a
 ---file's own buffer: a file is never opened in it
 ---@field float boolean
+---@field zindex integer the float's 'zindex' (0 for a window that does not float)
 ---@field winfixbuf boolean
 ---@field terminal boolean it shows a duet session or a buffer with 'buftype' "terminal"
+---@field session boolean it shows a duet session's terminal
 ---@field modified boolean
 ---@field shown_elsewhere boolean its buffer is shown in another window too
 ---@field bufhidden string
@@ -32,10 +34,10 @@ local SPLIT_FROM = { right = "left", left = "right", bottom = "above" }
 ---@class duet.open.Snapshot
 ---@field wins duet.open.WinFacts[] in nvim_tabpage_list_wins() order
 ---@field current integer
----@field entered? boolean the floating terminal the request comes from was current and was
----hidden (see hides()), which entered the current window, not the user: code_windows()
----does not try it first, as util.code_window() did not while the float was current, and
----`previous` is the float's previous window
+---@field entered? boolean a floating terminal hidden for the request (see hides()) was current,
+---so closing it entered the current window, not the user: code_windows() does not try it
+---first, as util.code_window() did not while the float was current, and `previous` is the
+---float's previous window
 ---@field last? integer the tab's last code window (util.last_code_window()), nil without one
 ---@field previous? integer the previous window (`winnr("#")`), nil without one; with
 ---`entered`, the floating terminal's previous window, from before it was hidden
@@ -77,13 +79,28 @@ function M.split_side(layout)
   return SPLIT_FROM[layout] or "left"
 end
 
----Whether the terminal of the request floats in the tab: it is hidden first, so the file
----is not opened under it.
+---The duet terminals that float in the tab, hidden first when a terminal asks to open a file
+---(the one of the request and every other session's, e.g. a side conversation over the
+---code), so the file is not opened under one: the top one first (the highest 'zindex', then
+---the later in the tab's list, which Neovim draws over the earlier).
 ---@param snap duet.open.Snapshot
----@return boolean
+---@return integer[] wins
 function M.hides(snap)
-  local facts = facts_of(snap, snap.from_win)
-  return facts ~= nil and facts.float
+  local floats = {}
+  for i, facts in ipairs(snap.wins) do
+    if facts.float and facts.session then
+      table.insert(floats, { win = facts.win, zindex = facts.zindex, index = i })
+    end
+  end
+  table.sort(floats, function(a, b)
+    if a.zindex ~= b.zindex then
+      return a.zindex > b.zindex
+    end
+    return a.index > b.index
+  end)
+  return vim.tbl_map(function(float)
+    return float.win
+  end, floats)
 end
 
 ---Whether the window shows `target`, under its name or another one for the same file (a
@@ -255,7 +272,7 @@ end
 ---The windows to try opening `target` in, in order: the code windows (see
 ---code_windows()), then the fallback (see fallback()), from the same snapshot. open()
 ---plans the fallback again from a fresh one when it gets there. The snapshot is taken
----after the terminal of the request was hidden (see hides()).
+---after the floating terminals were hidden (see hides()).
 ---@param snap duet.open.Snapshot
 ---@param target duet.open.Target
 ---@return duet.open.Candidate[]

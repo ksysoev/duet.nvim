@@ -502,6 +502,97 @@ end
 
 -- Criterion 8 -----------------------------------------------------------------------------
 
+-- A file opened for a terminal hides every duet float of the tab (issue #754) -----------------
+
+local opened = new_set({})
+T["a file opened"] = opened
+
+---Edit a.lua in the code window and write b.lua; set duet up with the project's terminal laid
+---out as `layout` (its agent printing `print` at start), run `:Duet`, go back to the code window
+---and start a side session, shown over the code.
+---@param layout string
+---@param print? string
+---@return integer code the code window
+---@return { id: string, buf: integer, job: integer } side
+local function code_under_side(layout, print)
+  e.write_file(child, "b.lua", e.numbered(5))
+  e.edit(child, "a.lua", { "a" })
+  local code = child.api.nvim_get_current_win()
+  e.setup(child, {
+    terminal = { layout = layout, float = { width = 0.5, height = 0.5, border = "rounded" } },
+    agents = { fake = { env = { FAKE_AGENT_PRINT = print } } },
+  })
+  e.cmd(child, "Duet")
+  e.wait_for_event(child, "ready")
+  e.normal_mode(child)
+  child.api.nvim_set_current_win(code)
+  local side = start_side(2)
+  eq(#floats(), layout == "float" and 2 or 1)
+  return code, side
+end
+
+---The name of the buffer `win` shows, without its directory.
+---@param win integer
+---@return string
+local function file_in(win)
+  return child.lua_get("vim.fn.fnamemodify(vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(...)), ':t')", { win })
+end
+
+opened["open_file from the project's agent hides the side float, which stays hidden"] = function()
+  local code, side = code_under_side("right")
+  local bridge = e.start_bridge(child, { session = assert(main()).id })
+  bridge:initialize()
+  eq(call(bridge, 1, "open_file", { path = "b.lua", line = 2 })[1], "opened b.lua:2")
+  eq({ file_in(code), floats(), side_visible(), e.job_running(child, side.job) }, { "b.lua", {}, false, true })
+  eq(assert(main()).visible, true)
+  -- Nothing shows it again by itself.
+  h.settle(300)
+  eq(side_visible(), false)
+  bridge:assert_clean()
+  eq(e.notes(child), {})
+end
+
+opened["a link followed in the project's terminal hides the side float"] = function()
+  local code, side = code_under_side("right", "see b.lua:3 now")
+  child.lua("assert(require('duet.terminal').list({ side = false })[1]:focus())")
+  e.wait_for_terminal(child, "see b.lua:3 now")
+  e.normal_mode(child)
+  e.search(child, "b.lua")
+  e.type(child, "gf")
+  eq({ child.api.nvim_get_current_win(), file_in(code), child.fn.line(".") }, { code, "b.lua", 3 })
+  eq({ floats(), side_visible(), e.job_running(child, side.job) }, { {}, false, true })
+  eq(e.notes(child), {})
+end
+
+opened["with the project's terminal floating, open_file from the side session hides both floats"] = function()
+  local code, side = code_under_side("float")
+  local bridge = e.start_bridge(child, { session = side.id })
+  bridge:initialize()
+  eq(call(bridge, 1, "open_file", { path = "b.lua" })[1], "opened b.lua")
+  eq({ file_in(code), floats(), side_visible(), assert(main()).visible }, { "b.lua", {}, false, false })
+  eq(e.job_running(child, side.job), true)
+  bridge:assert_clean()
+end
+
+opened["an open_file that fails shows both floats again, and the cursor stays where it was"] = function()
+  local code, side = code_under_side("float")
+  child.lua([[
+    vim.api.nvim_create_autocmd("BufReadCmd", {
+      pattern = "*/b.lua",
+      callback = function() error("cannot read") end,
+    })
+  ]])
+  child.lua("_G.side:focus()")
+  e.wait_for_mode(child, "t")
+  local bridge = e.start_bridge(child, { session = assert(main()).id })
+  bridge:initialize()
+  local got = call(bridge, 1, "open_file", { path = "b.lua" })
+  eq({ got[1]:find("cannot read", 1, true) ~= nil, got[2] }, { true, true })
+  eq({ #floats(), side_visible(), assert(main()).visible }, { 2, true, true })
+  eq({ child.api.nvim_get_current_buf(), file_in(code) }, { side.buf, "a.lua" })
+  bridge:assert_clean()
+end
+
 local quit = new_set({ parametrize = { { "shown" }, { "hidden" } } })
 T[":qa"] = quit
 

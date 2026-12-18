@@ -105,9 +105,54 @@ local function usable(candidate, target)
   return require("duet.open.plan").accepts(facts.window(win), target, (facts.options()))
 end
 
+---Hide the floating terminals of the tab (plan.hides()), the top one first, each through
+---its session (see Session:hide_restorable).
+---@param wins integer[]
+---@return { win: integer, restore: fun(): integer|nil, string|nil }[] hidden those hidden, in
+---order; when one could not be, those before it
+---@return string|nil err why one could not be hidden
+local function hide_floats(wins)
+  local terminal = require("duet.terminal")
+  local hidden = {}
+  for _, win in ipairs(wins) do
+    -- Closing one may have closed another (an autocommand).
+    local session = vim.api.nvim_win_is_valid(win) and terminal.session_of(vim.api.nvim_win_get_buf(win))
+    if session then
+      local restore, err = session:hide_restorable(win)
+      if not restore then
+        return hidden, err
+      end
+      table.insert(hidden, { win = win, restore = restore })
+    end
+  end
+  return hidden
+end
+
+---Show the floating terminals hide_floats() hid again, the bottom one first so that the top
+---one is on top again, and go back to `before`, or, when it was one of them, now closed, to
+---that terminal's window shown again. Entering the window runs autocommands, which may fail
+---too: open() still returns its error rather than raising one.
+---@param hidden { win: integer, restore: fun(): integer|nil, string|nil }[]
+---@param before integer the window that was current before open()
+local function show_again(hidden, before)
+  local back
+  for i = #hidden, 1, -1 do
+    local win = hidden[i].restore()
+    if hidden[i].win == before then
+      back = win
+    end
+  end
+  if vim.api.nvim_win_is_valid(before) then
+    pcall(vim.api.nvim_set_current_win, before)
+  elseif back then
+    pcall(vim.api.nvim_set_current_win, back)
+  end
+end
+
 ---Open `abs` in the first window plan.code_windows() gives where it opens, else in the
----one plan.fallback() gives, which is then current. The terminal of `from`, when it
----floats in the tab, is hidden first, and shown again when the file does not open. After
+---one plan.fallback() gives, which is then current. With `from`, every duet terminal that
+---floats in the tab is hidden first (see plan.hides()), that of `from` and the others (a
+---side conversation's), and they are shown again when the file does not open. After
 ---each failed attempt the tab is put back as it was (see duet.open.txn), a window where
 ---`:edit` failed after leaving its buffer included. Only a code window where `:edit`
 ---failed without leaving its buffer (e.g. 'autowriteall' could not write it) lets the next candidate be tried: a failure after
@@ -119,57 +164,53 @@ end
 ---@param from? duet.Session the terminal the request comes from
 ---@return integer|nil win
 ---@return string|nil err the last attempt's
----@return boolean failed whether the editor was put back after a failure (or the
+---@return boolean failed whether the editor was put back after a failure (or a
 ---terminal could not be hidden)
 local function open_in_window(abs, jump, from)
   local facts = require("duet.open.facts")
   local plan = require("duet.open.plan")
   local before = vim.api.nvim_get_current_win()
   local snap = facts.snapshot(from)
-  -- Shows the floating terminal again after it was hidden (see Session:hide_restorable).
-  local restore
-  -- The floating terminal is shown in another window of the tab too, which stays.
-  local shown_elsewhere = false
-  -- When the floating terminal was current: the previous window before it was hidden.
+  -- The floating terminals hidden, in the order they were (see hide_floats()).
+  local hidden = {}
+  -- When a floating terminal hidden was current: the previous window before it was hidden.
   local entered_from
+  ---The session of the request when it is still shown in the tab (also in a split while
+  ---its float was hidden), for the split the file may open in to go on the other side of
+  ---its window; else nil: the split is made from the current window.
+  ---@return duet.Session|nil
+  local function shown_from()
+    return from and from:window() and from or nil
+  end
   ---A snapshot as util.code_window() (get_context) saw the tab while the floating terminal
   ---was current: see duet.open.Snapshot's `entered`.
-  ---@param session? duet.Session
   ---@return duet.open.Snapshot
-  local function snapshot(session)
-    local s = facts.snapshot(session)
+  local function snapshot()
+    local s = facts.snapshot(shown_from())
     if entered_from then
       s.entered, s.previous = true, entered_from.previous
     end
     return s
   end
-  if plan.hides(snap) then
-    ---@cast from -? -- the snapshot has a terminal window only for `from`
-    -- Shown in a split too: Session:show() would not bring the float back after a failure,
-    -- and the split the file may open in goes on the other side of the terminal's split.
-    shown_elsewhere = from:window() ~= snap.from_win
-    -- Closing the float, when it is current, enters a window: its previous one, else the
-    -- tab's first. The user did not choose it, so it does not become the last code window,
-    -- and the plan is made as util.code_window() (get_context) saw the tab before.
+  local floats = from and plan.hides(snap) or {}
+  if #floats > 0 then
+    -- Closing a float that is current enters a window: its previous one, else the tab's
+    -- first. The user did not choose it, so it does not become the last code window, and
+    -- the plan is made as util.code_window() (get_context) saw the tab before.
     local util = require("duet.util")
-    local history = before == snap.from_win and util.save_code_windows()
-    -- The float, which may not be the session's first window: it is shown in a split too.
+    local history = vim.tbl_contains(floats, before) and util.save_code_windows()
     local err
-    restore, err = from:hide_restorable(snap.from_win)
+    hidden, err = hide_floats(floats)
     if history then
       util.restore_code_windows(history)
       entered_from = { previous = snap.previous }
     end
-    if not restore then
-      -- Closing the float may have entered another window before it failed.
-      if vim.api.nvim_win_is_valid(before) then
-        pcall(vim.api.nvim_set_current_win, before)
-      end
+    if err then
+      -- Closing a float may have entered another window before it failed.
+      show_again(hidden, before)
       return nil, err, true
     end
-    -- Without `from` unless it is still shown: its window is gone, and the split is made
-    -- from the current one.
-    snap = snapshot(shown_elsewhere and from or nil)
+    snap = snapshot()
   end
   local tx = require("duet.open.txn").begin(abs)
   local target = facts.target(abs)
@@ -194,8 +235,7 @@ local function open_in_window(abs, jump, from)
   if fallback then
     -- Planned now, from the windows as the failed attempts left them (their autocommands
     -- may have closed a start screen, or the window to split).
-    local candidate =
-      plan.fallback(tx.rolled_back and snapshot((not restore or shown_elsewhere) and from or nil) or snap)
+    local candidate = plan.fallback(tx.rolled_back and snapshot() or snap)
     local win, _, undo
     win, _, err, undo = attempt(candidate, abs, jump)
     if win then
@@ -203,17 +243,7 @@ local function open_in_window(abs, jump, from)
     end
     tx:rollback(undo)
   end
-  if restore then
-    -- Entering the window runs autocommands, which may fail too: open() still returns
-    -- its error rather than raising one. The window the request came from, unless it was
-    -- the floating terminal, now closed.
-    local win = restore()
-    if vim.api.nvim_win_is_valid(before) then
-      pcall(vim.api.nvim_set_current_win, before)
-    elseif win then
-      pcall(vim.api.nvim_set_current_win, win)
-    end
-  end
+  show_again(hidden, before)
   return nil, err, true
 end
 
