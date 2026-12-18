@@ -51,8 +51,9 @@
 ---   tells a new conversation (startup, clear) from one with turns in it.
 --- - A side session (`spec.side`, fresh or a fork) leaves the user's flags that pick a conversation or
 ---   its id out of `args` (M.SIDE_FLAGS: `-c`/`--continue`, `-r`/`--resume [value]`, `--from-pr
----   [value]`, `--teleport [session]`, `--session-id <uuid>`, `--fork-session`; `claude --help` of
----   2.1.348, `--name=value` forms too): with them it would open the user's conversation.
+---   [value]`, `--teleport [session]`, `--cloud [session_id]`, `--session-id <uuid>`,
+---   `--fork-session`; `claude --help` of 2.1.348, `--name=value` forms too): with them it would
+---   open the user's conversation.
 --- - Read-only (`spec.read_only`): `--disallowedTools "Edit(//**)"`, a deny rule on every path. It
 ---   refuses Edit, Write and NotebookEdit (https://code.claude.com/docs/en/permissions; 2.1.348),
 ---   wins over allow rules, acceptEdits and bypassPermissions, and adds to a `--disallowedTools` of
@@ -154,6 +155,7 @@ M.SIDE_FLAGS = {
   ["--resume"] = "optional",
   ["--from-pr"] = "optional",
   ["--teleport"] = "optional",
+  ["--cloud"] = "optional",
   ["--session-id"] = "value",
   ["--fork-session"] = "switch",
 }

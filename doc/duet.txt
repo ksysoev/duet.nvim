@@ -5756,7 +5756,7 @@ A later question names the copy once the document's file has changed.
 The session runs the agent with your `agents.<name>.cmd` and `args`
 (|duet-config-agents|), but leaves out of the `args` the flags that would
 open a conversation of yours instead, or set its id: Claude Code's
-`--continue`, `-c`, `--resume`, `-r`, `--from-pr`, `--teleport`,
+`--continue`, `-c`, `--resume`, `-r`, `--from-pr`, `--teleport`, `--cloud`,
 `--session-id` and `--fork-session`; Codex's `resume` or `fork` and what
 picks its session (|duet-agents-codex|); Copilot CLI's `--continue`,
 `--resume`, `-r`, `--session-id` and `--connect` (|duet-agents-copilot|);

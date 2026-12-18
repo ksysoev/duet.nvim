@@ -121,7 +121,19 @@ local launch_cases = {
   },
   {
     name = "a side fork: without the user's flags, then duet's",
-    opts = { args = { "--continue", "--fork-session", "--from-pr", "--teleport=t", "--resume=abc", "--model", "x" } },
+    opts = {
+      args = {
+        "--continue",
+        "--fork-session",
+        "--from-pr",
+        "--teleport=t",
+        "--resume=abc",
+        "--cloud",
+        "s1",
+        "--model",
+        "x",
+      },
+    },
     spec = { side = true, fork = "c1" },
     argv = { "claude", "--model", "x", "--resume", "c1", "--fork-session" },
     env = {},
