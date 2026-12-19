@@ -19,7 +19,8 @@
 --- becomes current and when the explanation ends, shows only in the review's tab, and is laid out
 --- again on a resize. A page opens with the focus in it (set()'s `focus`: the overview's when the
 --- explanation opens, a step key or <CR> that goes to a page; a click on the panel keeps the
---- panel's), the cursor on its first line shown; stepping from a page to another keeps the
+--- panel's; a float that opens later in that visit, no diff area or another tab current at first,
+--- takes it then), the cursor on its first line shown; stepping from a page to another keeps the
 --- window the focus first came from. In it, the target's keys (the explanation's step, group,
 --- reviewed and page keys, the review's help) are mapped, and `q` closes it for this visit of the
 --- position, as `:q` does, back to the window the focus came from (the review stays). The page
@@ -235,6 +236,7 @@ end
 ---@field bordered? boolean the float, as opened, has a border (and a title)
 ---@field retrying? boolean a refresh that failed (the command-line window open) waits for it to close
 ---@field placing? boolean a place() asked for in the command-line window waits for it to close
+---@field pending_focus? boolean this visit asked for the focus (set()'s `focus`) and the float has not had it yet: place() gives it once it opens the float
 local Page = {}
 Page.__index = Page
 M.Page = Page
@@ -456,7 +458,8 @@ function Page:refresh()
 end
 
 ---Open the float, or lay it out again, over the diff area, while the review's tab is current and
----the position has a page not dismissed; else close it, or (another tab current) leave it.
+---the position has a page not dismissed; else close it, or (another tab current) leave it. A
+---float it opens for a visit that asked for the focus (set()'s `focus`) takes it (focus()).
 function Page:place()
   if self.ended then
     return
@@ -527,6 +530,11 @@ function Page:place()
   wo.conceallevel = self.highlighted and 2 or 0
   wo.concealcursor = "nc"
   self:mark()
+  -- Opened later than the visit that asked for the focus (no diff area yet, the command-line
+  -- window open, another tab current): it takes the focus now.
+  if self.pending_focus then
+    self:focus()
+  end
 end
 
 ---The float's window config over `area` for `page` (geometry()): it may widen over the whole
@@ -588,7 +596,8 @@ end
 ---the float closes, the focus first back to the window it came from when it is in the float).
 ---Each call is a visit: a page closed by the user opens again. Another position's page starts at
 ---its top, its diagrams' renders start; a result of a position no longer shown is dropped. With
----`opts.focus`, the float is focused once shown (focus()).
+---`opts.focus`, the float is focused once shown (focus()): now, or when place() opens it later
+---in this visit; a visit without it drops a focus still pending.
 ---@param pos integer
 ---@param parts duet.markdown.Part[]|nil
 ---@param name string
@@ -603,7 +612,9 @@ function Page:set(pos, parts, name, opts)
   end
   self.pos, self.parts, self.name = pos, parts, name
   self.dismissed = false
+  self.pending_focus = (opts and opts.focus) == true
   if not parts then
+    self.pending_focus = false
     self.composed = nil
     -- Not left to Neovim's choice of a window once the float closes.
     local win = self:window()
@@ -627,7 +638,7 @@ function Page:set(pos, parts, name, opts)
     end
   end
   self:refresh()
-  if opts and opts.focus then
+  if self.pending_focus then
     self:focus()
   end
 end
@@ -676,11 +687,13 @@ end
 ---Move the focus into the float, when it is open: the window the focus is in becomes the one to
 ---go back to (none when it is the float: a step from a page to another keeps it), and the cursor
 ---is not on a hidden fence line above the first line shown (a float just opened is on line 1).
+---A focus pending for the visit is given.
 function Page:focus()
   local win = self:window()
   if not win then
     return
   end
+  self.pending_focus = false
   local current = vim.api.nvim_get_current_win()
   if current ~= win then
     self.from = current
@@ -696,6 +709,7 @@ end
 ---the window it came from first. The review stays.
 function Page:dismiss()
   self.dismissed = true
+  self.pending_focus = false
   self:back()
   self:close_window()
 end
@@ -788,6 +802,7 @@ end
 ---later is dropped.
 function Page:close()
   self.ended = true
+  self.pending_focus = false
   if self.group then
     pcall(vim.api.nvim_del_augroup_by_id, self.group)
     self.group = nil

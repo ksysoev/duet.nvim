@@ -449,6 +449,30 @@ T["a page"]["left by another way than q or the key: q goes to a diff window, not
   eq(child.lua("return vim.api.nvim_get_current_win() == _G.wins.old"), true)
 end
 
+T["a page"]["asked for the focus before the float could open: it takes the focus once placed"] = function()
+  -- No diff area at the visit: no float yet, the focus stays.
+  child.lua([[
+    _G.diff, _G.start = _G.wins, vim.api.nvim_get_current_win()
+    _G.wins = nil
+    _G.d:set(0, _G.parts("graph LR"), "Overview", { focus = true })
+  ]])
+  eq(child.lua("return { _G.float_lines(), vim.api.nvim_get_current_win() == _G.start }"), { vim.NIL, true })
+  child.lua([[_G.wins = _G.diff; _G.d:place()]])
+  eq(child.lua("return vim.api.nvim_get_current_win() == _G.d:window()"), true)
+  -- q goes back to the window the focus came from.
+  child.lua([[_G.d:dismiss()]])
+  eq(child.lua("return vim.api.nvim_get_current_win() == _G.start"), true)
+  -- A visit without the focus drops the one still pending.
+  child.lua([[
+    _G.wins = nil
+    _G.d:set(1, _G.parts("graph TD"), "Step 1.1", { focus = true })
+    _G.d:set(1, _G.parts("graph TD"), "Step 1.1")
+    _G.wins = _G.diff
+    _G.d:place()
+  ]])
+  eq(child.lua("return { _G.float_lines(), vim.api.nvim_get_current_win() == _G.start }"), { { "rendering…" }, true })
+end
+
 T["a page"]["closed from another window (:only, a plugin): placed again on the next resize"] = function()
   child.lua([[_G.d:set(0, _G.parts("graph LR"), "Overview")]])
   child.lua([[vim.api.nvim_win_close(_G.d:window(), false)]])
