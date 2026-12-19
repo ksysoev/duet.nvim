@@ -3658,7 +3658,11 @@ The tools ~
                'conceallevel' 3 while it draws and shows the cursor's line
                raw. The widths it draws may differ by a few columns from
                duet's, so the `→` and `←` of a cut row are approximate
-               there. markview.nvim skips buffers of 'buftype' `nofile`,
+               there. It draws only while the window is not scrolled
+               sideways: once scrolled with `zl` (to read a wide diagram),
+               the page shows its markdown source, markers and all, until
+               it is scrolled back (`zH`, `0`), and the `→` and `←` are
+               then approximate too. markview.nvim skips buffers of 'buftype' `nofile`,
                such as the page, unless you change its
                `preview.ignore_buftypes`.
                Its window has no

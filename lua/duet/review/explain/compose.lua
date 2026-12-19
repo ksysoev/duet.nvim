@@ -14,8 +14,8 @@
 --- the line is (`-`, `#`, `1.`, `>`, …): the word before it goes down with it. Each ```mermaid
 --- fence of a part with `diagrams` is replaced by its diagram in a plain fenced block (no info
 --- string, so an image plugin does not draw it too) at its place
---- (its indent, under a list item's bullet, which an overlay draws on its first row, as a fence
---- line may be hidden): the rendered lines, `rendering…` (DuetDiagramHint) while pending, or the
+--- (its indent, under a list item's bullet, which an overlay draws on its first row when the
+--- fence line is hidden; a fence line shown keeps it as written): the rendered lines, `rendering…` (DuetDiagramHint) while pending, or the
 --- reason (DuetDiagramError) and the Mermaid source of a failure. A fence line counts as hidden
 --- (width 0, not a shown row) only with `hide_fences`, when the loaded highlights query hides it;
 --- else it is shown. Each line says which line of
@@ -273,12 +273,15 @@ function Composer:add_diagram(line, source)
   end
   local on = self.opts.markdown
   local fence ---@type string|nil
-  -- The fence's indent: a fence line may be hidden, a list item's bullet on it too, so the bullet
-  -- is drawn over the first row's indent instead (an overlay).
-  local fence_lead = (" "):rep(self:fence_indent(#spaces))
+  -- The fence's indent: a hidden fence line hides a list item's bullet on it too, so the bullet
+  -- is drawn over the first row's indent instead (an overlay). A fence line shown keeps it as
+  -- written, the closing fence under the item's text.
+  local bullet = on and prefix:find("%S") ~= nil
+  local keep = bullet and not self:fence_hidden()
+  local fence_lead = keep and spaces or (" "):rep(self:fence_indent(#spaces))
   if on then
     fence = fence_for(content)
-    self:add_fence(fence_lead .. fence)
+    self:add_fence((keep and prefix or fence_lead) .. fence)
   end
   local first = #self.out.lines
   for i, text in ipairs(content) do
@@ -288,7 +291,7 @@ function Composer:add_diagram(line, source)
       self:hl_last(#lead, group)
     end
   end
-  local overlay = on and bullet_overlay(prefix, first)
+  local overlay = on and not keep and bullet_overlay(prefix, first)
   if overlay then
     self.out.overlays[#self.out.overlays + 1] = overlay
   end
@@ -512,8 +515,9 @@ function Composer:add_markdown(n, part)
     else
       local char, length, _, indent = markdown.fence_open(line)
       local prefix = line:sub(1, indent or 0)
-      if char and length and self.opts.markdown and prefix:find("%S") then
-        -- On a list item's bullet line: the fence at fence_indent(), the bullet an overlay.
+      if char and length and self:fence_hidden() and prefix:find("%S") then
+        -- On a list item's bullet line, the fence line hidden: the fence at fence_indent(), the
+        -- bullet an overlay (a fence line shown keeps its bullet as written).
         local lead = (" "):rep(self:fence_indent(vim.fn.strdisplaywidth(prefix)))
         open = { char = char, length = length, lead = lead, bullet = prefix }
         self:add_fence(lead .. line:sub(#prefix + 1))

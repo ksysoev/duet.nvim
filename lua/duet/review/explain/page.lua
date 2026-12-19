@@ -4,7 +4,8 @@
 --- but with no coloring, no diff, scrollbind or folds (the renderer's page, duet.Renderer.page),
 --- its winbar the page's name (`Overview`, `Step <g>.<i> · <title>`). Its buffer
 --- (`duet://explain-page`) is a markdown buffer (filetype `markdown`; `text` with the markdown off,
---- so no markdown ftplugin, highlighting or render plugin attaches), drawn by Neovim's treesitter
+--- so no markdown ftplugin, highlighting or render plugin attaches: turned off, in a new buffer
+--- shown in place of the old one, which a render plugin stayed attached to), drawn by Neovim's treesitter
 --- highlighting ('conceallevel' 2: the markers hidden, the fence lines too where the highlights
 --- query as loaded hides them, hides_fences(); else shown) or by a render plugin the user has
 --- (render-markdown.nvim, which sets its own 'conceallevel'), each ```mermaid fence's diagram in
@@ -258,10 +259,45 @@ function Page:set_filetype(buf, filetype)
   end
 end
 
+---Replace the page's buffer `old` (filetype markdown) by a new one of filetype text with its lines,
+---its keys mapped, shown in its place when the review shows the page (its view kept, its window
+---dressed), and wipe `old`: a render plugin attached to `old` stays attached until the buffer goes,
+---so the page would still be drawn as markdown. A show that fails keeps `old`, its filetype text.
+---@param old integer
+function Page:renew(old)
+  local win = self:window()
+  local view = win and vim.api.nvim_win_call(win, vim.fn.winsaveview) or nil
+  local failed = self.failed
+  self.buf = nil
+  local buf = self:buffer()
+  self.failed = failed
+  require("duet.buf").set_lines(buf, vim.api.nvim_buf_get_lines(old, 0, -1, false))
+  self:set_filetype(buf, FILETYPE.off)
+  if win then
+    local ok, err = self.target.show(buf, self.name)
+    if not ok then
+      require("duet.log").warn("explain: the page's new buffer not shown: %s", err)
+      pcall(vim.api.nvim_buf_delete, buf, { force = true })
+      self.buf = old
+      self:set_filetype(old, FILETYPE.off)
+      return
+    end
+    self:dress(win)
+    pcall(vim.api.nvim_win_call, win, function()
+      vim.fn.winrestview(view)
+    end)
+  end
+  pcall(vim.api.nvim_buf_delete, old, { force = true })
+  if vim.api.nvim_buf_is_valid(buf) then
+    require("duet.buf").set_unique_name(buf, NAME)
+  end
+end
+
 ---Whether the page is drawn as markdown: review.explain.markdown (read now) is on and treesitter's
 ---markdown highlighting runs in `buf` (started here, after its filetype is set to `markdown`;
----stopped, the filetype `text`, when the option is off). A start that fails (a parser missing) is
----logged once, and the page drawn as markdown off.
+---stopped, the filetype `text`, when the option is off: then in a new buffer, renew(), so read
+---self.buf after it). A start that fails (a parser missing) is logged once, and the page drawn as
+---markdown off.
 ---@param buf integer
 ---@return boolean
 function Page:markdown(buf)
@@ -283,6 +319,11 @@ function Page:markdown(buf)
     end
   end
   local want = on and not self.failed
+  if not want and vim.bo[buf].filetype == FILETYPE.on then
+    self.highlighted = false
+    self:renew(buf)
+    return false
+  end
   self:set_filetype(buf, want and FILETYPE.on or FILETYPE.off)
   if want and not self.highlighted then
     -- Treesitter's highlighter sets a buffer option through the autocmd window. Neovim's markdown
@@ -295,7 +336,8 @@ function Page:markdown(buf)
     else
       self.failed = true
       require("duet.log").warn("explain: the page drawn as plain text: %s", err)
-      self:set_filetype(buf, FILETYPE.off)
+      self:renew(buf)
+      return false
     end
   elseif not want and self.highlighted then
     pcall(vim.treesitter.stop, buf)
@@ -368,8 +410,9 @@ function Page:refresh()
   if self.ended or not self.parts then
     return
   end
+  local markdown = self:markdown(self:buffer())
+  -- A new buffer when the markdown went off (renew()).
   local buf = self:buffer()
-  local markdown = self:markdown(buf)
   local before = self.composed
   local page = require("duet.review.explain.compose").lines(self.parts, {
     width = self:prose_width(),
@@ -445,9 +488,9 @@ function Page:show()
     end
     return
   end
-  local buf = self:buffer()
   -- The markdown's highlighting first: dress() hides its markers once it runs.
-  self:markdown(buf)
+  self:markdown(self:buffer())
+  local buf = self:buffer()
   local ok, err = self.target.show(buf, self.name)
   if not ok then
     require("duet.util").notify(

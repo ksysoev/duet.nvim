@@ -555,16 +555,30 @@ T["a page"]["markdown on: a markdown buffer treesitter draws, fence lines and ma
   eq(child.lua("return _G.section"), 1)
   -- The fence lines hidden: counted so (Neovim's query hides them).
   eq(child.lua("return { _G.d.composed.widths[3], _G.d.composed.rows }"), { 0, 3 })
-  child.lua([[require("duet").setup({ review = { explain = { markdown = false } } }); _G.d:refresh()]])
+  -- Off: a new buffer of filetype text in the page's window, the old one (which a render plugin
+  -- may be attached to) wiped.
+  child.lua([[
+    _G.old = _G.d.buf
+    _G.old_lines = vim.api.nvim_buf_get_lines(_G.old, 0, -1, false)
+    vim.api.nvim_win_set_cursor(_G.win, { 2, 2 })
+    require("duet").setup({ review = { explain = { markdown = false } } })
+    _G.d:refresh()
+  ]])
   eq(
     child.lua([[return {
       vim.wo[_G.d:window()].conceallevel,
       vim.treesitter.highlighter.active[_G.d.buf] == nil,
       vim.bo[_G.d.buf].filetype,
+      vim.api.nvim_buf_is_valid(_G.old),
+      vim.api.nvim_win_get_buf(_G.win) == _G.d.buf,
+      vim.api.nvim_buf_get_name(_G.d.buf):match("duet://explain%-page$") ~= nil,
+      vim.api.nvim_buf_get_lines(_G.d.buf, 0, -1, false)[1],
+      vim.api.nvim_win_get_cursor(_G.win),
+      vim.wo[_G.win].wrap,
     }]]),
-    { 0, true, "text" }
+    { 0, true, "text", false, true, true, "# Head", { 2, 2 }, false }
   )
-  -- The ftplugin's undo took its `]]` away: the page's is still there.
+  -- The new buffer has the page's keys.
   child.type_keys("]]")
   eq(child.lua("return _G.section"), 2)
   -- On again: markdown again.

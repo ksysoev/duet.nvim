@@ -498,6 +498,41 @@ T["lines(): a fence on a list item's line: read as a fence, the bullet an overla
   eq(blocks(page.lines), want_blocks)
 end
 
+T["lines(): a fence on a list item's line, fence lines shown: the bullet as written, no overlay"] = MiniTest.new_set({
+  parametrize = {
+    {
+      "a diagram on a wide bullet of a list's first item: the item goes on",
+      { "-   ```mermaid", "flowchart LR", "```", "-   next item" },
+      { "7|-   ```", "14|    rendering…", "7|    ```", "13|-   next item" },
+      { "list", "list_item", "fenced_code_block", "list_item" },
+    },
+    {
+      "a diagram on a bullet after an item",
+      { "- one", "- ```mermaid", "flowchart LR", "```" },
+      { "5|- one", "5|- ```", "12|  rendering…", "5|  ```" },
+      { "list", "list_item", "list_item", "fenced_code_block" },
+    },
+    {
+      "an agent's fence on a bullet line: as written",
+      { "- a", "- ```sh", "  ls", "  ```", "- b" },
+      { "3|- a", "7|- ```sh", "4|  ls", "5|  ```", "3|- b" },
+      { "list", "list_item", "list_item", "fenced_code_block", "list_item" },
+    },
+  },
+})
+
+T["lines(): a fence on a list item's line, fence lines shown: the bullet as written, no overlay"]["%s"] = function(
+  _,
+  text,
+  want,
+  want_blocks
+)
+  local lines, page = compose({ md(text, true) }, { width = 30, hide_fences = false })
+  eq(lines, want)
+  eq(page.overlays, {})
+  eq(blocks(page.lines), want_blocks)
+end
+
 T["lines(): widths as Neovim's query conceals: an escape's backslash as it does, a shortcut link's brackets hidden"] = function()
   local width = h.query_hides_escape() and 24 or 25
   eq((compose({ md("use \\*ptr and items[i] here") }, { width = 90 })), { width .. "|use \\*ptr and items[i] here" })
