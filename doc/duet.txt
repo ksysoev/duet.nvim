@@ -3302,8 +3302,9 @@ The tools ~
                  in the panel and above the step's first line: what the
                  chunk does, a statement that stands alone), a `body`
                  (the note, may be empty: 1 to 3 sentences of prose,
-                 under the title in the diff, on its page for a text
-                 step, in the panel for a step on a whole file),
+                 under the title in the diff, in the panel for a step
+                 on a whole file; on its page for a text step, the few
+                 short paragraphs its concept needs),
                  optional `attention` and
                  `reason`, and
                  on a range of a file of the diff: `file` (relative to
@@ -3757,15 +3758,16 @@ was given to the session's agent when it started.
                code; after steps, what they did together), added
                sparingly, only for a concept the notes cannot carry in 1
                to 3 sentences (a protocol, a lifecycle, a data flow, an
-               invariant across files), never repeating the notes or
-               restating the diff; a diagram may explain any concept on a
-               page, never in a note on code: a fenced block whose info
-               string is `mermaid`, preferably a `flowchart` with a
-               direction or a `sequenceDiagram`, small (about a dozen
-               nodes or participants at most), one per text, drawn as
-               text (|duet-diagrams|, |duet-explain-diagrams|); then
-               answer the questions
-               among the annotations with `show` and apply the rest. A
+               invariant across files), in the few short paragraphs it
+               needs, never repeating the notes or restating the diff; a
+               diagram may explain any concept on a page, never in a note
+               on code: a fenced block whose info string is `mermaid`,
+               preferably a `flowchart` with a direction or a
+               `sequenceDiagram`, small (about a dozen nodes or
+               participants at most), one per text, drawn as text
+               (|duet-diagrams|, |duet-explain-diagrams|); then answer
+               the questions among the annotations with `show` and apply
+               the rest. A
                pull request or a teammate's branch is not the agent's:
                it reads the PR with `gh` when present (`gh pr view`) and
                fetches its head without a checkout into a ref of its own

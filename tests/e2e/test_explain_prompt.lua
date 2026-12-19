@@ -96,6 +96,12 @@ claude_set["tools/list: the explain tool says where its overview, summary, title
     "no tables, short headings only on a page (they are highlighted), never in a `summary` or a note on code"
   )
   has(group.summary.description, "as in a step's `body`; no headings")
+  -- A page is not held to the 1 to 3 sentences of a note on code.
+  has(
+    tool.description,
+    "A page's `body` (a text-only step) runs instead to the few short paragraphs its concept needs."
+  )
+  has(step.body.description, "on a page (a text-only step), the few short paragraphs its concept needs instead")
   has(step.file.description, "none: a text-only step, a page over the diff that explains a concept")
   -- Markdown is drawn, so the agent may use it, sparingly (#577).
   has(tool.description, "Markdown in `overview`, `summary` and `body` is drawn, its markers hidden: use it sparingly")
@@ -234,6 +240,7 @@ claude_set["the system prompt tells the agent to offer an explanation, never to 
   -- Pages, one before or after any step to explain a concept, and diagrams on them (#580, #747).
   for _, needle in ipairs({
     "no tables, short headings only on a page",
+    "on a page, the few short paragraphs its concept needs;",
     "The overview and a text-only step open as a page over the diff: markdown with Mermaid diagrams drawn in place.",
     "A text-only step can stand before or after any step, the first and the last included: before a step, a "
       .. "concept the reader needs to follow its code; after steps, what they did together.",

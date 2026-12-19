@@ -39,7 +39,9 @@ local TEXT = table.concat({
     .. "1 to 3 sentences of prose. First what this chunk does and why it is needed; then, only when "
     .. "there is something to say, what to check (an assumption it makes, a risk, an edge case) or its "
     .. 'link to another step ("the caller is step 2.3"). A step with nothing more to add stays one '
-    .. "sentence. No code quoted from the lines it points at (naming an identifier is not quoting).",
+    .. "sentence. No code quoted from the lines it points at (naming an identifier is not quoting). "
+    .. "A page (a text-only step, item 7) is not held to 1 to 3 sentences: it runs to the few short "
+    .. "paragraphs its concept needs.",
   "   - Markdown in the overview, a `summary` and a `body` is drawn, its markers hidden: use it "
     .. "sparingly. `code` for identifiers (a function, a field, an option), **bold** for the one thing "
     .. "the reader must check, a few words rather than a sentence, and a short list only when a note "
