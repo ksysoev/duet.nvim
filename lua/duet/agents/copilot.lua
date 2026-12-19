@@ -72,11 +72,12 @@
 ---   (M.CONTINUE_FLAGS), which would open the most recent session, maybe a review's side
 ---   conversation, duet leaves it out and adds `--resume=<id>` (one word: a bare `--resume` opens
 ---   the picker) after the `args` (before their `--`), the id the hooks gave. Without one, `args`
----   stay as they are. SessionStart runs as Copilot starts, with the new session's id and a
----   `source` of "startup", "resume" or "new" (hooks-configuration reference): read_conversation()
----   calls that session empty for "startup" and "new" only (any other source, or none, not), so a
----   restart before the first prompt leaves `args` as they are. A Notification, which can come
----   before any prompt, says nothing about it: duet keeps what it knew.
+---   stay as they are. SessionStart carries a `source` of "startup", "resume" or "new"
+---   (hooks-configuration reference); 1.0.129 runs it as the first prompt is submitted, with "new"
+---   for a fresh session and "resume" for `--resume=<id>` and `--continue` (checked in tmux):
+---   read_conversation() calls that session empty for "startup" and "new" only (any other source,
+---   or none, not), until the prompt's UserPromptSubmit says it has a turn. A Notification,
+---   which can come before any prompt, says nothing about it: duet keeps what it knew.
 --- - Read-only (`spec.read_only`; docs …/copilot-cli/allowing-tools, cli-command-reference, 1.0.128):
 ---   `--deny-tool=write` (M.READ_ONLY_FLAG, last), the tool kind "File creation or modification".
 ---   A deny wins over `--allow-all`, `--yolo`, `--allow-all-tools`, an `--allow-tool` and approvals
@@ -465,9 +466,9 @@ end
 
 ---The session id in a payload of the hook `status`: `session_id`, else `sessionId` (a
 ---Notification's), nil without one; and whether the session has had no turn yet: a SessionStart
----whose `source` is "startup" or "new" (Copilot runs it as it starts, before any prompt; not
----"resume", another source or none); nil (unknown) for a Notification, which can come before any
----prompt. Pure.
+---whose `source` is "startup" or "new" (1.0.129 runs it as the first prompt is submitted, before
+---its UserPromptSubmit; not "resume", another source or none); nil (unknown) for a Notification,
+---which can come before any prompt. Pure.
 ---@param payload any the hook's input
 ---@return string|nil
 ---@return boolean|nil empty
