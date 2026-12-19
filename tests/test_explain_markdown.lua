@@ -477,10 +477,11 @@ T["hidden()"]["%s"] = function(_, text, want)
 end
 
 -- The page's treesitter highlighting conceals as Neovim's query does, without duet's overrides:
--- a reference or shortcut link's brackets hidden, an escape's backslash shown.
+-- a reference or shortcut link's brackets hidden, an escape's backslash as the query does (shown up
+-- to 0.12, hidden from 0.13).
 T["hidden() as the query conceals"] = MiniTest.new_set({
   parametrize = {
-    { "an escape shown, a shortcut link's brackets hidden", "use \\*ptr and items[i] here", { 5 }, { 20, 22 } },
+    { "a shortcut link's brackets hidden", "use items[i] here", {}, { 10, 12 } },
     { "reference links: their brackets", "[1] and x[i]", {}, { 1, 3, 10, 12 } },
     {
       "emphasis and an inline link: as render()",
@@ -494,6 +495,11 @@ T["hidden() as the query conceals"] = MiniTest.new_set({
 
 T["hidden() as the query conceals"]["%s"] = function(_, text, duet, query)
   eq({ hidden(text), hidden(text, true) }, { duet, query })
+end
+
+T["hidden() as the query conceals"]["an escape's backslash: hidden by duet, as the query does on the page"] = function()
+  local text = "use \\*ptr here"
+  eq({ hidden(text), hidden(text, true) }, { { 5 }, h.query_hides_escape() and { 5 } or {} })
 end
 
 T["hidden()"]["the shown bytes are render()'s text"] = function()

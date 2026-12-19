@@ -185,7 +185,7 @@ local function parse(text, query_only)
       local name = CAPTURES[capture] ---@type string|nil
       if query_only then
         -- As the query conceals, nothing more (a reference link's brackets hidden, an escape's
-        -- backslash shown).
+        -- backslash shown up to Neovim 0.12, hidden from 0.13).
         name = nil
       elseif capture == "markup.link" then
         -- A link's brackets and URL: hidden for an inline link or image only, below; a

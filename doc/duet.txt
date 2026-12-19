@@ -3575,7 +3575,8 @@ The tools ~
                markdown highlighting with 'conceallevel' 2: emphasis,
                code spans and links show without their markers (a
                reference link's brackets hidden too, a backslash before a
-               marker shown), and the fence lines of a fenced block are
+               marker as your Neovim's query draws it: shown up to 0.12,
+               hidden from 0.13), and the fence lines of a fenced block are
                hidden (a render plugin that you enable for the filetype
                `duet_explain_page` draws it instead). duet wraps the text
                at word boundaries to 90 columns, or to the diff's width

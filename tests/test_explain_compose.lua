@@ -470,8 +470,9 @@ T["lines(): a fence on a list item's line: read as a fence, the bullet an overla
   eq(blocks(page.lines), want_blocks)
 end
 
-T["lines(): widths as Neovim's query conceals: an escape's backslash shown, a shortcut link's brackets hidden"] = function()
-  eq((compose({ md("use \\*ptr and items[i] here") }, { width = 90 })), { "25|use \\*ptr and items[i] here" })
+T["lines(): widths as Neovim's query conceals: an escape's backslash as it does, a shortcut link's brackets hidden"] = function()
+  local width = h.query_hides_escape() and 24 or 25
+  eq((compose({ md("use \\*ptr and items[i] here") }, { width = 90 })), { width .. "|use \\*ptr and items[i] here" })
 end
 
 T["sources()"] = function()
