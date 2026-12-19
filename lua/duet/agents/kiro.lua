@@ -123,6 +123,13 @@
 ---   `args` (M.CONTINUE_FLAGS), which would open the most recent conversation of the folder, maybe
 ---   a review's side conversation, duet leaves it out and adds `--resume-id <id>` after the `args`
 ---   (before their `--`), the id a Stop gave (a turn's end). Without one, `args` stay as they are.
+---   Seen with 3.10.2 under duet: a restart that resumes (by id or the user's `--resume`) about 2 s
+---   after the start exits 1 with "The session's lock is held by a running process (PID …)"; one
+---   15 s after works. Kiro's tree is `kiro-cli` (duet's job) → `bun tui.js` → `node acp-server.js`,
+---   the last in its own process group: the stopped session's, orphaned by a stop that soon after
+---   the start (likely duet's early-stop kill, |:Duet-close|), holds the lock 2–3 s more and exits on
+---   its own. Not worked around (waiting on the job wouldn't help: the holder is outside it); the
+---   manual says to press `i` a few seconds later (|duet-agents-kiro-lock|).
 --- - Read-only (`spec.read_only`), in duet's agent file (M.agent_config(); the main session's is
 ---   unchanged): M.WRITE_TOOLS added to its `excludedTools`, which hides them
 ---   (https://kiro.dev/docs/custom-agents/configuration-reference/), and the permission rule
