@@ -518,6 +518,12 @@ T["lines(): a fence on a list item's line, fence lines shown: the bullet as writ
       { "3|- a", "7|- ```sh", "4|  ls", "5|  ```", "3|- b" },
       { "list", "list_item", "list_item", "fenced_code_block", "list_item" },
     },
+    {
+      "an agent's fence on a bullet line left open: closed at the item's content column",
+      { "- step", "- ```lua", "  code" },
+      { "6|- step", "8|- ```lua", "6|  code", "5|  ```" },
+      { "list", "list_item", "list_item", "fenced_code_block" },
+    },
   },
 })
 

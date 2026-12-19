@@ -472,7 +472,7 @@ function Composer:add_markdown(n, part)
   -- The fenced block open: with markdown on, one opened on a list item's bullet line is written
   -- at `lead` (fence_indent()), its bullet drawn over its first row (`bullet`); one in a block
   -- quote (`quote`) ends with it.
-  local open ---@type { char: string, length: integer, lead?: string, bullet?: string, quote?: boolean }|nil
+  local open ---@type { char: string, length: integer, lead?: string, bullet?: string, quote?: boolean, close?: string }|nil
   -- In a table, from its header row to a line that ends it (ends_table()).
   local in_table = false
   self.list_col = nil
@@ -522,7 +522,9 @@ function Composer:add_markdown(n, part)
         open = { char = char, length = length, lead = lead, bullet = prefix }
         self:add_fence(lead .. line:sub(#prefix + 1))
       elseif char and length then
-        open = { char = char, length = length }
+        -- Left open, closed at its own indent (a list item's content column), not at column 0,
+        -- where it would open another block.
+        open = { char = char, length = length, close = (" "):rep(vim.fn.strdisplaywidth(prefix)) }
         self:add_fence(line)
       else
         self:add_markdown_line(line)
@@ -533,7 +535,7 @@ function Composer:add_markdown(n, part)
   end
   if open and not open.quote and self.opts.markdown then
     -- Closed where the part ends, so the next part is not in it (a block quote's ends with it).
-    self:add_fence((open.lead or "") .. open.char:rep(open.length))
+    self:add_fence((open.lead or open.close or "") .. open.char:rep(open.length))
   end
 end
 
