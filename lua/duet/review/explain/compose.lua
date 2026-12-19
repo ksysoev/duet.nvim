@@ -46,6 +46,7 @@ M.PROSE_WIDTH = 90
 ---@field lines string[] the buffer's lines
 ---@field widths integer[] each line's width as shown (0 for a line hidden: a fence line with markdown on)
 ---@field rows integer how many lines are shown (not hidden)
+---@field first integer the first line shown (1-based; 1 without one)
 ---@field hls duet.explain.PageHl[]
 ---@field blocks duet.explain.PageBlock[] by diagram index (sources()'s order)
 ---@field sources string[] by line, the source line it comes from (`<part>:<line>`): the rows wrapped from one line, or a diagram's lines, share it
@@ -144,6 +145,7 @@ end
 ---@field diagram integer the diagrams placed so far
 ---@field source string the source line of the lines added now (`<part>:<line>`)
 ---@field list_col integer|nil the content column of the list item the line added now may be in
+---@field after_markdown? boolean the last lines added are a part of the agent's markdown
 local Composer = {}
 Composer.__index = Composer
 
@@ -158,6 +160,9 @@ function Composer:add(line, width, hidden)
   out.sources[#out.lines] = self.source
   if not hidden then
     out.rows = out.rows + 1
+    if out.rows == 1 then
+      out.first = #out.lines
+    end
   end
 end
 
@@ -199,6 +204,27 @@ function Composer:flush_head()
     return
   end
   self.head = {}
+  if self.opts.markdown and self.after_markdown then
+    -- A blank line between the agent's markdown and the fence, so the fence opens a block of its
+    -- own (after an HTML block line, `<br>`, it would be in it): the head's own blank rows, else
+    -- one added.
+    local blank = 0
+    while blank < #head and not head[blank + 1].text:find("%S") do
+      blank = blank + 1
+      self.source = head[blank].source
+      self:add("", 0)
+    end
+    if blank == 0 then
+      self.source = head[1].source
+      self:add("", 0)
+    end
+    head = vim.list_slice(head, blank + 1)
+    if #head == 0 then
+      self.after_markdown = false
+      return
+    end
+  end
+  self.after_markdown = false
   local fence ---@type string|nil
   if self.opts.markdown then
     fence = fence_for(vim.tbl_map(function(row)
@@ -479,8 +505,9 @@ function Composer:add_markdown(n, part)
     end
   end
   -- The fenced block open: with markdown on, one opened on a list item's bullet line is written
-  -- at `lead` (fence_indent()), its bullet drawn over its first row (`bullet`).
-  local open ---@type { char: string, length: integer, lead?: string, bullet?: string }|nil
+  -- at `lead` (fence_indent()), its bullet drawn over its first row (`bullet`); one in a block
+  -- quote (`quote`) ends with it.
+  local open ---@type { char: string, length: integer, lead?: string, bullet?: string, quote?: boolean }|nil
   -- In a table, from its header row to a line that ends it (ends_table()).
   local in_table = false
   self.list_col = nil
@@ -491,8 +518,12 @@ function Composer:add_markdown(n, part)
     if in_table and ends_table(line) then
       in_table = false
     end
+    if open and open.quote and not line:find("^%s*>") then
+      open = nil
+    end
+    local quote = line:match("^(%s*>[%s>]*)")
     if open then
-      if markdown.fence_closes(line, open.char, open.length) then
+      if markdown.fence_closes(open.quote and line:sub(#(quote or "") + 1) or line, open.char, open.length) then
         self:add(open.lead and open.lead .. vim.trim(line) or line, vim.fn.strdisplaywidth(line), self.opts.markdown)
         open = nil
       else
@@ -509,6 +540,12 @@ function Composer:add_markdown(n, part)
     elseif in_table or (line:find("|", 1, true) and lines[i + 1] and delimiter_row(lines[i + 1])) then
       in_table = true
       self:add_written(line)
+      self:follow_list(line)
+    elseif quote and markdown.fence_open(line:sub(#quote + 1)) then
+      -- A fenced block in a block quote: its lines as written, its fence lines hidden.
+      local char, length = markdown.fence_open(line:sub(#quote + 1))
+      open = { char = char or "`", length = length or 3, quote = true }
+      self:add_fence(line)
       self:follow_list(line)
     else
       local char, length, _, indent = markdown.fence_open(line)
@@ -528,8 +565,9 @@ function Composer:add_markdown(n, part)
     end
     i = i + 1
   end
-  if open and self.opts.markdown then
-    -- Closed where the part ends, so the next part is not in it.
+  self.after_markdown = true
+  if open and not open.quote and self.opts.markdown then
+    -- Closed where the part ends, so the next part is not in it (a block quote's ends with it).
     self:add((open.lead or "") .. open.char:rep(open.length), 0, true)
   end
 end
@@ -542,7 +580,7 @@ end
 function M.lines(parts, opts)
   local self = setmetatable({
     opts = opts,
-    out = { lines = {}, widths = {}, rows = 0, hls = {}, blocks = {}, sources = {}, overlays = {} },
+    out = { lines = {}, widths = {}, rows = 0, first = 1, hls = {}, blocks = {}, sources = {}, overlays = {} },
     head = {},
     diagram = 0,
     source = "",

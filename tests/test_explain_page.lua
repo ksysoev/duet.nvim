@@ -34,7 +34,7 @@ end
 ---@param sources string[]
 ---@return duet.explain.PageLines
 local function sourced(sources)
-  return { lines = {}, widths = {}, rows = 0, hls = {}, blocks = {}, sources = sources, overlays = {} }
+  return { lines = {}, widths = {}, rows = 0, first = 1, hls = {}, blocks = {}, sources = sources, overlays = {} }
 end
 
 T["keep()"] = MiniTest.new_set({
@@ -621,6 +621,25 @@ T["a page"]["markdown on: treesitter draws it, fence lines and markers hidden"] 
     child.lua("return { vim.wo[_G.d:window()].conceallevel, vim.treesitter.highlighter.active[_G.d.buf] == nil }"),
     { 0, true }
   )
+end
+
+T["a page"]["markdown on: the key moves the cursor onto the first line shown, not a hidden fence line"] = function()
+  child.lua([[
+    require("duet").setup({ review = { explain = { markdown = true } } })
+    _G.d:set(0, { { text = "Head", markdown = false }, { text = "A b", markdown = true } }, "Overview")
+    vim.api.nvim_set_current_win(_G.wins.old)
+    _G.d:key()
+  ]])
+  eq(child.lua("return { vim.api.nvim_get_current_win() == _G.d:window(), vim.api.nvim_win_get_cursor(0) }"), {
+    true,
+    { 2, 0 },
+  })
+  -- Back, and at another position: its top, the cursor on its first line shown again.
+  child.lua([[
+    _G.d:back()
+    _G.d:set(1, { { text = "Step", markdown = false }, { text = "B", markdown = true } }, "Step 1.2")
+  ]])
+  eq(child.lua("return vim.api.nvim_win_get_cursor(_G.d:window())"), { 2, 0 })
 end
 
 T["a page"]["markdown on with a highlights query that shows fence lines: plain text, logged once"] = function()

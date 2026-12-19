@@ -18,7 +18,7 @@
 --- the cursor's, stay on the source line they showed (keep()). It closes when a position without a page
 --- becomes current and when the explanation ends, shows only in the review's tab, and is laid out
 --- again on a resize. The explanation's diagram key (|duet-config-review-explain-diagram|, `gm`)
---- moves the focus into it, and from it (or `q`) back to the window it came from; in it, the key
+--- moves the focus into it (the cursor on its first line shown), and from it (or `q`) back to the window it came from; in it, the key
 --- closes it for this visit of the position, as `:q` does, until the key shows it again or the
 --- position is gone to again. title(), geometry(), cut(), markers() and border() are pure.
 
@@ -419,7 +419,8 @@ function Page:refresh()
     wo.conceallevel = markdown and 2 or 0
     if self.top then
       pcall(vim.api.nvim_win_call, win, function()
-        vim.fn.winrestview({ lnum = 1, col = 0, topline = 1, leftcol = 0 })
+        -- The cursor on the first line shown (not a hidden fence line): `j` and `zl` act at once.
+        vim.fn.winrestview({ lnum = page.first, col = 0, topline = 1, leftcol = 0 })
       end)
     elseif view and before then
       -- The top line and the cursor's on the source lines they showed: a diagram above the view
@@ -677,6 +678,11 @@ function Page:key()
   end
   self.from = vim.api.nvim_get_current_win()
   vim.api.nvim_set_current_win(win)
+  -- Not on a hidden fence line above the first line shown (a float just opened is on line 1).
+  local first = self.composed and self.composed.first or 1
+  if vim.api.nvim_win_get_cursor(win)[1] < first then
+    pcall(vim.api.nvim_win_set_cursor, win, { first, 0 })
+  end
 end
 
 ---Follow the editor while the explanation runs: wrap and lay the float out again on a resize and

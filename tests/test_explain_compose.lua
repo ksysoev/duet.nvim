@@ -170,7 +170,7 @@ T["lines(): fenced blocks"] = MiniTest.new_set({
     {
       "one left open is closed at the part's end, the next part after it",
       { md({ "```", "**not bold**" }), { text = "Head", markdown = false } },
-      { "0|```", "12|**not bold**", "0|```", "0|```", "4|Head", "0|```" },
+      { "0|```", "12|**not bold**", "0|```", "0|", "0|```", "4|Head", "0|```" },
     },
     {
       "a ```mermaid fence of a part without diagrams: as written",
@@ -200,9 +200,8 @@ T["lines(): duet's own lines"]["in one hidden fenced block, as written, each row
     "17|and *.vim [focus]",
     "0|```",
     "13|Summary **here**.",
-    "0|```",
+    -- The blank row between: outside a fence, so the markdown before it ends there.
     "0|",
-    "0|```",
     "5|Body.",
   })
   eq(page.hls, {
@@ -309,8 +308,15 @@ end
 local function blocks(lines)
   local parser = vim.treesitter.get_string_parser(table.concat(lines, "\n") .. "\n", "markdown")
   local out = {} ---@type string[]
-  local kinds =
-    { list = true, list_item = true, fenced_code_block = true, indented_code_block = true, pipe_table = true }
+  local kinds = {
+    list = true,
+    list_item = true,
+    fenced_code_block = true,
+    indented_code_block = true,
+    pipe_table = true,
+    block_quote = true,
+    html_block = true,
+  }
   ---@param node TSNode
   local function walk(node)
     for child in node:iter_children() do
@@ -322,6 +328,71 @@ local function blocks(lines)
   end
   walk(parser:parse()[1]:root())
   return out
+end
+
+---The rows (1-based) of `lines` the markdown parser reads as a fence line (a fenced block's
+---delimiter): those Neovim's query hides.
+---@param lines string[]
+---@return integer[]
+local function fence_rows(lines)
+  local parser = vim.treesitter.get_string_parser(table.concat(lines, "\n") .. "\n", "markdown")
+  local out = {} ---@type integer[]
+  ---@param node TSNode
+  local function walk(node)
+    for child in node:iter_children() do
+      if child:type() == "fenced_code_block_delimiter" then
+        local row = child:range()
+        out[#out + 1] = row + 1
+      end
+      walk(child)
+    end
+  end
+  walk(parser:parse()[1]:root())
+  return out
+end
+
+---The rows (1-based) of `page` counted hidden: width 0 and not blank.
+---@param page duet.explain.PageLines
+---@return integer[]
+local function hidden_rows(page)
+  local out = {} ---@type integer[]
+  for i, line in ipairs(page.lines) do
+    if page.widths[i] == 0 and line ~= "" then
+      out[#out + 1] = i
+    end
+  end
+  return out
+end
+
+T["lines(): a fenced block in a block quote: as written, its fence lines hidden as parsed"] = function()
+  local lines, page = compose(
+    { md({ "> ```sh", "> echo one two three four", "> ```", "> after quote text" }) },
+    { width = 12 }
+  )
+  eq(lines, { "0|> ```sh", "25|> echo one two three four", "0|> ```", "7|> after", "12|> quote text" })
+  eq(blocks(page.lines), { "block_quote", "fenced_code_block" })
+  eq(hidden_rows(page), fence_rows(page.lines))
+  eq(page.rows, 3)
+  -- Ended by the quote's end, not closed: no fence added after it.
+  local _, open = compose({ md({ "> ```sh", "> x", "after" }) }, { width = 12 })
+  eq(open.lines, { "> ```sh", "> x", "after" })
+  eq(hidden_rows(open), fence_rows(open.lines))
+end
+
+T["lines(): duet's lines after an HTML block line: a blank line first, so their fence is a fence"] = function()
+  local lines = compose({
+    { text = "Head", markdown = false },
+    md("Summary <br>"),
+    { text = "", markdown = false },
+    md("Body"),
+  }, {})
+  -- The head's own blank row between them: no fence for it.
+  eq(lines, { "0|```", "4|Head", "0|```", "12|Summary <br>", "0|", "4|Body" })
+  local _, added = compose({ md("<details>"), { text = "Note", markdown = false }, md("Body") }, {})
+  eq(added.lines, { "<details>", "", "```", "Note", "```", "Body" })
+  eq(blocks(added.lines), { "html_block", "fenced_code_block" })
+  eq(hidden_rows(added), fence_rows(added.lines))
+  eq(added.hls, { { 3, 0, 4, "DuetExplainPageHead" } })
 end
 
 T["lines(): a table ends where another block starts"] = MiniTest.new_set({
@@ -342,7 +413,7 @@ T["lines(): a table ends where another block starts"] = MiniTest.new_set({
       "a heading and a quote: the heading as written, the quote wrapped",
       { "a | b", "--|--", "# Head line here", "> one two three" },
       { "5|a | b", "5|--|--", "16|# Head line here", "9|> one two", "7|> three" },
-      { "pipe_table" },
+      { "pipe_table", "block_quote" },
     },
   },
 })

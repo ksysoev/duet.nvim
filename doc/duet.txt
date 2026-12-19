@@ -3617,7 +3617,8 @@ The tools ~
                current and with the review; it shows only in the review's
                tab, and is wrapped and laid out again when the editor or
                the review's windows are resized. `gm` with the page shown
-               moves the focus into it; in it, `q` goes back to the
+               moves the focus into it (the cursor on its first line
+               shown, not a hidden fence line); in it, `q` goes back to the
                window you came from, and `gm` (or `:q`, <C-w>c) closes it
                for this visit: the next page opens, and this one again
                when you come back to it; `gm`, or <CR> on its panel
