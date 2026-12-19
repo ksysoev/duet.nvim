@@ -827,6 +827,7 @@ local restart_cases = {
   },
   { name = "the picker: as it is", args = { "--resume-picker" }, argv = { "--resume-picker" } },
   { name = "a --resume-id of the user's: as it is", args = { "--resume-id", "k9" }, argv = { "--resume-id", "k9" } },
+  { name = "-r before --: by id, before it", args = { "-r", "--", "x" }, argv = { "--resume-id", "k1", "--", "x" } },
 }
 
 for _, case in ipairs(restart_cases) do

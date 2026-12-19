@@ -336,6 +336,11 @@ local restart_cases = {
   { name = "--continue: by id", args = { "--continue", "--model", "x" }, argv = { "--model", "x", "--resume=c1" } },
   { name = "no --continue: as they are", args = { "--model", "x", "--resume" }, argv = { "--model", "x", "--resume" } },
   { name = "after --: as they are", args = { "--", "--continue" }, argv = { "--", "--continue" } },
+  {
+    name = "--continue before --: by id, before it",
+    args = { "--continue", "--", "x" },
+    argv = { "--resume=c1", "--", "x" },
+  },
 }
 
 for _, case in ipairs(restart_cases) do
@@ -592,7 +597,7 @@ T["read_status()"]["through duet.agents, for every event the adapter declares"] 
   end
 end
 
--- The id, and whether the session has had no turn: a SessionStart other than a resume's.
+-- The id, and whether the session has had no turn: a SessionStart of a "startup" or "new" source.
 T["read_conversation()"] = MiniTest.new_set({
   parametrize = {
     { "session_id", { session_id = "s-1", hook_event_name = "Stop" }, { "s-1", false } },
@@ -604,7 +609,17 @@ T["read_conversation()"] = MiniTest.new_set({
       { session_id = "s-1", hook_event_name = "SessionStart", source = "new" },
       { "s-1", true },
     },
-    { "a start without a source: empty", { session_id = "s-1", hookEventName = "SessionStart" }, { "s-1", true } },
+    {
+      "a startup's start: empty",
+      { session_id = "s-1", hookEventName = "SessionStart", source = "startup" },
+      { "s-1", true },
+    },
+    { "a start without a source", { session_id = "s-1", hookEventName = "SessionStart" }, { "s-1", false } },
+    {
+      "a start of another source",
+      { session_id = "s-1", hook_event_name = "SessionStart", source = "clear" },
+      { "s-1", false },
+    },
     {
       "a resumed session's start",
       { session_id = "s-1", hook_event_name = "SessionStart", source = "resume" },

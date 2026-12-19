@@ -14,7 +14,7 @@ Paths are relative to `lua/duet/agents/`, checked by `tests/test_doc.lua` like t
 init.lua                   -- the adapter contract (annotations), registry, user overrides (get), the wrappers the
                            --   core calls (read_screen, read_plan, plan_decision, read_status, hook_off, …);
                            --   mcp_json, skill_md, skill_file (pure: files several adapters write); parse_version,
-                           --   version_at_least (pure: a `--version`'s version, a gate); drop_flags (pure)
+                           --   version_at_least (pure: a `--version`'s version, a gate); drop_flags, insert_flags
 probe.lua                  -- runs the agent's CLI for :checkhealth (bounded), says why it gave nothing
 claude.lua                 -- Claude Code: MCP config, hooks and skills as files in the run dir; plan hook; status
                            --   hooks gated on spec.version; fork, read-only; health (sign-in, plugin dir, hooks)
@@ -70,7 +70,7 @@ pi/screen.lua              -- pi's screen: the input box between its rules, dial
 - `register(adapter)` throws on a malformed adapter (programmer error): its comment in `init.lua` has the list
   (`capabilities.plan_hook` without `read_plan`, `capabilities.fork` without `read_conversation`, …). A new
   required pairing gets a check there and a case in `tests/test_agents.lua`.
-- Built-in adapters load lazily (the `builtin` table); a user's `register()` of the same name replaces one.
+- Built-ins load lazily (the `builtin` table); a user's `register()` of the same name replaces one.
 - `agents.get(name)` gives a fresh instance with the user's `agents.<name>` overrides (`cmd`, `args`, `env`) applied:
   an adapter reads `self.cmd`, `.args` and `.env`, never its defaults.
 

@@ -71,10 +71,11 @@
 --- - Resume (`spec.resume`, a restart; `copilot --help` of 1.0.129): with `--continue` in `args`
 ---   (M.CONTINUE_FLAGS), which would open the most recent session, maybe a review's side
 ---   conversation, duet leaves it out and adds `--resume=<id>` (one word: a bare `--resume` opens
----   the picker) after the `args`, the id the hooks gave. Without one, `args` stay as they are.
----   SessionStart runs as Copilot starts, with the new session's id: read_conversation() calls
----   that session empty unless its `source` is "resume", so a restart before the first prompt
----   leaves `args` as they are.
+---   the picker) after the `args` (before their `--`), the id the hooks gave. Without one, `args`
+---   stay as they are. SessionStart runs as Copilot starts, with the new session's id and a
+---   `source` of "startup", "resume" or "new" (hooks-configuration reference): read_conversation()
+---   calls that session empty for "startup" and "new" only (any other source, or none, not), so a
+---   restart before the first prompt leaves `args` as they are.
 --- - Read-only (`spec.read_only`; docs …/copilot-cli/allowing-tools, cli-command-reference, 1.0.128):
 ---   `--deny-tool=write` (M.READ_ONLY_FLAG, last), the tool kind "File creation or modification".
 ---   A deny wins over `--allow-all`, `--yolo`, `--allow-all-tools`, an `--allow-tool` and approvals
@@ -296,7 +297,7 @@ function M:launch(spec)
     local kept = agents.drop_flags(args, M.CONTINUE_FLAGS)
     if #kept < #args then
       -- One word: a bare `--resume` opens the picker.
-      args = vim.list_extend(kept, { "--resume=" .. spec.resume })
+      args = agents.insert_flags(kept, { "--resume=" .. spec.resume })
     end
   end
   local argv = vim.list_extend(vim.deepcopy(self.cmd), args)
@@ -463,7 +464,8 @@ end
 
 ---The session id in a payload of the hook `status`: `session_id`, else `sessionId` (a
 ---Notification's), nil without one; and whether the session has had no turn yet: a SessionStart
----whose `source` is not "resume" (Copilot runs it as it starts, before any prompt). Pure.
+---whose `source` is "startup" or "new" (Copilot runs it as it starts, before any prompt; not
+---"resume", another source or none). Pure.
 ---@param payload any the hook's input
 ---@return string|nil
 ---@return boolean|nil empty
@@ -476,7 +478,8 @@ function M:read_conversation(payload)
     local id = payload[key]
     if type(id) == "string" and id ~= "" then
       local start = field(payload, { "hook_event_name", "hookEventName" }) == "SessionStart"
-      return id, start and field(payload, { "source" }) ~= "resume"
+      local source = field(payload, { "source" })
+      return id, start and (source == "startup" or source == "new")
     end
   end
   return nil

@@ -2963,7 +2963,7 @@ Fields:
                   `startup` or `clear`; Codex's a hook's `session_id` or
                   the notification's `thread-id`; Copilot CLI's a hook's
                   `session_id`, with no turn yet at a `SessionStart` whose
-                  `source` is not `resume`.
+                  `source` is `startup` or `new`.
 - `read_turn`     (optional) `fun(self, payload): string|nil`: the turn the
                   input of its hook `status` belongs to, or `nil`. A
                   `"done"` of the turn whose `"done"` duet took last is

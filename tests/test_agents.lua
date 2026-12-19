@@ -1089,4 +1089,19 @@ for _, case in ipairs(drop_flags_cases) do
   end
 end
 
+T["insert_flags()"] = MiniTest.new_set({
+  parametrize = {
+    { "at the end without --", { "-v", "x" }, { "-v", "x", "--r", "1" } },
+    { "before the first --", { "-v", "--", "x", "--" }, { "-v", "--r", "1", "--", "x", "--" } },
+    { "-- first", { "--", "-c" }, { "--r", "1", "--", "-c" } },
+    { "nothing", {}, { "--r", "1" } },
+  },
+})
+
+T["insert_flags()"]["works"] = function(_, words, want)
+  local given = vim.deepcopy(words)
+  eq(agents().insert_flags(given, { "--r", "1" }), want)
+  eq(given, words)
+end
+
 return T

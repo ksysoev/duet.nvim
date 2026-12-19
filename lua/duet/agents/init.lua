@@ -756,6 +756,22 @@ function M.drop_flags(words, flags)
   return out
 end
 
+---`words` (the user's `args`) with `flags` inserted before their first `--` (after which every
+---word is positional), or at the end without one; a new list. Pure.
+---@param words string[]
+---@param flags string[]
+---@return string[]
+function M.insert_flags(words, flags)
+  vim.validate("words", words, "table")
+  vim.validate("flags", flags, "table")
+  local dashes = (vim.iter(ipairs(words)):find(function(_, word)
+    return word == "--"
+  end)) or (#words + 1)
+  local out = vim.list_slice(words, 1, dashes - 1)
+  vim.list_extend(out, flags)
+  return vim.list_extend(out, words, dashes)
+end
+
 -- A version: `1.2`, `1.2.3`, `1.2.3-beta.1+build.7`, a `v` before it, a dot after it (captured).
 local VERSION = "v?(%d+%.%d+[%w%.%-+]*)"
 

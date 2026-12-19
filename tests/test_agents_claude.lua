@@ -157,6 +157,14 @@ local launch_cases = {
     files = { [MCP_PATH] = mcp_json({ NVIM = "/s.sock" }) },
   },
   {
+    name = "a restart with -c before --: resumes by id before it",
+    opts = { args = { "-c", "--", "x" } },
+    spec = { resume = "c1" },
+    argv = { "claude", "--resume", "c1", "--", "x" },
+    env = {},
+    files = {},
+  },
+  {
     name = "a restart without --continue: the user's args as they are",
     opts = { args = { "--model", "x", "--resume", "--", "-c" } },
     spec = { resume = "c1" },

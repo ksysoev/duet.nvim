@@ -342,6 +342,27 @@ for _, case in ipairs(restart_cases) do
   end
 end
 
+-- Every word after the user's `--` is positional: no continue flag or --no-session there.
+local restart_dashes_cases = {
+  { name = "-c before --: by id, before it", args = { "-c", "--", "x" }, argv = { "--session", "p1", "--", "x" } },
+  { name = "-c after --: as they are", args = { "--", "-c" }, argv = { "--", "-c" } },
+  {
+    name = "--no-session after --: by id",
+    args = { "-c", "--", "--no-session" },
+    argv = { "--session", "p1", "--", "--no-session" },
+  },
+}
+
+for _, case in ipairs(restart_dashes_cases) do
+  T["launch()"]["a restart: " .. case.name] = function()
+    require("duet.config").setup({ agents = { pi = { args = case.args } } })
+    eq(
+      vim.list_slice(pi():launch(spec({ resume = "p1" })).argv, 1, #case.argv + 1),
+      vim.list_extend({ "pi" }, case.argv)
+    )
+  end
+end
+
 T["launch()"]["gets a fork and read-only from duet.launch, its capabilities"] = function()
   local launch = require("duet.launch")
   local options = assert(launch.options(pi(), "s1", "/work"))

@@ -1053,12 +1053,7 @@ function M:launch(spec)
     end
   end
   -- The fork's flags before a `--` of the user's, after which every word is positional.
-  local dashes = (vim.iter(ipairs(args)):find(function(_, word)
-    return word == "--"
-  end)) or (#args + 1)
-  vim.list_extend(argv, args, 1, dashes - 1)
-  vim.list_extend(argv, fork)
-  vim.list_extend(argv, args, dashes)
+  vim.list_extend(argv, require("duet.agents").insert_flags(args, fork))
   local env = vim.tbl_extend("force", {}, self.env or {})
   local files = {}
   local skills_off

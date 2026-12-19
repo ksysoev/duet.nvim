@@ -121,8 +121,8 @@
 ---   `--resume-picker` out of `args` (M.SIDE_FLAGS): with them it would open the user's conversation.
 --- - Resume (`spec.resume`, a restart; `kiro-cli chat --help` of 3.10.2): with `-r`/`--resume` in
 ---   `args` (M.CONTINUE_FLAGS), which would open the most recent conversation of the folder, maybe
----   a review's side conversation, duet leaves it out and adds `--resume-id <id>` after the `args`,
----   the id a Stop gave (a turn's end). Without one, `args` stay as they are.
+---   a review's side conversation, duet leaves it out and adds `--resume-id <id>` after the `args`
+---   (before their `--`), the id a Stop gave (a turn's end). Without one, `args` stay as they are.
 --- - Read-only (`spec.read_only`), in duet's agent file (M.agent_config(); the main session's is
 ---   unchanged): M.WRITE_TOOLS added to its `excludedTools`, which hides them
 ---   (https://kiro.dev/docs/custom-agents/configuration-reference/), and the permission rule
@@ -707,9 +707,10 @@ function M:launch(spec)
   if spec.side then
     args = require("duet.agents").drop_flags(args, M.SIDE_FLAGS)
   elseif spec.resume then
-    local kept = require("duet.agents").drop_flags(args, M.CONTINUE_FLAGS)
+    local agents = require("duet.agents")
+    local kept = agents.drop_flags(args, M.CONTINUE_FLAGS)
     if #kept < #args then
-      args = vim.list_extend(kept, { "--resume-id", spec.resume })
+      args = agents.insert_flags(kept, { "--resume-id", spec.resume })
     end
   end
   vim.list_extend(argv, args)
