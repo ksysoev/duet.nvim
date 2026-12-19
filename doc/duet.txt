@@ -3680,9 +3680,7 @@ The tools ~
                each position a step or group key (`]s`, `[s`, `]g`, `[g`,
                `r`, `gR`) or <CR> on its panel entry goes to. A left click
                on the entry shows the page and leaves the focus in the
-               panel. A page shown while another tab is current takes the
-               focus once you enter the review's tab, unless you typed a
-               key meanwhile. Keys typed while the review opens are
+               panel. Keys typed while the review opens are
                ignored there too for |duet-config-review-key_guard_ms|. In
                a page, Vim's motions, scrolling and search work as in any
                buffer, and so do these keys:
@@ -3695,9 +3693,20 @@ The tools ~
                - `c` (in a review with a side conversation,
                  |duet-review-ask|): ask about the page's position, as
                  from its panel entry.
+               - <Tab> and <S-Tab>: the next or previous file in place of
+                 the page, as in the diff; `f` and `F` (in a review with a
+                 panel): show or hide the panel, list only the files not
+                 reviewed; `R`: reload the review, the page kept.
                - `a` and `A`: a message says a page cannot be annotated;
                  nothing changes.
+               - <C-o>: nothing, so that no jump puts another buffer in
+                 the page's window.
                - `?`: the review's keys.
+               A page that cannot be shown (the diff area's window cannot
+               leave its buffer, e.g. a modified one with 'nohidden') is
+               an error message; the panel still shows where the
+               explanation is. A step on code whose file cannot be shown
+               leaves no page behind: the diff area is left empty.
                A step on
                a whole file shows its
                fences as written in the description, as a description of

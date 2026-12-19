@@ -19,10 +19,11 @@
 --- without a page shows its file in the diff in place of the page. A visit that asks for the
 --- focus (set()'s `focus`: the overview's when the explanation opens, a step key or <CR> that
 --- goes to a page; a click on the panel keeps the panel's) moves it into the page, the cursor on
---- its first line shown; one the page cannot take now (another tab current, the command-line
---- window open) takes it later, unless the user typed a key meanwhile (vim.on_key while the
---- focus is pending). In it, the target's keys are mapped (the explanation's, the review's help,
---- submit and quit, `c`, and `a`/`A`, which say a page cannot be annotated). cut(), markers(),
+--- its first line shown; one the page cannot take now (the command-line window open, another tab
+--- current) takes it once it can, dropped by any key the user types meanwhile (vim.on_key while
+--- the focus is pending). In it, the target's keys are mapped (the explanation's, the review's help,
+--- submit and quit, `c`, the next and previous file, the panel, filter and reload keys, `a`/`A`,
+--- which say a page cannot be annotated, and <C-o>, which does nothing: no jump leaves the page). cut(), markers(),
 --- hides_fences() and keep() are pure.
 
 local M = {}
@@ -359,7 +360,7 @@ end
 
 ---Show the page in the diff area (the target's show()), named `self.name`, its window dressed
 ---(dress()), then compose it for that window's width (refresh()). In the command-line window,
----where no window can change (E11), once it is closed. A failure is logged.
+---where no window can change (E11), once it is closed. A failure is shown to the user.
 function Page:show()
   if self.ended or not self.parts then
     return
@@ -379,7 +380,10 @@ function Page:show()
   self:markdown(buf)
   local ok, err = self.target.show(buf, self.name)
   if not ok then
-    require("duet.log").warn("explain: the page not shown: %s", err)
+    require("duet.util").notify(
+      require("duet.util").error_line("explanation: the page not shown", err),
+      vim.log.levels.ERROR
+    )
     return
   end
   local win = self:window()

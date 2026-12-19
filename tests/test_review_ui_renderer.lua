@@ -493,6 +493,54 @@ T["one pane"]["a page after a file: no file current, the next file key shows the
   eq(child.lua("return { _G.v:page_shown(), _G.v.shown }"), { false, "add.txt" })
 end
 
+T["one pane"]["a page, then a file that cannot be read: no page left, the diff area empty"] = function()
+  child.lua("_G.open(...)", { RANGE })
+  local got = child.lua([[
+    _G.page = require("duet.buf").scratch({ name = "duet://test-page", lines = { "Hello" } })
+    assert(_G.v:show_page(_G.page, "Overview"))
+    local source = _G.v.source
+    source.old_lines = function(_, _, cb)
+      cb(nil, "boom")
+    end
+    source.new_lines = source.old_lines
+    local ended
+    _G.v:open_file(2, function(ok)
+      ended = ok
+    end)
+    assert(_G.wait(function()
+      return ended ~= nil
+    end), "the read did not end")
+    local win = _G.v.renderer:windows().new
+    return {
+      ended,
+      _G.v:page_shown(),
+      win ~= nil and vim.api.nvim_win_get_buf(win) == _G.page,
+      win ~= nil and vim.wo[win].winbar:find("Overview", 1, true) ~= nil,
+    }
+  ]])
+  eq(got, { false, false, false, false })
+end
+
+T["one pane"]["a page, then the files listed again, none: the page stays"] = function()
+  child.lua("_G.open(...)", { RANGE })
+  local got = child.lua([[
+    _G.page = require("duet.buf").scratch({ name = "duet://test-page", lines = { "Hello" } })
+    assert(_G.v:show_page(_G.page, "Overview"))
+    -- As R does once its source is resolved again: the listing, which finds no change now.
+    _G.v.source.files = function(_, cb)
+      cb({})
+    end
+    local before = _G.v.files
+    _G.v:load()
+    assert(_G.wait(function()
+      return _G.v.files ~= before and _G.v.loading == nil
+    end), "not listed again")
+    local win = _G.v.renderer:windows().new
+    return { _G.v:page_shown(), vim.api.nvim_win_get_buf(win) == _G.page, _G.v:model().state }
+  ]])
+  eq(got, { true, true, "no changes" })
+end
+
 T["one pane"]["a page in a view whose renderer has none: an error, nothing changes"] = function()
   child.lua("_G.open(...)", { RANGE })
   eq(

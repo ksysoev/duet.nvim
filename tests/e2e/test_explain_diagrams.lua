@@ -1214,6 +1214,43 @@ main["a click on a page's panel entry shows it, the focus staying in the panel"]
   close()
 end
 
+main["<Tab>, <S-Tab> and R in a page as in the diff; <C-o> leaves the page in its window"] = function()
+  call("explain", walk(OVERVIEW, { FIVE }))
+  wait_page(OVERVIEW_PAGE, "Overview")
+  eq(page().current, true)
+  -- <C-o>: no jump puts another buffer in the page's window.
+  e.type(child, "<C-o>")
+  h.settle(100)
+  eq({ page().current, page().title, child.lua("return require('duet.review.ui').current():page_shown()") }, {
+    true,
+    "Overview",
+    true,
+  })
+  -- R: the files listed again, the page kept.
+  local listed = child.lua("return tostring(require('duet.review.ui').current().files)")
+  e.type(child, "R")
+  eq(
+    h.wait(function()
+      return child.lua("return tostring(require('duet.review.ui').current().files)") ~= listed
+    end, e.TIMEOUT),
+    true
+  )
+  eq(page().title, "Overview")
+  -- <Tab>: the next file (nums.lua, the only one) in place of the page.
+  e.type(child, "<Tab>")
+  wait_no_page()
+  eq(wait_file("nums.lua"), { shown = "nums.lua", old = true, new = true, colored = 0 })
+  -- The step on nums.lua, then [s back to the overview's page: <S-Tab> leaves it too.
+  e.type(child, "]s")
+  wait_note("About five.")
+  e.type(child, "[s")
+  wait_page(OVERVIEW_PAGE, "Overview")
+  e.type(child, "<S-Tab>")
+  wait_no_page()
+  eq(wait_file("nums.lua").shown, "nums.lua")
+  close()
+end
+
 main["? in the page lists the explanation's keys, no page key"] = function()
   call("explain", walk(OVERVIEW))
   wait_page(OVERVIEW_PAGE)

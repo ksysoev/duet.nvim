@@ -344,8 +344,10 @@ on["the panel hidden and shown again (f f): the description drawn the same"] = f
     return panel() == nil
   end, e.TIMEOUT)
   eq(panel(), nil)
-  -- The step's page in the diff area maps no f (#777): the review's f, as from a file's window.
-  child.lua("require('duet.review.ui').current():toggle_panel()")
+  -- From the step's page in the diff area (#777): f is the review's key there too.
+  e.cmd(child, "wincmd l")
+  eq(e.in_page(child), true)
+  e.type(child, "f")
   wait_panel(DRAWN.lines, DRAWN.spans)
   eq(panel().width, 30)
   no_errors()

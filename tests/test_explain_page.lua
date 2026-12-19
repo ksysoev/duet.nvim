@@ -351,18 +351,18 @@ T["a page"]["a visit renders a failed diagram again, a rendered one not"] = func
   eq(child.lua("return _G.page_lines()"), { "A", "B" })
 end
 
-T["a page"]["a show that fails: logged, no error"] = function()
+T["a page"]["a show that fails: an error message, no error thrown"] = function()
   child.lua([[
-    _G.warned = {}
-    require("duet.log").warn = function(fmt, ...)
-      _G.warned[#_G.warned + 1] = fmt:format(...)
+    _G.notified = {}
+    require("duet.util").notify = function(msg, level)
+      _G.notified[#_G.notified + 1] = { msg, level }
     end
     _G.fail_show = true
     _G.d:set(0, _G.parts("graph LR"), "Overview", { focus = true })
   ]])
-  eq(child.lua("return { _G.page_lines(), _G.warned, vim.v.errmsg }"), {
+  eq(child.lua("return { _G.page_lines(), _G.notified, vim.v.errmsg }"), {
     vim.NIL,
-    { "explain: the page not shown: review: no page in this view" },
+    { { "explanation: the page not shown: review: no page in this view", vim.log.levels.ERROR } },
     "",
   })
 end

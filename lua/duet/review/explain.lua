@@ -709,8 +709,9 @@ end
 
 ---The keys of a page's buffer (`keys`: config.explain_keys()): the explanation's own, the
 ---review's help, and the session's keys as in the diff: submit (`q`), quit (`Q`) and, in a
----review with a side conversation, `c` (about the page's position, as from its panel entry); `a`
----and `A` say a page cannot be annotated and change nothing.
+---review with a side conversation, `c` (about the page's position, as from its panel entry); the
+---view's next and previous file, panel, filter and reload keys; `a` and `A` say a page cannot be
+---annotated and change nothing; <C-o> does nothing (no jump out of the page).
 ---@param session duet.review.ReviewSession
 ---@param keys duet.config.Explain
 ---@return duet.explain.PageKey[]
@@ -748,6 +749,24 @@ function Explain:page_keys(session, keys)
       add(key)
     end
   end
+  -- The review's file, panel and reload keys, as in the diff: a file in place of the page.
+  for _, name in ipairs({ "next_file", "prev_file", "panel", "filter", "reload" }) do
+    local key = session.view:view_key(name)
+    if key then
+      out[#out + 1] = {
+        lhs = lhs[name],
+        desc = key.desc,
+        run = function()
+          if not session.closed then
+            key.run(session.view)
+          end
+        end,
+      }
+    end
+  end
+  -- No jump out of the page: <C-o> would put a file's buffer in its window behind the review's
+  -- back (<C-i> is <Tab>, the next file, above).
+  out[#out + 1] = { lhs = "<C-o>", desc = "nothing: no jump out of the page", run = function() end }
   for _, name in ipairs({ "annotate", "annotate_file" }) do
     out[#out + 1] = {
       lhs = lhs[name],

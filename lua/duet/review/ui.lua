@@ -1392,6 +1392,40 @@ function View:show_page(buf, bar)
   return true
 end
 
+---A file asked for in place of an owner's page could not be shown: the page goes all the same
+---(the renderer closed, its windows left empty), so no page stays with the name of a position
+---no longer current. Nothing without a page shown.
+---@private
+function View:leave_page()
+  if not self:page_shown() then
+    return
+  end
+  local closed, err = self:close_renderer()
+  if not closed then
+    require("duet.log").warn("review: the page not closed: %s", err)
+    return
+  end
+  if self.annotator then
+    self.annotator:render()
+  end
+  if self.header then
+    self.header:render()
+  end
+end
+
+---The view's key `name` (next_file, prev_file, panel, filter, reload, …: duet.review.keys), for
+---an owner that maps it on a buffer of its own (an explanation's page); nil for another name, or
+---for a key of the panel's in a view without one.
+---@param name string
+---@return duet.review.ViewKey|nil
+function View:view_key(name)
+  local key = VIEW_KEY[name]
+  if key and (not key.panel or self.has_panel) then
+    return key
+  end
+  return nil
+end
+
 ---Whether the renderer shows an owner's page (show_page()), no file.
 ---@return boolean
 function View:page_shown()
@@ -1569,7 +1603,8 @@ function View:open_file(index, done)
       end
       if not lines then
         failed = true
-        -- The renderer still shows the file it showed: so does the panel.
+        -- The renderer still shows the file it showed: so does the panel; no page stays.
+        self:leave_page()
         self.index = self:index_of(self.shown) or self.index
         self:render(true)
         require("duet.util").notify(("review: %s: %s"):format(file.path, err), vim.log.levels.ERROR)
@@ -1630,7 +1665,8 @@ function View:open_file(index, done)
           self.header:render()
         end
       else
-        -- The renderer still shows the file it showed: so does the panel.
+        -- The renderer still shows the file it showed: so does the panel; no page stays.
+        self:leave_page()
         self.index = self:index_of(self.shown) or self.index
         self:render(true)
         require("duet.util").notify(open_err or "review: cannot show the file", vim.log.levels.ERROR)
@@ -2050,6 +2086,11 @@ function View:load()
     -- A file still being read is of the old list.
     self.file_gen = self.file_gen + 1
     self:report_hidden()
+    if #files == 0 and self.showing_page then
+      -- An owner's page shown stays (an explanation's): no file of the old list to take away.
+      self:render()
+      return show_pending()
+    end
     if #files == 0 then
       -- Nothing to show: the diff of a file no longer listed goes.
       local closed, close_err = self:close_renderer()
