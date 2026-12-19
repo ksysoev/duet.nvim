@@ -463,15 +463,15 @@ end
 
 ---Show the page `parts` of position `pos`, named `name` in its winbar, in the diff area (show()),
 ---in place of the file shown; nil parts: no page here (the file the explanation shows next takes
----its place). Each call is a visit: another position's page starts at its top, its diagrams'
----renders start, and one that failed is rendered again (a renderer installed meanwhile); a result
----of a position no longer shown is dropped. With `opts.focus`, the page is focused once shown
+---its place). Another position's page starts at its top and its diagrams' renders start; with
+---`opts.visit` (the user went to the position), one that failed is rendered again (a renderer
+---installed meanwhile); a result of a position no longer shown is dropped. With `opts.focus`, the page is focused once shown
 ---(focus()): now, or later in this visit unless the user typed a key meanwhile (pend()); a visit
 ---without it drops a focus still pending.
 ---@param pos integer
 ---@param parts duet.markdown.Part[]|nil
 ---@param name string
----@param opts? { focus?: boolean }
+---@param opts? { focus?: boolean, visit?: boolean }
 function Page:set(pos, parts, name, opts)
   if self.ended then
     return
@@ -487,9 +487,11 @@ function Page:set(pos, parts, name, opts)
     return
   end
   -- A diagram that failed is rendered again on each visit.
-  for i, result in pairs(self.results) do
-    if result.err then
-      self.results[i], self.started[i] = nil, nil
+  if opts and opts.visit then
+    for i, result in pairs(self.results) do
+      if result.err then
+        self.results[i], self.started[i] = nil, nil
+      end
     end
   end
   local results, started = self.results, self.started

@@ -343,7 +343,10 @@ T["a page"]["a visit renders a failed diagram again, a rendered one not"] = func
     _G.renders[2]({ "B" })
   ]])
   eq(child.lua("return #_G.renders"), 2)
+  -- The same position set again but not visited (e.g. described again): nothing runs again.
   child.lua([[_G.d:set(0, _G.parts("a", "b"), "Overview")]])
+  eq(child.lua("return #_G.renders"), 2)
+  child.lua([[_G.d:set(0, _G.parts("a", "b"), "Overview", { visit = true })]])
   -- Only the failed one runs again: pending meanwhile, the rendered one kept.
   eq(child.lua("return #_G.renders"), 3)
   eq(child.lua("return _G.page_lines()"), { "rendering…", "B" })

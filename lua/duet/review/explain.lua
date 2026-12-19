@@ -425,16 +425,18 @@ end
 
 ---Describe position `p` in the view (description_of()) and show its page in the diff area, if
 ---it has one, in place of the file shown (whose markers and range go): with `focus`, the page
----focused.
+---focused; with `visit` (a step key, <CR>, a click: go()), a diagram of its page that failed is
+---rendered again.
 ---@param p integer
 ---@param focus? boolean
-function Explain:describe(p, focus)
+---@param visit? boolean
+function Explain:describe(p, focus, visit)
   local session = self.session
   ---@cast session -?
   local model = require("duet.review.explain.model")
   session.view:set_description(self:description_of(p))
   if self.page then
-    self.page:set(p, model.page_parts(self.walk, p), self:page_name(p), { focus = focus })
+    self.page:set(p, model.page_parts(self.walk, p), self:page_name(p), { focus = focus, visit = visit })
     if session.view:page_shown() then
       self.shown_path = nil
       self:clear_range()
@@ -459,12 +461,17 @@ function Explain:go(p, how)
   local view = session.view
   view:set_current(model.entry_of(self.kinds, p))
   -- Its markdown drawn while the option is on (read now, as the markers do); its page.
-  self:describe(p, focus)
+  self:describe(p, focus, true)
   -- The current step's marker, if its file is shown; else once it is ("shown").
   self:draw_markers()
   local step = self.steps[p]
   if not (step and step.file) then
     self:clear_range()
+    -- No page here either (an empty overview): the first step's file, as the explanation opens
+    -- with, in place of the page shown before.
+    if view:page_shown() and not model.page_parts(self.walk, p) then
+      self:show_first_file(focus)
+    end
     return
   end
   ---@cast step -?
@@ -479,6 +486,18 @@ function Explain:go(p, how)
       self:clear_range()
     end
   end, { focus = focus })
+end
+
+---Show the file of the first step that names one, at its line (none: nothing), the focus there
+---with `focus`, else where it is.
+---@param focus boolean
+function Explain:show_first_file(focus)
+  for _, step in ipairs(self.steps) do
+    if step.file then
+      self.session.view:show(step.file, step.side, step.line, nil, { focus = focus })
+      return
+    end
+  end
 end
 
 ---Move `delta` steps (1 or -1), without wrapping: before the first step is the overview.
@@ -924,7 +943,7 @@ function Explain:start(opts)
   end)
   -- The overview's page, focused (the focus back to the panel from it), or its title in the
   -- description, the panel focused.
-  self:describe(0, true)
+  self:describe(0, true, true)
   if #left_out > 0 then
     require("duet.util").notify(
       ("explanation: %s left out, with no key here:\n%s"):format(
@@ -943,12 +962,7 @@ function Explain:start(opts)
   -- The explanation starts at the overview: its page, else the first step's file (else the view
   -- would show the first file of its list), the cursor at its line and the panel focused.
   if not session.view:page_shown() then
-    for _, step in ipairs(self.steps) do
-      if step.file then
-        session.view:show(step.file, step.side, step.line, nil, { focus = false })
-        break
-      end
-    end
+    self:show_first_file(false)
   end
   self:watch()
   session:on("ended", function()

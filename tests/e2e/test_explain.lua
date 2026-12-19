@@ -392,11 +392,9 @@ main["]s and [s step through the groups, each step at its range, highlighted; <C
     true
   )
   eq(outline()[1], ">  Overview")
-  -- The focus in the overview's page: q closes it, back to the file's own buffer, where the
-  -- review's q follows <LocalLeader>.
+  -- The focus in the overview's page: q there submits, as in the diff.
   eq(e.in_page(child), true)
   e.type(child, "q")
-  e.type(child, ",q")
   eq(answer(1), { APPROVED, false })
 end
 

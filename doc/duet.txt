@@ -3676,7 +3676,8 @@ The tools ~
                line shown (not a hidden fence line), so you read it at
                once: the overview's when the explanation opens (an empty
                overview has no page: the explanation opens on the first
-               step's file, and the panel has the focus), and the page of
+               step's file, and the panel has the focus; going back to it
+               from a page shows that file again), and the page of
                each position a step or group key (`]s`, `[s`, `]g`, `[g`,
                `r`, `gR`) or <CR> on its panel entry goes to. A left click
                on the entry shows the page and leaves the focus in the

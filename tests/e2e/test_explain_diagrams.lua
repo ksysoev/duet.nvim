@@ -1251,6 +1251,63 @@ main["<Tab>, <S-Tab> and R in a page as in the diff; <C-o> leaves the page in it
   close()
 end
 
+main["r on a page with a failed diagram marks the step, its render not started again"] = function()
+  -- Each render counted (a line in the file `count`), each one failing.
+  renderer([[
+echo x >> "$DIR/count"
+echo "bad" >&2; exit 3]])
+  local why = { title = "Why", body = fence({ "graph LR" }) }
+  -- ONE and TWELVE cover both changes: the text step is the last.
+  call("explain", walk("Plain.", { ONE, TWELVE, why }, true))
+  wait_page({ "Nums", "", "Plain." })
+  e.type(child, "]s")
+  wait_no_page()
+  e.type(child, "]s", "]s")
+  local failed =
+    { "Group 1/1 · Step 3/3", "Core › Why", "", "diagrams: mmdflux exited with code 3: bad", "graph LR" }
+  wait_page(failed, "Step 1.3 · Why")
+  ---How many renders ran.
+  ---@return integer
+  local function renders()
+    return #vim.fn.readfile(vim.fs.joinpath(bin, "count"))
+  end
+  local before = renders()
+  -- r on the last step: reviewed, the page stays; again: not reviewed.
+  e.type(child, "r")
+  eq(
+    h.wait(function()
+      return reviewed("1.3 Why")
+    end, e.TIMEOUT),
+    true
+  )
+  e.type(child, "r")
+  eq(
+    h.wait(function()
+      return not reviewed("1.3 Why")
+    end, e.TIMEOUT),
+    true
+  )
+  h.settle(300)
+  eq({ renders(), page().shown }, { before, failed })
+  close()
+end
+
+main["an empty overview from a page: the page goes, the first step's file in its place"] = function()
+  -- The first step is a text step: its page; [s back to the empty overview.
+  call("explain", walk("", { { title = "Why", body = "Because." }, FIVE }))
+  wait_panel({ "Nums" })
+  eq(page(), nil)
+  e.type(child, "]s")
+  wait_page({ "Group 1/1 · Step 1/3", "Core › Why", "", "Because." }, "Step 1.1 · Why")
+  e.type(child, "[s")
+  wait_no_page()
+  eq(wait_file("nums.lua"), { shown = "nums.lua", old = true, new = true, colored = 0 })
+  -- The focus in the diff, as a step key gives it.
+  eq(current_win(), child.lua("return require('duet.review.ui').current():windows().new"))
+  wait_panel({ "Nums" })
+  close()
+end
+
 main["? in the page lists the explanation's keys, no page key"] = function()
   call("explain", walk(OVERVIEW))
   wait_page(OVERVIEW_PAGE)
