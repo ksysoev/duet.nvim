@@ -72,7 +72,7 @@ claude_set["tools/list: the explain tool says where its overview, summary, title
   local function has(text, needle)
     eq({ needle, text:find(needle, 1, true) ~= nil }, { needle, true })
   end
-  has(tool.description, "an `overview` (opened first as a page over the diff")
+  has(tool.description, "an `overview` (opened first as a page in the diff area, in place of a file")
   has(
     tool.description,
     "a note shown under the step's title in the diff (on its page for a text-only step, in the panel for a step on "
@@ -81,7 +81,8 @@ claude_set["tools/list: the explain tool says where its overview, summary, title
   -- Pages: the overview and text-only steps, one before or after any step to explain a concept (#747).
   has(
     tool.description,
-    "The overview and a text-only step open as a page over the diff: markdown, with each Mermaid diagram drawn "
+    "The overview and a text-only step open as a page in the diff area, in place of a file: markdown, "
+      .. "with each Mermaid diagram drawn "
       .. "in place, next to the text it supports."
   )
   has(tool.description, "A text-only step may stand before or after any step, the first and the last included")
@@ -107,7 +108,10 @@ claude_set["tools/list: the explain tool says where its overview, summary, title
     "A page's `body` (a text-only step) runs instead to the few short paragraphs its concept needs."
   )
   has(step.body.description, "on a page (a text-only step), the few short paragraphs its concept needs instead")
-  has(step.file.description, "none: a text-only step, a page over the diff that explains a concept")
+  has(
+    step.file.description,
+    "none: a text-only step, a page in the diff area, in place of a file, that explains a concept"
+  )
   -- Markdown is drawn, so the agent may use it, sparingly (#577).
   has(tool.description, "Markdown in `overview`, `summary` and `body` is drawn, its markers hidden: use it sparingly")
   has(tool.description, "`code` for identifiers, **bold** for the one thing to check")
@@ -117,7 +121,7 @@ claude_set["tools/list: the explain tool says where its overview, summary, title
   has(tool.description, "small (about a dozen nodes or participants at most, short labels")
   has(tool.description, "one per text, only on a page, where it may explain any concept, never in a note on code")
   has(tool.description, "right before the change it explains")
-  has(props.overview.description, "opened first as a page over the diff, in a few lines")
+  has(props.overview.description, "opened first as a page in the diff area, in place of a file, in a few lines")
   has(props.overview.description, "a short heading is highlighted")
   has(props.overview.description, "what you verified and how")
   has(props.overview.description, "Markdown is drawn, its markers hidden: sparingly, as in `body`")
@@ -247,7 +251,8 @@ claude_set["the system prompt tells the agent to offer an explanation, never to 
     "no tables, short headings only on a page",
     "on a page, the few short paragraphs its concept needs;",
     "never repeating the notes or the diff, next to the step that needs it rather than in the overview.",
-    "The overview and a text-only step open as a page over the diff: markdown with Mermaid diagrams drawn in place.",
+    "The overview and a text-only step open as a page in the diff area, in place of a file: markdown with "
+      .. "Mermaid diagrams drawn in place.",
     "A text-only step can stand before or after any step, the first and the last included: before a step, a "
       .. "concept the reader needs to follow its code; after steps, what they did together.",
     "Add one sparingly, only for a concept the notes cannot carry in 1 to 3 sentences (a protocol, a lifecycle, a "

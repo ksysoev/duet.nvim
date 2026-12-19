@@ -17,7 +17,8 @@ local TEXT = table.concat({
   "",
   "1. Read the diff first (git diff, or the files themselves). Quote code only from what a tool shows "
     .. "you, never from memory.",
-  "2. Overview (`overview`, opened first as a page over the diff): what the changes are for and why, "
+  "2. Overview (`overview`, opened first as a page in the diff area, in place of a file): what the "
+    .. "changes are for and why, "
     .. "the route the tour "
     .. "takes, where the risk is, what is mechanical, and what you verified and how (the tests or "
     .. "commands you ran).",
@@ -59,7 +60,8 @@ local TEXT = table.concat({
     .. "explains, with a note that says what connects them; only where it explains a change. A context "
     .. "step (a step on a file outside the diff) shows that file read-only at the reviewed version, new "
     .. 'side only (no `side` "old"), and covers no change.',
-  "7. Pages: the overview and every text-only step (no `file`) open as a page over the diff, their "
+  "7. Pages: the overview and every text-only step (no `file`) open as a page in the diff area, in "
+    .. "place of a file, their "
     .. "markdown drawn and each Mermaid diagram drawn in place, so a diagram goes next to the text it supports. "
     .. "A text-only step can stand before or after any step, the first and the last included, to stop the "
     .. "tour and explain a concept: before a step, a concept the reader needs to follow its code; after "

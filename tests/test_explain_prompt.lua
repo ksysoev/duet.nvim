@@ -78,8 +78,8 @@ T["text() holds every rule of the protocol"] = function()
     "a step on a file outside the diff",
     "new side only",
     -- Pages: the overview and text-only steps, before or after any step, sparingly (#747).
-    "Overview (`overview`, opened first as a page over the diff)",
-    "the overview and every text-only step (no `file`) open as a page over the diff",
+    "Overview (`overview`, opened first as a page in the diff area, in place of a file)",
+    "the overview and every text-only step (no `file`) open as a page in the diff area, in place of a file",
     "each Mermaid diagram drawn in place, so a diagram goes next to the text it supports",
     "before or after any step, the first and the last included",
     "before a step, a concept the reader needs to follow its code",

@@ -1114,7 +1114,8 @@ M.register_system_prompt(
     .. "identifiers, **bold** for the one thing to check, no tables, short headings only on a page) "
     .. "and points at a range of a file of the diff (`file`, "
     .. '`line`, `end_line`; `side` "old" for removed lines), or is text only. The overview and a '
-    .. "text-only step open as a page over the diff: markdown with Mermaid diagrams drawn in place. A "
+    .. "text-only step open as a page in the diff area, in place of a file: markdown with Mermaid "
+    .. "diagrams drawn in place. A "
     .. "text-only step can stand before or after any step, the first and the last included: before a "
     .. "step, a concept the reader needs to follow its code; after steps, what they did together. Add "
     .. "one sparingly, only for a concept the notes cannot carry in 1 to 3 sentences (a protocol, a "
