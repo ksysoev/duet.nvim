@@ -116,13 +116,10 @@ local function call(tool, args)
   bridge:request(1, "tools/call", { name = tool, arguments = args })
   if
     not h.wait(function()
-      return child.lua([[
-      local view = require("duet.review.ui").current()
-      return view ~= nil and view.shown == "nums.lua" and view:panel_window() ~= nil
-    ]])
+      return e.review_shows(child) and child.lua("return require('duet.review.ui').current():panel_window() ~= nil")
     end, e.TIMEOUT)
   then
-    error("no review shows nums.lua", 2)
+    error("no review shows nums.lua or a page", 2)
   end
 end
 
@@ -347,9 +344,8 @@ on["the panel hidden and shown again (f f): the description drawn the same"] = f
     return panel() == nil
   end, e.TIMEOUT)
   eq(panel(), nil)
-  -- From the old window: f is the review's key there.
-  child.lua("vim.api.nvim_set_current_win(require('duet.review.ui').current():windows().old)")
-  e.type(child, "f")
+  -- The step's page in the diff area maps no f (#777): the review's f, as from a file's window.
+  child.lua("require('duet.review.ui').current():toggle_panel()")
   wait_panel(DRAWN.lines, DRAWN.spans)
   eq(panel().width, 30)
   no_errors()

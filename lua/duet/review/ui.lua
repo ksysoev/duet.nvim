@@ -27,7 +27,9 @@ local K = require("duet.review.keys")
 ---window it is given (duet.review.NativeOpts). A context file (duet.review.File's `context`) it
 ---shows alone, read-only, in its new window (no `old` in windows()), every line on the new side;
 ---an added file alone in its new window too, and a deleted file alone in its old window (no
----`new` in windows()), every line on the old side.
+---`new` in windows()), every line on the old side. A renderer with `page` shows an owner's page
+---(an explanation's overview or text step) alone in its new window too, in place of a file: no
+---file is shown then, and no line of it is a location.
 ---@class duet.Renderer
 ---@field open fun(self, file: duet.review.File, old_lines: string[], new_lines: string[], ctx: duet.review.OpenCtx): boolean|nil, string|nil
 ---@field location_at fun(self, win: integer, row: integer): { side: duet.Side, line: integer }|nil where row `row` of `win` is, without moving the cursor; nil for a window not its own, or on a side with no lines
@@ -38,6 +40,7 @@ local K = require("duet.review.keys")
 ---@field windows fun(self): { old?: integer, new?: integer } no `old` for a renderer of one window (a document), or while a context or an added file is shown alone; no `new` while a deleted file is
 ---@field alone_side? fun(self, file: duet.review.File): "+"|"-"|nil the side `file` is shown alone on (a context, added or deleted file), nil for both; an annotation on a line of the other side cannot be shown with it
 ---@field close fun(self): boolean|nil, string|nil leave the windows, without the review's buffers; on an error, nothing is closed
+---@field page? fun(self, buf: integer, bar: string): boolean|nil, string|nil show the owner's buffer `buf` alone in the new window, its winbar `bar`, in place of the file shown (the buffer stays the owner's); on an error, what was shown stays
 
 ---What a review is of: the files and their two versions the view shows, read through methods
 ---only, so the view and the review session do not depend on where they come from (git:
@@ -420,7 +423,7 @@ local function acts_on(view, key)
 end
 
 ---The keys of a view's owner that the file's own buffer gets as typed (no <LocalLeader>): the
----explanation's step, group and page keys (|duet-config-review-explain|), as they are now. Like REAL_EXTRA,
+---explanation's step and group keys (|duet-config-review-explain|), as they are now. Like REAL_EXTRA,
 ---each runs the view's key of that lhs, and a view without one leaves it to what it was (e.g.
 ---`]s`, the next misspelled word).
 ---@return string[]
@@ -727,7 +730,8 @@ end
 ---@field renderer duet.Renderer
 ---@field files? duet.review.File[] nil until listed
 ---@field index? integer the current file
----@field shown? string the path of the file the renderer shows
+---@field shown? string the path of the file the renderer shows (nil while it shows a page)
+---@field private showing_page? boolean the renderer shows an owner's page (View:show_page()), no file
 ---@field stale? boolean what the renderer shows is of the list before the last load: `<CR>`
 ---on it shows it again
 ---@field reviewed table<string, true> by path
@@ -1345,6 +1349,55 @@ function View:show(path, side, line, done, opts)
   end)
 end
 
+---Show the owner's buffer `buf` (an explanation's page) in the diff area in place of a file, its
+---winbar `bar` (duet.Renderer.page): no file is shown until show() or `<CR>` shows one, and a
+---file read in flight, or a show() waiting for the files, no longer replaces it (nor does `R`
+---listing the files again). The view maps no key on `buf` (the owner does). Nil and why for a
+---renderer without pages (a document's), or when the renderer could not show it.
+---@param buf integer
+---@param bar string
+---@return boolean|nil ok
+---@return string|nil err
+function View:show_page(buf, bar)
+  local renderer = self.renderer
+  if self.closed or not renderer.page then
+    return nil, "review: no page in this view"
+  end
+  local before = self:tab_windows()
+  local called, ok, err = pcall(renderer.page, renderer, buf, bar)
+  if not called then
+    ok, err = nil, require("duet.util").error_line("review: cannot show the page", ok)
+  end
+  if not ok then
+    return nil, err
+  end
+  -- A file being read, or asked for before the files were listed, would replace the page.
+  self.file_gen = self.file_gen + 1
+  self.reading = nil
+  self.pending_show = nil
+  -- No file is current: <Tab> shows the first one, as when none was shown.
+  self.shown, self.index, self.stale, self.showing_page = nil, nil, false, true
+  if self.annotator then
+    self.annotator:render()
+  end
+  local opened = vim.tbl_filter(function(win)
+    return not before[win]
+  end, vim.tbl_keys(self:tab_windows()))
+  if #opened > 0 then
+    self:layout()
+  end
+  if self.header then
+    self.header:render()
+  end
+  return true
+end
+
+---Whether the renderer shows an owner's page (show_page()), no file.
+---@return boolean
+function View:page_shown()
+  return self.showing_page == true and not self.closed
+end
+
 ---The diff's windows (see duet.Renderer.windows): `old` (none for a document, or while a context
 ---or an added file is shown alone) and `new` (none while a deleted file is shown alone).
 ---@return { old: integer|nil, new: integer|nil }
@@ -1550,7 +1603,7 @@ function View:open_file(index, done)
         ok, open_err = nil, require("duet.util").error_line("review: cannot show the file", ok)
       end
       if ok then
-        self.shown, self.stale = file.path, false
+        self.shown, self.stale, self.showing_page = file.path, false, false
         if self.annotator then
           self.annotator:render()
         end
@@ -1948,8 +2001,8 @@ function View:toggle_filter()
   self:render(true)
 end
 
----List the files again and show the current one, or the first. Reviewed marks of the files
----still listed are kept.
+---List the files again and show the current one, or the first (none while an owner's page is
+---shown: it stays). Reviewed marks of the files still listed are kept.
 ---@package
 function View:load()
   self.load_gen = self.load_gen + 1
@@ -2028,7 +2081,13 @@ function View:load()
     end
     -- A pending file not listed is a warning.
     show_pending()
-    self:open_file(first)
+    -- An owner's page shown stays (an explanation's overview): no file replaces it, the panel
+    -- lists the files.
+    if self.showing_page then
+      self:render()
+    else
+      self:open_file(first)
+    end
   end
   self.source:files(function(files, err)
     if self.closed or gen ~= self.load_gen then
@@ -2390,6 +2449,7 @@ function View:close_renderer()
   if closed == nil and err then
     return nil, err
   end
+  self.showing_page = false
   return true
 end
 

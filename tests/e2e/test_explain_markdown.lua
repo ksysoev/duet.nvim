@@ -101,15 +101,10 @@ local function explain(w)
   bridge = e.start_bridge(child, { session = e.session(child).id })
   bridge:initialize()
   bridge:request(1, "tools/call", { name = "explain", arguments = w })
-  if
-    not h.wait(function()
-      return child.lua([[
-      local view = require("duet.review.ui").current()
-      return view ~= nil and view.shown == "nums.lua"
-    ]])
-    end, e.TIMEOUT)
-  then
-    error("no review shows nums.lua", 2)
+  if not h.wait(function()
+    return e.review_shows(child)
+  end, e.TIMEOUT) then
+    error("no review shows nums.lua or a page", 2)
   end
   e.type(child, "]s")
 end

@@ -85,9 +85,8 @@ end
 ---Wait until a review shows a file; the focus out of an explanation's overview page (back to
 ---the panel).
 local function wait_review()
-  wait("a review that shows a file", function()
-    local w = where()
-    return w ~= nil and w[1] ~= vim.NIL
+  wait("a review that shows a file or an explanation's page", function()
+    return e.review_shows(child)
   end)
   e.leave_page(child)
 end
@@ -602,11 +601,22 @@ explanation["c sends the step's note, or the text without a place, and q the ann
   eq(e.wait_for_prompts(child, 3)[3], "About mod.lua:3-4 (+):\n> c\n> D" .. ABOUT.step .. "both?")
   hide()
 
-  -- A text step: its page has the focus; q closes it, back to the diff, where c is about its
-  -- text; about lines once some are selected.
-  e.type(child, "]s", "q", ",c", "really?", "<C-s>")
+  -- A text step: its page in place of the file, with the focus; c there is about its text.
+  e.type(child, "]s")
+  wait("the text step's page focused", function()
+    return e.in_page(child)
+  end)
+  e.type(child, "c", "really?", "<C-s>")
   eq(e.wait_for_prompts(child, 4)[4], "About " .. ABOUT.text_step .. "really?")
   hide()
+  -- mod.lua shown again (<Tab> on the panel), the text step still current: c is about lines
+  -- once some are selected.
+  e.cmd(child, "wincmd t")
+  e.type(child, "<Tab>")
+  wait("mod.lua shown", function()
+    return assert(where())[1] == "mod.lua"
+  end)
+  child.lua("vim.api.nvim_set_current_win(require('duet.review.ui').current():windows().new)")
   e.type(child, "4GV", ",c", "here?", "<C-s>")
   eq(e.wait_for_prompts(child, 5)[5], "About mod.lua:4 (+):\n> D\n\nThe review is at " .. ABOUT.text_step .. "here?")
   hide()

@@ -1,61 +1,41 @@
 ---@brief An explanation's page (|duet-explain-pages|): while the overview (not empty) or a text
---- step (no file) is current, a float over the review tab's diff area (the region of its diff
---- windows, not the panel) shows the position's whole text (duet.review.explain.compose): its
---- markdown drawn by Neovim's treesitter highlighting in a buffer of filetype `duet_explain_page`
---- ('conceallevel' 2: the markers and the fence lines hidden), each ```mermaid fence's diagram in
---- its place, rendered by duet.diagrams (`rendering…` while pending, the reason and the source of
---- one that failed). Prose is wrapped to compose.PROSE_WIDTH, or the diff area's width when
---- narrower, again on a resize. The float is sized to its content up to
---- that area (scrolled beyond); a wider diagram widens it to the left, over the panel, its right
---- edge kept, up to the editor's left edge (#602). The markdown is drawn only when the markdown
---- and markdown_inline parsers are there and the markdown highlights query hides fence lines
---- (`conceal_lines`, as Neovim's own does; another one on 'runtimepath' may not): else, logged
---- once, as markdown off. Its title is `Overview` or `Step <g>.<i>`, with
---- ` · gm, zl/zh scroll` while a line is wider than the float (` · zl/zh scroll` while the float
---- has the focus, set again as the focus enters or leaves it: WinEnter); a row cut there shows `→`
---- (DuetDiagramHint) in its last column, a row with text left of the view (scrolled) `←` in its
---- first, drawn again when it scrolls (WinScrolled). Composed again (a render's result, a resize,
---- the option), the page keeps the reader where they are: the line at the top of the view, and
---- the cursor's, stay on the source line they showed (keep()). It closes when a position without a page
---- becomes current and when the explanation ends, shows only in the review's tab, and is laid out
---- again on a resize. A page opens with the focus in it (set()'s `focus`: the overview's when the
---- explanation opens, a step key or <CR> that goes to a page; a click on the panel keeps the
---- panel's; a float that opens later in that visit, no diff area or another tab current at first,
---- takes it then, unless the user typed a key meanwhile: vim.on_key while the focus is pending),
---- the cursor on its first line shown; stepping from a page to another keeps the
---- window the focus first came from. In it, the target's keys (the explanation's step, group,
---- reviewed and page keys, the review's help) are mapped, and `q` closes it for this visit of the
---- position, as `:q` does, back to the window the focus came from (the review stays). The page
---- key (|duet-config-review-explain-page|, `gm`) closes it in the float the same way, moves the
---- focus into it when it is shown without the focus, and opens it again (focused) once closed,
---- until the position is gone to again. title(), geometry(), cut(), markers() and border() are
---- pure.
+--- step (no file) is current, the review's diff area shows the position's whole text
+--- (duet.review.explain.compose) in place of a file, alone in the new window as an added file is
+--- but with no coloring, no diff, scrollbind or folds (the renderer's page, duet.Renderer.page),
+--- its winbar the page's name (`Overview`, `Step <g>.<i> · <title>`). Its buffer
+--- (`duet://explain-page`, filetype `duet_explain_page`) draws the markdown by Neovim's treesitter
+--- highlighting ('conceallevel' 2: the markers and the fence lines hidden), each ```mermaid
+--- fence's diagram in its place, rendered by duet.diagrams (`rendering…` while pending, the
+--- reason and the source of one that failed; a visit renders a failed one again). Prose is
+--- wrapped to compose.PROSE_WIDTH, or the width of the window's text when narrower, again on a
+--- resize of the editor or of the window; a wider diagram or fenced block is cut, never wrapped:
+--- a row cut there shows `→` (DuetDiagramHint) in its last column, a row with text left of the
+--- view (scrolled with zl/zh) `←` in its first, drawn again when it scrolls (WinScrolled). The
+--- markdown is drawn only when the markdown and markdown_inline parsers are there and the
+--- markdown highlights query hides fence lines (`conceal_lines`, as Neovim's own does; another
+--- one on 'runtimepath' may not): else, logged once, as markdown off. Composed again (a render's
+--- result, a resize, the option), the page keeps the reader where they are: the line at the top
+--- of the view, and the cursor's, stay on the source line they showed (keep()). A position
+--- without a page shows its file in the diff in place of the page. A visit that asks for the
+--- focus (set()'s `focus`: the overview's when the explanation opens, a step key or <CR> that
+--- goes to a page; a click on the panel keeps the panel's) moves it into the page, the cursor on
+--- its first line shown; one the page cannot take now (another tab current, the command-line
+--- window open) takes it later, unless the user typed a key meanwhile (vim.on_key while the
+--- focus is pending). In it, the target's keys are mapped (the explanation's, the review's help,
+--- submit and quit, `c`, and `a`/`A`, which say a page cannot be annotated). cut(), markers(),
+--- hides_fences() and keep() are pure.
 
 local M = {}
 
--- The float's buffer name, its filetype and the namespace of its highlights.
+-- The page's buffer name, its filetype and the namespace of its highlights.
 local NAME = "duet://explain-page"
 local FILETYPE = "duet_explain_page"
 local ns = vim.api.nvim_create_namespace("duet.explain.page")
 -- The namespace of the cut rows' markers (→ and ←).
 local marks_ns = vim.api.nvim_create_namespace("duet.explain.page.marks")
 
----The float's title: `name` (`Overview`, `Step 1.2`); with ` · <key>, zl/zh scroll` when its
----content is cut (`cut`): the key focuses the float, where zl/zh scroll it (` · zl/zh scroll`
----without a key).
----@param name string
----@param cut? boolean a line is wider than the float
----@param key? string the page key (review.explain.page)
----@return string
-function M.title(name, cut, key)
-  if not cut then
-    return name
-  end
-  return key and ("%s · %s, zl/zh scroll"):format(name, key) or name .. " · zl/zh scroll"
-end
-
----Whether a line of `widths` (the lines' widths as shown) is wider than `width` cells: the float
----cuts it.
+---Whether a line of `widths` (the lines' widths as shown) is wider than `width` cells: the page's
+---window cuts it.
 ---@param widths integer[]
 ---@param width integer
 ---@return boolean
@@ -139,70 +119,6 @@ function M.keep(before, after, line)
   return was == now and to + line - from or to
 end
 
----A region of the editor's grid: its top-left cell (0-based) and its size.
----@class duet.explain.Area
----@field row integer
----@field col integer
----@field width integer
----@field height integer
-
----The columns of the editor's grid the float may widen into: its first (0-based) and how many.
----@class duet.explain.Room
----@field col integer
----@field width integer
-
----The float's window config over `area` for content of lines as wide as `widths` (as shown),
----`rows` of them shown: at its top-left, sized to the content (and the title) up to the area with
----the border (one cell each side), at least 1 by 1; without a border (`bordered` false) no title,
----and the whole area. With `room`, content wider than the area widens the float to the left, its
----right edge kept at the area's, as far as it needs but not past `room`'s left edge.
----@param area duet.explain.Area
----@param widths integer[]
----@param rows integer
----@param title string
----@param bordered boolean
----@param room? duet.explain.Room
----@return vim.api.keyset.win_config
-function M.geometry(area, widths, rows, title, bordered, room)
-  -- Without a border there is no title (Neovim refuses one) and no border cell to leave.
-  local edge = bordered and 2 or 0
-  local needed = bordered and vim.fn.strdisplaywidth(title) + 2 or 1
-  for _, w in ipairs(widths) do
-    needed = math.max(needed, w)
-  end
-  local col = area.col
-  local width = math.max(1, math.min(needed, area.width - edge))
-  if room and needed > width then
-    local right = math.min(area.col + area.width, room.col + room.width)
-    col = math.min(area.col, math.max(room.col, right - needed - edge))
-    width = math.max(1, math.min(needed, right - col - edge))
-  end
-  local height = math.max(1, math.min(rows, area.height - edge))
-  local config = { relative = "editor", row = area.row, col = col, width = width, height = height } ---@type vim.api.keyset.win_config
-  if bordered then
-    config.title = (" %s "):format(title)
-    config.title_pos = "left"
-  end
-  return config
-end
-
----Whether the float has a border, and the border to open it with: 'winborder' when the user set
----one (nil: Neovim's), else a rounded one; none with 'winborder' "none".
----@param winborder string|nil the 'winborder' option
----@return boolean bordered
----@return string|nil border
-function M.border(winborder)
-  if winborder == nil or winborder == "" then
-    return true, "rounded"
-  end
-  return winborder ~= "none", nil
-end
-
----The diff's windows of a review.
----@class duet.explain.DiffWindows
----@field old? integer
----@field new? integer
-
 ---A key mapped on the page's buffer.
 ---@class duet.explain.PageKey
 ---@field lhs string
@@ -211,40 +127,36 @@ end
 
 ---What an explanation's page reaches the review through.
 ---@class duet.explain.PageTarget
----@field windows fun(): duet.explain.DiffWindows|nil the diff's windows, nil once the review closed
----@field tab fun(): integer|nil the review's tab
----@field key fun(): string|nil the page key, nil when it is left out
----@field keys fun(): duet.explain.PageKey[] the keys mapped in the float (the page key among them, which calls key())
+---@field show fun(buf: integer, name: string): boolean|nil, string|nil show the page's buffer in the diff area in place of the file shown, its winbar `name`
+---@field window fun(): integer|nil the page's window, while the review shows the page
+---@field tab fun(): integer|nil the review's tab, nil once the review closed
+---@field keys fun(): duet.explain.PageKey[] the keys mapped on the page's buffer
 
----An explanation's page float.
+---An explanation's page.
 ---@class duet.explain.Page
 ---@field target duet.explain.PageTarget
 ---@field nth integer the explanation's number, for its augroup
 ---@field pos integer|nil the position shown
 ---@field parts duet.markdown.Part[]|nil the page's parts (model.page_parts()); nil: no page here
----@field name string the page's name in its title (`Overview`, `Step 1.2`)
+---@field name string the page's name in its winbar (`Overview`, `Step 1.2 · <title>`)
 ---@field results table<integer, duet.explain.DiagramResult> its diagrams' results so far, by index (replaced for another position)
 ---@field started table<integer, true> the renders started for `results`
 ---@field composed duet.explain.PageLines|nil the lines in the buffer
----@field buf integer|nil the float's buffer
----@field win integer|nil the float's window
----@field from integer|nil the window the focus came from into the float
+---@field buf integer|nil the page's buffer
 ---@field group integer|nil its augroup
 ---@field ended boolean the explanation ended: nothing more is shown
----@field dismissed? boolean closed by the user (`q`, `:q`, <C-w>c, the page key in it): not opened again until the page key or the next visit (set())
----@field top? boolean the view goes back to the top once the lines are written (another position)
+---@field top? boolean the view goes back to the top once the lines are written in the page's window (another position)
 ---@field highlighted? boolean treesitter's markdown highlighting runs in the buffer
 ---@field failed? boolean treesitter's markdown highlighting could not start: the page is drawn as markdown off
----@field bordered? boolean the float, as opened, has a border (and a title)
 ---@field retrying? boolean a refresh that failed (the command-line window open) waits for it to close
----@field placing? boolean a place() asked for in the command-line window waits for it to close
----@field pending_focus? boolean this visit asked for the focus (set()'s `focus`) and the float has not had it yet: place() gives it once it opens the float, unless a key typed meanwhile dropped it (pend())
+---@field showing? boolean a show asked for in the command-line window waits for it to close
+---@field pending_focus? boolean this visit asked for the focus (set()'s `focus`) and the page has not had it yet: given once it can be, unless a key typed meanwhile dropped it (pend())
 ---@field typed_ns? integer the namespace of the vim.on_key handler that drops a pending focus, registered while it is pending
 local Page = {}
 Page.__index = Page
 M.Page = Page
 
----The page float of explanation number `nth`, showing nothing yet (set()).
+---The page of explanation number `nth`, showing nothing yet (set()).
 ---@param nth integer
 ---@param target duet.explain.PageTarget
 ---@return duet.explain.Page
@@ -261,54 +173,20 @@ function Page.new(nth, target)
   return self
 end
 
----The float's window, nil when it is not open.
+---The page's window while the review shows it, nil when it does not.
 ---@return integer|nil
 function Page:window()
-  local win = self.win
-  if win and vim.api.nvim_win_is_valid(win) then
+  if self.ended then
+    return nil
+  end
+  local win = self.target.window()
+  if win and vim.api.nvim_win_is_valid(win) and self.buf and vim.api.nvim_win_get_buf(win) == self.buf then
     return win
   end
-  self.win = nil
   return nil
 end
 
----Close the float's window (its buffer stays).
-function Page:close_window()
-  local win = self:window()
-  self.win = nil
-  -- Not closed (E11 in the command-line window): still its window.
-  if win and not pcall(vim.api.nvim_win_close, win, true) and vim.api.nvim_win_is_valid(win) then
-    self.win = win
-  end
-end
-
----The diff area: the region of the review tab's diff windows (their winbars included), nil
----without one in the tab.
----@return duet.explain.Area|nil
-function Page:area()
-  local tab = self.target.tab()
-  local wins = self.target.windows()
-  if not (tab and wins) then
-    return nil
-  end
-  local top, left, bottom, right
-  for _, win in pairs(wins) do
-    if vim.api.nvim_win_is_valid(win) and vim.api.nvim_win_get_tabpage(win) == tab then
-      local pos = vim.api.nvim_win_get_position(win)
-      local info = vim.fn.getwininfo(win)[1]
-      top = math.min(top or pos[1], pos[1])
-      left = math.min(left or pos[2], pos[2])
-      bottom = math.max(bottom or 0, pos[1] + info.height + (info.winbar or 0))
-      right = math.max(right or 0, pos[2] + info.width)
-    end
-  end
-  if not top then
-    return nil
-  end
-  return { row = top, col = left, width = right - left, height = bottom - top }
-end
-
----The float's buffer, made the first time.
+---The page's buffer, made the first time, the target's keys mapped on it.
 ---@return integer
 function Page:buffer()
   if self.buf and vim.api.nvim_buf_is_valid(self.buf) then
@@ -317,16 +195,9 @@ function Page:buffer()
   local buf = require("duet.buf").scratch({ name = NAME, filetype = FILETYPE })
   self.buf = buf
   self.highlighted, self.failed = false, false
-  local function map(lhs, desc, fn)
-    vim.keymap.set("n", lhs, fn, { buffer = buf, nowait = true, desc = "duet: " .. desc })
-  end
   for _, key in ipairs(self.target.keys()) do
-    map(key.lhs, key.desc, key.run)
+    vim.keymap.set("n", key.lhs, key.run, { buffer = buf, nowait = true, desc = "duet: " .. key.desc })
   end
-  -- After the target's keys: `q` is the page's own.
-  map("q", "close the explanation's page for this visit, back to the window the focus came from", function()
-    self:dismiss()
-  end)
   return buf
 end
 
@@ -349,7 +220,7 @@ function Page:markdown(buf)
           error(("no %s parser: %s"):format(lang, why or "not found"), 0)
         end
       end
-      -- A query that shows fence lines would show duet's fences, the float too short for them.
+      -- A query that shows fence lines would show duet's fences among the text.
       local texts = {} ---@type string[]
       for _, file in ipairs(vim.treesitter.query.get_files("markdown", "highlights")) do
         local f = io.open(file, "rb")
@@ -378,26 +249,52 @@ function Page:markdown(buf)
   return on and self.highlighted == true
 end
 
----The width the page's prose is wrapped to: compose.PROSE_WIDTH, or the diff area's width (inside
----the border) when narrower.
+---The width of the text of `win`: its width without the number, sign and fold columns.
+---@param win integer
+---@return integer
+local function text_width(win)
+  local info = vim.fn.getwininfo(win)[1]
+  return math.max(1, (info and info.width or vim.api.nvim_win_get_width(win)) - (info and info.textoff or 0))
+end
+
+---The width the page's prose is wrapped to: compose.PROSE_WIDTH, or the width of the text of the
+---page's window when narrower (not shown: compose.PROSE_WIDTH).
 ---@return integer
 function Page:prose_width()
   local compose = require("duet.review.explain.compose")
-  local area = self:area()
-  if not area then
+  local win = self:window()
+  if not win then
     return compose.PROSE_WIDTH
   end
-  -- The border of the float open, else the one it opens with.
-  local bordered = self.bordered
-  if not (bordered ~= nil and self:window()) then
-    bordered = M.border(vim.o.winborder)
-  end
-  return math.max(1, math.min(compose.PROSE_WIDTH, area.width - (bordered and 2 or 0)))
+  return math.min(compose.PROSE_WIDTH, text_width(win))
 end
 
----Compose the page again (a result, a resize, the option), write it into the float's buffer when
----it changed and show it as it should be (place()). The view's top line and the cursor's stay on
----the source lines they showed (keep()).
+---Give the page's window its options, in the page's buffer only (a file shown there again has
+---its own): no wrap (a wider diagram is cut, scrolled with zl/zh: the prose is wrapped by
+---compose), no line numbers, sign or fold column, spell, list or cursor line, and the markdown's
+---markers and fence lines hidden, on the cursor's line too.
+---@param win integer
+function Page:dress(win)
+  local wo = vim.wo[win][0]
+  wo.wrap = false
+  wo.number = false
+  wo.relativenumber = false
+  wo.signcolumn = "no"
+  wo.foldcolumn = "0"
+  wo.statuscolumn = ""
+  wo.colorcolumn = ""
+  wo.spell = false
+  wo.list = false
+  wo.cursorline = false
+  wo.cursorcolumn = false
+  wo.conceallevel = self.highlighted and 2 or 0
+  wo.concealcursor = "nc"
+end
+
+---Compose the page again (a result, a resize, the option) for the width of its window, and write
+---it into its buffer when it changed. While the review shows it, the view's top line and the
+---cursor's stay on the source lines they showed (keep()), or go to the top for another position.
+---It does not show the page: a file the user showed meanwhile (<Tab>, …) stays.
 function Page:refresh()
   if self.ended or not self.parts then
     return
@@ -430,164 +327,75 @@ function Page:refresh()
       { virt_text = { { o.text, o.hl } }, virt_text_pos = "overlay", priority = 200 }
     )
   end
-  if win then
-    local wo = vim.wo[win][0]
-    wo.conceallevel = markdown and 2 or 0
-    if self.top then
+  if not win then
+    return
+  end
+  vim.wo[win][0].conceallevel = markdown and 2 or 0
+  if self.top then
+    pcall(vim.api.nvim_win_call, win, function()
+      -- The cursor on the first line shown (not a hidden fence line): `j` and `zl` act at once.
+      vim.fn.winrestview({ lnum = page.first, col = 0, topline = 1, leftcol = 0 })
+    end)
+  elseif view and before then
+    -- The top line and the cursor's on the source lines they showed: a diagram above the view
+    -- that gained or lost rows, or the text wrapped again to another width.
+    local count = #page.lines
+    local topline = M.keep(before, page, view.topline) or view.topline
+    local lnum = M.keep(before, page, view.lnum) or view.lnum
+    if topline ~= view.topline or lnum ~= view.lnum then
       pcall(vim.api.nvim_win_call, win, function()
-        -- The cursor on the first line shown (not a hidden fence line): `j` and `zl` act at once.
-        vim.fn.winrestview({ lnum = page.first, col = 0, topline = 1, leftcol = 0 })
+        vim.fn.winrestview({
+          topline = math.max(1, math.min(count, topline)),
+          lnum = math.max(1, math.min(count, lnum)),
+          col = view.col,
+          leftcol = view.leftcol,
+        })
       end)
-    elseif view and before then
-      -- The top line and the cursor's on the source lines they showed: a diagram above the view
-      -- that gained or lost rows, or the text wrapped again to another width.
-      local count = #page.lines
-      local topline = M.keep(before, page, view.topline) or view.topline
-      local lnum = M.keep(before, page, view.lnum) or view.lnum
-      if topline ~= view.topline or lnum ~= view.lnum then
-        pcall(vim.api.nvim_win_call, win, function()
-          vim.fn.winrestview({
-            topline = math.max(1, math.min(count, topline)),
-            lnum = math.max(1, math.min(count, lnum)),
-            col = view.col,
-            leftcol = view.leftcol,
-          })
-        end)
-      end
     end
   end
   self.top = nil
-  self:place()
+  self:mark()
 end
 
----Open the float, or lay it out again, over the diff area, while the review's tab is current and
----the position has a page not dismissed; else close it, or (another tab current) leave it. A
----float it opens for a visit that asked for the focus (set()'s `focus`) takes it (focus()).
-function Page:place()
-  if self.ended then
+---Show the page in the diff area (the target's show()), named `self.name`, its window dressed
+---(dress()), then compose it for that window's width (refresh()). In the command-line window,
+---where no window can change (E11), once it is closed. A failure is logged.
+function Page:show()
+  if self.ended or not self.parts then
     return
   end
-  -- No window opens, moves or closes from the command-line window (E11): once it is closed.
   if vim.fn.getcmdwintype() ~= "" then
-    if not self.placing and self.group then
-      self.placing = true
-      require("duet.terminal.windows").when_cmdwin_closed(self.group, "duet: place the explanation's page", function()
-        self.placing = false
-        self:place()
+    if not self.showing and self.group then
+      self.showing = true
+      require("duet.terminal.windows").when_cmdwin_closed(self.group, "duet: show the explanation's page", function()
+        self.showing = false
+        self:show()
       end)
     end
     return
   end
-  local page = self.composed
-  if not (self.parts and page) then
-    self:close_window()
-    return
-  end
-  local tab = self.target.tab()
-  -- Closed by the user (`q`, `:q`, <C-w>c, the page key in it): not opened again in this visit.
-  if self.dismissed or not tab or tab ~= vim.api.nvim_get_current_tabpage() then
-    return
-  end
-  local area = self:area()
-  if not area then
-    self:close_window()
-    return
-  end
   local buf = self:buffer()
+  -- The markdown's highlighting first: dress() hides its markers once it runs.
+  self:markdown(buf)
+  local ok, err = self.target.show(buf, self.name)
+  if not ok then
+    require("duet.log").warn("explain: the page not shown: %s", err)
+    return
+  end
   local win = self:window()
   if win then
-    -- Laid out with the border it was opened with.
-    local ok, err = pcall(vim.api.nvim_win_set_config, win, self:config(area, page, self.bordered ~= false))
-    if not ok then
-      require("duet.log").warn("explain: the page's float not laid out again: %s", err)
-    end
-    self:mark()
-    return
+    self:dress(win)
   end
-  local bordered, border = M.border(vim.o.winborder)
-  self.bordered = bordered
-  local config = self:config(area, page, bordered)
-  config.border = border
-  config.focusable = true
-  config.style = "minimal"
-  config.noautocmd = true
-  local ok, opened = pcall(vim.api.nvim_open_win, buf, false, config)
-  if not ok then
-    require("duet.log").warn("explain: the page's float not opened: %s", opened)
-    return
-  end
-  win = opened
-  self.win = win
-  -- A new window takes the current one's options: a diff window's would join the diff.
-  local wo = vim.wo[win][0]
-  wo.diff = false
-  wo.scrollbind = false
-  wo.cursorbind = false
-  wo.foldenable = false
-  wo.wrap = false
-  wo.winbar = ""
-  wo.spell = false
-  wo.list = false
-  wo.cursorline = false
-  -- The markdown's markers and fence lines hidden, on the cursor's line too.
-  wo.conceallevel = self.highlighted and 2 or 0
-  wo.concealcursor = "nc"
-  self:mark()
-  -- Opened later than the visit that asked for the focus (no diff area yet, the command-line
-  -- window open, another tab current) and no key typed since: it takes the focus now.
+  self:refresh()
   if self.pending_focus then
     self:focus()
   end
 end
 
----The float's window config over `area` for `page` (geometry()): it may widen over the whole
----width of the editor; with a border, its title says it scrolls when a line is cut.
----@param area duet.explain.Area
----@param page duet.explain.PageLines
----@param bordered boolean
----@return vim.api.keyset.win_config
-function Page:config(area, page, bordered)
-  local config =
-    M.geometry(area, page.widths, page.rows, M.title(self.name), bordered, { col = 0, width = vim.o.columns })
-  if bordered and M.cut(page.widths, config.width) then
-    config.title = self:cut_title()
-  end
-  return config
-end
-
----The title of a cut float, as set in its config: the page key in it only while the float does
----not have the focus (in it the key closes it).
----@return string
-function Page:cut_title()
-  local win = self:window()
-  local key = nil
-  if not (win and vim.api.nvim_get_current_win() == win) then
-    key = self.target.key()
-  end
-  return (" %s "):format(M.title(self.name, true, key))
-end
-
----Set the title of the open, bordered float again for where the focus is now (cut_title()), when
----its content is cut; a failure is logged.
-function Page:retitle()
-  local win = self:window()
-  local page = self.composed
-  if not (win and page and self.bordered ~= false) or vim.fn.getcmdwintype() ~= "" then
-    return
-  end
-  if not M.cut(page.widths, vim.api.nvim_win_get_width(win)) then
-    return
-  end
-  local ok, err = pcall(vim.api.nvim_win_set_config, win, { title = self:cut_title(), title_pos = "left" })
-  if not ok then
-    require("duet.log").warn("explain: the page's title not set: %s", err)
-  end
-end
-
 ---Ask for the focus for this visit (`pending` true) or stop asking. While it is asked, a key the
----user types (vim.on_key, `typed` not empty: not one from a mapping) drops it, so a float that
----opens after the user acted does not take the focus; the handler only clears the flag (no
----window changes inside on_key) and goes once the focus is given or dropped.
+---user types (vim.on_key, `typed` not empty: not one from a mapping) drops it, so a page shown
+---after the user acted does not take the focus; the handler only clears the flag (no window
+---changes inside on_key) and goes once the focus is given or dropped.
 ---@param pending boolean
 function Page:pend(pending)
   self.pending_focus = pending
@@ -609,8 +417,8 @@ function Page:pend(pending)
   end
 end
 
----Draw the markers of the float's cut rows (markers()) for its width and scroll, in window
----columns, so they stay put while it scrolls; a failure is logged.
+---Draw the markers of the cut rows (markers()) for the width and scroll of the page's window, in
+---window columns, so they stay put while it scrolls; a failure is logged.
 function Page:mark()
   local win = self:window()
   local buf = self.buf
@@ -619,8 +427,8 @@ function Page:mark()
     return
   end
   local ok, err = pcall(function()
-    local width = vim.api.nvim_win_get_width(win)
-    -- Scrolled past content that got narrower or a float that got wider: back to its last view.
+    local width = text_width(win)
+    -- Scrolled past content that got narrower or a window that got wider: back to its last view.
     local widest = 0
     for _, w in ipairs(page.widths) do
       widest = math.max(widest, w)
@@ -649,13 +457,13 @@ function Page:mark()
   end
 end
 
----Show the page `parts` of position `pos`, named `name` in its title (nil parts: no page here,
----the float closes, the focus first back to the window it came from when it is in the float).
----Each call is a visit: a page closed by the user opens again. Another position's page starts at
----its top, its diagrams' renders start; a result of a position no longer shown is dropped. With
----`opts.focus`, the float is focused once shown (focus()): now, or when place() opens it later
----in this visit unless the user typed a key meanwhile (pend()); a visit without it drops a focus
----still pending.
+---Show the page `parts` of position `pos`, named `name` in its winbar, in the diff area (show()),
+---in place of the file shown; nil parts: no page here (the file the explanation shows next takes
+---its place). Each call is a visit: another position's page starts at its top, its diagrams'
+---renders start, and one that failed is rendered again (a renderer installed meanwhile); a result
+---of a position no longer shown is dropped. With `opts.focus`, the page is focused once shown
+---(focus()): now, or later in this visit unless the user typed a key meanwhile (pend()); a visit
+---without it drops a focus still pending.
 ---@param pos integer
 ---@param parts duet.markdown.Part[]|nil
 ---@param name string
@@ -669,17 +477,16 @@ function Page:set(pos, parts, name, opts)
     self.top = true
   end
   self.pos, self.parts, self.name = pos, parts, name
-  self.dismissed = false
   self:pend(parts ~= nil and (opts and opts.focus) == true)
   if not parts then
     self.composed = nil
-    -- Not left to Neovim's choice of a window once the float closes.
-    local win = self:window()
-    if win and vim.api.nvim_get_current_win() == win then
-      self:back()
-    end
-    self:close_window()
     return
+  end
+  -- A diagram that failed is rendered again on each visit.
+  for i, result in pairs(self.results) do
+    if result.err then
+      self.results[i], self.started[i] = nil, nil
+    end
   end
   local results, started = self.results, self.started
   for i, source in ipairs(require("duet.review.explain.compose").sources(parts)) do
@@ -694,10 +501,7 @@ function Page:set(pos, parts, name, opts)
       end)
     end
   end
-  self:refresh()
-  if self.pending_focus then
-    self:focus()
-  end
+  self:show()
 end
 
 ---refresh() for a render's result or a resize, which may come while the command-line window is
@@ -722,38 +526,16 @@ function Page:refresh_later()
   end)
 end
 
----Back to the window the focus came from into the float, else a diff window.
-function Page:back()
-  local from = self.from
-  self.from = nil
-  if from and vim.api.nvim_win_is_valid(from) and from ~= self.win then
-    vim.api.nvim_set_current_win(from)
-    return
-  end
-  local wins = self.target.windows() or {}
-  -- Not ipairs(): the new window may be missing (a deleted file shown alone in the old one).
-  for _, side in ipairs({ "new", "old" }) do
-    local win = wins[side]
-    if win and vim.api.nvim_win_is_valid(win) then
-      vim.api.nvim_set_current_win(win)
-      return
-    end
-  end
-end
-
----Move the focus into the float, when it is open: the window the focus is in becomes the one to
----go back to (none when it is the float: a step from a page to another keeps it), and the cursor
----is not on a hidden fence line above the first line shown (a float just opened is on line 1).
----A focus pending for the visit is given.
+---Move the focus into the page's window, while the review shows it in the current tab: the
+---cursor not on a hidden fence line above the first line shown. A focus pending for the visit
+---is given; one that cannot be given now (another tab current) stays pending.
 function Page:focus()
   local win = self:window()
-  if not win then
+  if not win or self.target.tab() ~= vim.api.nvim_get_current_tabpage() or vim.fn.getcmdwintype() ~= "" then
     return
   end
   self:pend(false)
-  local current = vim.api.nvim_get_current_win()
-  if current ~= win then
-    self.from = current
+  if vim.api.nvim_get_current_win() ~= win then
     vim.api.nvim_set_current_win(win)
   end
   local first = self.composed and self.composed.first or 1
@@ -762,63 +544,36 @@ function Page:focus()
   end
 end
 
----Close the float for this visit of the position (`q`, the page key in it): the focus back to
----the window it came from first. The review stays.
-function Page:dismiss()
-  self.dismissed = true
-  self:pend(false)
-  self:back()
-  self:close_window()
-end
-
----The page key: no page here, a message; in the float, close it for this visit and go back
----(dismiss()); closed (the key, `q`, `:q`, <C-w>c), open it again, focused; shown, focus it.
-function Page:key()
-  if self.ended or not self.parts then
-    require("duet.util").notify("explanation: no page here")
-    return
-  end
-  local win = self:window()
-  if win and vim.api.nvim_get_current_win() == win then
-    self:dismiss()
-    return
-  end
-  if not win then
-    -- A diagram that failed is rendered again (a renderer installed meanwhile).
-    for i, result in pairs(self.results) do
-      if result.err then
-        self.results[i], self.started[i] = nil, nil
-      end
-    end
-    self:set(self.pos, self.parts, self.name, { focus = true })
-    return
-  end
-  self:focus()
-end
-
----Follow the editor while the explanation runs: wrap and lay the float out again on a resize and
----when the review's tab is entered; set its title again as the focus enters or leaves it;
----forget its window once closed.
+---Follow the editor while the explanation runs: wrap the page again on a resize of the editor or
+---of its window, and when the review's tab is entered (where a pending focus is given); mark its
+---cut rows again when it scrolls.
 function Page:watch()
   local group = vim.api.nvim_create_augroup("duet.review.explain.page." .. self.nth, { clear = true })
   self.group = group
-  vim.api.nvim_create_autocmd({ "VimResized", "TabEnter" }, {
+  vim.api.nvim_create_autocmd("VimResized", {
     group = group,
-    desc = "duet: wrap and lay the explanation's page out again",
+    desc = "duet: wrap the explanation's page again",
     callback = function()
       self:refresh_later()
     end,
   })
+  vim.api.nvim_create_autocmd("TabEnter", {
+    group = group,
+    desc = "duet: wrap the explanation's page again, focus it",
+    callback = function()
+      self:refresh_later()
+      if self.pending_focus then
+        self:focus()
+      end
+    end,
+  })
   vim.api.nvim_create_autocmd("WinResized", {
     group = group,
-    desc = "duet: wrap and lay the explanation's page out again",
+    desc = "duet: wrap the explanation's page again",
     callback = function()
-      local win = self.win
-      for _, resized in ipairs(vim.v.event.windows or {}) do
-        if resized ~= win then
-          self:refresh_later()
-          return
-        end
+      local win = self:window()
+      if win and vim.tbl_contains(vim.v.event.windows or {}, win) then
+        self:refresh_later()
       end
     end,
   })
@@ -826,46 +581,16 @@ function Page:watch()
     group = group,
     desc = "duet: mark the explanation page's cut rows again",
     callback = function()
-      local win = self.win
+      local win = self:window()
       if win and vim.v.event[tostring(win)] then
         self:mark()
       end
     end,
   })
-  vim.api.nvim_create_autocmd("WinLeave", {
-    group = group,
-    desc = "duet: the explanation's page left",
-    callback = function()
-      -- Left by another way than q or the page key (which go back first): no window to go back to.
-      if self.win and vim.api.nvim_get_current_win() == self.win then
-        self.from = nil
-      end
-    end,
-  })
-  vim.api.nvim_create_autocmd("WinEnter", {
-    group = group,
-    desc = "duet: the explanation page's title for the focus",
-    callback = function()
-      -- Any window entered: the float (no page key in its title) or another (the key there).
-      self:retitle()
-    end,
-  })
-  vim.api.nvim_create_autocmd("WinClosed", {
-    group = group,
-    desc = "duet: the explanation's page closed",
-    callback = function(args)
-      -- duet forgets its window before it closes it: this is a close of another's. The user's
-      -- own (`:q`, <C-w>c in it) dismisses it for this visit; another (`:only`, a plugin) does not.
-      if self.win and tonumber(args.match) == self.win then
-        self.dismissed = vim.api.nvim_get_current_win() == self.win
-        self.win = nil
-      end
-    end,
-  })
 end
 
----The explanation ended: the float, its buffer and its autocmds go; a render's result coming
----later is dropped.
+---The explanation ended: its buffer and its autocmds go; a render's result coming later is
+---dropped.
 function Page:close()
   self.ended = true
   self:pend(false)
@@ -873,7 +598,6 @@ function Page:close()
     pcall(vim.api.nvim_del_augroup_by_id, self.group)
     self.group = nil
   end
-  self:close_window()
   if self.buf and vim.api.nvim_buf_is_valid(self.buf) then
     pcall(vim.api.nvim_buf_delete, self.buf, { force = true })
   end

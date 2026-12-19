@@ -9,7 +9,9 @@
 --- added file is shown so too (the file's own buffer for a worktree file), every line with
 --- |hl-DuetReviewFileAdded|, and a deleted file in the old window alone, every line on the
 --- old side (`"-"`) with |hl-DuetReviewFileDeleted|.
---- The next file of the diff opens the other window again.
+--- The next file of the diff opens the other window again. An owner's page (an explanation's
+--- overview or text step, Native:page()) is shown so too, in the new window, but it is no file:
+--- no coloring, no diff, no location, and its winbar is the page's name.
 --- Each diff window that shows a file gets a 'winbar' that names it and its side,
 --- `<path> · <label>` (see M.winbar()): the old path of a renamed file in the old window, the
 --- word `context` for a context file. The window's own 'winbar' comes back once the file leaves.
@@ -41,10 +43,11 @@ local COLOR = { added = "DuetReviewFileAdded", deleted = "DuetReviewFileDeleted"
 local live = setmetatable({}, { __mode = "k" })
 
 ---How a file is shown in one pane (see M.alone()): the side of its lines (`"+"`: the new
----window, `"-"`: the old one) and why.
+---window, `"-"`: the old one) and why; `"page"` for an owner's page (Native:page()), in the new
+---window, which is no file.
 ---@class duet.review.Alone
 ---@field side "+"|"-"
----@field kind "context"|"added"|"deleted"
+---@field kind "context"|"added"|"deleted"|"page"
 
 ---Whether `file` is shown in one pane, and how: a context file (its new side), an added file
 ---(status `A`) on its new side and a deleted one (`D`) on its old side; nil for two panes.
@@ -1175,6 +1178,88 @@ function Native:place(file, ctx, alone, bufs, old_lines, new_lines)
   return true
 end
 
+---Show `buf`, a page of the view's owner (an explanation's overview or text step: not a file of
+---the review, nor a buffer of the renderer's), alone in the new window as an added file is, but
+---with no coloring: the old window is closed, the window has no diff mode, scrollbind,
+---cursorbind, folds or wrap (in that buffer only), and its winbar is `bar` in place of a file's
+---path. The file shown before goes (its buffers dropped as open() drops them); no file is shown
+---until open(). The page's buffer is never wiped or given to `on_buffer`: it stays its owner's,
+---also after close(). When a step fails, the windows show what they showed before.
+---@param buf integer
+---@param bar string
+---@return boolean|nil ok
+---@return string|nil err
+function Native:page(buf, bar)
+  local win_ok, win_err = self:ensure_windows("new")
+  if not win_ok then
+    return nil, win_err
+  end
+  local prev =
+    { old_buf = self.old_buf, new_buf = self.new_buf, real = self.real, alone = self.alone, bars = self.bars }
+  local wins = {}
+  for _, win in ipairs({ self.new_win, self.old_win }) do
+    if self:valid(win) then
+      wins[#wins + 1] = win
+    end
+  end
+  local shown = {} ---@type table<integer, integer>
+  for _, win in ipairs(wins) do
+    shown[win] = vim.api.nvim_win_get_buf(win)
+  end
+  local held = hold(wins)
+  for _, win in ipairs(wins) do
+    self:unshow(win)
+  end
+  self:track_splits()
+  self:diffoff_splits()
+  self:check_moved_splits()
+  local alone = { side = "+", kind = "page" } ---@type duet.review.Alone
+  local ok, err = pcall(function()
+    -- Leaving a modified real buffer fails with 'nohidden' (E37).
+    vim.api.nvim_win_set_buf(self.new_win, buf)
+    -- In this buffer only: a file shown in the window again has its own.
+    local wo = vim.wo[self.new_win][0]
+    wo.diff = false
+    wo.scrollbind = false
+    wo.cursorbind = false
+    wo.foldenable = false
+    wo.wrap = false
+    self.alone = alone
+    self:close_other(alone)
+    vim.api.nvim_set_hl(0, "DuetReviewWinbarName", { link = "Title", default = true })
+    self.bars = {}
+    self:set_winbar(self.new_win, "%#DuetReviewWinbarName#" .. escape(bar) .. "%*")
+  end)
+  if not ok then
+    self.alone = prev.alone
+    for _, win in ipairs(wins) do
+      pcall(self.unshow, self, win)
+      if vim.api.nvim_win_is_valid(win) and vim.api.nvim_buf_is_valid(shown[win]) then
+        pcall(vim.api.nvim_win_set_buf, win, shown[win])
+      end
+    end
+    if prev.alone then
+      pcall(self.close_other, self, prev.alone)
+    end
+    release(held)
+    if prev.new_buf and not prev.alone then
+      pcall(self.reshow, self)
+    end
+    self.bars = {}
+    for win, prev_bar in pairs(prev.bars or {}) do
+      pcall(self.set_winbar, self, win, prev_bar)
+    end
+    return nil, require("duet.util").error_line("review: cannot show the page", err)
+  end
+  self:uncolor()
+  self.old_buf, self.new_buf, self.real = nil, nil, false
+  self.old_lines, self.new_lines, self.cache = {}, {}, nil
+  self.shown_path = nil
+  self:drop(prev.old_buf, prev.new_buf, prev.real)
+  release(held)
+  return true
+end
+
 ---The lines of the new side's buffer as they are now (a real buffer may have been edited):
 ---none for an empty buffer, which has one empty line.
 ---@private
@@ -1241,7 +1326,10 @@ end
 ---@return { side: duet.Side, line: integer }|nil
 function Native:location_at(win, row)
   local alone = self.alone
-  if alone then
+  if alone and alone.kind == "page" then
+    -- A page is no file: no line of it is in the review.
+    return nil
+  elseif alone then
     local count = win == self:pane(alone) and self:alone_count() or 0
     if row < 1 or row > count then
       return nil
@@ -1297,7 +1385,9 @@ end
 ---@return integer|nil
 function Native:hunk_end(side, line)
   local alone = self.alone
-  if alone then
+  if alone and alone.kind == "page" then
+    return nil
+  elseif alone then
     -- A context file has no change; an added or a deleted file is one, its whole side (as in
     -- two panes, so a "hunk" annotation is the same with either).
     if alone.kind == "context" or side ~= alone.side then
@@ -1333,8 +1423,8 @@ Native["goto"] = function(self, side, line)
   return true
 end
 
----The windows: only `new` while a context or an added file is shown alone, only `old` while a
----deleted file is.
+---The windows: only `new` while a context or an added file (or a page) is shown alone, only
+---`old` while a deleted file is.
 ---@return { old?: integer, new?: integer }
 function Native:windows()
   local alone = self.alone
@@ -1347,7 +1437,7 @@ function Native:windows()
 end
 
 ---Leave diff mode and wipe the scratch buffers; a real buffer stays loaded, without the
----coloring of a file shown alone. The windows stay. When the new side cannot be left (a
+---coloring of a file shown alone, and a page shown is left to its owner. The windows stay. When the new side cannot be left (a
 ---modified file's buffer with 'nohidden', E37), nothing is closed.
 ---@return boolean|nil ok
 ---@return string|nil err

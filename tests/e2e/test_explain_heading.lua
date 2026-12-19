@@ -97,18 +97,13 @@ local function explain(w)
   bridge = e.start_bridge(child, { session = e.session(child).id })
   bridge:initialize()
   bridge:request(1, "tools/call", { name = "explain", arguments = w })
-  if
-    not h.wait(function()
-      return child.lua([[
-      local view = require("duet.review.ui").current()
-      return view ~= nil and view.shown == "nums.lua"
-    ]])
-    end, e.TIMEOUT)
-  then
-    error("no review shows nums.lua", 2)
+  if not h.wait(function()
+    return e.review_shows(child)
+  end, e.TIMEOUT) then
+    error("no review shows nums.lua or a page", 2)
   end
-  -- The focus out of the overview's page, back to the panel.
-  e.leave_page(child)
+  -- The overview's page in place of a file (#777): nums.lua shown, the focus in the panel.
+  e.show_first_file(child)
 end
 
 ---Approve the review from the file's own buffer, or with `key` (e.g. `q` in another window).
@@ -501,14 +496,12 @@ T["a group whose first step is text: the heading above its first step on a file,
     { 4, { heading(CORE), title("1.1: Four", STEP) } },
     { 8, { heading(EDGES), title("2.2: Eight", STEP) } },
   })
-  -- The text step current: the summary on its page (#745), not in the diff.
+  -- The text step current: the summary on its page (#745), in place of the file (#777): no
+  -- marker there.
   e.type(child, "]s", "]s")
   wait_current("2.1 Why")
   wait_page({ "Edges › Why", "The edges." })
-  wait_marks({
-    { 4, { heading(CORE), title("1.1: Four", STEP) } },
-    { 8, { heading(EDGES), title("2.2: Eight", STEP) } },
-  })
+  wait_marks({})
   -- The first step on a file current: the summary under the name line.
   e.type(child, "]s")
   wait_current("2.2 Eight")
@@ -595,9 +588,8 @@ T["the panel shows no group summary for a step on code"] = function()
   wait_current("2.2 Why")
   wait_page({ "Edges › Why", "The edges." })
   no_errors()
-  -- The focus in the page: q closes it, back to the diff.
-  e.type(child, "q")
-  approve()
+  -- The focus in the page: q submits from it.
+  approve("q")
 end
 
 T["the group duet adds for uncovered changes: its name line above its first step's title"] = function()

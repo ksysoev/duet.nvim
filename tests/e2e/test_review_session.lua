@@ -66,13 +66,12 @@ local function where()
   return w ~= vim.NIL and w or nil
 end
 
----Wait until a review shows a file.
+---Wait until a review shows a file (or an explanation's page).
 local function wait_review()
   if not h.wait(function()
-    local w = where()
-    return w ~= nil and w[1] ~= vim.NIL
+    return e.review_shows(child)
   end, e.TIMEOUT) then
-    error("no review shows a file", 2)
+    error("no review shows a file or an explanation's page", 2)
   end
 end
 

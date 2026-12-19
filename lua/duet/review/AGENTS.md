@@ -35,7 +35,7 @@ conversation.lua           -- the side conversation `c` opens: its prompts, its 
 explain.lua                -- an explanation over a review session: outline, description, step and group keys
 explain/model.lua          -- an explanation's model: parse, check against the diff, outline, notes (pure)
 explain/markers.lua        -- an explanation's step markers: signs and notes as virtual lines, padded, scrolled
-explain/page.lua           -- an explanation's page: the overview or a text step in a float
+explain/page.lua           -- an explanation's page: the overview or a text step, drawn in the diff area
 explain/compose.lua        -- a page's lines: the text wrapped, its diagrams in place (pure)
 explain/prompt.lua         -- the explain protocol: MCP prompt, :Duet explain, the skill (pure)
 ```
@@ -61,7 +61,8 @@ Details: `ui.lua` (the class), `source.lua`, `document.lua`.
   (`location_at`), the annotator draws.
 - A factory and `open()` may throw: the view calls them under `pcall`.
 - A file shown alone (a context or added file in the new window, a deleted one in the old) leaves the other window
-  out of `windows()`; `goto` goes to the one window for any side.
+  out of `windows()`; `goto` goes to the one window for any side. An owner's page (`View:show_page()`) is shown so
+  too, with no file `shown`.
 
 Details: `ui.lua` (`duet.Renderer`), `render/native.lua`.
 
@@ -84,7 +85,6 @@ Details: `annotate.lua`, `pad.lua` (header: the pad and the layer).
 
 - **The view is internal**: the review session (`session.lua`) is its one owner, and no public API opens one.
   `ui.open()` without `store` and without `store_error` throws. The view maps no close key: the owner gives `q`.
-  Tests that open a view without a session use `_G.open_view` (`tests/review_ui_helpers.lua`).
 - **Owners reach the annotations only through the view's methods** (`view:annotations()`,
   `view:clear_annotations()`, `view:restore_annotations()`, …), never `view.store` or `view.annotator`.
 - **`on_submit` is the one decider** of what becomes of the annotations. It returns true or `nil, err`; on an error
@@ -171,6 +171,6 @@ Details: `explain.lua` (header), `explain/markers.lua`, `explain/model.lua`.
 
 ## Testing
 
-- Unit and integration: `tests/test_review_*.lua` and `tests/test_explain_*.lua`; a view without a session through
-  `tests/review_ui_helpers.lua`. Acceptance: `tests/e2e/test_review*.lua`, `tests/e2e/test_explain*.lua`,
+- Unit and integration: `tests/test_review_*.lua` and `tests/test_explain_*.lua`; a view without a session:
+  `_G.open_view` (`tests/review_ui_helpers.lua`). Acceptance: `tests/e2e/test_review*.lua`, `tests/e2e/test_explain*.lua`,
   `tests/e2e/test_request_review.lua`, `tests/e2e/test_plan.lua`.

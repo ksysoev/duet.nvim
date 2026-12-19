@@ -161,15 +161,14 @@ local function where()
   return w ~= vim.NIL and w or nil
 end
 
----Wait until a review shows a file; the focus out of the overview's page (back to the panel),
+---Wait until a review shows a file or an explanation's page (its overview's); the focus out of the overview's page (back to the panel),
 ---but with `stay`.
 ---@param stay? boolean
 local function wait_review(stay)
   if not h.wait(function()
-    local w = where()
-    return w ~= nil and w[1] ~= vim.NIL
+    return e.review_shows(child)
   end, e.TIMEOUT) then
-    error("no review shows a file", 2)
+    error("no review shows a file or an explanation's page", 2)
   end
   if not stay then
     e.leave_page(child)
@@ -341,14 +340,14 @@ main["]s and [s step through the groups, each step at its range, highlighted; <C
   eq(position(), "1.1")
   eq(vim.list_slice(panel(), 1, 2), NO_DESCRIPTION)
   e.type(child, "]s")
-  -- A text step: its page shows, the diff stays, without a highlight.
+  -- A text step: its page in place of the file (#777), no highlight left.
   eq(
     h.wait(function()
       return (e.page_lines(child) or {})[1] == "Group 1/2 · Step 2/2"
     end, e.TIMEOUT),
     true
   )
-  eq({ e.page_lines(child)[1], where()[1], highlighted("new") }, { "Group 1/2 · Step 2/2", "zeta.lua", nil })
+  eq({ e.page_lines(child)[1], where()[1], highlighted("new") }, { "Group 1/2 · Step 2/2", vim.NIL, nil })
   e.type(child, "]s")
   wait_step("mid.lua", "new", 1, { 1, 2 })
   eq(position(), "2.1")
@@ -770,16 +769,14 @@ local function explain_marks()
   ]])
 end
 
-local STEP = "DuetExplainStep"
 local CURRENT = "DuetExplainStepCurrent"
 
 main["each step on the file shown has its marker on its side; the current one moves with ]s / [s"] = function()
   connect()
   call(1)
   wait_review()
-  -- The review opens on the first step's file, at the overview: the step's marker, not current.
-  wait_markers("new", { { 2, h.glyph(0xEB70), "Group 1/2: Core", h.glyph(0xEB70) .. " step 1.1: The change", STEP } })
-  eq(markers("old"), {})
+  -- The review opens at the overview, its page in place of a file (#777): no marker on it.
+  eq({ markers("new"), where()[1] }, { {}, vim.NIL })
   e.type(child, "]s")
   wait_step("zeta.lua", "new", 2, { 2, 3 })
   wait_markers(
@@ -797,9 +794,16 @@ main["each step on the file shown has its marker on its side; the current one mo
     ]]),
     0
   )
-  -- A text step: no step's marker is current.
+  -- A text step: its page in place of the file (#777), no marker on it, none left in zeta.lua's.
   e.type(child, "]s")
-  wait_markers("new", { { 2, h.glyph(0xEB70), "Group 1/2: Core", h.glyph(0xEB70) .. " step 1.1: The change", STEP } })
+  eq(
+    h.wait(function()
+      return e.page_window(child) ~= nil
+    end, e.TIMEOUT),
+    true
+  )
+  wait_markers("new", {})
+  eq(child.lua_get("#vim.api.nvim_buf_get_extmarks(vim.fn.bufnr('zeta.lua'), -1, 0, -1, { type = 'virt_lines' })"), 0)
   e.type(child, "]s")
   wait_step("mid.lua", "new", 1, { 1, 2 })
   wait_markers(
@@ -1001,30 +1005,30 @@ local function diff_cursor(which)
   )
 end
 
-main["the explanation opens at the overview on the first step's file, at its line, its page focused"] = function()
+main["the explanation opens at the overview: its page in place of a file, focused; ]s to the first step's file"] = function()
   connect()
   -- The review lists alpha.lua first; the first step is on zeta.lua.
   call(1)
   wait_review(true)
+  -- The overview's page has the focus, in the diff area; no file shown, no range.
   eq(
     h.wait(function()
-      return where()[1] == "zeta.lua"
+      return e.page_window(child) ~= nil
     end, e.TIMEOUT),
     true
   )
-  -- The overview's page has the focus; back from it, the panel.
-  eq(e.in_page(child), true)
+  eq({ e.in_page(child), where()[1], where()[2] }, { true, vim.NIL, "new" })
+  eq(outline(), OUTLINE)
+  -- Back from it, the panel; ]s: the first step's file at its line.
   e.leave_page(child)
   eq(where()[2], "panel")
-  eq(outline(), OUTLINE)
+  e.type(child, "]s")
+  wait_step("zeta.lua", "new", 2, { 2, 3 })
   eq(diff_cursor("new"), { 2, false })
-  -- The overview is current: no range highlighted.
-  eq(highlighted("new"), nil)
-  e.type(child, "q")
+  e.type(child, ",q")
   eq(answer(1), { APPROVED, false })
 
-  -- A first step without a file: the first step with one, mid.lua's (listed second). Its marker is
-  -- above the first line: the window is scrolled up to it, though not current.
+  -- A first step without a file: the overview's page, then the text step's page, then mid.lua.
   call(2, {
     title = "Text first",
     overview = "A text step, then a file.",
@@ -1040,18 +1044,25 @@ main["the explanation opens at the overview on the first step's file, at its lin
   })
   eq(
     h.wait(function()
-      local w = where()
-      return w ~= nil and w[1] == "mid.lua"
+      return e.in_page(child) and (e.page_lines(child) or {})[1] == "Text first"
     end, e.TIMEOUT),
     true
   )
-  -- The overview's page has the focus; back from it, the panel.
+  e.type(child, "]s")
+  eq(
+    h.wait(function()
+      return (e.page_lines(child) or {})[1] == "Group 1/2 · Step 1/2"
+    end, e.TIMEOUT),
+    true
+  )
   eq(e.in_page(child), true)
-  e.leave_page(child)
-  eq(where()[2], "panel")
-  wait_markers("new", { { 1, h.glyph(0xEB70), "Group 1/2: Only", h.glyph(0xEB70) .. " step 1.2: A new file", STEP } })
-  eq(diff_cursor("new"), { 1, true })
-  e.type(child, "q")
+  e.type(child, "]s")
+  wait_step("mid.lua", "new", 1, { 1, 2 })
+  wait_markers(
+    "new",
+    { { 1, h.glyph(0xEB70), "Group 1/2: Only", h.glyph(0xEB70) .. " step 1.2: A new file", CURRENT } }
+  )
+  e.type(child, ",q")
   eq(answer(2), { APPROVED, false })
 end
 
@@ -1260,10 +1271,9 @@ main["another window of the file's own buffer shows no range mark"] = function()
     end, e.TIMEOUT),
     true
   )
-  eq(sign_cells()[3], "  ")
-  -- The text step's page has the focus: q closes it, back to the diff.
+  -- The text step's page in place of the file (#777), with the focus: q submits from it.
+  eq(e.page_window(child) ~= nil, true)
   e.type(child, "q")
-  e.type(child, ",q")
   eq(answer(1), { APPROVED, false })
 end
 

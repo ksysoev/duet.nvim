@@ -172,9 +172,6 @@ return {
     ["review.explain.mark_group"] = {
       case = "tests/e2e/test_explain_groups.lua: the group key options change the keys",
     },
-    ["review.explain.page"] = {
-      case = "tests/e2e/test_explain_diagrams.lua: review.explain.page: the user's key in the page's title, moves into the page and back",
-    },
     plan = { reason = "a table of the plan.* options, each listed here" },
     ["plan.enabled"] = {
       case = "tests/e2e/test_plan.lua: :Duet gives Claude the plan hook: hook.lua plan_review, plan.timeout; none with plan.enabled = false",
