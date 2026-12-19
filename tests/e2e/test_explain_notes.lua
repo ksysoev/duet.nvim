@@ -86,7 +86,8 @@ T, own = e.new_set({
 ---@param w table
 ---@param new? string[]
 ---@param old? string[]
-local function explain(w, new, old)
+---@param page? boolean the overview's page left in place of a file, else nums.lua shown
+local function explain(w, new, old, page)
   h.git_repo({
     { files = { ["nums.lua"] = old or OLD, ["ctx.lua"] = CTX }, message = "initial" },
     { files = { ["nums.lua"] = new or NEW } },
@@ -97,18 +98,18 @@ local function explain(w, new, old)
   bridge = e.start_bridge(child, { session = e.session(child).id })
   bridge:initialize()
   bridge:request(1, "tools/call", { name = "explain", arguments = w })
-  if
-    not h.wait(function()
-      return child.lua([[
-      local view = require("duet.review.ui").current()
-      return view ~= nil and view.shown == "nums.lua"
-    ]])
-    end, e.TIMEOUT)
-  then
-    error("no review shows nums.lua", 2)
+  if not h.wait(function()
+    return e.review_shows(child)
+  end, e.TIMEOUT) then
+    error("no review shows nums.lua or a page", 2)
   end
-  -- The focus out of the overview's page, back to the panel.
-  e.leave_page(child)
+  -- The overview's page in place of a file (#777): nums.lua shown (but with `page`), the focus
+  -- in the panel.
+  if page then
+    e.leave_page(child)
+  else
+    e.show_first_file(child)
+  end
 end
 
 ---The answer of call `id`: `{ text, is_error }`.
@@ -398,10 +399,10 @@ end
 
 T["a step with a body: its lines between its title and its first line, the description empty"] = function()
   explain(walk({ { title = "Five", body = "First line.\n\nSecond line.", file = "nums.lua", line = 5 } }))
-  -- At the overview: the step's title only; the overview on its page (#745), not in the panel.
+  -- At the overview, nums.lua shown with <Tab> (explain()): the step's title only; the
+  -- overview's text on its page (#745), not in the panel.
   wait_marks({ { 5, { heading(), title("1.1: Five", STEP) } } })
   eq(panel_head(), NO_DESCRIPTION)
-  eq(e.page_lines(child), { "Nums", "", "Upper-cased line 1." })
   e.type(child, "]s")
   wait_marks({
     { 5, { heading(), title("1.1: Five", CURRENT), note("First line."), note(""), note("Second line.") } },
@@ -655,22 +656,31 @@ T["a context step's note starts with the context line; the attention and reason 
   approve("q")
 end
 
-T["the overview and a text step: their text on their page, not in the panel, no note in the diff"] = function()
-  explain(walk({
-    { title = "Five", body = "About five.", file = "nums.lua", line = 5 },
-    { title = "Why", body = "Because.\nReally." },
-  }, { summary = "The core." }))
-  -- The overview, on its page (#745).
+T["the overview and a text step: their text on their page, not in the panel, no marker on it"] = function()
+  explain(
+    walk({
+      { title = "Five", body = "About five.", file = "nums.lua", line = 5 },
+      { title = "Why", body = "Because.\nReally." },
+    }, { summary = "The core." }),
+    nil,
+    nil,
+    true
+  )
+  -- The overview, on its page (#745) in place of a file (#777): no marker in its window.
   eq(panel_head(), NO_DESCRIPTION)
   eq(e.page_lines(child), { "Nums", "", "Upper-cased line 1." })
-  wait_marks({ { 5, { heading(), title("1.1: Five", STEP) } } })
-  eq({ note_lines("new"), note_lines("old") }, { {}, {} })
-  -- The step on code, then the text step: the diff stays, the note and the group's summary go.
+  eq({ marks("new"), marks("old") }, { {}, {} })
+  -- The step on code, then the text step: its page replaces the file, the markers go with it.
   e.type(child, "]s")
   wait_marks({ { 5, { heading(), summary("The core."), title("1.1: Five", CURRENT), note("About five.") } } })
   eq(panel_head(), NO_DESCRIPTION)
   e.type(child, "]s")
-  wait_marks({ { 5, { heading(), title("1.1: Five", STEP) } } })
+  eq(
+    h.wait(function()
+      return e.page_lines(child) ~= nil
+    end, e.TIMEOUT),
+    true
+  )
   eq(panel_head(), NO_DESCRIPTION)
   eq(e.page_lines(child), {
     "Group 1/1 · Step 2/3",
@@ -680,38 +690,27 @@ T["the overview and a text step: their text on their page, not in the panel, no 
     "Because.",
     "Really.",
   })
-  eq({ note_lines("new"), note_lines("old") }, { {}, {} })
-  -- The page closed (]s put the focus in it, gm closes it), so the screen shows the diff under it.
-  eq(
-    h.wait(function()
-      return child.lua_get("vim.api.nvim_buf_get_name(0)"):find("explain-page", 1, true) ~= nil
-    end, e.TIMEOUT),
-    true
-  )
-  e.type(child, "gm")
-  eq(
-    h.wait(function()
-      return e.page_lines(child) == nil
-    end, e.TIMEOUT),
-    true
-  )
-  wait_span(
-    "new",
-    { { "line 4", "line 4" }, { HEADING, "" }, { h.glyph(0xEB70) .. " step 1.1: Five", "" }, { "line 5", "line 5" } }
-  )
+  eq({ marks("new"), marks("old") }, { {}, {} })
+  -- Back to the step on code: its file and markers again, nothing of the page left on them.
+  e.type(child, "[s")
+  wait_marks({ { 5, { heading(), summary("The core."), title("1.1: Five", CURRENT), note("About five.") } } })
   -- Back at the overview.
-  e.type(child, "[s", "[s")
+  e.type(child, "[s")
   h.wait(function()
     return current() == "Overview"
   end, e.TIMEOUT)
   eq(panel_head(), NO_DESCRIPTION)
-  eq(e.page_lines(child), { "Nums", "", "Upper-cased line 1." })
-  wait_marks({ { 5, { heading(), title("1.1: Five", STEP) } } })
+  eq(
+    h.wait(function()
+      return vim.deep_equal(e.page_lines(child), { "Nums", "", "Upper-cased line 1." })
+    end, e.TIMEOUT),
+    true
+  )
+  eq({ marks("new"), marks("old") }, { {}, {} })
   no_errors()
-  -- The focus in the overview's page: q closes it, back to the diff.
+  -- The focus in the overview's page: q submits from it.
   eq(e.in_page(child), true)
-  e.type(child, "q")
-  approve()
+  approve("q")
 end
 
 T["f hides the panel: the current step's note stays in the diff, wrapped to the wider window"] = function()

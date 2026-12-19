@@ -116,13 +116,10 @@ local function call(tool, args)
   bridge:request(1, "tools/call", { name = tool, arguments = args })
   if
     not h.wait(function()
-      return child.lua([[
-      local view = require("duet.review.ui").current()
-      return view ~= nil and view.shown == "nums.lua" and view:panel_window() ~= nil
-    ]])
+      return e.review_shows(child) and child.lua("return require('duet.review.ui').current():panel_window() ~= nil")
     end, e.TIMEOUT)
   then
-    error("no review shows nums.lua", 2)
+    error("no review shows nums.lua or a page", 2)
   end
 end
 
@@ -184,12 +181,27 @@ local function panel()
   return got ~= vim.NIL and got or nil
 end
 
+---Whether the current review shows what it was last asked to: no file being read, none waiting
+---for the files (a step's file read after a page, which drops the file's buffers, ends later than
+---the panel's description is drawn, and puts the focus in the diff then).
+---@return boolean
+local function settled()
+  return child.lua([[
+    local view = require("duet.review.ui").current()
+    return view ~= nil and view.reading == nil and view.pending_show == nil
+  ]])
+end
+
 ---Wait until the panel's description lines are `lines` with the spans `spans`, each line in
----DuetReviewDescription and none wider than the panel; fail with what it shows.
+---DuetReviewDescription and none wider than the panel, and the review has settled (settled());
+---fail with what it shows.
 ---@param lines string[]
 ---@param spans table[]
 local function wait_panel(lines, spans)
   local function ok()
+    if not settled() then
+      return false
+    end
     local got = panel()
     if not (got and got.marked and vim.deep_equal(got.lines, lines) and vim.deep_equal(got.spans, spans)) then
       return false
@@ -347,7 +359,7 @@ on["the panel hidden and shown again (f f): the description drawn the same"] = f
     return panel() == nil
   end, e.TIMEOUT)
   eq(panel(), nil)
-  -- From the old window: f is the review's key there.
+  -- From the old window of the step's file: f is the review's key there.
   child.lua("vim.api.nvim_set_current_win(require('duet.review.ui').current():windows().old)")
   e.type(child, "f")
   wait_panel(DRAWN.lines, DRAWN.spans)

@@ -148,13 +148,12 @@ local function where()
   return w ~= vim.NIL and w or nil
 end
 
----Wait until a review shows a file; the focus out of the overview's page (back to the panel).
+---Wait until a review shows a file or an explanation's page (its overview's); the focus out of the overview's page (back to the panel).
 local function wait_review()
   if not h.wait(function()
-    local w = where()
-    return w ~= nil and w[1] ~= vim.NIL
+    return e.review_shows(child)
   end, e.TIMEOUT) then
-    error("no review shows a file", 2)
+    error("no review shows a file or an explanation's page", 2)
   end
   e.leave_page(child)
 end
@@ -318,24 +317,7 @@ local function wait_markers(which, want)
   end
 end
 
-local STEP = "DuetExplainStep"
 local CURRENT = "DuetExplainStepCurrent"
-
----The cursor line of the current review's `which` window, and whether it is scrolled up to the
----virtual lines above its first line.
----@param which "old"|"new"
----@return table
-local function diff_cursor(which)
-  return child.lua(
-    [[
-    local win = require("duet.review.ui").current():windows()[...]
-    return vim.api.nvim_win_call(win, function()
-      return { vim.api.nvim_win_get_cursor(win)[1], vim.fn.winsaveview().topfill >= 1 }
-    end)
-  ]],
-    { which }
-  )
-end
 
 -- Context steps (issue #342) -----------------------------------------------------------------
 
@@ -433,8 +415,8 @@ main["a context step shows its unchanged file read-only in one pane; ]s and [s c
     { " [focus]", "  Not in the diff, shown for context." }
   )
   eq(child.lua_get("vim.api.nvim_buf_get_lines(0, 0, -1, false)"), { "b1", "b2", "b3", "b4", "b5" })
-  -- The text step leaves it shown; the next step on the diff, on an added file, is alone too
-  -- (#429); the one after has both windows again.
+  -- The text step's page in place of it (#777); the next step on the diff, on an added file, is
+  -- alone too (#429); the one after has both windows again.
   e.type(child, "]s")
   eq(
     h.wait(function()
@@ -442,7 +424,7 @@ main["a context step shows its unchanged file read-only in one pane; ]s and [s c
     end, e.TIMEOUT),
     true
   )
-  eq(where()[1], "base.lua")
+  eq(where()[1], vim.NIL)
   e.type(child, "]s")
   wait_step("mid.lua", "new", 1, { 1, 2 })
   eq({ panes().old, panes().count }, { false, 2 })
@@ -600,27 +582,24 @@ main["a tracked file replaced by a FIFO: the explanation opens, the FIFO not cov
   eq(answer(1), { APPROVED, false })
 end
 
-main["a context step first: the explanation opens on its file, alone in its pane, at its line"] = function()
+main["a context step first: ]s from the overview's page shows its file, alone in its pane, at its line"] = function()
   commit_base()
   connect()
   local walk = vim.deepcopy(CONTEXT_WALK)
   table.insert(walk.groups[1].steps, 1, table.remove(walk.groups[1].steps, 2))
   call(1, walk)
   wait_review()
-  eq(
-    h.wait(function()
-      return where()[1] == "base.lua"
-    end, e.TIMEOUT),
-    true
-  )
-  eq(where()[2], "panel")
+  -- The overview's page in place of a file (#777); the panel focused (wait_review()).
+  eq({ where()[1], where()[2], e.page_window(child) ~= nil }, { vim.NIL, "panel", true })
+  e.type(child, "]s")
+  wait_step("base.lua", "new", 2, { 2, 4 })
   eq(panes(), { old = false, count = 2, name = "duet://review/worktree/base.lua", modifiable = false })
-  eq(diff_cursor("new"), { 2, false })
-  -- The overview is current: no range highlighted, the step's marker drawn.
-  eq(highlighted("new"), nil)
-  wait_markers("new", { { 2, h.glyph(0xEB70), "Group 1/2: Core", h.glyph(0xEB70) .. " step 1.1: The caller", STEP } })
+  wait_markers(
+    "new",
+    { { 2, h.glyph(0xEB70), "Group 1/2: Core", h.glyph(0xEB70) .. " step 1.1: The caller", CURRENT } }
+  )
   -- The next step, on the diff: both windows.
-  e.type(child, "]s", "]s")
+  e.type(child, "]s")
   wait_step("zeta.lua", "new", 2, { 2, 3 })
   eq({ panes().old, panes().count }, { true, 3 })
   e.type(child, ",q")

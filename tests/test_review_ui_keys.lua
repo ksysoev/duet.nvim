@@ -38,8 +38,14 @@ local PRELUDE = [[
   }))
   assert(_G.wait(function()
     local review = require("duet.review.session").current()
-    return review ~= nil and review.view.shown == "zeta.lua"
+    -- The overview's page in place of a file (#777).
+    return review ~= nil and review.view.files ~= nil and review.view:page_shown()
   end), "no review")
+  -- The file's windows: zeta.lua, shown as from the panel.
+  require("duet.review.ui").current():show("zeta.lua")
+  assert(_G.wait(function()
+    return require("duet.review.ui").current().shown == "zeta.lua"
+  end), "zeta.lua not shown")
 ]]
 
 local T = MiniTest.new_set({

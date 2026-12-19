@@ -374,6 +374,190 @@ T["one pane"]["an added and a deleted file: one colored pane, every line on its 
   eq(got.again, deleted)
 end
 
+T["one pane"]["a page: alone in the new window, no color, no diff, its winbar; the files after it as before"] = function()
+  local repo = h.git_repo(ONE_SIDE)
+  child.lua("vim.cmd.cd(...)", { repo })
+  child.lua(PANE)
+  child.lua("_G.open(...)", { RANGE })
+  child.lua("_G.v:open_file(2)")
+  child.lua("_G.shown('mod.txt')")
+  local page = [[
+    local r = _G.v.renderer
+    local win = r:windows().new
+    return {
+      old = r:windows().old ~= nil,
+      count = #vim.api.nvim_tabpage_list_wins(0),
+      buf = vim.api.nvim_win_get_buf(win) == _G.page,
+      page_shown = _G.v:page_shown(),
+      shown = _G.v.shown or "none",
+      colored = _G.colored(_G.page),
+      winbar = vim.wo[win].winbar,
+      opts = { vim.wo[win].diff, vim.wo[win].scrollbind, vim.wo[win].foldenable },
+      at = r:location_at(win, 1) or "none",
+      hunk_end = r:hunk_end("+", 1) or "none",
+      review_window = _G.ui.is_review_window(win),
+    }
+  ]]
+  local got = child.lua([[
+    _G.page = require("duet.buf").scratch({ name = "duet://test-page", lines = { "Hello", "page" } })
+    assert(_G.v:show_page(_G.page, "Overview"))
+  ]] .. page)
+  local want = {
+    old = false,
+    count = 2,
+    buf = true,
+    page_shown = true,
+    shown = "none",
+    colored = {},
+    winbar = "%#DuetReviewWinbarName#Overview%*",
+    opts = { false, false, false },
+    at = "none",
+    hunk_end = "none",
+    review_window = true,
+  }
+  eq(got, want)
+  -- A modified file: both windows again, their winbars; the page's buffer is left to its owner.
+  child.lua("_G.v:open_file(2)")
+  eq(
+    child.lua("_G.shown('mod.txt'); return _G.pane()"),
+    { old = true, new = true, count = 3, colored = { old = {}, new = {} } }
+  )
+  eq(
+    child.lua([[
+      local wins = _G.v.renderer:windows()
+      return {
+        vim.api.nvim_buf_is_valid(_G.page),
+        _G.v:page_shown(),
+        vim.wo[wins.old].winbar:find("mod.txt", 1, true) ~= nil,
+        vim.wo[wins.new].winbar:find("mod.txt", 1, true) ~= nil,
+      }
+    ]]),
+    { true, false, true, true }
+  )
+  -- The page again, then an added file: one colored window, as without the page.
+  eq(
+    child.lua("assert(_G.v:show_page(_G.page, 'Step 1.1 · T'))" .. page).winbar,
+    "%#DuetReviewWinbarName#Step 1.1 · T%*"
+  )
+  child.lua("_G.v:open_file(3)")
+  local added = child.lua("_G.shown('new.txt'); return _G.pane()")
+  vim.fn.delete(repo, "rf")
+  eq({ added.old, added.new, added.count, added.colored }, {
+    false,
+    true,
+    2,
+    { new = { { group = "DuetReviewFileAdded", from = 0, to = 4, eol = true } } },
+  })
+end
+
+T["one pane"]["a page: a file read in flight does not replace it, nor R"] = function()
+  child.lua("_G.open(...)", { RANGE })
+  child.lua([[
+    _G.page = require("duet.buf").scratch({ name = "duet://test-page", lines = { "Hello" } })
+    -- A file asked for, then the page before it is read.
+    _G.v:open_file(3)
+    assert(_G.v:show_page(_G.page, "Overview"))
+  ]])
+  h.settle(200)
+  local shows = [[
+    local win = _G.v.renderer:windows().new
+    return { _G.v:page_shown(), vim.api.nvim_win_get_buf(win) == _G.page, _G.v.shown or "none" }
+  ]]
+  eq(child.lua(shows), { true, true, "none" })
+  -- R lists the files again: the page stays, and the panel lists them.
+  eq(
+    child.lua([[
+      local before = _G.v.files
+      _G.v:reload()
+      return _G.wait(function()
+        return _G.v.files ~= before and _G.v.loading == nil
+      end)
+    ]]),
+    true
+  )
+  h.settle(200)
+  eq(child.lua(shows), { true, true, "none" })
+  eq(child.lua("return _G.v:model().state or 'listed'"), "listed")
+end
+
+T["one pane"]["a page after a file: no file current, the next file key shows the first one"] = function()
+  child.lua("_G.open(...)", { RANGE })
+  child.lua([[
+    _G.page = require("duet.buf").scratch({ name = "duet://test-page", lines = { "Hello" } })
+    _G.v:open_file(1)
+    _G.shown("add.txt")
+    assert(_G.v:show_page(_G.page, "Overview"))
+  ]])
+  eq(child.lua("return _G.v.index or 'none'"), "none")
+  child.lua("_G.v:step(1); _G.shown('add.txt')")
+  eq(child.lua("return { _G.v:page_shown(), _G.v.shown }"), { false, "add.txt" })
+end
+
+T["one pane"]["a page, then a file that cannot be read: no page left, the diff area empty, no file current"] = function()
+  child.lua("_G.open(...)", { RANGE })
+  local got = child.lua([[
+    _G.page = require("duet.buf").scratch({ name = "duet://test-page", lines = { "Hello" } })
+    assert(_G.v:show_page(_G.page, "Overview"))
+    local source = _G.v.source
+    source.old_lines = function(_, _, cb)
+      cb(nil, "boom")
+    end
+    source.new_lines = source.old_lines
+    local ended
+    _G.v:open_file(2, function(ok)
+      ended = ok
+    end)
+    assert(_G.wait(function()
+      return ended ~= nil
+    end), "the read did not end")
+    local win = _G.v.renderer:windows().new
+    return {
+      ended,
+      _G.v:page_shown(),
+      win ~= nil and vim.api.nvim_win_get_buf(win) == _G.page,
+      win ~= nil and vim.wo[win].winbar:find("Overview", 1, true) ~= nil,
+      -- No file current: not the one that failed.
+      _G.v.index or "none",
+    }
+  ]])
+  eq(got, { false, false, false, false, "none" })
+  -- The next file key starts at the first file.
+  eq(child.lua("_G.v:step(1); return _G.v.index"), 1)
+end
+
+T["one pane"]["a page, then the files listed again, none: the page stays"] = function()
+  child.lua("_G.open(...)", { RANGE })
+  local got = child.lua([[
+    _G.page = require("duet.buf").scratch({ name = "duet://test-page", lines = { "Hello" } })
+    assert(_G.v:show_page(_G.page, "Overview"))
+    -- As R does once its source is resolved again: the listing, which finds no change now.
+    _G.v.source.files = function(_, cb)
+      cb({})
+    end
+    local before = _G.v.files
+    _G.v:load()
+    assert(_G.wait(function()
+      return _G.v.files ~= before and _G.v.loading == nil
+    end), "not listed again")
+    local win = _G.v.renderer:windows().new
+    return { _G.v:page_shown(), vim.api.nvim_win_get_buf(win) == _G.page, _G.v:model().state }
+  ]])
+  eq(got, { true, true, "no changes" })
+end
+
+T["one pane"]["a page in a view whose renderer has none: an error, nothing changes"] = function()
+  child.lua("_G.open(...)", { RANGE })
+  eq(
+    child.lua([[
+      local r = _G.v.renderer
+      r.page = false
+      local ok, err = _G.v:show_page(vim.api.nvim_create_buf(false, true), "Overview")
+      return { ok or "nil", err, _G.v:page_shown(), _G.v.shown }
+    ]]),
+    { "nil", "review: no page in this view", false, "add.txt" }
+  )
+end
+
 T["one pane"]["an open that fails leaves the file shown alone in its pane, colored"] = function()
   local repo = h.git_repo(ONE_SIDE)
   child.lua("vim.cmd.cd(...)", { repo })

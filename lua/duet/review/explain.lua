@@ -1,12 +1,13 @@
 ---@brief An explanation on a review view (|duet-tools-explain|): the agent's tour of its
 --- changes (duet.review.explain.model) shown on a review session (duet.review.session) of
 --- them. The panel lists the overview, the groups and their steps in the order given; the
---- overview (not empty) and a text step (no file) are shown on a page, a float over the diff
---- (duet.review.explain.page): their whole text, its markdown drawn, each ```mermaid fence's
---- diagram rendered in its place; the view's description is then empty. It shows a step on a
---- whole file, and nothing for a step on code, whose note is in the diff. It opens at the overview on the first
---- step's file (of the first step that names one), the overview's page focused (an empty
---- overview: the panel); a step key or `<CR>` that goes to a page moves the focus into it. The step keys
+--- overview (not empty) and a text step (no file) are shown on a page, in the diff area in place
+--- of a file (duet.review.explain.page): their whole text, its markdown drawn, each ```mermaid
+--- fence's diagram rendered in its place; the view's description is then empty. It shows a step
+--- on a whole file, and nothing for a step on code, whose note is in the diff. It opens at the
+--- overview: its page, focused, or for an empty overview the first step's file (of the first step
+--- that names one), the panel focused; a step key or `<CR>` that goes to a page moves the focus
+--- into it. The step keys
 --- (|duet-config-review-explain|, `]s` and `[s` by default) move through the steps, each
 --- showing its file at its range, marked by the line number of every line of it
 --- (DuetExplainRangeNr) where 'number' or 'relativenumber' is on in the review's window, else
@@ -47,9 +48,9 @@
 --- or Insert mode): its marker, its range and the line a step key goes to move with its lines
 --- (an extmark of its own tracks them while its file is shown); one whose lines are deleted goes
 --- to the nearest line. The file read again from disk (|:checktime|) keeps each step's line number.
---- The page key (|duet-config-review-explain-page|, `gm`) moves into the page, closes it (in it,
---- as `q` does there) for this visit of its position, back to the window the focus came from, or
---- opens it again. In a page, the step, group, `r` and page keys and the review's help work.
+--- While a page is shown, no file is: no marker, range or pad is drawn, and the next file shown
+--- gets its own. In a page, the step, group and `r` keys, the review's help, `q`, `Q` and `c` (about
+--- the page's position, as from its panel entry) work; `a` and `A` say a page cannot be annotated.
 --- Annotations are the review's, handed over as any review's are (the session's `q`, `Q`, `O`).
 
 local M = {}
@@ -154,7 +155,7 @@ end
 ---@field group integer|nil the augroup of its autocmds, once its session opened
 ---@field wheel_ns integer|nil the namespace of its vim.on_key() handler, once its session opened
 ---@field walk_keys duet.config.Explain|nil its keys (config.explain_keys()), once it started
----@field page duet.explain.Page|nil the float of its pages (duet.review.explain.page), once its session opened
+---@field page duet.explain.Page|nil its pages in the diff area (duet.review.explain.page), once its session opened
 local Explain = {}
 Explain.__index = Explain
 M.Explain = Explain
@@ -183,7 +184,8 @@ function Explain.new(walk)
   self.markers = require("duet.review.explain.markers").Markers.new(walk, self.steps, self.nth, {
     windows = function()
       local session = self.session
-      return session and not session.closed and session.view:windows() or nil
+      -- No file's windows while a page is shown: nothing of the markers in it.
+      return session and not session.closed and not session.view:page_shown() and session.view:windows() or nil
     end,
     across = function(win, gap)
       return self.session and self.session.view:across(win, gap) or nil
@@ -413,25 +415,36 @@ function Explain:description_of(p)
   return table.concat(texts, "\n"), { markdown = markdown_on(), parts = parts }
 end
 
----Describe position `p` in the view (description_of()) and show its page, if it has one: with
----`focus`, the page focused.
+---The name of position `p`'s page, its winbar: `Overview`, or `Step <g>.<i> · <title>`.
+---@param p integer
+---@return string
+function Explain:page_name(p)
+  local step = self.steps[p]
+  return step and ("Step %d.%d · %s"):format(step.group, step.index, step.title) or "Overview"
+end
+
+---Describe position `p` in the view (description_of()) and show its page in the diff area, if
+---it has one, in place of the file shown (whose markers and range go): with `focus`, the page
+---focused; with `visit` (a step key, <CR>, a click: go()), a diagram of its page that failed is
+---rendered again.
 ---@param p integer
 ---@param focus? boolean
-function Explain:describe(p, focus)
+---@param visit? boolean
+function Explain:describe(p, focus, visit)
   local session = self.session
   ---@cast session -?
   local model = require("duet.review.explain.model")
   session.view:set_description(self:description_of(p))
   if self.page then
-    local step = self.steps[p]
-    local name = step and ("Step %d.%d"):format(step.group, step.index) or "Overview"
-    self.page:set(p, model.page_parts(self.walk, p), name, { focus = focus })
+    -- The file's markers and range go once the page shows (show below), also one shown later
+    -- (the command-line window open).
+    self.page:set(p, model.page_parts(self.walk, p), self:page_name(p), { focus = focus, visit = visit })
   end
 end
 
----Go to position `p`: make its entry current, describe it and, for a step on a file, show the
----file at its range; the focus goes to its page or the diff (with `how.focus = false`, a click,
----it stays where it is).
+---Go to position `p`: make its entry current, describe it (a page shown in the diff area) and,
+---for a step on a file, show the file at its range; the focus goes to its page or the diff (with
+---`how.focus = false`, a click, it stays where it is).
 ---@param p integer
 ---@param how? duet.review.SelectOpts
 function Explain:go(p, how)
@@ -445,12 +458,17 @@ function Explain:go(p, how)
   local view = session.view
   view:set_current(model.entry_of(self.kinds, p))
   -- Its markdown drawn while the option is on (read now, as the markers do); its page.
-  self:describe(p, focus)
+  self:describe(p, focus, true)
   -- The current step's marker, if its file is shown; else once it is ("shown").
   self:draw_markers()
   local step = self.steps[p]
   if not (step and step.file) then
     self:clear_range()
+    -- No page here either (an empty overview): the first step's file, as the explanation opens
+    -- with, in place of the page shown before.
+    if view:page_shown() and not model.page_parts(self.walk, p) then
+      self:show_first_file(focus)
+    end
     return
   end
   ---@cast step -?
@@ -465,6 +483,18 @@ function Explain:go(p, how)
       self:clear_range()
     end
   end, { focus = focus })
+end
+
+---Show the file of the first step that names one, at its line (none: nothing), the focus there
+---with `focus`, else where it is.
+---@param focus boolean
+function Explain:show_first_file(focus)
+  for _, step in ipairs(self.steps) do
+    if step.file then
+      self.session.view:show(step.file, step.side, step.line, nil, { focus = focus })
+      return
+    end
+  end
 end
 
 ---Move `delta` steps (1 or -1), without wrapping: before the first step is the overview.
@@ -635,10 +665,9 @@ function Explain:toggle_group()
   self:go_unreviewed_after(target)
 end
 
----The explanation's keys on its review, after the owner's `owner_keys`: the step keys, `r`, the
----group keys and the page key of `keys` (config.explain_keys()); a key left out (a group
----or the page key's default yields to a key the user set, or it clashes with the leaders of
----now) is not mapped.
+---The explanation's keys on its review, after the owner's `owner_keys`: the step keys, `r` and the
+---group keys of `keys` (config.explain_keys()); a key left out (a group key's default yields to a
+---key the user set, or it clashes with the leaders of now) is not mapped.
 ---@param owner_keys duet.review.ExtraKey[]|nil
 ---@param keys duet.config.Explain
 ---@return duet.review.ExtraKey[]
@@ -690,17 +719,80 @@ function Explain:keys(owner_keys, keys)
           self:toggle_group()
         end,
       },
-      {
-        lhs = keys.page,
-        desc = "the explanation's page: move into it, close it (in it), or open it again",
-        run = function()
-          if self.page then
-            self.page:key()
-          end
-        end,
-      },
     })
   )
+end
+
+---The keys of a page's buffer (`keys`: config.explain_keys()): the explanation's own, the
+---review's help, and the session's keys as in the diff: submit (`q`), quit (`Q`) and, in a
+---review with a side conversation, `c` (about the page's position, as from its panel entry); the
+---view's next and previous file, panel, filter and reload keys; `a` and `A` say a page cannot be
+---annotated and change nothing; <C-o> does nothing.
+---@param session duet.review.ReviewSession
+---@param keys duet.config.Explain
+---@return duet.explain.PageKey[]
+function Explain:page_keys(session, keys)
+  local lhs = require("duet.review.keys").lhs
+  local util = require("duet.util")
+  local out = {} ---@type duet.explain.PageKey[]
+  ---@param key duet.review.ExtraKey
+  local function add(key)
+    out[#out + 1] = {
+      lhs = key.lhs,
+      desc = key.desc,
+      run = function()
+        if not session.closed then
+          key.run(session.view)
+        end
+      end,
+    }
+  end
+  for _, key in ipairs(self:keys(nil, keys)) do
+    add(key)
+  end
+  out[#out + 1] = {
+    lhs = lhs.help,
+    desc = "review keys",
+    run = function()
+      if not session.closed then
+        util.notify(table.concat(session.view:help(), "\n"))
+      end
+    end,
+  }
+  for _, name in ipairs({ "submit", "discard", "ask" }) do
+    local key = session.view:extra_key(lhs[name])
+    if key then
+      add(key)
+    end
+  end
+  -- The review's file, panel and reload keys, as in the diff: a file in place of the page.
+  for _, name in ipairs({ "next_file", "prev_file", "panel", "filter", "reload" }) do
+    local key = session.view:view_key(name)
+    if key then
+      out[#out + 1] = {
+        lhs = lhs[name],
+        desc = key.desc,
+        run = function()
+          if not session.closed then
+            key.run(session.view)
+          end
+        end,
+      }
+    end
+  end
+  -- <C-o> does nothing: it would put a file's buffer in the page's window behind the review's
+  -- back (<C-i> is <Tab>, the next file, above).
+  out[#out + 1] = { lhs = "<C-o>", desc = "nothing in a page", run = function() end }
+  for _, name in ipairs({ "annotate", "annotate_file" }) do
+    out[#out + 1] = {
+      lhs = lhs[name],
+      desc = "a page cannot be annotated",
+      run = function()
+        util.notify("explanation: a page cannot be annotated", vim.log.levels.WARN)
+      end,
+    }
+  end
+  return out
 end
 
 ---The view has shown file `path`: the markers on it, and the current step's range while the
@@ -828,48 +920,34 @@ function Explain:start(opts)
   if not session then
     return nil, err
   end
-  -- The keys of the page's float: the explanation's own and the review's help, not the owner's
-  -- (nothing in a page ends the review); `q` is the page's.
-  local page_keys = {} ---@type duet.explain.PageKey[]
-  for _, key in ipairs(self:keys(nil, keys)) do
-    page_keys[#page_keys + 1] = {
-      lhs = key.lhs,
-      desc = key.desc,
-      run = function()
-        key.run(session.view)
-      end,
-    }
-  end
-  page_keys[#page_keys + 1] = {
-    lhs = require("duet.review.keys").lhs.help,
-    desc = "review keys",
-    run = function()
-      if not session.closed then
-        require("duet.util").notify(table.concat(session.view:help(), "\n"))
-      end
-    end,
-  }
   self.page = require("duet.review.explain.page").Page.new(self.nth, {
-    windows = function()
-      return not session.closed and session.view:windows() or nil
+    -- In place of the file shown: its markers and range go with it.
+    show = function(buf, name)
+      local ok, show_err = session.view:show_page(buf, name)
+      if ok then
+        self.shown_path = nil
+        self:clear_range()
+        self:clear_markers()
+      end
+      return ok, show_err
+    end,
+    window = function()
+      return not session.closed and session.view:page_shown() and session.view:windows().new or nil
     end,
     tab = function()
       return not session.closed and session.view.tab or nil
     end,
-    key = function()
-      return keys.page
-    end,
     keys = function()
-      return page_keys
+      return self:page_keys(session, keys)
     end,
   })
-  -- Its float, buffer and autocmds go with the session, however the steps below go.
+  -- Its buffer and autocmds go with the session, however the steps below go.
   session:on("ended", function()
     self.page:close()
   end)
-  -- The overview's page, focused (the focus back to the panel from it), or its title in the
-  -- description, the panel focused.
-  self:describe(0, true)
+  -- The overview's page, focused; an empty overview: its title in the description, the panel
+  -- focused (its first step's file shown below).
+  self:describe(0, true, true)
   if #left_out > 0 then
     require("duet.util").notify(
       ("explanation: %s left out, with no key here:\n%s"):format(
@@ -881,19 +959,14 @@ function Explain:start(opts)
   end
   session:on("shown", function(event)
     self:on_shown(event.path)
-    -- The diff's windows may have changed (a file shown alone).
-    self.page:place()
   end)
   session:on("relined", function(event)
     self:on_relined(event)
   end)
-  -- The explanation starts at the overview, on the first step's file (else the view would show
-  -- the first file of its list), the cursor at its line and the panel focused.
-  for _, step in ipairs(self.steps) do
-    if step.file then
-      session.view:show(step.file, step.side, step.line, nil, { focus = false })
-      break
-    end
+  -- The explanation starts at the overview: its page, else the first step's file (else the view
+  -- would show the first file of its list), the cursor at its line and the panel focused.
+  if not session.view:page_shown() then
+    self:show_first_file(false)
   end
   self:watch()
   session:on("ended", function()

@@ -90,8 +90,6 @@ M.defaults = {
       next_group = "]g",
       prev_group = "[g",
       mark_group = "gR",
-      -- The page key: move into, close or open again the page of the overview and a text step.
-      page = "gm",
       sign = "", -- U+EB70 nf-cod-triangle_right
       -- Draw the inline markdown of the current step's note and a group's summary in the diff
       -- (bold, italic, code, strikethrough, a link's label), the markers hidden.
@@ -334,7 +332,6 @@ M.schema = {
   ["review.explain.next_group"] = { type = validate_key, desc = "a key: a non-empty string without blanks" },
   ["review.explain.prev_group"] = { type = validate_key, desc = "a key: a non-empty string without blanks" },
   ["review.explain.mark_group"] = { type = validate_key, desc = "a key: a non-empty string without blanks" },
-  ["review.explain.page"] = { type = validate_key, desc = "a key: a non-empty string without blanks" },
   ["review.explain.sign"] = { type = validate_sign, desc = "a string of 1 or 2 cells" },
   ["review.explain.markdown"] = { type = "boolean" },
   plan = { type = "table" },
@@ -581,17 +578,14 @@ end
 local GROUP_KEYS = require("duet.review.keys").explain_groups
 
 -- The explanation keys whose default yields, each with the keys it yields to when the user set
--- them: a group key's to the step keys, the page key's to the step and group keys (added after
--- them: a config written before it keeps working).
+-- them: a group key's to the step keys (added after them: a config written before them keeps
+-- working).
 ---@type table<string, string[]>
 local YIELDS_TO = {}
 do
   local names = require("duet.review.keys")
   for _, group in ipairs(GROUP_KEYS) do
     YIELDS_TO[group] = names.explain_steps
-  end
-  for _, page in ipairs(names.explain_page) do
-    YIELDS_TO[page] = vim.list_extend(vim.list_extend({}, names.explain_steps), GROUP_KEYS)
   end
 end
 
@@ -603,7 +597,6 @@ end
 ---@field next_group? string
 ---@field prev_group? string
 ---@field mark_group? string
----@field page? string
 ---@field sign? string
 ---@field markdown? boolean
 
@@ -673,7 +666,7 @@ end
 ---same key twice, or a key that is the start of another of them (overlap()), which the review's
 ---`nowait` mappings would make unreachable; a key left out (nil) is not compared. nil when they
 ---can.
----@param keys { next_step: string, prev_step: string, next_group?: string, prev_group?: string, mark_group?: string, page?: string }
+---@param keys { next_step: string, prev_step: string, next_group?: string, prev_group?: string, mark_group?: string }
 ---@return string|nil err
 function M.check_explain_keys(keys)
   for _, name in ipairs(EXPLAIN_KEYS) do
@@ -710,7 +703,7 @@ end
 
 local HOW = { same = "is", prefix = "is the start of", extends = "starts with" }
 
----Whether key `name`'s default yields at map time (a group key, the page key: YIELDS_TO): the
+---Whether key `name`'s default yields at map time (a group key: YIELDS_TO): the
 ---user did not set it, and a key it yields to that the user set, kept so far (`kept`), overlaps
 ---it (overlap()) as typed now.
 ---@param name string
@@ -733,7 +726,7 @@ end
 ---The explanation's keys (review.explain) as an explanation maps them now: setup()'s yield
 ---(yield_group_defaults()) and check (check_explain_keys()) again, with <Leader> and
 ---<LocalLeader> as they are now, since a leader set after setup() can make a key clash, or end
----an overlap. A group key (or the page key) the user did not set is its default again, left
+---an overlap. A group key the user did not set is its default again, left
 ---out silently (no problem) while a key it yields to (YIELDS_TO) that the user set, and kept,
 ---overlaps it now (yields()). A key that
 ---clashes is left out (nil: its action has no key), with why: it is one of the review's own keys

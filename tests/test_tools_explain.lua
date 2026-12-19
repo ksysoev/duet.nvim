@@ -65,7 +65,11 @@ local PRELUDE = [[
     local id = assert(require("duet.broker").submit(_G.s.id, "explain", args or _G.WALK))
     assert(_G.wait(function()
       local review = require("duet.review.session").current()
-      return review ~= nil and review ~= before and review.view.shown ~= nil
+      -- A file shown, or the overview's page in its place (#777).
+      return review ~= nil
+        and review ~= before
+        and review.view.files ~= nil
+        and (review.view.shown ~= nil or review.view:page_shown())
     end), "no review")
     return id
   end
@@ -111,30 +115,16 @@ local PRELUDE = [[
     local view = require("duet.review.ui").current()
     return vim.api.nvim_buf_get_lines(view:panel_buffer(), 0, -1, false)
   end
-  -- The lines of the explanation's page shown in the current tab ({} without one): the
-  -- overview's and a text step's text (#745).
+  -- The lines of the explanation's page the review's diff area shows ({} without one): the
+  -- overview's and a text step's text (#745), in place of a file (#777).
   _G.page_lines = function()
-    for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
-      local buf = vim.api.nvim_win_get_buf(win)
-      if vim.api.nvim_buf_get_name(buf):find("duet://explain-page", 1, true) then
-        return vim.api.nvim_buf_get_lines(buf, 0, -1, false)
-      end
+    local view = require("duet.review.ui").current()
+    local win = view and view:windows().new
+    local buf = win and vim.api.nvim_win_get_buf(win)
+    if buf and vim.api.nvim_buf_get_name(buf):find("duet://explain-page", 1, true) then
+      return vim.api.nvim_buf_get_lines(buf, 0, -1, false)
     end
     return {}
-  end
-  -- Close the page shown in the current tab as the user does (`:q` in it), so it covers no cell
-  -- of the diff for this visit.
-  _G.close_page = function()
-    local from = vim.api.nvim_get_current_win()
-    for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
-      if vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(win)):find("duet://explain-page", 1, true) then
-        vim.api.nvim_set_current_win(win)
-        vim.cmd("quit")
-      end
-    end
-    if vim.api.nvim_win_is_valid(from) then
-      vim.api.nvim_set_current_win(from)
-    end
   end
   -- The label of the panel's current entry (its `>` and marks dropped): where the explanation
   -- is. A step on code has no description (#545).
@@ -504,13 +494,17 @@ T["the view: the outline and the overview, steps with their range highlighted, t
   -- A step on code: the current entry, and no description (its note is in the diff).
   eq(child.lua_get("_G.current()"), "1.1 The change")
   eq(child.lua_get("vim.list_slice(_G.panel(), 1, 2)"), { "uncommitted changes", "? help" })
-  -- A text step: the diff stays, its highlight goes; its text on its page.
+  -- A text step: its page in place of the file, the range gone with it.
   child.lua("require('duet.review.ui').current():extra_key(']s').run()")
-  eq(child.lua_get("{ _G.highlighted('new'), _G.page_lines()[2], require('duet.review.ui').current().shown }"), {
-    {},
-    "Group 1/2 · Step 2/2",
-    "zeta.lua",
-  })
+  eq(
+    child.lua_get([[{
+      _G.highlighted("new"),
+      _G.ranges(vim.fn.bufnr("zeta.lua")),
+      _G.page_lines()[2],
+      require("duet.review.ui").current().shown or "none",
+    }]]),
+    { {}, {}, "Group 1/2 · Step 2/2", "none" }
+  )
   -- A step on the old side: alpha.lua's line 1 there.
   child.lua("require('duet.review.ui').current():extra_key(']s').run()")
   eq(
@@ -546,9 +540,11 @@ T["a context step's range has the same marks; the next step takes them away"] = 
   )
   eq(child.lua_get("_G.highlighted('new')"), range(2, 3))
   child.lua("_G.ctx_buf = vim.api.nvim_win_get_buf(require('duet.review.ui').current():windows().new)")
-  -- The text step: the marks go.
+  -- The text step: its page in place of the file; the marks go (with the buffer, a context
+  -- file's scratch one).
   child.lua("require('duet.review.ui').current():extra_key(']s').run()")
-  eq(child.lua_get("_G.ranges(_G.ctx_buf)"), {})
+  eq(child.lua_get("#_G.page_lines() > 0"), true)
+  eq(child.lua_get("vim.api.nvim_buf_is_valid(_G.ctx_buf) and _G.ranges(_G.ctx_buf) or {}"), {})
 end
 
 T["a file shown alone, added or deleted, has the same range marks"] = function()
@@ -715,11 +711,14 @@ T["with 'number' on, the range's line numbers, changed lines too, and no others 
   child.lua("_G.walk()")
   child.lua([[
     local view = require("duet.review.ui").current()
+    -- The overview's page shows in place of a file (#777): zeta.lua, shown as from the panel.
+    view:show("zeta.lua")
+    assert(_G.wait(function()
+      return view.shown == "zeta.lua"
+    end), "zeta.lua not shown")
     for _, win in pairs(view:windows()) do
       vim.wo[win].number = true
     end
-    -- The overview's page over the diff covers the old window's numbers (#745).
-    _G.close_page()
   ]])
   local before = number_cells("new")
   -- No range yet: the numbers are as the old window's.
@@ -735,14 +734,15 @@ T["with 'number' on, the range's line numbers, changed lines too, and no others 
   local marked = number_cells("new")
   eq(marked[1], before[1])
   eq({ marked[2] ~= before[2], marked[3] ~= before[3], marked[2] == marked[3] }, { true, true, true })
-  -- The text step: the numbers are as they were (its page closed).
-  child.lua("require('duet.review.ui').current():extra_key(']s').run(); _G.close_page()")
+  -- The text step: its page in place of the file, which keeps no range.
+  child.lua("require('duet.review.ui').current():extra_key(']s').run()")
   eq(
     h.wait(function()
-      return vim.deep_equal(number_cells("new"), before)
+      return #child.lua_get("_G.page_lines()") > 0
     end),
     true
   )
+  eq(child.lua_get("_G.ranges(vim.fn.bufnr('zeta.lua'))"), {})
 end
 
 ---The sign column of lines 1 to 3 of window `win` on the screen (two cells: 'signcolumn' is
@@ -909,10 +909,10 @@ T["the bar goes with the step: the text step, another file, the end"] = function
   first_step()
   local win = child.lua_get("require('duet.review.ui').current():windows().new")
   eq(sign_cells(win)[3], "▎ ")
-  -- The text step: no bar.
+  -- The text step: its page in place of the file, no bar left in zeta.lua's buffer.
+  child.lua("_G.zeta_buf = vim.api.nvim_win_get_buf(...)", { win })
   child.lua("require('duet.review.ui').current():extra_key(']s').run()")
-  eq(child.lua_get("_G.highlighted('new')"), {})
-  eq(sign_cells(win)[3], "  ")
+  eq(child.lua_get("{ #_G.page_lines() > 0, _G.ranges(_G.zeta_buf) }"), { true, {} })
   -- Back on it, then another file (alpha.lua): no bar there, and none left in zeta.lua's buffer.
   child.lua("require('duet.review.ui').current():extra_key('[s').run()")
   eq(
@@ -969,7 +969,7 @@ T["<CR> on a group goes to its first step; on the overview, to the overview"] = 
     vim.api.nvim_win_set_cursor(0, { #lines - 5, 0 })
     view:open_under_cursor()
   ]])
-  eq(child.lua_get("{ _G.page_lines()[2], _G.panel()[#_G.panel() - 5], _G.highlighted('old') }"), {
+  eq(child.lua_get("{ _G.page_lines()[2], _G.panel()[#_G.panel() - 5], _G.highlighted('new') }"), {
     "Rename",
     "> Overview",
     {},

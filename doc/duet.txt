@@ -467,7 +467,6 @@ Defaults: >lua
           next_group = "]g",
           prev_group = "[g",
           mark_group = "gR",
-          page = "gm",
           sign = "",
           markdown = true,
         },
@@ -1019,9 +1018,7 @@ review ~
         time an explanation maps its keys, with the leaders of that moment:
         with `next_step = "<Leader>g"`, the default `]g` of `next_group` is
         left out while |mapleader| is `]`, and is mapped again by the next
-        explanation once |mapleader| is another key. The `page` key's
-        default yields the same way to a step or group key you set (e.g.
-        `mark_group = "gm"`).
+        explanation once |mapleader| is another key.
                                         *duet-config-review-explain-next_step*
         next_step ~
             `string` (default: `"]s"`)
@@ -1047,20 +1044,6 @@ review ~
             not (see |duet-tools-explain|). On the file's own buffer it
             replaces Neovim's `gR` (Virtual Replace mode) while a
             explanation shows it.
-                                             *duet-config-review-explain-page*
-        page ~
-            `string` (default: `"gm"`)
-            The page key: move into, close or open again the page of the
-            overview or a text step (|duet-explain-pages|). In the page,
-            close it for this visit and go back to the window you came
-            from (as `q` does there); with the page shown elsewhere, move
-            the focus into it; closed, open it again with the focus in
-            it. Where the current position has no page, a message says
-            so. Its key is in the page's title while a line is cut. On
-            the file's own buffer it replaces Neovim's `gm` (to the
-            middle of the screen line) while an explanation shows it.
-            This option was `diagram`: a config that still sets
-            `review.explain.diagram` gets the unknown option warning.
                                         *duet-config-review-explain-sign*
         sign ~
             `string` (default: `""`, `nf-cod-triangle_right`, U+EB70)
@@ -3330,8 +3313,8 @@ The tools ~
                for `request_review`, with the tour in it.
                Arguments:
                - `title`: the explanation's title, one line (required).
-               - `overview`: the big picture, shown first, on a page
-                 over the diff (required, may be empty): in a few
+               - `overview`: the big picture, shown first, on a page in
+                 the diff area (required, may be empty): in a few
                  lines, what the changes are for and why, the route the
                  tour takes, where the risk is, what is mechanical, and
                  what the agent verified and how.
@@ -3358,8 +3341,8 @@ The tools ~
                  the project root, or absolute), `side` (`"new"`, the
                  default, or `"old"` for removed lines, old-file
                  numbering), `line` and `end_line` (at least `line`). A
-                 step without `file` is text only: a page over the diff,
-                 which may stand before or after any step. A step whose
+                 step without `file` is text only: a page in the diff
+                 area, which may stand before or after any step. A step whose
                  `file` is not in the diff is a context step: a file the
                  changes leave unchanged (e.g. the caller or the
                  interface a change relies on), at the reviewed version
@@ -3391,8 +3374,8 @@ The tools ~
                only for parallel points, no tables, and short headings
                only on a page, where they are highlighted (never in a
                `summary` or a note on code), each span on one line. The
-               overview and a text-only step open as a page over the
-               diff (|duet-explain-pages|): markdown with each Mermaid
+               overview and a text-only step open as a page in the diff
+               area (|duet-explain-pages|): markdown with each Mermaid
                diagram drawn in place, next to the text it supports. The
                descriptions tell the agent that a text-only step can
                stand before or after any step, the first and the last
@@ -3434,9 +3417,9 @@ The tools ~
                and `[context]` after a context step
                (|hl-DuetExplainContext|). The overview (the title, the
                count of changes not covered and the overview's text) and
-               a text step (one without `file`) are shown on a page over
-               the diff (|duet-explain-pages|), and the description under
-               the label is then empty; with an empty overview the
+               a text step (one without `file`) are shown on a page in
+               the diff area (|duet-explain-pages|), and the description
+               under the label is then empty; with an empty overview the
                description shows the title and there is no page. For a
                step on a whole file (a `file` without `line`) the
                description shows it: "Group i/n · Step j/m" (" · context"
@@ -3621,15 +3604,19 @@ The tools ~
                  step not reviewed (none: stay), so a skim group is
                  skipped on purpose. On another group, the panel's cursor
                  stays there.
-               - `gm` (|duet-config-review-explain-page|; on the
-                 file's own buffer as typed): the page (below): move
-                 into it, close it (in it), or open it again.
                                         *duet-explain-pages* *duet-explain-diagrams*
                Pages: while the overview (when it is not empty) or a
-               text step (a step without `file`) is current, a float over
-               the diff (the region of the review's diff windows, not the
-               panel; wider with the panel hidden) shows its whole text:
-               duet's lines (the title and the count of changes not
+               text step (a step without `file`) is current, the diff
+               area shows its page in place of a file: alone in the new
+               window, as an added file is but with no colored
+               background, no diff mode, scrollbind or folds, and the old
+               window closed. The file shown before goes; a step on code
+               brings its file back (two windows for a modified file, one
+               for an added or a deleted one), with its line and note, and
+               a page leaves no step marker, note or padding behind. The
+               page's winbar is its name in place of a file's path:
+               `Overview` or `Step 1.2 · <step title>`. It shows its whole
+               text: duet's lines (the title and the count of changes not
                covered; or where the step is, its group's and its own
                title with the attention and reason, and the context note)
                in |hl-DuetExplainPageHead|, the agent's text (the
@@ -3638,7 +3625,7 @@ The tools ~
                fenced block whose info string is `mermaid`
                (|duet-diagrams|), rendered by |duet-diagrams|' renderer in
                its place: a diagram in a list item stays in the item and
-               the list goes on. Its title is `Overview` or `Step 1.2`.
+               the list goes on.
                The page is a buffer named `duet://explain-page`, of
                filetype `duet_explain_page`, drawn by Neovim's treesitter
                markdown highlighting with 'conceallevel' 2: emphasis,
@@ -3647,19 +3634,22 @@ The tools ~
                marker as your Neovim's query draws it: shown up to 0.12,
                hidden from 0.13), and the fence lines of a fenced block are
                hidden (a render plugin that you enable for the filetype
-               `duet_explain_page` draws it instead). duet wraps the text
-               at word boundaries to 90 columns, or to the diff's width
-               when it is narrower: a list item's further rows start under
-               its text, and a row never starts with a word that would
-               make it another block (`-`, `#`, `1.`, `>`, …). Fenced
-               blocks, diagrams, headings and tables (with or without a
-               leading `|`, up to a blank line or another block) are never
-               wrapped; the spaces between two words of a row are kept,
-               and tabs are expanded to stops of 4 columns. A fenced block
-               or a diagram opened on a list item's line keeps its bullet,
-               drawn over its first row. Wrapped again (a resize, a
-               diagram's result), the page keeps the line at the top of
-               its view there. The
+               `duet_explain_page` draws it instead). Its window has no
+               line numbers, sign or fold column and 'nowrap', in the page
+               only (a file shown there again has its own). duet wraps the
+               text at word boundaries to 90 columns, or to the width of
+               the window when it is narrower: a list item's further rows
+               start under its text, and a row never starts with a word
+               that would make it another block (`-`, `#`, `1.`, `>`, …).
+               Fenced blocks, diagrams, headings and tables (with or
+               without a leading `|`, up to a blank line or another block)
+               are never wrapped; the spaces between two words of a row
+               are kept, and tabs are expanded to stops of 4 columns. A
+               fenced block or a diagram opened on a list item's line
+               keeps its bullet, drawn over its first row. Wrapped again
+               (the editor or the review's windows resized, a diagram's
+               result), the page keeps the line at the top of its view
+               there. The
                markdown is drawn only with the `markdown` and
                `markdown_inline` parsers and a markdown highlights query
                that hides fence lines (`conceal_lines`, as Neovim's own
@@ -3667,55 +3657,57 @@ The tools ~
                'runtimepath', the page is drawn as with
                |duet-config-review-explain-markdown| `false`: the text
                with its markers, still wrapped, its diagrams still drawn.
-               It is as tall as its content up to
-               the diff's height (scroll it beyond), with a border and
-               `nowrap`. A diagram wider than that region widens the float
-               to the left, over the panel, its right edge kept, as far as
-               the editor's width allows. One still wider is cut: the
-               title says so (`Overview · gm, zl/zh scroll`; while the
-               page has the focus, `Overview · zl/zh scroll`), each row that
-               goes on past the float's right edge shows `→` in its last
-               column, and once scrolled (`zl`, `zL` and the like) each
-               row with text left of the view shows `←` in its first
-               (|hl-DuetDiagramHint|). While a render runs the diagram's
-               place shows `rendering…` (|hl-DuetDiagramHint|), the text
-               around it readable; a diagram that could not be rendered
-               (no renderer, |duet-config-diagrams-cmd| set to `false`, a
-               failure) shows why on one line (|hl-DuetDiagramError|),
-               then its source as written, with no notification. A result
+               A diagram or fenced block wider than the window is cut,
+               never over the panel: each row that goes on past the
+               window's right edge shows `→` in its last column, and once
+               scrolled (`zl`, `zL` and the like) each row with text left
+               of the view shows `←` in its first (|hl-DuetDiagramHint|).
+               While a render runs the diagram's place shows `rendering…`
+               (|hl-DuetDiagramHint|), the text around it readable; a
+               diagram that could not be rendered (no renderer,
+               |duet-config-diagrams-cmd| set to `false`, a failure) shows
+               why on one line (|hl-DuetDiagramError|), then its source as
+               written, with no notification; coming back to the page
+               renders it again (a renderer installed meanwhile). A result
                that comes while you read keeps the rows you read in view.
-               The page closes when a position without a page becomes
-               current and with the review; it shows only in the review's
-               tab, and is wrapped and laid out again when the editor or
-               the review's windows are resized.
+               A review without a panel (its header) shows pages the same
+               way.
                A page opens with the focus in it, the cursor on its first
                line shown (not a hidden fence line), so you read it at
                once: the overview's when the explanation opens (an empty
-               overview has no page, and the panel has the focus), and the
-               page of each position a step or group key (`]s`, `[s`,
-               `]g`, `[g`, `r`, `gR`) or <CR> on its panel entry goes to.
-               A left click on the entry opens the page and leaves the
-               focus in the panel; `gm` then moves into it. A page that
-               can open only later (no diff shown yet) takes the focus then,
-               unless you typed a key meanwhile. Keys typed
-               while the review opens are ignored there too for
-               |duet-config-review-key_guard_ms|. In a page, Vim's
-               motions, scrolling and search work as in any buffer, and so
-               do these keys:
+               overview has no page: the explanation opens on the first
+               step's file, and the panel has the focus; going back to it
+               from a page shows that file again), and the page of
+               each position a step or group key (`]s`, `[s`, `]g`, `[g`,
+               `r`, `gR`) or <CR> on its panel entry goes to. A left click
+               on the entry shows the page and leaves the focus in the
+               panel. Keys typed while the review opens are
+               ignored there too for |duet-config-review-key_guard_ms|. In
+               a page, Vim's motions, scrolling and search work as in any
+               buffer, and so do these keys:
                - `]s` `[s` `]g` `[g`, `r` (mark a text step reviewed and
                  go on) and `gR`, as in the diff: the next page keeps the
                  focus, and a step on code puts it in the diff, on the
                  step's line.
-               - `q` or `gm`: close the page for this visit and go back
-                 to the window you came from (the panel, for the page
-                 the review opened with). The review stays open, nothing
-                 is submitted. `:q` and <C-w>c close it for this visit
-                 too.
+               - `q` and `Q`: submit or discard, as in the diff (the
+                 review closes).
+               - `c` (in a review with a side conversation,
+                 |duet-review-ask|): ask about the page's position, as
+                 from its panel entry.
+               - <Tab> and <S-Tab>: the next or previous file in place of
+                 the page, as in the diff; `f` and `F` (in a review with a
+                 panel): show or hide the panel, list only the files not
+                 reviewed; `R`: reload the review, the page kept.
+               - `a` and `A`: a message says a page cannot be annotated;
+                 nothing changes.
+               - <C-o>: does nothing in a page.
                - `?`: the review's keys.
-               A page closed this way opens again when you come back to
-               its position; `gm` (from the panel or the diff), or <CR>
-               on its panel entry, opens it again at once, focused. Where
-               the current position has no page, `gm` says so. A step on
+               A page that cannot be shown (the diff area's window cannot
+               leave its buffer, e.g. a modified one with 'nohidden') is
+               an error message; the panel still shows where the
+               explanation is. A step on code whose file cannot be shown
+               leaves no page behind: the diff area is left empty.
+               A step on
                a whole file shows its
                fences as written in the description, as a description of
                another review does.
@@ -3798,8 +3790,8 @@ was given to the session's agent when it started.
                for parallel points, no tables, a short heading only on a
                page, never in a summary or a note on code, each span on
                one line; italic, strikethrough and links rarely); pages:
-               the overview and each text-only step open as a page over
-               the diff (|duet-explain-pages|), markdown with each Mermaid
+               the overview and each text-only step open as a page in
+               the diff area (|duet-explain-pages|), markdown with each Mermaid
                diagram drawn in place, so a diagram goes next to the text
                it supports; a text-only step can stand before or after
                any step, the first and the last included, to explain a
@@ -3849,7 +3841,7 @@ agent also ends its reply after a change to two or more files with a
 line that offers an explanation; it never opens one unasked. It knows that
 an explanation's notes may carry markdown, sparingly: `code` for
 identifiers, bold for the one thing to check; that the overview and a
-text-only step open as a page over the diff, where a text-only step can
+text-only step open as a page in the diff area, where a text-only step can
 stand before or after any step to explain a concept the notes cannot
 carry, sparingly, next to the step that needs it rather than in the
 overview; and that a diagram is a small Mermaid one

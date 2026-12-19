@@ -75,15 +75,11 @@ M.explain_steps = { "next_step", "prev_step" }
 ---The explanation's group keys, added after its step keys.
 M.explain_groups = { "next_group", "prev_group", "mark_group" }
 
----The explanation's page key (move into, close or open again its page, the float of the overview and a
----text step with their diagrams), added after its group keys.
-M.explain_page = { "page" }
-
----The explanation's keys by their config names: the step keys, the group keys, then the page
----key, in the order they are checked (a clash leaves the later one out).
+---The explanation's keys by their config names: the step keys, then the group keys, in the order
+---they are checked (a clash leaves the later one out).
 ---@type string[]
 M.explain = {}
-for _, names in ipairs({ M.explain_steps, M.explain_groups, M.explain_page }) do
+for _, names in ipairs({ M.explain_steps, M.explain_groups }) do
   for _, name in ipairs(names) do
     M.explain[#M.explain + 1] = name
   end

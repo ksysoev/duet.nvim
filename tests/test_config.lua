@@ -77,7 +77,6 @@ local merge_cases = {
           next_group = "]g",
           prev_group = "[g",
           mark_group = "gR",
-          page = "gm",
           sign = h.glyph(0xEB70),
           markdown = true,
         },
@@ -165,7 +164,6 @@ local merge_cases = {
           next_group = "]g",
           prev_group = "[g",
           mark_group = "gR",
-          page = "gm",
           sign = h.glyph(0xEB70),
           markdown = true,
         },
@@ -403,11 +401,6 @@ T["validation error"] = MiniTest.new_set({
       "^review.explain.mark_group: <LocalLeader>f is the review's key <LocalLeader>f %(\\f%)$",
     },
     {
-      "a page key that is the file's own buffer's filter key",
-      { review = { explain = { page = "<LocalLeader>F" } } },
-      "^review.explain.page: <LocalLeader>F is the review's key <LocalLeader>F %(\\F%)$",
-    },
-    {
       "a group key that is not a key",
       { review = { explain = { prev_group = "a b" } } },
       "^review.explain.prev_group: expected",
@@ -447,17 +440,17 @@ T["the explanation's keys: a group key's default yields to a step key set"] = Mi
     {
       "next_step on ]g",
       { next_step = "]g" },
-      { next_step = "]g", prev_step = "[s", prev_group = "[g", mark_group = "gR", page = "gm" },
+      { next_step = "]g", prev_step = "[s", prev_group = "[g", mark_group = "gR" },
     },
     {
       "prev_step on gR",
       { prev_step = "gR" },
-      { next_step = "]s", prev_step = "gR", next_group = "]g", prev_group = "[g", page = "gm" },
+      { next_step = "]s", prev_step = "gR", next_group = "]g", prev_group = "[g" },
     },
     {
       "step keys on other keys: none yields",
       { next_step = "]G", prev_step = "gr" },
-      { next_step = "]G", prev_step = "gr", next_group = "]g", prev_group = "[g", mark_group = "gR", page = "gm" },
+      { next_step = "]G", prev_step = "gr", next_group = "]g", prev_group = "[g", mark_group = "gR" },
     },
     {
       "prev_step on the start of gR",
@@ -467,12 +460,12 @@ T["the explanation's keys: a group key's default yields to a step key set"] = Mi
     {
       "next_step on a key that starts with ]g",
       { next_step = "]gg" },
-      { next_step = "]gg", prev_step = "[s", prev_group = "[g", mark_group = "gR", page = "gm" },
+      { next_step = "]gg", prev_step = "[s", prev_group = "[g", mark_group = "gR" },
     },
     {
       "two step keys on two group keys",
       { next_step = "]g", prev_step = "[g" },
-      { next_step = "]g", prev_step = "[g", mark_group = "gR", page = "gm" },
+      { next_step = "]g", prev_step = "[g", mark_group = "gR" },
     },
   },
 })
@@ -534,7 +527,6 @@ T["the explanation's keys at map time"] = MiniTest.new_set({
         next_group = "<Leader>a",
         prev_group = "[g",
         mark_group = "gR",
-        page = "gm",
       },
       {},
     },
@@ -543,7 +535,7 @@ T["the explanation's keys at map time"] = MiniTest.new_set({
       { leader = " " },
       { next_group = "<Leader>a" },
       { leader = "]" },
-      { next_step = "]s", prev_step = "[s", prev_group = "[g", mark_group = "gR", page = "gm" },
+      { next_step = "]s", prev_step = "[s", prev_group = "[g", mark_group = "gR" },
       { 'review.explain.next_group: <Leader>a (]a) is the review\'s key ]a, with mapleader "]": left out' },
     },
     {
@@ -551,7 +543,7 @@ T["the explanation's keys at map time"] = MiniTest.new_set({
       { leader = " " },
       { prev_step = "<Leader>" },
       { leader = "[" },
-      { next_step = "]s", next_group = "]g", prev_group = "[g", mark_group = "gR", page = "gm" },
+      { next_step = "]s", next_group = "]g", prev_group = "[g", mark_group = "gR" },
       {
         'review.explain.prev_step: <Leader> ([) is the start of the review\'s key [a, with mapleader "[": left out',
       },
@@ -561,7 +553,7 @@ T["the explanation's keys at map time"] = MiniTest.new_set({
       { localleader = "," },
       { mark_group = "\\qx" },
       { localleader = "\\" },
-      { next_step = "]s", prev_step = "[s", next_group = "]g", prev_group = "[g", page = "gm" },
+      { next_step = "]s", prev_step = "[s", next_group = "]g", prev_group = "[g" },
       {
         "review.explain.mark_group: \\qx starts with the review's key <LocalLeader>q (\\q), "
           .. 'with maplocalleader "\\": left out',
@@ -572,7 +564,7 @@ T["the explanation's keys at map time"] = MiniTest.new_set({
       { leader = " " },
       { next_step = "<Leader>s", prev_group = "gs" },
       { leader = "g" },
-      { next_step = "<Leader>s", prev_step = "[s", next_group = "]g", mark_group = "gR", page = "gm" },
+      { next_step = "<Leader>s", prev_step = "[s", next_group = "]g", mark_group = "gR" },
       { 'review.explain.prev_group: gs is the same key as next_step <Leader>s (gs), with mapleader "g": left out' },
     },
     {
@@ -580,7 +572,7 @@ T["the explanation's keys at map time"] = MiniTest.new_set({
       { leader = " " },
       { next_step = "<Leader>sx", mark_group = "zs" },
       { leader = "z" },
-      { next_step = "<Leader>sx", prev_step = "[s", next_group = "]g", prev_group = "[g", page = "gm" },
+      { next_step = "<Leader>sx", prev_step = "[s", next_group = "]g", prev_group = "[g" },
       { 'review.explain.mark_group: zs is the start of next_step <Leader>sx (zsx), with mapleader "z": left out' },
     },
   },
@@ -609,7 +601,6 @@ T["the explanation's keys at map time"]["%s"] = function(_, before, user, after,
       next_group = "]g",
       prev_group = "[g",
       mark_group = "gR",
-      page = "gm",
       sign = h.glyph(0xEB70),
       markdown = true,
     }, user)
@@ -639,7 +630,6 @@ T["the explanation's keys at map time: a group key's default yields with the lea
         next_group = "]g",
         prev_group = "[g",
         mark_group = "gR",
-        page = "gm",
       },
     },
     {
@@ -647,14 +637,14 @@ T["the explanation's keys at map time: a group key's default yields with the lea
       { leader = " " },
       { next_step = "<Leader>g" },
       { leader = "]" },
-      { next_step = "<Leader>g", prev_step = "[s", prev_group = "[g", mark_group = "gR", page = "gm" },
+      { next_step = "<Leader>g", prev_step = "[s", prev_group = "[g", mark_group = "gR" },
     },
     {
       "an overlap at setup() and at map time: the default stays out",
       { leader = "]" },
       { next_step = "<Leader>g" },
       { leader = "]" },
-      { next_step = "<Leader>g", prev_step = "[s", prev_group = "[g", mark_group = "gR", page = "gm" },
+      { next_step = "<Leader>g", prev_step = "[s", prev_group = "[g", mark_group = "gR" },
     },
     {
       "a step key the start of a default at map time",
@@ -668,7 +658,7 @@ T["the explanation's keys at map time: a group key's default yields with the lea
       { leader = " " },
       { next_step = "<Leader>g", next_group = "]g" },
       { leader = "]" },
-      { next_step = "<Leader>g", prev_step = "[s", prev_group = "[g", mark_group = "gR", page = "gm" },
+      { next_step = "<Leader>g", prev_step = "[s", prev_group = "[g", mark_group = "gR" },
       {
         'review.explain.next_group: ]g is the same key as next_step <Leader>g (]g), with mapleader "]": left out',
       },
@@ -719,59 +709,20 @@ T["review.explain.markdown: a boolean, not a key"] = function()
   eq(capture.messages[1].msg:find("review.explain.markdown", 1, true) ~= nil, true)
 end
 
--- review.explain.page (#579): a key, checked like the other explanation keys; its default
--- yields to a step or group key the user set that overlaps it, so a config written before it
--- keeps working.
-T["review.explain.page"] = MiniTest.new_set({
-  parametrize = {
-    { "the default", {}, { ok = true, page = "gm" } },
-    { "a user's own key", { page = "gD" }, { ok = true, page = "gD" } },
-    { "a review key", { page = "a" }, { err = "review.explain.page: a is a key of the review" } },
-    {
-      "the start of a review key",
-      { page = "]" },
-      { err = "review.explain.page: ] is the start of the review's key ]a" },
-    },
-    {
-      "a step key set with it",
-      { next_step = "gm", page = "gm" },
-      { err = "review.explain: next_step and page are the same key (gm, gm)" },
-    },
-    {
-      "a group key set with it",
-      { mark_group = "gx", page = "g" },
-      { err = "review.explain: page (g) is the start of mark_group (gx)" },
-    },
-    { "its default yields to a step key set", { next_step = "gm" }, { ok = true, page = nil } },
-    { "its default yields to a group key set", { mark_group = "g" }, { ok = true, page = nil } },
-    { "a step key on another key: it stays", { next_step = "gn" }, { ok = true, page = "gm" } },
-  },
+-- review.explain.page is gone (#777: the page is in the diff area, no key needed) and so is
+-- review.explain.diagram, with no alias: unknown options, warned about, and the rest of the
+-- config applies.
+T["review.explain.page and review.explain.diagram are unknown"] = MiniTest.new_set({
+  parametrize = { { "page" }, { "diagram" } },
 })
 
-T["review.explain.page"]["%s"] = function(_, user, want)
-  local ok, err = config().setup({ review = { explain = user } })
-  if want.err then
-    eq({ ok, err }, { nil, want.err })
-    return
-  end
-  eq(ok, true)
-  eq(capture.messages, {})
-  eq(config().get().review.explain.page, want.page)
-  local keys, problems = config().explain_keys()
-  eq({ keys.page, problems }, { want.page, {} })
-end
-
--- review.explain.diagram is gone (no alias): an unknown option, warned about, and the rest of
--- the config applies; the page key stays its default.
-T["review.explain.diagram is unknown: the page key is review.explain.page"] = function()
-  eq(config().setup({ review = { explain = { diagram = "gD" } }, terminal = { layout = "float" } }), true)
+T["review.explain.page and review.explain.diagram are unknown"]["%s"] = function(name)
+  eq(config().setup({ review = { explain = { [name] = "gD" } }, terminal = { layout = "float" } }), true)
   eq(capture.messages, {
-    { msg = "[duet] unknown option(s): review.explain.diagram", level = vim.log.levels.WARN },
+    { msg = "[duet] unknown option(s): review.explain." .. name, level = vim.log.levels.WARN },
   })
   eq(config().get().terminal.layout, "float")
-  eq(config().get().review.explain.page, "gm")
-  eq(config().explain_keys().page, "gm")
-  eq(config().schema["review.explain.diagram"], nil)
+  eq(config().schema["review.explain." .. name], nil)
 end
 
 T["diagrams: cmd a list or false, unset by default; timeout_ms 5000 by default"] = function()

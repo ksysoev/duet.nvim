@@ -135,13 +135,12 @@ local function where()
   return w ~= vim.NIL and w or nil
 end
 
----Wait until a review shows a file; the focus out of the overview's page (back to the panel).
+---Wait until a review shows a file or an explanation's page (its overview's); the focus out of the overview's page (back to the panel).
 local function wait_review()
   if not h.wait(function()
-    local w = where()
-    return w ~= nil and w[1] ~= vim.NIL
+    return e.review_shows(child)
   end, e.TIMEOUT) then
-    error("no review shows a file", 2)
+    error("no review shows a file or an explanation's page", 2)
   end
   e.leave_page(child)
 end
@@ -563,13 +562,12 @@ main["a click on a group and on the overview makes each current, as <CR> does"] 
   wait_where("3.1")
   wait_at("alpha.lua", "old", 1)
   eq(state("old"), group)
-  -- <CR> on the overview: the focus in its page; q there closes it, back to the panel.
+  -- <CR> on the overview: the focus in its page, in place of the file (#777); q there submits.
   panel_line("Overview")
   e.type(child, "<CR>")
   wait_where("Overview")
   eq({ state("old"), e.in_page(child) }, { overview, true })
-  e.type(child, "q")
-  eq(where()[2], "panel")
+  eq(overview[3], { vim.NIL, vim.NIL })
   e.type(child, "q")
   eq(answer(1), { APPROVED, false })
 end

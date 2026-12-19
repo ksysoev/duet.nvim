@@ -623,6 +623,17 @@ function E.layout(child)
   ]])
 end
 
+---Whether the current review of the child shows a file or an explanation's page (the overview's,
+---in place of a file, #777), its files listed.
+---@param child table
+---@return boolean
+function E.review_shows(child)
+  return child.lua([[
+    local view = require("duet.review.ui").current()
+    return view ~= nil and view.files ~= nil and (view.shown ~= nil or view:page_shown())
+  ]])
+end
+
 ---Whether the child's current window is an explanation's page (the overview's has the focus once
 ---the explanation opens).
 ---@param child table
@@ -641,13 +652,54 @@ function E.leave_page(child)
   end
 end
 
----The lines an explanation's page in the child's current tab shows (#745): its buffer's lines
----but the fence lines its markdown hides; nil without a page.
+---Show the review's first file in place of the overview's page an explanation opens with
+---(#777), as a user does: <Tab> on the panel; the focus left in the panel. Nothing more when the
+---review shows a file already.
+---@param child table
+function E.show_first_file(child)
+  E.leave_page(child)
+  if child.lua("return require('duet.review.ui').current().shown ~= nil") then
+    return
+  end
+  E.cmd(child, "wincmd t")
+  E.type(child, "<Tab>")
+  if
+    not h.wait(function()
+      return child.lua("return require('duet.review.ui').current().shown ~= nil")
+    end, E.TIMEOUT)
+  then
+    error("the review shows no file", 2)
+  end
+end
+
+---The window of the review's diff area (its new window, not a float) that shows an explanation's
+---page in the child's current tab (#777), nil without one.
+---@param child table
+---@return integer|nil
+function E.page_window(child)
+  local got = child.lua([[
+    local view = require("duet.review.ui").current()
+    local win = view and view:windows().new
+    if win and vim.api.nvim_win_get_config(win).relative == "" then
+      if vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(win)):find("duet://explain-page", 1, true) then
+        return win
+      end
+    end
+    return vim.NIL
+  ]])
+  return got ~= vim.NIL and got or nil
+end
+
+---The lines an explanation's page in the child's current tab shows (#745), in the review's diff
+---area (E.page_window()): its buffer's lines but the fence lines its markdown hides; nil without
+---a page there.
 ---@param child table
 ---@return string[]|nil
 function E.page_lines(child)
   local got = child.lua([[
-    for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+    local view = require("duet.review.ui").current()
+    local new = view and view:windows().new
+    for _, win in ipairs(new and vim.api.nvim_win_get_config(new).relative == "" and { new } or {}) do
       local buf = vim.api.nvim_win_get_buf(win)
       if vim.api.nvim_buf_get_name(buf):find("duet://explain-page", 1, true) then
         local hides = vim.wo[win].conceallevel > 0
