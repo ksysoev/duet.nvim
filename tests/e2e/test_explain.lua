@@ -161,13 +161,18 @@ local function where()
   return w ~= vim.NIL and w or nil
 end
 
----Wait until a review shows a file.
-local function wait_review()
+---Wait until a review shows a file; the focus out of the overview's page (back to the panel),
+---but with `stay`.
+---@param stay? boolean
+local function wait_review(stay)
   if not h.wait(function()
     local w = where()
     return w ~= nil and w[1] ~= vim.NIL
   end, e.TIMEOUT) then
     error("no review shows a file", 2)
+  end
+  if not stay then
+    e.leave_page(child)
   end
 end
 
@@ -388,7 +393,10 @@ main["]s and [s step through the groups, each step at its range, highlighted; <C
     true
   )
   eq(outline()[1], ">  Overview")
-  -- On the file's own buffer, where the review's q follows <LocalLeader>.
+  -- The focus in the overview's page: q closes it, back to the file's own buffer, where the
+  -- review's q follows <LocalLeader>.
+  eq(e.in_page(child), true)
+  e.type(child, "q")
   e.type(child, ",q")
   eq(answer(1), { APPROVED, false })
 end
@@ -993,17 +1001,20 @@ local function diff_cursor(which)
   )
 end
 
-main["the explanation opens at the overview on the first step's file, at its line, the panel focused"] = function()
+main["the explanation opens at the overview on the first step's file, at its line, its page focused"] = function()
   connect()
   -- The review lists alpha.lua first; the first step is on zeta.lua.
   call(1)
-  wait_review()
+  wait_review(true)
   eq(
     h.wait(function()
       return where()[1] == "zeta.lua"
     end, e.TIMEOUT),
     true
   )
+  -- The overview's page has the focus; back from it, the panel.
+  eq(e.in_page(child), true)
+  e.leave_page(child)
   eq(where()[2], "panel")
   eq(outline(), OUTLINE)
   eq(diff_cursor("new"), { 2, false })
@@ -1034,6 +1045,9 @@ main["the explanation opens at the overview on the first step's file, at its lin
     end, e.TIMEOUT),
     true
   )
+  -- The overview's page has the focus; back from it, the panel.
+  eq(e.in_page(child), true)
+  e.leave_page(child)
   eq(where()[2], "panel")
   wait_markers("new", { { 1, h.glyph(0xEB70), "Group 1/2: Only", h.glyph(0xEB70) .. " step 1.2: A new file", STEP } })
   eq(diff_cursor("new"), { 1, true })
@@ -1247,6 +1261,8 @@ main["another window of the file's own buffer shows no range mark"] = function()
     true
   )
   eq(sign_cells()[3], "  ")
+  -- The text step's page has the focus: q closes it, back to the diff.
+  e.type(child, "q")
   e.type(child, ",q")
   eq(answer(1), { APPROVED, false })
 end
@@ -1342,6 +1358,8 @@ local function check_changed_line()
   )
   local plain = cells()
   eq(plain.number[1], plain.number[2])
+  -- The text step's page has the focus: q closes it, back to the diff.
+  e.type(child, "q")
   e.type(child, ",q")
   eq(answer(1), { APPROVED, false })
 end

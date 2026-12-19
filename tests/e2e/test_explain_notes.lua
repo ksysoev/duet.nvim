@@ -107,6 +107,8 @@ local function explain(w, new, old)
   then
     error("no review shows nums.lua", 2)
   end
+  -- The focus out of the overview's page, back to the panel.
+  e.leave_page(child)
 end
 
 ---The answer of call `id`: `{ text, is_error }`.
@@ -679,8 +681,7 @@ T["the overview and a text step: their text on their page, not in the panel, no 
     "Really.",
   })
   eq({ note_lines("new"), note_lines("old") }, { {}, {} })
-  -- The page closed (gm into it, gm again), so the screen shows the diff under it.
-  e.type(child, "gm")
+  -- The page closed (]s put the focus in it, gm closes it), so the screen shows the diff under it.
   eq(
     h.wait(function()
       return child.lua_get("vim.api.nvim_buf_get_name(0)"):find("explain-page", 1, true) ~= nil
@@ -707,6 +708,9 @@ T["the overview and a text step: their text on their page, not in the panel, no 
   eq(e.page_lines(child), { "Nums", "", "Upper-cased line 1." })
   wait_marks({ { 5, { heading(), title("1.1: Five", STEP) } } })
   no_errors()
+  -- The focus in the overview's page: q closes it, back to the diff.
+  eq(e.in_page(child), true)
+  e.type(child, "q")
   approve()
 end
 

@@ -82,11 +82,14 @@ local function wait(what, fn)
   end
 end
 
+---Wait until a review shows a file; the focus out of an explanation's overview page (back to
+---the panel).
 local function wait_review()
   wait("a review that shows a file", function()
     local w = where()
     return w ~= nil and w[1] ~= vim.NIL
   end)
+  e.leave_page(child)
 end
 
 ---Show `path` from the panel, with the cursor in the window `which`.
@@ -599,8 +602,9 @@ explanation["c sends the step's note, or the text without a place, and q the ann
   eq(e.wait_for_prompts(child, 3)[3], "About mod.lua:3-4 (+):\n> c\n> D" .. ABOUT.step .. "both?")
   hide()
 
-  -- A text step leaves the cursor in the diff: about its text; about lines once some are selected.
-  e.type(child, "]s", ",c", "really?", "<C-s>")
+  -- A text step: its page has the focus; q closes it, back to the diff, where c is about its
+  -- text; about lines once some are selected.
+  e.type(child, "]s", "q", ",c", "really?", "<C-s>")
   eq(e.wait_for_prompts(child, 4)[4], "About " .. ABOUT.text_step .. "really?")
   hide()
   e.type(child, "4GV", ",c", "here?", "<C-s>")

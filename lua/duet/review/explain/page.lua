@@ -5,7 +5,7 @@
 --- ('conceallevel' 2: the markers and the fence lines hidden), each ```mermaid fence's diagram in
 --- its place, rendered by duet.diagrams (`rendering…` while pending, the reason and the source of
 --- one that failed). Prose is wrapped to compose.PROSE_WIDTH, or the diff area's width when
---- narrower, again on a resize. The float opens without the focus, sized to its content up to
+--- narrower, again on a resize. The float is sized to its content up to
 --- that area (scrolled beyond); a wider diagram widens it to the left, over the panel, its right
 --- edge kept, up to the editor's left edge (#602). The markdown is drawn only when the markdown
 --- and markdown_inline parsers are there and the markdown highlights query hides fence lines
@@ -17,10 +17,16 @@
 --- the option), the page keeps the reader where they are: the line at the top of the view, and
 --- the cursor's, stay on the source line they showed (keep()). It closes when a position without a page
 --- becomes current and when the explanation ends, shows only in the review's tab, and is laid out
---- again on a resize. The explanation's diagram key (|duet-config-review-explain-diagram|, `gm`)
---- moves the focus into it (the cursor on its first line shown), and from it (or `q`) back to the window it came from; in it, the key
---- closes it for this visit of the position, as `:q` does, until the key shows it again or the
---- position is gone to again. title(), geometry(), cut(), markers() and border() are pure.
+--- again on a resize. A page opens with the focus in it (set()'s `focus`: the overview's when the
+--- explanation opens, a step key or <CR> that goes to a page; a click on the panel keeps the
+--- panel's), the cursor on its first line shown; stepping from a page to another keeps the
+--- window the focus first came from. In it, the target's keys (the explanation's step, group,
+--- reviewed and page keys, the review's help) are mapped, and `q` closes it for this visit of the
+--- position, as `:q` does, back to the window the focus came from (the review stays). The page
+--- key (|duet-config-review-explain-page|, `gm`) closes it in the float the same way, moves the
+--- focus into it when it is shown without the focus, and opens it again (focused) once closed,
+--- until the position is gone to again. title(), geometry(), cut(), markers() and border() are
+--- pure.
 
 local M = {}
 
@@ -36,7 +42,7 @@ local marks_ns = vim.api.nvim_create_namespace("duet.explain.page.marks")
 ---without a key).
 ---@param name string
 ---@param cut? boolean a line is wider than the float
----@param key? string the diagram key (review.explain.diagram)
+---@param key? string the page key (review.explain.page)
 ---@return string
 function M.title(name, cut, key)
   if not cut then
@@ -194,11 +200,18 @@ end
 ---@field old? integer
 ---@field new? integer
 
+---A key mapped on the page's buffer.
+---@class duet.explain.PageKey
+---@field lhs string
+---@field desc string
+---@field run fun()
+
 ---What an explanation's page reaches the review through.
 ---@class duet.explain.PageTarget
 ---@field windows fun(): duet.explain.DiffWindows|nil the diff's windows, nil once the review closed
 ---@field tab fun(): integer|nil the review's tab
----@field key fun(): string|nil the diagram key, nil when it is left out
+---@field key fun(): string|nil the page key, nil when it is left out
+---@field keys fun(): duet.explain.PageKey[] the keys mapped in the float (the page key among them, which calls key())
 
 ---An explanation's page float.
 ---@class duet.explain.Page
@@ -215,7 +228,7 @@ end
 ---@field from integer|nil the window the focus came from into the float
 ---@field group integer|nil its augroup
 ---@field ended boolean the explanation ended: nothing more is shown
----@field dismissed? boolean closed by the user (`:q`, <C-w>c, the key in it): not opened again until the key or the next visit (set())
+---@field dismissed? boolean closed by the user (`q`, `:q`, <C-w>c, the page key in it): not opened again until the page key or the next visit (set())
 ---@field top? boolean the view goes back to the top once the lines are written (another position)
 ---@field highlighted? boolean treesitter's markdown highlighting runs in the buffer
 ---@field failed? boolean treesitter's markdown highlighting could not start: the page is drawn as markdown off
@@ -302,15 +315,13 @@ function Page:buffer()
   local function map(lhs, desc, fn)
     vim.keymap.set("n", lhs, fn, { buffer = buf, nowait = true, desc = "duet: " .. desc })
   end
-  map("q", "back to the window the focus came from", function()
-    self:back()
-  end)
-  local key = self.target.key()
-  if key then
-    map(key, "close the explanation's page for this visit", function()
-      self:key()
-    end)
+  for _, key in ipairs(self.target.keys()) do
+    map(key.lhs, key.desc, key.run)
   end
+  -- After the target's keys: `q` is the page's own.
+  map("q", "close the explanation's page for this visit, back to the window the focus came from", function()
+    self:dismiss()
+  end)
   return buf
 end
 
@@ -467,7 +478,7 @@ function Page:place()
     return
   end
   local tab = self.target.tab()
-  -- Closed by the user (`:q`, <C-w>c, the key in it): not opened again in this visit.
+  -- Closed by the user (`q`, `:q`, <C-w>c, the page key in it): not opened again in this visit.
   if self.dismissed or not tab or tab ~= vim.api.nvim_get_current_tabpage() then
     return
   end
@@ -574,13 +585,15 @@ function Page:mark()
 end
 
 ---Show the page `parts` of position `pos`, named `name` in its title (nil parts: no page here,
----the float closes). Each call is a visit: a page closed by the user opens again. Another
----position's page starts at its top, its diagrams' renders start; a result of a position no
----longer shown is dropped.
+---the float closes, the focus first back to the window it came from when it is in the float).
+---Each call is a visit: a page closed by the user opens again. Another position's page starts at
+---its top, its diagrams' renders start; a result of a position no longer shown is dropped. With
+---`opts.focus`, the float is focused once shown (focus()).
 ---@param pos integer
 ---@param parts duet.markdown.Part[]|nil
 ---@param name string
-function Page:set(pos, parts, name)
+---@param opts? { focus?: boolean }
+function Page:set(pos, parts, name, opts)
   if self.ended then
     return
   end
@@ -592,6 +605,11 @@ function Page:set(pos, parts, name)
   self.dismissed = false
   if not parts then
     self.composed = nil
+    -- Not left to Neovim's choice of a window once the float closes.
+    local win = self:window()
+    if win and vim.api.nvim_get_current_win() == win then
+      self:back()
+    end
     self:close_window()
     return
   end
@@ -609,6 +627,9 @@ function Page:set(pos, parts, name)
     end
   end
   self:refresh()
+  if opts and opts.focus then
+    self:focus()
+  end
 end
 
 ---refresh() for a render's result or a resize, which may come while the command-line window is
@@ -652,8 +673,35 @@ function Page:back()
   end
 end
 
----The diagram key: no page here, a message; in the float, close it for this visit and go back;
----closed (the key, `:q`, <C-w>c), open it again; shown, focus it.
+---Move the focus into the float, when it is open: the window the focus is in becomes the one to
+---go back to (none when it is the float: a step from a page to another keeps it), and the cursor
+---is not on a hidden fence line above the first line shown (a float just opened is on line 1).
+function Page:focus()
+  local win = self:window()
+  if not win then
+    return
+  end
+  local current = vim.api.nvim_get_current_win()
+  if current ~= win then
+    self.from = current
+    vim.api.nvim_set_current_win(win)
+  end
+  local first = self.composed and self.composed.first or 1
+  if vim.api.nvim_win_get_cursor(win)[1] < first then
+    pcall(vim.api.nvim_win_set_cursor, win, { first, 0 })
+  end
+end
+
+---Close the float for this visit of the position (`q`, the page key in it): the focus back to
+---the window it came from first. The review stays.
+function Page:dismiss()
+  self.dismissed = true
+  self:back()
+  self:close_window()
+end
+
+---The page key: no page here, a message; in the float, close it for this visit and go back
+---(dismiss()); closed (the key, `q`, `:q`, <C-w>c), open it again, focused; shown, focus it.
 function Page:key()
   if self.ended or not self.parts then
     require("duet.util").notify("explanation: no page here")
@@ -661,9 +709,7 @@ function Page:key()
   end
   local win = self:window()
   if win and vim.api.nvim_get_current_win() == win then
-    self.dismissed = true
-    self:back()
-    self:close_window()
+    self:dismiss()
     return
   end
   if not win then
@@ -673,16 +719,10 @@ function Page:key()
         self.results[i], self.started[i] = nil, nil
       end
     end
-    self:set(self.pos, self.parts, self.name)
+    self:set(self.pos, self.parts, self.name, { focus = true })
     return
   end
-  self.from = vim.api.nvim_get_current_win()
-  vim.api.nvim_set_current_win(win)
-  -- Not on a hidden fence line above the first line shown (a float just opened is on line 1).
-  local first = self.composed and self.composed.first or 1
-  if vim.api.nvim_win_get_cursor(win)[1] < first then
-    pcall(vim.api.nvim_win_set_cursor, win, { first, 0 })
-  end
+  self:focus()
 end
 
 ---Follow the editor while the explanation runs: wrap and lay the float out again on a resize and
@@ -724,7 +764,7 @@ function Page:watch()
     group = group,
     desc = "duet: the explanation's page left",
     callback = function()
-      -- Left by another way than q or the key (which go back first): no window to go back to.
+      -- Left by another way than q or the page key (which go back first): no window to go back to.
       if self.win and vim.api.nvim_get_current_win() == self.win then
         self.from = nil
       end

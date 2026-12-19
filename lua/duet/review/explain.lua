@@ -5,7 +5,8 @@
 --- (duet.review.explain.page): their whole text, its markdown drawn, each ```mermaid fence's
 --- diagram rendered in its place; the view's description is then empty. It shows a step on a
 --- whole file, and nothing for a step on code, whose note is in the diff. It opens at the overview on the first
---- step's file (of the first step that names one), the panel focused. The step keys
+--- step's file (of the first step that names one), the overview's page focused (an empty
+--- overview: the panel); a step key or `<CR>` that goes to a page moves the focus into it. The step keys
 --- (|duet-config-review-explain|, `]s` and `[s` by default) move through the steps, each
 --- showing its file at its range, marked by the line number of every line of it
 --- (DuetExplainRangeNr) where 'number' or 'relativenumber' is on in the review's window, else
@@ -46,7 +47,9 @@
 --- or Insert mode): its marker, its range and the line a step key goes to move with its lines
 --- (an extmark of its own tracks them while its file is shown); one whose lines are deleted goes
 --- to the nearest line. The file read again from disk (|:checktime|) keeps each step's line number.
---- The diagram key (`gm`) moves into the page, back, or closes it for this visit of its position.
+--- The page key (|duet-config-review-explain-page|, `gm`) moves into the page, closes it (in it,
+--- as `q` does there) for this visit of its position, back to the window the focus came from, or
+--- opens it again. In a page, the step, group, `r` and page keys and the review's help work.
 --- Annotations are the review's, handed over as any review's are (the session's `q`, `Q`, `O`).
 
 local M = {}
@@ -410,9 +413,11 @@ function Explain:description_of(p)
   return table.concat(texts, "\n"), { markdown = markdown_on(), parts = parts }
 end
 
----Describe position `p` in the view (description_of()) and show its page, if it has one.
+---Describe position `p` in the view (description_of()) and show its page, if it has one: with
+---`focus`, the page focused.
 ---@param p integer
-function Explain:describe(p)
+---@param focus? boolean
+function Explain:describe(p, focus)
   local session = self.session
   ---@cast session -?
   local model = require("duet.review.explain.model")
@@ -420,12 +425,13 @@ function Explain:describe(p)
   if self.page then
     local step = self.steps[p]
     local name = step and ("Step %d.%d"):format(step.group, step.index) or "Overview"
-    self.page:set(p, model.page_parts(self.walk, p), name)
+    self.page:set(p, model.page_parts(self.walk, p), name, { focus = focus })
   end
 end
 
 ---Go to position `p`: make its entry current, describe it and, for a step on a file, show the
----file at its range (with `how.focus = false`, the focus stays where it is).
+---file at its range; the focus goes to its page or the diff (with `how.focus = false`, a click,
+---it stays where it is).
 ---@param p integer
 ---@param how? duet.review.SelectOpts
 function Explain:go(p, how)
@@ -435,10 +441,11 @@ function Explain:go(p, how)
   end
   local model = require("duet.review.explain.model")
   self.pos = p
+  local focus = not (how and how.focus == false)
   local view = session.view
   view:set_current(model.entry_of(self.kinds, p))
   -- Its markdown drawn while the option is on (read now, as the markers do); its page.
-  self:describe(p)
+  self:describe(p, focus)
   -- The current step's marker, if its file is shown; else once it is ("shown").
   self:draw_markers()
   local step = self.steps[p]
@@ -457,7 +464,7 @@ function Explain:go(p, how)
     else
       self:clear_range()
     end
-  end, { focus = not (how and how.focus == false) })
+  end, { focus = focus })
 end
 
 ---Move `delta` steps (1 or -1), without wrapping: before the first step is the overview.
@@ -629,8 +636,8 @@ function Explain:toggle_group()
 end
 
 ---The explanation's keys on its review, after the owner's `owner_keys`: the step keys, `r`, the
----group keys and the diagram key of `keys` (config.explain_keys()); a key left out (a group
----or the diagram key's default yields to a key the user set, or it clashes with the leaders of
+---group keys and the page key of `keys` (config.explain_keys()); a key left out (a group
+---or the page key's default yields to a key the user set, or it clashes with the leaders of
 ---now) is not mapped.
 ---@param owner_keys duet.review.ExtraKey[]|nil
 ---@param keys duet.config.Explain
@@ -684,8 +691,8 @@ function Explain:keys(owner_keys, keys)
         end,
       },
       {
-        lhs = keys.diagram,
-        desc = "the explanation's page: show it, move into it, or (in it) close it",
+        lhs = keys.page,
+        desc = "the explanation's page: move into it, close it (in it), or open it again",
         run = function()
           if self.page then
             self.page:key()
@@ -821,6 +828,27 @@ function Explain:start(opts)
   if not session then
     return nil, err
   end
+  -- The keys of the page's float: the explanation's own and the review's help, not the owner's
+  -- (nothing in a page ends the review); `q` is the page's.
+  local page_keys = {} ---@type duet.explain.PageKey[]
+  for _, key in ipairs(self:keys(nil, keys)) do
+    page_keys[#page_keys + 1] = {
+      lhs = key.lhs,
+      desc = key.desc,
+      run = function()
+        key.run(session.view)
+      end,
+    }
+  end
+  page_keys[#page_keys + 1] = {
+    lhs = require("duet.review.keys").lhs.help,
+    desc = "review keys",
+    run = function()
+      if not session.closed then
+        require("duet.util").notify(table.concat(session.view:help(), "\n"))
+      end
+    end,
+  }
   self.page = require("duet.review.explain.page").Page.new(self.nth, {
     windows = function()
       return not session.closed and session.view:windows() or nil
@@ -829,15 +857,19 @@ function Explain:start(opts)
       return not session.closed and session.view.tab or nil
     end,
     key = function()
-      return keys.diagram
+      return keys.page
+    end,
+    keys = function()
+      return page_keys
     end,
   })
   -- Its float, buffer and autocmds go with the session, however the steps below go.
   session:on("ended", function()
     self.page:close()
   end)
-  -- The overview's page, or its title in the description.
-  self:describe(0)
+  -- The overview's page, focused (the focus back to the panel from it), or its title in the
+  -- description, the panel focused.
+  self:describe(0, true)
   if #left_out > 0 then
     require("duet.util").notify(
       ("explanation: %s left out, with no key here:\n%s"):format(

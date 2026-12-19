@@ -118,7 +118,7 @@ local function connect()
   bridge:initialize()
 end
 
----Call `tool` with `args` as call 1; wait until the review shows nums.lua (the panel focused).
+---Call `tool` with `args` as call 1; wait until the review shows nums.lua.
 ---@param tool string
 ---@param args table
 local function call(tool, args)
@@ -438,7 +438,7 @@ T["pages"] = main
 
 -- Criteria 1, 3 and 4 --------------------------------------------------------------------------
 
-main["the overview's page: its text and diagram in order, one float, the panel focused, no description"] = function()
+main["the overview's page: its text and diagram in order, one float, focused, no description"] = function()
   -- No REST: the two changed lines are not covered.
   call("explain", walk(OVERVIEW, { FIVE }, true))
   local float =
@@ -446,8 +446,8 @@ main["the overview's page: its text and diagram in order, one float, the panel f
   inside(float)
   eq(float.tab, child.lua("return vim.api.nvim_get_current_tabpage()"))
   eq(floats(), 1)
-  -- The focus stays in the panel, where the review put it; the panel has no description.
-  eq(current_win(), child.lua("return require('duet.review.ui').current():panel_window()"))
+  -- The focus in the page; the panel has no description.
+  eq(page().current, true)
   wait_panel({})
   eq(panel().hints, {})
   -- duet's own lines in DuetExplainPageHead, the agent's not.
@@ -696,7 +696,7 @@ end
 
 -- Criterion 8: gm, a wide diagram -------------------------------------------------------------
 
-main["gm from the diff moves into the page, zl scrolls a wide diagram, q goes back"] = function()
+main["gm from the diff moves into the page, zl scrolls a wide diagram, q closes it, back to the diff"] = function()
   local wide = "graph LR; " .. ("A"):rep(200)
   call("explain", walk(fence({ wide })))
   -- Wider than the editor: over the panel up to the editor's left edge, its right edge the diff
@@ -719,8 +719,9 @@ main["gm from the diff moves into the page, zl scrolls a wide diagram, q goes ba
   eq(page().leftcol > 1, true)
   e.type(child, "q")
   eq(current_win(), old)
-  -- The page stays.
-  eq(page().shown, { "Nums", "", "R| " .. wide })
+  -- Closed for this visit; the review stays, nothing submitted.
+  wait_no_page()
+  eq(bridge:response(1), nil)
   close()
 end
 
@@ -740,7 +741,7 @@ end
 
 -- Criterion 11 ---------------------------------------------------------------------------------
 
-main["closed for a visit (gm in it, :q): the next page opens, this one when visited again; gm, <CR>"] = function()
+main["closed for a visit (gm in it, :q): the next page opens, this one when visited again; gm, <CR> focused"] = function()
   local more = { title = "More", body = fence({ "graph TB", "X-->Y" }) }
   local more_page = { "Group 1/1 · Step 1/3", "Core › More", "", "R| graph TB", "R| X-->Y" }
   call("explain", walk(OVERVIEW, { more, FIVE }))
@@ -762,22 +763,23 @@ main["closed for a visit (gm in it, :q): the next page opens, this one when visi
   wait_page(more_page, "Step 1.1")
   e.type(child, "[s")
   wait_page(OVERVIEW_PAGE, "Overview")
-  -- :q in it, then gm from the diff opens it at once, the focus staying there.
+  -- :q in it, then gm from the diff opens it at once, focused.
   focus_diff("old")
   e.type(child, "gm")
   e.cmd(child, "quit")
   wait_no_page()
+  focus_diff("old")
   e.type(child, "gm")
   wait_page(OVERVIEW_PAGE)
-  eq(current_win(), old)
-  -- <C-w>c in it, then <CR> on its panel entry.
-  e.type(child, "gm")
+  eq(page().current, true)
+  -- <C-w>c in it, then <CR> on its panel entry: open again, focused.
   e.type(child, "<C-w>c")
   wait_no_page()
   e.cmd(child, "wincmd t")
   e.search(child, "Overview")
   e.type(child, "<CR>")
   wait_page(OVERVIEW_PAGE)
+  eq(page().current, true)
   close()
 end
 
@@ -792,8 +794,10 @@ main["gm on the file's own buffer as on the review's; on a step with no page, a 
   e.type(child, "gm")
   wait_no_page()
   eq(current_win(), new)
+  -- Closed: gm opens it again, focused.
   e.type(child, "gm")
   wait_page(OVERVIEW_PAGE)
+  eq(page().current, true)
   -- A step on code: no page, a message, nothing opens.
   e.type(child, "]s")
   wait_no_page()
@@ -816,13 +820,16 @@ end
 
 -- Criterion 12 ---------------------------------------------------------------------------------
 
-main["an empty overview: no page there, the title in the panel; a text step's page"] = function()
+main["an empty overview: no page there, the title in the panel, the panel focused; a text step's page"] = function()
   call("explain", walk("", { { title = "Why", body = "Because." }, FIVE }))
   wait_panel({ "Nums" })
   h.settle(200)
   eq(page(), nil)
+  eq(current_win(), child.lua("return require('duet.review.ui').current():panel_window()"))
+  -- ]s on the panel to a text step: the focus in its page.
   e.type(child, "]s")
   wait_page({ "Group 1/1 · Step 1/3", "Core › Why", "", "Because." }, "Step 1.1")
+  eq(page().current, true)
   wait_panel({})
   close()
 end
@@ -991,23 +998,27 @@ end
 
 -- The diagram key -------------------------------------------------------------------------------
 
-main["a clash of review.explain.diagram is reported by setup()"] = function()
-  child.lua("require('duet').setup({ agent = 'claude', review = { explain = { diagram = 'a' } } })")
+main["a clash of review.explain.page is reported by setup(); review.explain.diagram is unknown"] = function()
+  child.lua("require('duet').setup({ agent = 'claude', review = { explain = { page = 'a' } } })")
   local notes = e.notes(child)
-  eq(notes[#notes].msg, "[duet] invalid config: review.explain.diagram: a is a key of the review")
+  eq(notes[#notes].msg, "[duet] invalid config: review.explain.page: a is a key of the review")
+  child.lua("require('duet').setup({ agent = 'claude', review = { explain = { diagram = 'gD' } } })")
+  notes = e.notes(child)
+  eq(notes[#notes].msg, "[duet] unknown option(s): review.explain.diagram")
 end
 
-local own = new_set({ review = { explain = { diagram = "gD" } } })
+local own = new_set({ review = { explain = { page = "gD" } } })
 T["a user's key"] = own
 
-own["review.explain.diagram: the user's key in the page's title, moves into the page and back"] = function()
+own["review.explain.page: the user's key in the page's title, moves into the page and back"] = function()
   local wide = "graph LR; " .. ("A"):rep(200)
   call("explain", walk(fence({ wide })))
   wait_page({ "Nums", "", "R| " .. wide }, "Overview · gD, zl/zh scroll")
   local old = focus_diff("old")
   e.type(child, "gD")
   eq(page().current, true)
-  e.type(child, "q")
+  e.type(child, "gD")
+  wait_no_page()
   eq(current_win(), old)
   -- ? lists the key.
   e.type(child, "?")
@@ -1066,14 +1077,233 @@ main["request_review: a mermaid fence in its description as written, no page"] =
   answer()
 end
 
-main["? lists gm"] = function()
+-- The page's focus and keys ---------------------------------------------------------------------
+
+---The cursor's line in the page's float.
+---@return integer
+local function page_line()
+  return child.lua("return vim.api.nvim_win_get_cursor(...)[1]", { assert(page()).win })
+end
+
+---The review's panel window.
+---@return integer
+local function panel_win()
+  return child.lua("return require('duet.review.ui').current():panel_window()")
+end
+
+---Wait until the current window is the diff's new window with the cursor on `line`; fail with
+---where the focus is.
+---@param line integer
+local function wait_diff_line(line)
+  local function at()
+    return child.lua(
+      [[
+      local win = require("duet.review.ui").current():windows().new
+      return vim.api.nvim_get_current_win() == win and vim.api.nvim_win_get_cursor(win)[1] == ...
+    ]],
+      { line }
+    )
+  end
+  if not h.wait(at, e.TIMEOUT) then
+    error(
+      "not in the diff on line "
+        .. line
+        .. ": "
+        .. vim.inspect(child.lua("return { vim.api.nvim_buf_get_name(0), vim.api.nvim_win_get_cursor(0) }")),
+      2
+    )
+  end
+end
+
+---Whether the panel has the line `label` marked reviewed.
+---@param label string
+---@return boolean
+local function reviewed(label)
+  return child.lua(
+    [[
+    local view = require("duet.review.ui").current()
+    local mark, label = ...
+    for _, line in ipairs(vim.api.nvim_buf_get_lines(view:panel_buffer(), 0, -1, false)) do
+      if line:find(mark, 1, true) and line:find(label, 1, true) then
+        return true
+      end
+    end
+    return false
+  ]],
+    { h.glyph(0xEAB2), label }
+  )
+end
+
+-- Text steps in two groups, around a step on code.
+local WHY = { title = "Why", body = "Because." }
+local HOW = { title = "How", body = "Like so." }
+local WHY_PAGE = { "Group 1/2 · Step 1/2", "One › Why", "", "Because." }
+local HOW_PAGE = { "Group 2/2 · Step 1/2", "Two › How", "", "Like so." }
+local GROUPS = {
+  title = "Nums",
+  overview = OVERVIEW,
+  groups = { { title = "One", steps = { WHY, FIVE } }, { title = "Two", steps = { HOW, REST } } },
+}
+
+main["opens focused: j, <C-d> and / move in the page; q closes it, back to the panel, the review open"] = function()
+  local lines = {} ---@type string[]
+  for i = 1, 80 do
+    lines[i] = "Line " .. i .. "."
+  end
+  call("explain", walk(table.concat(lines, "\n"), { FIVE }))
+  wait_page(vim.list_extend({ "Nums", "" }, vim.deepcopy(lines)), "Overview")
+  -- No other key first: the focus is in the page, its cursor on its first line shown.
+  eq(page().current, true)
+  local first = page_line()
+  eq(assert(page()).lines[first], "Nums")
+  e.type(child, "j")
+  eq(page_line(), first + 1)
+  e.type(child, "<C-d>")
+  eq(page_line() > first + 1, true)
+  eq(page().topline > 1, true)
+  e.type(child, "/Line 70\\.<CR>")
+  eq(assert(page()).lines[page_line()], "Line 70.")
+  -- q: the page closed, the focus back to the panel, the review still open, nothing submitted.
+  e.type(child, "q")
+  wait_no_page()
+  eq(current_win(), panel_win())
+  eq(child.lua("return require('duet.review.ui').current() ~= nil"), true)
+  h.settle(200)
+  eq(bridge:response(1), nil)
+  close()
+end
+
+main["]s from the page to a step on code: the diff focused on its line; [s back: the page focused"] = function()
+  call("explain", walk(OVERVIEW, { FIVE }))
+  wait_page(OVERVIEW_PAGE)
+  eq(page().current, true)
+  e.type(child, "]s")
+  wait_no_page()
+  wait_diff_line(5)
+  e.type(child, "[s")
+  wait_page(OVERVIEW_PAGE, "Overview")
+  eq(page().current, true)
+  -- q goes back to the diff it came from.
+  e.type(child, "q")
+  wait_no_page()
+  wait_diff_line(5)
+  close()
+end
+
+main["in a page: ]g, [g, r and gR as in the diff; <CR> on a page's entry focuses it"] = function()
+  call("explain", GROUPS)
+  wait_page(OVERVIEW_PAGE)
+  -- ]g from the overview's page: group One's first step, a text step, its page focused.
+  e.type(child, "]g")
+  wait_page(WHY_PAGE, "Step 1.1")
+  eq(page().current, true)
+  -- From page to page: the focus stays in it.
+  e.type(child, "]g")
+  wait_page(HOW_PAGE, "Step 2.1")
+  eq(page().current, true)
+  e.type(child, "[g")
+  wait_page(WHY_PAGE, "Step 1.1")
+  eq(page().current, true)
+  -- r: the step reviewed, on to the next one, a step on code: the diff focused on its line.
+  e.type(child, "r")
+  wait_no_page()
+  wait_diff_line(5)
+  eq(reviewed("1.1 Why"), true)
+  e.type(child, "[s")
+  wait_page(WHY_PAGE, "Step 1.1")
+  eq(page().current, true)
+  -- gR: group One reviewed, on to the next group not reviewed, its page focused.
+  e.type(child, "gR")
+  wait_page(HOW_PAGE, "Step 2.1")
+  eq(page().current, true)
+  eq(reviewed("One"), true)
+  -- q back to the window the focus first came from into the pages (the diff, for [s): stepping
+  -- from page to page keeps it.
+  e.type(child, "q")
+  wait_no_page()
+  wait_diff_line(5)
+  -- <CR> on a page's panel entry: the focus in the page.
+  e.cmd(child, "wincmd t")
+  eq(current_win(), panel_win())
+  e.search(child, "1.1 Why")
+  e.type(child, "<CR>")
+  wait_page(WHY_PAGE, "Step 1.1")
+  eq(page().current, true)
+  eq(bridge:response(1), nil)
+  close()
+end
+
+main["a click on a page's panel entry opens it, the focus staying in the panel; gm moves into it"] = function()
+  call("explain", GROUPS)
+  wait_page(OVERVIEW_PAGE)
+  e.type(child, "q")
+  wait_no_page()
+  e.click_panel(child, "1.1 Why")
+  wait_page(WHY_PAGE, "Step 1.1")
+  eq(page().current, false)
+  eq(current_win(), panel_win())
+  e.type(child, "gm")
+  eq(page().current, true)
+  e.type(child, "gm")
+  wait_no_page()
+  eq(current_win(), panel_win())
+  close()
+end
+
+main["? in the page lists gm as the page key"] = function()
   call("explain", walk(OVERVIEW))
+  wait_page(OVERVIEW_PAGE)
+  eq(page().current, true)
   e.type(child, "?")
   local notes = e.notes(child)
   local help = notes[#notes].msg
-  eq(help:find("\n  gm             the explanation's page", 1, true) ~= nil, true)
+  eq(
+    help:find("\n  gm             the explanation's page: move into it, close it (in it), or open it again", 1, true)
+      ~= nil,
+    true
+  )
+  eq(page().current, true)
+  close()
+end
+
+-- The key guard ---------------------------------------------------------------------------------
+
+local guarded = new_set({ review = { key_guard_ms = 60000 } })
+T["review.key_guard_ms"] = guarded
+
+guarded["keys typed while the review opens are ignored in the page too"] = function()
+  local lines = {} ---@type string[]
+  for i = 1, 40 do
+    lines[i] = "Line " .. i .. "."
+  end
+  call("explain", walk(table.concat(lines, "\n"), { FIVE }))
+  wait_page(vim.list_extend({ "Nums", "" }, vim.deepcopy(lines)), "Overview")
+  eq(page().current, true)
+  local first = page_line()
+  e.type(child, "G")
   e.type(child, "q")
-  eq(answer(), APPROVED)
+  e.type(child, "]s")
+  if
+    not h.wait(function()
+      for _, n in ipairs(e.notes(child)) do
+        if n.msg:find("keys ignored", 1, true) then
+          return true
+        end
+      end
+      return false
+    end, e.TIMEOUT)
+  then
+    error("no notice: " .. vim.inspect(e.notes(child)))
+  end
+  eq(#vim.tbl_filter(function(note)
+    return note.msg:find("keys ignored", 1, true) ~= nil
+  end, e.notes(child)), 1)
+  -- The page still open and focused, its cursor where it opened.
+  eq(page().current, true)
+  eq(page_line(), first)
+  eq(bridge:response(1), nil)
+  e.cmd(child, "tabclose")
+  answer()
 end
 
 return T

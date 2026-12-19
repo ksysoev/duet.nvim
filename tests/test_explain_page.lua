@@ -270,7 +270,7 @@ T["without a panel"]["the header shows no description at the overview, its page 
   )
   -- The header: its first line only, no description.
   eq(child.lua("return vim.api.nvim_buf_line_count(vim.api.nvim_win_get_buf(_G.session.view:header_window()))"), 1)
-  -- The float over the diff, below the header; the focus not in it.
+  -- The float over the diff, below the header; the focus in it.
   local float = child.lua([[
     local header = _G.session.view:header_window()
     for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
@@ -283,7 +283,7 @@ T["without a panel"]["the header shows no description at the overview, its page 
       end
     end
   ]])
-  eq({ float.top >= float.below, float.current }, { true, false })
+  eq({ float.top >= float.below, float.current }, { true, true })
 end
 
 -- A Page over two windows of the child's tab that stand for the diff's: `_G.d`, its renders
@@ -308,6 +308,17 @@ local PAGE = [[
     end,
     key = function()
       return "gm"
+    end,
+    keys = function()
+      return {
+        {
+          lhs = "gm",
+          desc = "the page key",
+          run = function()
+            _G.d:key()
+          end,
+        },
+      }
     end,
   })
   _G.parts = function(...)
