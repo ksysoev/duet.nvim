@@ -107,6 +107,8 @@ local function explain(w)
   then
     error("no review shows nums.lua", 2)
   end
+  -- The focus out of the overview's page, back to the panel.
+  e.leave_page(child)
 end
 
 ---Approve the review from the file's own buffer, or with `key` (e.g. `q` in another window).
@@ -593,6 +595,8 @@ T["the panel shows no group summary for a step on code"] = function()
   wait_current("2.2 Why")
   wait_page({ "Edges › Why", "The edges." })
   no_errors()
+  -- The focus in the page: q closes it, back to the diff.
+  e.type(child, "q")
   approve()
 end
 

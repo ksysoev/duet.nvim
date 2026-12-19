@@ -131,7 +131,7 @@ local function shown()
   return got ~= vim.NIL and got or nil
 end
 
----Wait until a review shows a file.
+---Wait until a review shows a file; the focus out of the overview's page (back to the panel).
 local function wait_review()
   if not h.wait(function()
     local file = shown()
@@ -139,6 +139,7 @@ local function wait_review()
   end, e.TIMEOUT) then
     error("no review shows a file", 2)
   end
+  e.leave_page(child)
 end
 
 ---Wait until no review is open.

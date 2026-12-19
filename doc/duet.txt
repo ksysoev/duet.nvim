@@ -467,7 +467,7 @@ Defaults: >lua
           next_group = "]g",
           prev_group = "[g",
           mark_group = "gR",
-          diagram = "gm",
+          page = "gm",
           sign = "",
           markdown = true,
         },
@@ -1019,7 +1019,7 @@ review ~
         time an explanation maps its keys, with the leaders of that moment:
         with `next_step = "<Leader>g"`, the default `]g` of `next_group` is
         left out while |mapleader| is `]`, and is mapped again by the next
-        explanation once |mapleader| is another key. The `diagram` key's
+        explanation once |mapleader| is another key. The `page` key's
         default yields the same way to a step or group key you set (e.g.
         `mark_group = "gm"`).
                                         *duet-config-review-explain-next_step*
@@ -1047,17 +1047,20 @@ review ~
             not (see |duet-tools-explain|). On the file's own buffer it
             replaces Neovim's `gR` (Virtual Replace mode) while a
             explanation shows it.
-                                          *duet-config-review-explain-diagram*
-        diagram ~
+                                             *duet-config-review-explain-page*
+        page ~
             `string` (default: `"gm"`)
-            Show, move into or close the page of the overview or a text
-            step (|duet-explain-pages|): with the page shown, move the
-            focus into it; in it, close it for this visit and go back to
-            the window you came from; closed, show it again. Where the
-            current position has no page, a message says so. Its key is
-            in the page's title while a line is cut. On the file's own
-            buffer it replaces Neovim's `gm` (to the middle of the screen
-            line) while an explanation shows it.
+            The page key: move into, close or open again the page of the
+            overview or a text step (|duet-explain-pages|). In the page,
+            close it for this visit and go back to the window you came
+            from (as `q` does there); with the page shown elsewhere, move
+            the focus into it; closed, open it again with the focus in
+            it. Where the current position has no page, a message says
+            so. Its key is in the page's title while a line is cut. On
+            the file's own buffer it replaces Neovim's `gm` (to the
+            middle of the screen line) while an explanation shows it.
+            This option was `diagram`: a config that still sets
+            `review.explain.diagram` gets the unknown option warning.
                                         *duet-config-review-explain-sign*
         sign ~
             `string` (default: `""`, `nf-cod-triangle_right`, U+EB70)
@@ -3524,9 +3527,10 @@ The tools ~
                on disk do not move it: the file read again (|:checktime|)
                keeps each step at its line number.
                - `<CR>` on a panel row goes to that step (a group: its
-                 first step; the overview: the overview). A left click on
-                 the row does too, the panel keeping the focus
-                 (|duet-review-click|).
+                 first step; the overview: the overview), the focus in
+                 its page when it has one. A left click on the row does
+                 too, the panel keeping the focus (|duet-review-click|),
+                 also when the page opens.
                - `r` (<LocalLeader>r on the file's own buffer, where `r`
                  is Neovim's): mark the step under the panel's cursor
                  (on a group or the overview: none, a warning), else the
@@ -3552,9 +3556,9 @@ The tools ~
                  step not reviewed (none: stay), so a skim group is
                  skipped on purpose. On another group, the panel's cursor
                  stays there.
-               - `gm` (|duet-config-review-explain-diagram|; on the
+               - `gm` (|duet-config-review-explain-page|; on the
                  file's own buffer as typed): the page (below): move
-                 into it, back out of it (closing it), or show it again.
+                 into it, close it (in it), or open it again.
                                         *duet-explain-pages* *duet-explain-diagrams*
                Pages: while the overview (when it is not empty) or a
                text step (a step without `file`) is current, a float over
@@ -3598,12 +3602,13 @@ The tools ~
                'runtimepath', the page is drawn as with
                |duet-config-review-explain-markdown| `false`: the text
                with its markers, still wrapped, its diagrams still drawn.
-               It opens without the focus, as tall as its content up to
+               It is as tall as its content up to
                the diff's height (scroll it beyond), with a border and
                `nowrap`. A diagram wider than that region widens the float
                to the left, over the panel, its right edge kept, as far as
                the editor's width allows. One still wider is cut: the
-               title says so (`Overview · gm, zl/zh scroll`), each row that
+               title says so (`Overview · gm, zl/zh scroll`; while the
+               page has the focus, `Overview · zl/zh scroll`), each row that
                goes on past the float's right edge shows `→` in its last
                column, and once scrolled (`zl`, `zL` and the like) each
                row with text left of the view shows `←` in its first
@@ -3617,14 +3622,36 @@ The tools ~
                The page closes when a position without a page becomes
                current and with the review; it shows only in the review's
                tab, and is wrapped and laid out again when the editor or
-               the review's windows are resized. `gm` with the page shown
-               moves the focus into it (the cursor on its first line
-               shown, not a hidden fence line); in it, `q` goes back to the
-               window you came from, and `gm` (or `:q`, <C-w>c) closes it
-               for this visit: the next page opens, and this one again
-               when you come back to it; `gm`, or <CR> on its panel
-               entry, opens it again at once. Where the current position
-               has no page, `gm` says so. A step on a whole file shows its
+               the review's windows are resized.
+               A page opens with the focus in it, the cursor on its first
+               line shown (not a hidden fence line), so you read it at
+               once: the overview's when the explanation opens (an empty
+               overview has no page, and the panel has the focus), and the
+               page of each position a step or group key (`]s`, `[s`,
+               `]g`, `[g`, `r`, `gR`) or <CR> on its panel entry goes to.
+               A left click on the entry opens the page and leaves the
+               focus in the panel; `gm` then moves into it. A page that
+               can open only later (no diff shown yet) takes the focus then,
+               unless you typed a key meanwhile. Keys typed
+               while the review opens are ignored there too for
+               |duet-config-review-key_guard_ms|. In a page, Vim's
+               motions, scrolling and search work as in any buffer, and so
+               do these keys:
+               - `]s` `[s` `]g` `[g`, `r` (mark a text step reviewed and
+                 go on) and `gR`, as in the diff: the next page keeps the
+                 focus, and a step on code puts it in the diff, on the
+                 step's line.
+               - `q` or `gm`: close the page for this visit and go back
+                 to the window you came from (the panel, for the page
+                 the review opened with). The review stays open, nothing
+                 is submitted. `:q` and <C-w>c close it for this visit
+                 too.
+               - `?`: the review's keys.
+               A page closed this way opens again when you come back to
+               its position; `gm` (from the panel or the diff), or <CR>
+               on its panel entry, opens it again at once, focused. Where
+               the current position has no page, `gm` says so. A step on
+               a whole file shows its
                fences as written in the description, as a description of
                another review does.
                The call waits and answers as `request_review`'s does

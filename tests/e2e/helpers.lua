@@ -623,6 +623,24 @@ function E.layout(child)
   ]])
 end
 
+---Whether the child's current window is an explanation's page (the overview's has the focus once
+---the explanation opens).
+---@param child table
+---@return boolean
+function E.in_page(child)
+  return child.lua("return vim.api.nvim_buf_get_name(0):find('duet://explain-page', 1, true) ~= nil")
+end
+
+---Move the focus out of an explanation's page to the review's top-left window (`<C-w>t`: the
+---panel, where the page the explanation opens with came from), the page left open; nothing when
+---the focus is not in a page.
+---@param child table
+function E.leave_page(child)
+  if E.in_page(child) then
+    E.cmd(child, "wincmd t")
+  end
+end
+
 ---The lines an explanation's page in the child's current tab shows (#745): its buffer's lines
 ---but the fence lines its markdown hides; nil without a page.
 ---@param child table

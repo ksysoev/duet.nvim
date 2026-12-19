@@ -1111,6 +1111,8 @@ T["<CR> on a step's entry before the files are listed ends on the step's line"] 
       if view then
         vim.schedule(function()
           _G.listed = view.files ~= nil
+          -- In the panel (the overview's page has the focus once the explanation opens).
+          vim.api.nvim_set_current_win(view:panel_window())
           local lines = vim.api.nvim_buf_get_lines(view:panel_buffer(), 0, -1, false)
           for i, line in ipairs(lines) do
             if line:find("1.2 Zeta", 1, true) then

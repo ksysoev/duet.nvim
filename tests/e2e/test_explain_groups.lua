@@ -135,7 +135,7 @@ local function where()
   return w ~= vim.NIL and w or nil
 end
 
----Wait until a review shows a file.
+---Wait until a review shows a file; the focus out of the overview's page (back to the panel).
 local function wait_review()
   if not h.wait(function()
     local w = where()
@@ -143,6 +143,7 @@ local function wait_review()
   end, e.TIMEOUT) then
     error("no review shows a file", 2)
   end
+  e.leave_page(child)
 end
 
 ---The panel's lines.
@@ -562,10 +563,13 @@ main["a click on a group and on the overview makes each current, as <CR> does"] 
   wait_where("3.1")
   wait_at("alpha.lua", "old", 1)
   eq(state("old"), group)
+  -- <CR> on the overview: the focus in its page; q there closes it, back to the panel.
   panel_line("Overview")
   e.type(child, "<CR>")
   wait_where("Overview")
-  eq({ state("old"), where()[2] }, { overview, "panel" })
+  eq({ state("old"), e.in_page(child) }, { overview, true })
+  e.type(child, "q")
+  eq(where()[2], "panel")
   e.type(child, "q")
   eq(answer(1), { APPROVED, false })
 end
@@ -582,7 +586,8 @@ main["a double click on the overview and a triple click on a step end as <CR> do
   e.multi_click_panel(child, "Overview", 2)
   wait_where("Overview")
   h.settle(300)
-  eq({ current_entry(), where()[2], e.mode(child) }, { "Overview", "panel", "n" })
+  -- As <CR>: the focus in the overview's page.
+  eq({ current_entry(), e.in_page(child), e.mode(child) }, { "Overview", true, "n" })
   e.multi_click_panel(child, "1.1 The change", 3)
   wait_where("1.1")
   wait_shown("zeta.lua", "new", 2)
@@ -912,6 +917,8 @@ older["the group key's default yields to the step key"] = function()
   -- The other group keys are there.
   e.type(child, "[g")
   wait_note("explanation: this is the first group")
+  -- 1.2 is a text step: q closes its page, back to the diff.
+  e.type(child, "q")
   e.type(child, ",q")
   eq(answer(1), { APPROVED, false })
 end

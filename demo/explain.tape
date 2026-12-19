@@ -32,17 +32,20 @@ Show
 Sleep 500ms
 Enter
 # Claude calls explain: the review opens in a new tab, the tour in its panel (the overview,
-# then the groups and their steps), the focus on the panel. The overview shows on a page over
-# the diff, its markdown drawn and its diagram rendered in place by mmdflux. (A recording waits
-# for the model; a replay does not.) Waited for by the page's title: a wide diagram widens the
-# page over the panel.
+# then the groups and their steps). The overview shows on a page over the diff, the focus in
+# it, its markdown drawn and its diagram rendered in place by mmdflux. (A recording waits for
+# the model; a replay does not.) Waited for by the page's title: a wide diagram widens the page
+# over the panel.
 Wait+Screen@300s /╭ Overview/
 # duet swallows keys for a second after a review takes the focus (review.key_guard_ms).
 Sleep 2500ms
-# gm moves into the page, and gm again closes it for this visit of the overview.
-Type "gm"
-Sleep 2s
-Type "gm"
+# Read the page where it is: scroll it down and back up.
+Ctrl+D
+Sleep 1500ms
+Ctrl+U
+Sleep 1s
+# q (or gm) closes the page for this visit of the overview, the focus back on the panel.
+Type "q"
 Sleep 1s
 # The first step: its file at the range, the marker and its note above it.
 Type "]s"

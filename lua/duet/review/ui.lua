@@ -420,7 +420,7 @@ local function acts_on(view, key)
 end
 
 ---The keys of a view's owner that the file's own buffer gets as typed (no <LocalLeader>): the
----explanation's step, group and diagram keys (|duet-config-review-explain|), as they are now. Like REAL_EXTRA,
+---explanation's step, group and page keys (|duet-config-review-explain|), as they are now. Like REAL_EXTRA,
 ---each runs the view's key of that lhs, and a view without one leaves it to what it was (e.g.
 ---`]s`, the next misspelled word).
 ---@return string[]

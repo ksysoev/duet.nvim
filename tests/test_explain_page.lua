@@ -270,7 +270,7 @@ T["without a panel"]["the header shows no description at the overview, its page 
   )
   -- The header: its first line only, no description.
   eq(child.lua("return vim.api.nvim_buf_line_count(vim.api.nvim_win_get_buf(_G.session.view:header_window()))"), 1)
-  -- The float over the diff, below the header; the focus not in it.
+  -- The float over the diff, below the header; the focus in it.
   local float = child.lua([[
     local header = _G.session.view:header_window()
     for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
@@ -283,7 +283,7 @@ T["without a panel"]["the header shows no description at the overview, its page 
       end
     end
   ]])
-  eq({ float.top >= float.below, float.current }, { true, false })
+  eq({ float.top >= float.below, float.current }, { true, true })
 end
 
 -- A Page over two windows of the child's tab that stand for the diff's: `_G.d`, its renders
@@ -308,6 +308,17 @@ local PAGE = [[
     end,
     key = function()
       return "gm"
+    end,
+    keys = function()
+      return {
+        {
+          lhs = "gm",
+          desc = "the page key",
+          run = function()
+            _G.d:key()
+          end,
+        },
+      }
     end,
   })
   _G.parts = function(...)
@@ -438,6 +449,51 @@ T["a page"]["left by another way than q or the key: q goes to a diff window, not
   eq(child.lua("return vim.api.nvim_get_current_win() == _G.wins.old"), true)
 end
 
+T["a page"]["asked for the focus before the float could open: it takes the focus once placed"] = function()
+  -- No diff area at the visit: no float yet, the focus stays.
+  child.lua([[
+    _G.diff, _G.start = _G.wins, vim.api.nvim_get_current_win()
+    _G.wins = nil
+    _G.d:set(0, _G.parts("graph LR"), "Overview", { focus = true })
+  ]])
+  eq(child.lua("return { _G.float_lines(), vim.api.nvim_get_current_win() == _G.start }"), { vim.NIL, true })
+  child.lua([[_G.wins = _G.diff; _G.d:place()]])
+  eq(child.lua("return vim.api.nvim_get_current_win() == _G.d:window()"), true)
+  -- q goes back to the window the focus came from.
+  child.lua([[_G.d:dismiss()]])
+  eq(child.lua("return vim.api.nvim_get_current_win() == _G.start"), true)
+  -- A visit without the focus drops the one still pending.
+  child.lua([[
+    _G.wins = nil
+    _G.d:set(1, _G.parts("graph TD"), "Step 1.1", { focus = true })
+    _G.d:set(1, _G.parts("graph TD"), "Step 1.1")
+    _G.wins = _G.diff
+    _G.d:place()
+  ]])
+  eq(child.lua("return { _G.float_lines(), vim.api.nvim_get_current_win() == _G.start }"), { { "rendering…" }, true })
+end
+
+T["a page"]["asked for the focus before the float could open: a key typed meanwhile drops it"] = function()
+  child.lua([[
+    _G.diff, _G.start = _G.wins, vim.api.nvim_get_current_win()
+    _G.wins = nil
+    _G.d:set(0, _G.parts("graph LR"), "Overview", { focus = true })
+  ]])
+  -- The user acts (a click, a key) before the float can open.
+  child.lua([[vim.api.nvim_feedkeys("0", "t", false)]])
+  child.lua([[_G.wins = _G.diff; _G.d:place()]])
+  eq(child.lua("return { _G.float_lines(), vim.api.nvim_get_current_win() == _G.start }"), { { "rendering…" }, true })
+  -- The handler is gone once the focus is dropped: a focus asked again is given.
+  child.lua([[
+    _G.d:close_window()
+    _G.wins = nil
+    _G.d:set(1, _G.parts("graph TD"), "Step 1.1", { focus = true })
+    _G.wins = _G.diff
+    _G.d:place()
+  ]])
+  eq(child.lua("return vim.api.nvim_get_current_win() == _G.d:window()"), true)
+end
+
 T["a page"]["closed from another window (:only, a plugin): placed again on the next resize"] = function()
   child.lua([[_G.d:set(0, _G.parts("graph LR"), "Overview")]])
   child.lua([[vim.api.nvim_win_close(_G.d:window(), false)]])
@@ -538,6 +594,15 @@ T["a page"]["a cut diagram: the title says it scrolls, → on cut rows, ← once
   local got = state()
   eq(got.title, " Overview · gm, zl/zh scroll ")
   eq(got.marks, { { 0, "→", HINT, got.width - 1 } })
+  -- Focused, the title leaves out the page key (it closes the float there); back once left.
+  child.lua([[vim.api.nvim_set_current_win(_G.d:window())]])
+  eq(state().title, " Overview · zl/zh scroll ")
+  child.lua([[vim.api.nvim_set_current_win(_G.wins.old)]])
+  eq(state().title, " Overview · gm, zl/zh scroll ")
+  -- Laid out again while focused: still without the key.
+  child.lua([[vim.api.nvim_set_current_win(_G.d:window()); _G.d:place()]])
+  eq(state().title, " Overview · zl/zh scroll ")
+  child.lua([[vim.api.nvim_set_current_win(_G.wins.old)]])
   -- Scrolled: ← on each row with text, its own view's WinScrolled draws them.
   child.lua([[vim.api.nvim_win_call(_G.d:window(), function() vim.cmd("normal! zl") end)]])
   eq(
