@@ -88,6 +88,9 @@ T["text() holds every rule of the protocol"] = function()
       .. "invariant across files)",
     "and sparingly",
     "A page neither repeats the notes nor restates the diff",
+    "a trivial change needs none",
+    "Such a concept goes on a page next to the step that needs it, not in the overview, which stays the big "
+      .. "picture in a few lines.",
     "A page (a text-only step, item 7) is not held to 1 to 3 sentences: it runs to the few short paragraphs its "
       .. "concept needs",
     -- Diagrams as Mermaid fences, which duet renders (#580), for any concept on a page (#747).

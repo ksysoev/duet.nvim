@@ -96,6 +96,11 @@ claude_set["tools/list: the explain tool says where its overview, summary, title
     "no tables, short headings only on a page (they are highlighted), never in a `summary` or a note on code"
   )
   has(group.summary.description, "as in a step's `body`; no headings")
+  has(
+    tool.description,
+    "Such a concept goes on a page next to the step that needs it, not in the overview, which stays the big picture."
+  )
+  has(props.overview.description, "A concept that a step needs goes on a page (a text-only step) next to that step")
   -- A page is not held to the 1 to 3 sentences of a note on code.
   has(
     tool.description,
@@ -241,11 +246,12 @@ claude_set["the system prompt tells the agent to offer an explanation, never to 
   for _, needle in ipairs({
     "no tables, short headings only on a page",
     "on a page, the few short paragraphs its concept needs;",
+    "never repeating the notes or the diff, next to the step that needs it rather than in the overview.",
     "The overview and a text-only step open as a page over the diff: markdown with Mermaid diagrams drawn in place.",
     "A text-only step can stand before or after any step, the first and the last included: before a step, a "
       .. "concept the reader needs to follow its code; after steps, what they did together.",
     "Add one sparingly, only for a concept the notes cannot carry in 1 to 3 sentences (a protocol, a lifecycle, a "
-      .. "data flow, an invariant across files), never repeating the notes or the diff.",
+      .. "data flow, an invariant across files), never repeating the notes or the diff",
     "A Mermaid diagram (a small ```mermaid fenced block, a `flowchart` with a direction or a `sequenceDiagram`) "
       .. "may explain any concept on a page, next to the text it supports; never in a note on code.",
   }) do

@@ -64,8 +64,10 @@ local TEXT = table.concat({
     .. "A text-only step can stand before or after any step, the first and the last included, to stop the "
     .. "tour and explain a concept: before a step, a concept the reader needs to follow its code; after "
     .. "steps, what they did together. Add one only for a concept the notes cannot carry in 1 to 3 "
-    .. "sentences (a protocol, a lifecycle, a data flow, an invariant across files), and sparingly: most "
-    .. "tours need none beyond the overview. A page neither repeats the notes nor restates the diff.",
+    .. "sentences (a protocol, a lifecycle, a data flow, an invariant across files), and sparingly: a "
+    .. "trivial change needs none. Such a concept goes on a page next to the step that needs it, not in "
+    .. "the overview, which stays the big picture in a few lines. A page neither repeats the notes nor "
+    .. "restates the diff.",
   "8. Diagrams: one may explain any concept on a page (the overview or a text-only step); never in a "
     .. "note on code. A diagram is a ```mermaid fenced block, preferably a `flowchart` with a direction "
     .. "(e.g. `flowchart LR`) or a `sequenceDiagram`, the kinds every renderer draws. Keep it small "

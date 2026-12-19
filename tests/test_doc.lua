@@ -694,6 +694,7 @@ T["the explain tool and protocols describe the diagram guidance"]["%s"] = functi
     "|duet-explain-pages|",
     "before or after any step, the first and the last included",
     "what they did together",
+    "next to the step that needs it rather than in the",
     "only for a concept the notes cannot carry in 1 to 3 sentences (a protocol, a lifecycle, a data flow, an "
       .. "invariant across files)",
     "never in a note on code",

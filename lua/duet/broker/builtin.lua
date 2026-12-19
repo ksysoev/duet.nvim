@@ -230,7 +230,8 @@ M.tools = {
       .. "any step, the first and the last included: before a step, a concept the reader needs to follow its "
       .. "code; after steps, what they did together. Add one sparingly, only for a concept the notes cannot "
       .. "carry in 1 to 3 sentences (a protocol, a lifecycle, a data flow, an invariant across files), and "
-      .. "never to repeat the notes or restate the diff. "
+      .. "never to repeat the notes or restate the diff. Such a concept goes on a page next to the step "
+      .. "that needs it, not in the overview, which stays the big picture. "
       .. "Every step explains itself in `body`, a note shown under the step's title in the diff (on its "
       .. "page for a text-only step, in the panel for a step on a whole file): 1 to 3 sentences of "
       .. "prose, what the chunk does and why "
@@ -276,7 +277,8 @@ M.tools = {
             .. "mechanical, and what you verified and how. Markdown is drawn, its markers hidden: sparingly, "
             .. "as in `body`; a short heading is highlighted. A diagram, drawn in place, may explain any "
             .. "concept: a small ```mermaid fenced block, a `flowchart` with a direction (e.g. "
-            .. "`flowchart LR`) or a `sequenceDiagram`, one per text.",
+            .. "`flowchart LR`) or a `sequenceDiagram`, one per text. A concept that a step needs goes "
+            .. "on a page (a text-only step) next to that step instead.",
         },
         groups = {
           type = "array",

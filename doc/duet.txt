@@ -3354,7 +3354,9 @@ The tools ~
                to add one sparingly, only for a concept the notes cannot
                carry in 1 to 3 sentences (a protocol, a lifecycle, a data
                flow, an invariant across files), never repeating the
-               notes or restating the diff. A diagram is a fenced block
+               notes or restating the diff, and next to the step that
+               needs it rather than in the overview, which stays the big
+               picture. A diagram is a fenced block
                whose info string is `mermaid`, preferably a `flowchart`
                with a direction (e.g. `flowchart LR`) or a
                `sequenceDiagram`, the kinds both renderers draw
@@ -3759,7 +3761,9 @@ was given to the session's agent when it started.
                sparingly, only for a concept the notes cannot carry in 1
                to 3 sentences (a protocol, a lifecycle, a data flow, an
                invariant across files), in the few short paragraphs it
-               needs, never repeating the notes or restating the diff; a
+               needs, never repeating the notes or restating the diff,
+               next to the step that needs it rather than in the
+               overview, and none for a trivial change; a
                diagram may explain any concept on a page, never in a note
                on code: a fenced block whose info string is `mermaid`,
                preferably a `flowchart` with a direction or a
@@ -3800,7 +3804,8 @@ an explanation's notes may carry markdown, sparingly: `code` for
 identifiers, bold for the one thing to check; that the overview and a
 text-only step open as a page over the diff, where a text-only step can
 stand before or after any step to explain a concept the notes cannot
-carry, sparingly; and that a diagram is a small Mermaid one
+carry, sparingly, next to the step that needs it rather than in the
+overview; and that a diagram is a small Mermaid one
 (|duet-diagrams|) that may explain any concept on a page, never in a note
 on code. It also
 knows that an explanation with `read_only` (a pull request, a teammate's
