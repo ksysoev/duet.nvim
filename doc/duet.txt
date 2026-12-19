@@ -3313,8 +3313,8 @@ The tools ~
                for `request_review`, with the tour in it.
                Arguments:
                - `title`: the explanation's title, one line (required).
-               - `overview`: the big picture, shown first, on a page
-                 over the diff (required, may be empty): in a few
+               - `overview`: the big picture, shown first, on a page in
+                 the diff area (required, may be empty): in a few
                  lines, what the changes are for and why, the route the
                  tour takes, where the risk is, what is mechanical, and
                  what the agent verified and how.
@@ -3341,8 +3341,8 @@ The tools ~
                  the project root, or absolute), `side` (`"new"`, the
                  default, or `"old"` for removed lines, old-file
                  numbering), `line` and `end_line` (at least `line`). A
-                 step without `file` is text only: a page over the diff,
-                 which may stand before or after any step. A step whose
+                 step without `file` is text only: a page in the diff
+                 area, which may stand before or after any step. A step whose
                  `file` is not in the diff is a context step: a file the
                  changes leave unchanged (e.g. the caller or the
                  interface a change relies on), at the reviewed version
@@ -3374,8 +3374,8 @@ The tools ~
                only for parallel points, no tables, and short headings
                only on a page, where they are highlighted (never in a
                `summary` or a note on code), each span on one line. The
-               overview and a text-only step open as a page over the
-               diff (|duet-explain-pages|): markdown with each Mermaid
+               overview and a text-only step open as a page in the diff
+               area (|duet-explain-pages|): markdown with each Mermaid
                diagram drawn in place, next to the text it supports. The
                descriptions tell the agent that a text-only step can
                stand before or after any step, the first and the last
@@ -3700,8 +3700,7 @@ The tools ~
                  reviewed; `R`: reload the review, the page kept.
                - `a` and `A`: a message says a page cannot be annotated;
                  nothing changes.
-               - <C-o>: nothing, so that no jump puts another buffer in
-                 the page's window.
+               - <C-o>: does nothing in a page.
                - `?`: the review's keys.
                A page that cannot be shown (the diff area's window cannot
                leave its buffer, e.g. a modified one with 'nohidden') is
@@ -3791,8 +3790,8 @@ was given to the session's agent when it started.
                for parallel points, no tables, a short heading only on a
                page, never in a summary or a note on code, each span on
                one line; italic, strikethrough and links rarely); pages:
-               the overview and each text-only step open as a page over
-               the diff (|duet-explain-pages|), markdown with each Mermaid
+               the overview and each text-only step open as a page in
+               the diff area (|duet-explain-pages|), markdown with each Mermaid
                diagram drawn in place, so a diagram goes next to the text
                it supports; a text-only step can stand before or after
                any step, the first and the last included, to explain a
@@ -3842,7 +3841,7 @@ agent also ends its reply after a change to two or more files with a
 line that offers an explanation; it never opens one unasked. It knows that
 an explanation's notes may carry markdown, sparingly: `code` for
 identifiers, bold for the one thing to check; that the overview and a
-text-only step open as a page over the diff, where a text-only step can
+text-only step open as a page in the diff area, where a text-only step can
 stand before or after any step to explain a concept the notes cannot
 carry, sparingly, next to the step that needs it rather than in the
 overview; and that a diagram is a small Mermaid one

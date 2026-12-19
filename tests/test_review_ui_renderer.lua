@@ -493,7 +493,7 @@ T["one pane"]["a page after a file: no file current, the next file key shows the
   eq(child.lua("return { _G.v:page_shown(), _G.v.shown }"), { false, "add.txt" })
 end
 
-T["one pane"]["a page, then a file that cannot be read: no page left, the diff area empty"] = function()
+T["one pane"]["a page, then a file that cannot be read: no page left, the diff area empty, no file current"] = function()
   child.lua("_G.open(...)", { RANGE })
   local got = child.lua([[
     _G.page = require("duet.buf").scratch({ name = "duet://test-page", lines = { "Hello" } })
@@ -516,9 +516,13 @@ T["one pane"]["a page, then a file that cannot be read: no page left, the diff a
       _G.v:page_shown(),
       win ~= nil and vim.api.nvim_win_get_buf(win) == _G.page,
       win ~= nil and vim.wo[win].winbar:find("Overview", 1, true) ~= nil,
+      -- No file current: not the one that failed.
+      _G.v.index or "none",
     }
   ]])
-  eq(got, { false, false, false, false })
+  eq(got, { false, false, false, false, "none" })
+  -- The next file key starts at the first file.
+  eq(child.lua("_G.v:step(1); return _G.v.index"), 1)
 end
 
 T["one pane"]["a page, then the files listed again, none: the page stays"] = function()

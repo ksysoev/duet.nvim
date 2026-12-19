@@ -23,7 +23,7 @@
 --- current) takes it once it can, dropped by any key the user types meanwhile (vim.on_key while
 --- the focus is pending). In it, the target's keys are mapped (the explanation's, the review's help,
 --- submit and quit, `c`, the next and previous file, the panel, filter and reload keys, `a`/`A`,
---- which say a page cannot be annotated, and <C-o>, which does nothing: no jump leaves the page). cut(), markers(),
+--- which say a page cannot be annotated, and <C-o>, which does nothing there). cut(), markers(),
 --- hides_fences() and keep() are pure.
 
 local M = {}

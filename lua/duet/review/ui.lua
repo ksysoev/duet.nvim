@@ -1394,7 +1394,8 @@ end
 
 ---A file asked for in place of an owner's page could not be shown: the page goes all the same
 ---(the renderer closed, its windows left empty), so no page stays with the name of a position
----no longer current. Nothing without a page shown.
+---no longer current; no file is current then (the panel marks none, <Tab> shows the first).
+---Nothing without a page shown.
 ---@private
 function View:leave_page()
   if not self:page_shown() then
@@ -1405,6 +1406,7 @@ function View:leave_page()
     require("duet.log").warn("review: the page not closed: %s", err)
     return
   end
+  self.index = nil
   if self.annotator then
     self.annotator:render()
   end
@@ -1604,8 +1606,11 @@ function View:open_file(index, done)
       if not lines then
         failed = true
         -- The renderer still shows the file it showed: so does the panel; no page stays.
-        self:leave_page()
-        self.index = self:index_of(self.shown) or self.index
+        if self:page_shown() then
+          self:leave_page()
+        else
+          self.index = self:index_of(self.shown) or self.index
+        end
         self:render(true)
         require("duet.util").notify(("review: %s: %s"):format(file.path, err), vim.log.levels.ERROR)
         finish(false)
@@ -1666,8 +1671,11 @@ function View:open_file(index, done)
         end
       else
         -- The renderer still shows the file it showed: so does the panel; no page stays.
-        self:leave_page()
-        self.index = self:index_of(self.shown) or self.index
+        if self:page_shown() then
+          self:leave_page()
+        else
+          self.index = self:index_of(self.shown) or self.index
+        end
         self:render(true)
         require("duet.util").notify(open_err or "review: cannot show the file", vim.log.levels.ERROR)
       end

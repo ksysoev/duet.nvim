@@ -436,12 +436,9 @@ function Explain:describe(p, focus, visit)
   local model = require("duet.review.explain.model")
   session.view:set_description(self:description_of(p))
   if self.page then
+    -- The file's markers and range go once the page shows (show below), also one shown later
+    -- (the command-line window open).
     self.page:set(p, model.page_parts(self.walk, p), self:page_name(p), { focus = focus, visit = visit })
-    if session.view:page_shown() then
-      self.shown_path = nil
-      self:clear_range()
-      self:clear_markers()
-    end
   end
 end
 
@@ -730,7 +727,7 @@ end
 ---review's help, and the session's keys as in the diff: submit (`q`), quit (`Q`) and, in a
 ---review with a side conversation, `c` (about the page's position, as from its panel entry); the
 ---view's next and previous file, panel, filter and reload keys; `a` and `A` say a page cannot be
----annotated and change nothing; <C-o> does nothing (no jump out of the page).
+---annotated and change nothing; <C-o> does nothing.
 ---@param session duet.review.ReviewSession
 ---@param keys duet.config.Explain
 ---@return duet.explain.PageKey[]
@@ -783,9 +780,9 @@ function Explain:page_keys(session, keys)
       }
     end
   end
-  -- No jump out of the page: <C-o> would put a file's buffer in its window behind the review's
+  -- <C-o> does nothing: it would put a file's buffer in the page's window behind the review's
   -- back (<C-i> is <Tab>, the next file, above).
-  out[#out + 1] = { lhs = "<C-o>", desc = "nothing: no jump out of the page", run = function() end }
+  out[#out + 1] = { lhs = "<C-o>", desc = "nothing in a page", run = function() end }
   for _, name in ipairs({ "annotate", "annotate_file" }) do
     out[#out + 1] = {
       lhs = lhs[name],
@@ -924,8 +921,15 @@ function Explain:start(opts)
     return nil, err
   end
   self.page = require("duet.review.explain.page").Page.new(self.nth, {
+    -- In place of the file shown: its markers and range go with it.
     show = function(buf, name)
-      return session.view:show_page(buf, name)
+      local ok, show_err = session.view:show_page(buf, name)
+      if ok then
+        self.shown_path = nil
+        self:clear_range()
+        self:clear_markers()
+      end
+      return ok, show_err
     end,
     window = function()
       return not session.closed and session.view:page_shown() and session.view:windows().new or nil
@@ -941,8 +945,8 @@ function Explain:start(opts)
   session:on("ended", function()
     self.page:close()
   end)
-  -- The overview's page, focused (the focus back to the panel from it), or its title in the
-  -- description, the panel focused.
+  -- The overview's page, focused; an empty overview: its title in the description, the panel
+  -- focused (its first step's file shown below).
   self:describe(0, true, true)
   if #left_out > 0 then
     require("duet.util").notify(
