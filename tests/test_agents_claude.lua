@@ -147,6 +147,39 @@ local launch_cases = {
     env = {},
     files = {},
   },
+  -- A restart resumes the project's conversation by id in place of the user's --continue.
+  {
+    name = "a restart with --continue: resumes the conversation by id, after the user's args",
+    opts = { args = { "--model", "x", "--continue", "-c" } },
+    spec = { resume = "c1", mcp = MCP },
+    argv = { "claude", "--model", "x", "--resume", "c1", "--mcp-config", MCP_PATH },
+    env = {},
+    files = { [MCP_PATH] = mcp_json({ NVIM = "/s.sock" }) },
+  },
+  {
+    name = "a restart with -c before --: resumes by id before it",
+    opts = { args = { "-c", "--", "x" } },
+    spec = { resume = "c1" },
+    argv = { "claude", "--resume", "c1", "--", "x" },
+    env = {},
+    files = {},
+  },
+  {
+    name = "a restart without --continue: the user's args as they are",
+    opts = { args = { "--model", "x", "--resume", "--", "-c" } },
+    spec = { resume = "c1" },
+    argv = { "claude", "--model", "x", "--resume", "--", "-c" },
+    env = {},
+    files = {},
+  },
+  {
+    name = "--continue without a conversation to resume: kept",
+    opts = { args = { "--continue" } },
+    spec = {},
+    argv = { "claude", "--continue" },
+    env = {},
+    files = {},
+  },
   {
     name = "read-only, fresh",
     spec = { read_only = true },
@@ -634,6 +667,12 @@ local read_conversation_cases = {
     name = "a resume",
     payload = input({ hook_event_name = "SessionStart", source = "resume" }),
     want = { "abc", false },
+  },
+  -- idle_prompt can come before any prompt: it says nothing about a turn.
+  {
+    name = "a notification: unknown",
+    payload = input({ hook_event_name = "Notification", notification_type = "idle_prompt" }),
+    want = { "abc" },
   },
   { name = "no session_id", payload = { hook_event_name = "Stop", session_id = vim.NIL }, want = {} },
   { name = "JSON null", payload = vim.NIL, want = {} },

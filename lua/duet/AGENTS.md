@@ -118,7 +118,8 @@ Details: `terminal.lua` (`read`, `read_once`, `poll`, `when_ready`), `terminal/s
   the project's session skips it (`terminal.list({ side = false })`), it floats whatever the layout, and it is never
   restarted. What its agent may not use is off in the broker (`broker.restrict()`); it can be a read-only fork of a
   session, by the adapter's capabilities (`forked_from`).
-- **A restart releases the old session in the step that registers the new one**, so a lookup never finds both.
+- **A restart releases the old session in the step that registers the new one**, so a lookup never finds both. The new
+  one resumes the old one's conversation by id (`spec.resume`).
 - **A wipe settles the pty's writes first** (`terminal/windows.lua`): a wipe with a write pending can hang Neovim.
 - **Only `duet.terminal` sets a terminal window's config or layout**; others use `session:hide_restorable()`, may
   read `terminal/layout.lua`'s sizes, and `open/txn.lua`'s rollback puts a terminal split's size back.

@@ -47,6 +47,7 @@ T["get()"]["returns the default agent"] = function()
     status = { "busy", "done", "needs_you", "idle" },
     screen_busy = true,
     fork = true,
+    resume = true,
     read_only = true,
   })
 end
@@ -64,6 +65,7 @@ T["get()"]["returns the built-in codex adapter"] = function()
     screen_busy = true,
     status_trust = true,
     fork = true,
+    resume = true,
     read_only = true,
   })
   eq(agents().complete_names("co"), { "codex", "copilot" })
@@ -81,6 +83,7 @@ T["get()"]["returns the built-in copilot adapter, with its status and plan hook"
     skills = true,
     status = { "busy", "done", "needs_you", "idle" },
     screen_busy = true,
+    resume = true,
     read_only = true,
   })
   eq(type(agent.read_status), "function")
@@ -406,6 +409,8 @@ local side_caps_errors = {
   { name = "fork not a boolean", caps = { fork = "yes" }, reads = true, err = "adapter.capabilities.fork:" },
   { name = "fork without read_conversation", caps = { fork = true }, err = "fork needs read_conversation" },
   { name = "read_only not a boolean", caps = { read_only = 1 }, err = "adapter.capabilities.read_only:" },
+  { name = "resume not a boolean", caps = { resume = "yes" }, reads = true, err = "adapter.capabilities.resume:" },
+  { name = "resume without read_conversation", caps = { resume = true }, err = "resume needs read_conversation" },
 }
 
 for _, case in ipairs(side_caps_errors) do
@@ -798,7 +803,8 @@ for _, case in ipairs(conversation_cases) do
   end
 end
 
-for _, case in ipairs({ { true, true }, { false, false }, { nil, false }, { "yes", false } }) do
+-- nil passes through: the payload says nothing about a turn (duet.status keeps what it knew).
+for _, case in ipairs({ { true, true }, { false, false }, { nil, nil }, { "yes", false } }) do
   T["read_conversation()"]["empty: " .. tostring(case[1])] = function()
     agents().register(fake("x", {
       read_conversation = function()
@@ -1082,6 +1088,21 @@ for _, case in ipairs(drop_flags_cases) do
     eq(agents().drop_flags(words, DROP_FLAGS), case.want)
     eq(words, case.words)
   end
+end
+
+T["insert_flags()"] = MiniTest.new_set({
+  parametrize = {
+    { "at the end without --", { "-v", "x" }, { "-v", "x", "--r", "1" } },
+    { "before the first --", { "-v", "--", "x", "--" }, { "-v", "--r", "1", "--", "x", "--" } },
+    { "-- first", { "--", "-c" }, { "--r", "1", "--", "-c" } },
+    { "nothing", {}, { "--r", "1" } },
+  },
+})
+
+T["insert_flags()"]["works"] = function(_, words, want)
+  local given = vim.deepcopy(words)
+  eq(agents().insert_flags(given, { "--r", "1" }), want)
+  eq(given, words)
 end
 
 return T

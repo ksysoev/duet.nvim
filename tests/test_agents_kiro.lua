@@ -817,6 +817,29 @@ for _, case in ipairs(side_cases) do
   end
 end
 
+-- A restart resumes the project's conversation by id (`--resume-id <id>`, after the user's args) in
+-- place of their -r or --resume; without one, their args as they are.
+local restart_cases = {
+  {
+    name = "--resume and -r: by id",
+    args = { "-r", "--model", "m", "--resume" },
+    argv = { "--model", "m", "--resume-id", "k1" },
+  },
+  { name = "the picker: as it is", args = { "--resume-picker" }, argv = { "--resume-picker" } },
+  { name = "a --resume-id of the user's: as it is", args = { "--resume-id", "k9" }, argv = { "--resume-id", "k9" } },
+  { name = "-r before --: by id, before it", args = { "-r", "--", "x" }, argv = { "--resume-id", "k1", "--", "x" } },
+}
+
+for _, case in ipairs(restart_cases) do
+  T["launch()"]["a restart: " .. case.name] = function()
+    require("duet.config").setup({ agents = { kiro = { args = case.args } } })
+    local main = kiro():launch(spec())
+    local start = vim.list_slice(main.argv, 1, #main.argv - #case.args)
+    eq(vim.list_slice(main.argv, #start + 1), case.args)
+    eq(kiro():launch(spec({ resume = "k1" })).argv, vim.list_extend(vim.deepcopy(start), case.argv))
+  end
+end
+
 T["launch()"]["gets read-only but no fork from duet.launch, its capabilities"] = function()
   vim.env.KIRO_HOME = h.tmp_dir()
   local cli = h.tmp_dir() .. "/kiro-cli"
@@ -1320,11 +1343,18 @@ end
 
 T["read_conversation()"] = MiniTest.new_set({
   parametrize = {
-    { "session_id", PAYLOADS.Stop, "k-1" },
+    { "Stop: its session_id", PAYLOADS.Stop, "k-1" },
+    { "Stop with a subagent still running: its session_id", PAYLOADS.StopSubagent, "k-1" },
+    -- A subagent runs these with its own session_id: only Stop is the main agent's alone.
+    { "UserPromptSubmit: none", PAYLOADS.UserPromptSubmit, false },
+    { "PermissionRequest: none", PAYLOADS.PermissionRequest, false },
+    { "PostToolUse: none", PAYLOADS.PostToolUse, false },
+    { "SessionStart: none", PAYLOADS.SessionStart, false },
+    { "SubagentStop: none", { session_id = "k-2", hook_event_name = "SubagentStop" }, false },
     { "none", { hook_event_name = "Stop" }, false },
-    { "empty", { session_id = "" }, false },
-    { "null", { session_id = vim.NIL }, false },
-    { "not a string", { session_id = 1 }, false },
+    { "empty", { session_id = "", hook_event_name = "Stop" }, false },
+    { "null", { session_id = vim.NIL, hook_event_name = "Stop" }, false },
+    { "not a string", { session_id = 1, hook_event_name = "Stop" }, false },
     { "not an object", "k-1", false },
   },
 })

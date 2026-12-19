@@ -264,6 +264,84 @@ T["session"]["restart starts a new session in the same window"] = function()
   eq(child.lua_get("_G.notes"), {})
 end
 
+-- A restart resumes the conversation of the session it replaces, once that has had a turn, with an
+-- agent that can (capabilities.resume).
+T["session"]["a restart resumes the session's conversation by id"] = MiniTest.new_set({
+  parametrize = {
+    { "a known conversation with a turn", "resumes", "s.conversation_id = 'm1'", "m1" },
+    {
+      "after the agent exited",
+      "resumes",
+      "s.conversation_id = 'm1' vim.fn.jobstop(s.job) assert(wait(function() return s.exit_code ~= nil end))",
+      "m1",
+    },
+    { "no conversation id", "resumes", "", false },
+    { "an empty conversation", "resumes", "s.conversation_id, s.conversation_empty = 'm1', true", false },
+    { "an agent without the capability", "plain", "s.conversation_id = 'm1'", false },
+  },
+})
+
+T["session"]["a restart resumes the session's conversation by id"]["works"] = function(_, agent, change, want)
+  local got = child.lua(
+    ([[
+    local function adapter(name, more)
+      h.fake_agent({
+        name = name,
+        cmd = { "sh" },
+        capabilities = vim.tbl_extend("force", { mcp = false, plan_hook = false, system_prompt = false }, more),
+        read_conversation = function() end,
+        launch = function(_, spec)
+          _G.resume = spec.resume or false
+          return { argv = { "sh", "-c", "cat" } }
+        end,
+      })
+    end
+    adapter("resumes", { resume = true })
+    adapter("plain", {})
+    local s = assert(T.ensure(...))
+    _G.resume = nil
+    %s
+    assert(s:restart())
+    return _G.resume
+  ]]):format(change),
+    { agent }
+  )
+  eq(got, want)
+end
+
+-- A restart of a restart resumes the same conversation while no hook has reported one (Codex,
+-- opencode and Kiro report it only with a turn); a reported one wins, also an empty one.
+T["session"]["a second restart resumes what the first did"] = MiniTest.new_set({
+  parametrize = {
+    { "no report in between", "", "m1" },
+    { "a reported empty conversation in between", "s.conversation_id, s.conversation_empty = 'm2', true", false },
+    { "a reported conversation with a turn in between", "s.conversation_id = 'm2'", "m2" },
+  },
+})
+
+T["session"]["a second restart resumes what the first did"]["works"] = function(_, change, want)
+  local got = child.lua(([[
+    h.fake_agent({
+      name = "resumes",
+      cmd = { "sh" },
+      capabilities = { mcp = false, plan_hook = false, system_prompt = false, resume = true },
+      read_conversation = function() end,
+      launch = function(_, spec)
+        _G.resume = spec.resume or false
+        return { argv = { "sh", "-c", "cat" } }
+      end,
+    })
+    local s = assert(T.ensure("resumes"))
+    s.conversation_id = "m1"
+    s = assert(s:restart())
+    _G.resume = nil
+    %s
+    assert(s:restart())
+    return _G.resume
+  ]]):format(change))
+  eq(got, want)
+end
+
 T["session"]["state follows the session's lifecycle"] = function()
   -- It draws a line at start: an adapter without read_screen is ready once its output goes quiet.
   fake("fake", { "sh", "-c", "echo READY; exec cat" })

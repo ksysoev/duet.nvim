@@ -40,6 +40,11 @@
 ---   a fork starts fresh (`fork_off`). An unknown id exits with 1 ("No session found matching …").
 ---   pi writes a session's file only once it has a user or assistant message, so the extension's
 ---   `session_start` payload says whether it has one (`empty`; M:read_conversation()).
+--- - Resume (`spec.resume`, a restart): with `-c`/`--continue` in `args` (M.CONTINUE_FLAGS), which
+---   would open the most recent session, maybe a review's side conversation, duet leaves it out and
+---   adds `--session <id>` after the `args` (before their `--`), the id the extension gave. Without
+---   one, or with the user's `--no-session`, `args` stay as they are. `--session <path|id>` is in
+---   `pi --help` of 0.84.4 (M.STATUS_VERSION, the first that reports ids) and of 1.10.0.
 --- - Read-only (`spec.read_only`): `--exclude-tools edit,write` (`-xt`, M.READ_ONLY_VERSION) removes
 ---   pi's tools that edit files from the request, after every other selection (MCP tools too).
 ---   Only the last `--exclude-tools` counts (args.js assigns it), so the user's are merged into
@@ -98,6 +103,7 @@ M.capabilities = {
   status = { "busy", "done", "needs_you", "idle" },
   screen_busy = true,
   fork = true,
+  resume = true,
   read_only = true,
 }
 
@@ -336,6 +342,33 @@ local function drop_flags(words, flags)
   return kept, values
 end
 
+-- The user's flags that continue the most recent session, which a restart resumes by id instead
+-- (`spec.resume`).
+---@type table<string, duet.agents.FlagKind>
+M.CONTINUE_FLAGS = { ["--continue"] = "switch", ["-c"] = "switch" }
+
+---`args` with `--session <id>` (`spec.resume`) in place of M.CONTINUE_FLAGS, before their `--`
+---(every word after it is positional, kept), when `args` have one of them before it; else `args`
+---as they are (also with `--no-session` before it: pi saved no session of the main one, and the
+---user's `-c` and `--no-session` start fresh). Pure.
+---@param spec duet.LaunchSpec
+---@param args string[] the user's
+---@return string[]
+local function resume_args(spec, args)
+  if not spec.resume or spec.fork or spec.side then
+    return args
+  end
+  local agents = require("duet.agents")
+  local kept = agents.drop_flags(args, M.CONTINUE_FLAGS)
+  local dashes = (vim.iter(ipairs(args)):find(function(_, word)
+    return word == "--"
+  end)) or (#args + 1)
+  if #kept == #args or vim.list_contains(vim.list_slice(args, 1, dashes - 1), "--no-session") then
+    return args
+  end
+  return agents.insert_flags(kept, { "--session", spec.resume })
+end
+
 ---The flags of a fork of `spec.fork`, and `args` without those it conflicts with; or why there is
 ---none (no flags then; nil when `spec.fork` is not set). Pure.
 ---@param spec duet.LaunchSpec
@@ -399,6 +432,7 @@ function M:launch(spec)
   end
   local fork, fork_off
   args, fork, fork_off = fork_flags(spec, args)
+  args = resume_args(spec, args)
   local excluded
   args, excluded = read_only_flags(spec, args)
   local argv = vim.list_extend(vim.list_extend(vim.list_extend(vim.deepcopy(self.cmd), args), fork), excluded)

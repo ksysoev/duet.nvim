@@ -367,7 +367,8 @@ T["kiro's agent hooks report its status: busy, needs you, busy, done, idle; a se
   e.cmd(child, "Duet close")
   eq(kiro_hook(agent, info.env, "UserPromptSubmit", { prompt = "hi" }), OK)
   wait_status("busy")
-  eq(e.session(child).conversation_id, "kiro-1")
+  -- A subagent's prompt and tool calls run these hooks too: only Stop gives the session's id.
+  eq(e.session(child).conversation_id, nil)
   eq(
     kiro_hook(agent, info.env, "PermissionRequest", {
       tool_name = "shell",
@@ -381,6 +382,7 @@ T["kiro's agent hooks report its status: busy, needs you, busy, done, idle; a se
   wait_status("busy")
   eq(kiro_hook(agent, info.env, "Stop", { running_jobs = {} }), OK)
   wait_status("done")
+  eq(e.session(child).conversation_id, "kiro-1")
   e.cmd(child, "Duet open")
   wait_status("idle")
   eq(child.lua_get("_G.turns"), { { "turn_started", "agent" }, { "turn_ended", "agent" } })

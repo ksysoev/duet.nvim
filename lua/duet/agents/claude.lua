@@ -48,12 +48,17 @@
 ---   the copy; the original goes on. It wins over a `--continue` or `--resume` before it, so duet's
 ---   comes after the user's `args`. An id with no conversation on disk exits with 1. The id is the
 ---   hooks' `session_id`: `/clear`, `/resume` and `/branch` change it, and SessionStart's `source`
----   tells a new conversation (startup, clear) from one with turns in it.
+---   tells a new conversation (startup, clear) from one with turns in it. A Notification
+---   (idle_prompt can come before any prompt) says nothing about it: duet keeps what it knew.
 --- - A side session (`spec.side`, fresh or a fork) leaves the user's flags that pick a conversation or
 ---   its id out of `args` (M.SIDE_FLAGS: `-c`/`--continue`, `-r`/`--resume [value]`, `--from-pr
 ---   [value]`, `--teleport [session]`, `--cloud [session_id]`, `--session-id <uuid>`,
 ---   `--fork-session`; `claude --help` of 2.1.348, `--name=value` forms too): with them it would
 ---   open the user's conversation.
+--- - Resume (`spec.resume`, a restart): with `-c`/`--continue` in `args` (M.CONTINUE_FLAGS), which
+---   would open the most recent conversation of the project, maybe a review's side conversation,
+---   duet leaves it out and adds `--resume <id>` (2.1.348) after the `args` (before their `--`), the
+---   id the hooks gave. Without one, `args` stay as they are.
 --- - Read-only (`spec.read_only`): `--disallowedTools "Edit(//**)"`, a deny rule on every path. It
 ---   refuses Edit, Write and NotebookEdit (https://code.claude.com/docs/en/permissions; 2.1.348),
 ---   wins over allow rules, acceptEdits and bypassPermissions, and adds to a `--disallowedTools` of
@@ -91,6 +96,7 @@ M.capabilities = {
   status = { "busy", "done", "needs_you", "idle" },
   screen_busy = true,
   fork = true,
+  resume = true,
   read_only = true,
 }
 
@@ -159,6 +165,11 @@ M.SIDE_FLAGS = {
   ["--session-id"] = "value",
   ["--fork-session"] = "switch",
 }
+
+-- The user's flags that continue the most recent conversation, which a restart resumes by id
+-- instead (`spec.resume`).
+---@type table<string, duet.agents.FlagKind>
+M.CONTINUE_FLAGS = { ["-c"] = "switch", ["--continue"] = "switch" }
 
 -- The deny rule of a read-only session: the files every tool of Claude Code's edits, at any path.
 M.READ_ONLY_RULE = "Edit(//**)"
@@ -270,9 +281,16 @@ end
 function M:launch(spec)
   vim.validate("spec", spec, "table")
   vim.validate("spec.run_dir", spec.run_dir, "string")
+  local agents = require("duet.agents")
   local args = vim.deepcopy(self.args or {})
   if spec.side then
-    args = require("duet.agents").drop_flags(args, M.SIDE_FLAGS)
+    args = agents.drop_flags(args, M.SIDE_FLAGS)
+  end
+  if spec.resume and not spec.fork and not spec.side then
+    local kept = agents.drop_flags(args, M.CONTINUE_FLAGS)
+    if #kept < #args then
+      args = agents.insert_flags(kept, { "--resume", spec.resume })
+    end
   end
   local argv = vim.list_extend(vim.deepcopy(self.cmd), args)
   local env = vim.deepcopy(M.SUGGESTION_ENV) ---@type table<string, any>
@@ -493,7 +511,8 @@ function M:read_status(payload)
 end
 
 ---Claude Code's conversation id in the input of a hook: its `session_id`. Empty when the hook says that
----it has just begun: SessionStart at a start or a `/clear`, not at a resume.
+---it has just begun: SessionStart at a start or a `/clear`, not at a resume; nil (unknown) for a
+---Notification, which can come before any prompt (idle_prompt).
 ---@param payload any the hook's input
 ---@return string|nil id
 ---@return boolean|nil empty
@@ -502,7 +521,11 @@ function M:read_conversation(payload)
   if type(payload) ~= "table" then
     return nil
   end
-  local source = util.arg(payload.hook_event_name) == "SessionStart" and util.arg(payload.source) or nil
+  local name = util.arg(payload.hook_event_name)
+  if name == "Notification" then
+    return util.arg(payload.session_id), nil
+  end
+  local source = name == "SessionStart" and util.arg(payload.source) or nil
   return util.arg(payload.session_id), source == "startup" or source == "clear"
 end
 

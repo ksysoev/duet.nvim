@@ -311,6 +311,58 @@ for _, case in ipairs(fork_cases) do
   end
 end
 
+-- A restart resumes the project's session by id (`--session <id>`, where a fork's flags go) in place
+-- of the user's -c or --continue; without one, or with their --no-session, their args as they are.
+local restart_cases = {
+  {
+    name = "--continue and -c: by id, before duet's flags",
+    args = { "--model", "sonnet", "--continue", "-c" },
+    argv = { "pi", "--model", "sonnet", "--session", "p1", "--append-system-prompt", PROMPT_FILE },
+  },
+  {
+    name = "no continue flag: as they are",
+    args = { "--model", "sonnet", "-r" },
+    argv = { "pi", "--model", "sonnet", "-r", "--append-system-prompt", PROMPT_FILE },
+  },
+  {
+    name = "--no-session: as they are",
+    args = { "--no-session", "-c" },
+    argv = { "pi", "--no-session", "-c", "--append-system-prompt", PROMPT_FILE },
+  },
+}
+
+for _, case in ipairs(restart_cases) do
+  T["launch()"]["a restart: " .. case.name] = function()
+    require("duet.config").setup({ agents = { pi = { args = case.args } } })
+    eq(pi():launch(spec({ system_prompt = "hi", resume = "p1" })).argv, case.argv)
+    eq(
+      pi():launch(spec({ system_prompt = "hi" })).argv,
+      vim.list_extend(vim.list_extend({ "pi" }, case.args), { "--append-system-prompt", PROMPT_FILE })
+    )
+  end
+end
+
+-- Every word after the user's `--` is positional: no continue flag or --no-session there.
+local restart_dashes_cases = {
+  { name = "-c before --: by id, before it", args = { "-c", "--", "x" }, argv = { "--session", "p1", "--", "x" } },
+  { name = "-c after --: as they are", args = { "--", "-c" }, argv = { "--", "-c" } },
+  {
+    name = "--no-session after --: by id",
+    args = { "-c", "--", "--no-session" },
+    argv = { "--session", "p1", "--", "--no-session" },
+  },
+}
+
+for _, case in ipairs(restart_dashes_cases) do
+  T["launch()"]["a restart: " .. case.name] = function()
+    require("duet.config").setup({ agents = { pi = { args = case.args } } })
+    eq(
+      vim.list_slice(pi():launch(spec({ resume = "p1" })).argv, 1, #case.argv + 1),
+      vim.list_extend({ "pi" }, case.argv)
+    )
+  end
+end
+
 T["launch()"]["gets a fork and read-only from duet.launch, its capabilities"] = function()
   local launch = require("duet.launch")
   local options = assert(launch.options(pi(), "s1", "/work"))
