@@ -678,8 +678,8 @@ local function entry(lines, tag)
 end
 
 -- #580: the entries of the explain tool and of the explain protocol give
--- the diagram guidance (Mermaid, flowchart or sequence, small, when the flow changes) and link to
--- the diagrams chapter.
+-- the diagram guidance (Mermaid, flowchart or sequence, small) and link to the diagrams chapter;
+-- #747: a page before or after any step to explain a concept, a diagram for any concept on it.
 T["the explain tool and protocols describe the diagram guidance"] = MiniTest.new_set({
   parametrize = { { "duet-tools-explain" }, { "duet-prompts-explain" } },
 })
@@ -691,13 +691,21 @@ T["the explain tool and protocols describe the diagram guidance"]["%s"] = functi
     "`flowchart`",
     "`sequenceDiagram`",
     "small",
-    "only when the control or data flow changes",
-    "in the overview or a text-only step",
+    "|duet-explain-pages|",
+    "before or after any step, the first and the last included",
+    "what they did together",
+    "next to the step that needs it rather than in the",
+    "only for a concept the notes cannot carry in 1 to 3 sentences (a protocol, a lifecycle, a data flow, an "
+      .. "invariant across files)",
+    "never in a note on code",
+    "no tables",
+    "on a page",
   }) do
     eq({ tag, needle, text:find(needle, 1, true) ~= nil }, { tag, needle, true })
   end
   eq({ tag, text:lower():find("mermaid", 1, true) ~= nil }, { tag, true })
   eq({ tag, text:find("inside a fenced block", 1, true) }, { tag, nil })
+  eq({ tag, text:find("control or data flow changes", 1, true) }, { tag, nil })
 end
 
 T["getting started shows only commands, mappings and tags that exist"] = function()

@@ -60,9 +60,12 @@ T["text() holds every rule of the protocol"] = function()
     "a note with several bold phrases has none",
     "naming an identifier is not quoting",
     "a few words rather than a sentence",
-    "Headings and tables are shown as written",
+    -- Headings only on a page, where they are highlighted (#747); tables never.
+    "A short heading is highlighted on a page (the overview, a text-only step)",
+    "leave headings out of a `summary` and a note on code",
+    "Tables are shown as written, so leave them out",
     "keep each span on one line",
-    "in the panel for a step without `line`",
+    "on its page for a text-only step, in the panel for a step on a whole file, `file` without `line`",
     "group related changes together above all",
     "Do not restate the diff line by line",
     "claim anything the diff does not contain",
@@ -74,9 +77,24 @@ T["text() holds every rule of the protocol"] = function()
     "only where it explains a change",
     "a step on a file outside the diff",
     "new side only",
-    -- Diagrams as Mermaid fences, which duet renders (#580).
-    "draw one only when the control or data flow changes",
-    "only in the overview or in a text-only step (no `file`)",
+    -- Pages: the overview and text-only steps, before or after any step, sparingly (#747).
+    "Overview (`overview`, opened first as a page over the diff)",
+    "the overview and every text-only step (no `file`) open as a page over the diff",
+    "each Mermaid diagram drawn in place, so a diagram goes next to the text it supports",
+    "before or after any step, the first and the last included",
+    "before a step, a concept the reader needs to follow its code",
+    "after steps, what they did together",
+    "a concept the notes cannot carry in 1 to 3 sentences (a protocol, a lifecycle, a data flow, an "
+      .. "invariant across files)",
+    "and sparingly",
+    "A page neither repeats the notes nor restates the diff",
+    "a trivial change needs none",
+    "Such a concept goes on a page next to the step that needs it, not in the overview, which stays the big "
+      .. "picture in a few lines.",
+    "A page (a text-only step, item 7) is not held to 1 to 3 sentences: it runs to the few short paragraphs its "
+      .. "concept needs",
+    -- Diagrams as Mermaid fences, which duet renders (#580), for any concept on a page (#747).
+    "one may explain any concept on a page (the overview or a text-only step)",
     "A diagram is a ```mermaid fenced block",
     "preferably a `flowchart` with a direction (e.g. `flowchart LR`) or a `sequenceDiagram`",
     "Keep it small (about a dozen nodes or participants at most, short labels)",
@@ -104,6 +122,12 @@ T["text() no longer asks for long notes or diagrams in them"] = function()
     "plain prose",
     "markdown diagram",
     "inside a fenced block (```)",
+    -- A diagram only for a change of flow, and the overview in the panel (#747: pages).
+    "control or data flow changes",
+    "in the panel)",
+    "shown in the panel",
+    "a step without `line`)",
+    "Headings and tables",
   }) do
     eq({ needle, text:find(needle, 1, true) ~= nil }, { needle, false })
   end

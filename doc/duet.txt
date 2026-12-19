@@ -3283,11 +3283,11 @@ The tools ~
                for `request_review`, with the tour in it.
                Arguments:
                - `title`: the explanation's title, one line (required).
-               - `overview`: the big picture, shown in the panel
-                 (required, may be empty): in a few lines, what the
-                 changes are for and why, the route the tour takes,
-                 where the risk is, what is mechanical, and what the
-                 agent verified and how.
+               - `overview`: the big picture, shown first, on a page
+                 over the diff (required, may be empty): in a few
+                 lines, what the changes are for and why, the route the
+                 tour takes, where the risk is, what is mechanical, and
+                 what the agent verified and how.
                - `groups`: the groups, in reading order (at least one),
                  each with a `title`, an optional `summary` (a line or
                  two: what the group is for and the rule its steps are
@@ -3303,14 +3303,17 @@ The tools ~
                  chunk does, a statement that stands alone), a `body`
                  (the note, may be empty: 1 to 3 sentences of prose,
                  under the title in the diff, in the panel for a step
-                 without `line`), optional `attention` and
+                 on a whole file; on its page for a text step, the few
+                 short paragraphs its concept needs),
+                 optional `attention` and
                  `reason`, and
                  on a range of a file of the diff: `file` (relative to
                  the project root, or absolute), `side` (`"new"`, the
                  default, or `"old"` for removed lines, old-file
                  numbering), `line` and `end_line` (at least `line`). A
-                 step without `file` is text only. A step whose `file`
-                 is not in the diff is a context step: a file the
+                 step without `file` is text only: a page over the diff,
+                 which may stand before or after any step. A step whose
+                 `file` is not in the diff is a context step: a file the
                  changes leave unchanged (e.g. the caller or the
                  interface a change relies on), at the reviewed version
                  (the worktree, the index with `staged`, else the new
@@ -3338,16 +3341,31 @@ The tools ~
                descriptions ask the agent to use it sparingly: `code` for
                identifiers, bold for the one thing to check, a few words
                (a note with several bold phrases has none), a short list
-               only for parallel points, no headings or tables, each span
-               on one line. A diagram is a fenced block whose info string
-               is `mermaid`, preferably a `flowchart` with a direction (e.g.
-               `flowchart LR`) or a `sequenceDiagram`, the kinds both
-               renderers draw (|duet-diagrams|); small (about a dozen
-               nodes or participants at most, short labels), since it is
-               drawn as text in a float (|duet-explain-diagrams|); one
-               per text, and only when the control or data flow changes,
-               in the overview or a text-only step. The guidance is the
-               same without a renderer, which shows the Mermaid source.
+               only for parallel points, no tables, and short headings
+               only on a page, where they are highlighted (never in a
+               `summary` or a note on code), each span on one line. The
+               overview and a text-only step open as a page over the
+               diff (|duet-explain-pages|): markdown with each Mermaid
+               diagram drawn in place, next to the text it supports. The
+               descriptions tell the agent that a text-only step can
+               stand before or after any step, the first and the last
+               included: before a step, a concept the reader needs to
+               follow its code; after steps, what they did together; and
+               to add one sparingly, only for a concept the notes cannot
+               carry in 1 to 3 sentences (a protocol, a lifecycle, a data
+               flow, an invariant across files), never repeating the
+               notes or restating the diff, and next to the step that
+               needs it rather than in the overview, which stays the big
+               picture. A diagram is a fenced block
+               whose info string is `mermaid`, preferably a `flowchart`
+               with a direction (e.g. `flowchart LR`) or a
+               `sequenceDiagram`, the kinds both renderers draw
+               (|duet-diagrams|); small (about a dozen nodes or
+               participants at most, short labels), since it is drawn as
+               text (|duet-explain-diagrams|); one per text, on a page,
+               where it may explain any concept, never in a note on
+               code. The guidance is the same without a renderer, which
+               shows the Mermaid source.
                duet neither requires, checks nor strips any of it.
                duet checks the tour before anything opens: the arguments
                first (a missing title, an empty group, a bad `attention`
@@ -3730,16 +3748,30 @@ was given to the session's agent when it started.
                overview, summaries and notes (`code` for identifiers,
                bold for the one thing the reader must check, a few words,
                never several bold phrases in a note, a short list only
-               for parallel points, no headings or tables, each span on
-               one line; italic, strikethrough and links rarely); a
-               diagram only when the control or data flow changes, in
-               the overview or a text-only step, never in a note on code:
-               a fenced block whose info string is `mermaid`, preferably a
-               `flowchart` with a direction or a `sequenceDiagram`, small
-               (about a dozen nodes or participants at most), one per
-               text, drawn as text in a float (|duet-diagrams|,
-               |duet-explain-diagrams|); then answer the questions
-               among the annotations with `show` and apply the rest. A
+               for parallel points, no tables, a short heading only on a
+               page, never in a summary or a note on code, each span on
+               one line; italic, strikethrough and links rarely); pages:
+               the overview and each text-only step open as a page over
+               the diff (|duet-explain-pages|), markdown with each Mermaid
+               diagram drawn in place, so a diagram goes next to the text
+               it supports; a text-only step can stand before or after
+               any step, the first and the last included, to explain a
+               concept (before a step, one the reader needs to follow its
+               code; after steps, what they did together), added
+               sparingly, only for a concept the notes cannot carry in 1
+               to 3 sentences (a protocol, a lifecycle, a data flow, an
+               invariant across files), in the few short paragraphs it
+               needs, never repeating the notes or restating the diff,
+               next to the step that needs it rather than in the
+               overview, and none for a trivial change; a
+               diagram may explain any concept on a page, never in a note
+               on code: a fenced block whose info string is `mermaid`,
+               preferably a `flowchart` with a direction or a
+               `sequenceDiagram`, small (about a dozen nodes or
+               participants at most), one per text, drawn as text
+               (|duet-diagrams|, |duet-explain-diagrams|); then answer
+               the questions among the annotations with `show` and apply
+               the rest. A
                pull request or a teammate's branch is not the agent's:
                it reads the PR with `gh` when present (`gh pr view`) and
                fetches its head without a checkout into a ref of its own
@@ -3769,9 +3801,13 @@ With duet's built-in system prompt (|duet-config-system_prompt|), the
 agent also ends its reply after a change to two or more files with a
 line that offers an explanation; it never opens one unasked. It knows that
 an explanation's notes may carry markdown, sparingly: `code` for
-identifiers, bold for the one thing to check; and that a diagram there is
-a small Mermaid one (|duet-diagrams|), only in the overview or a text-only
-step, when the control or data flow changes. It also
+identifiers, bold for the one thing to check; that the overview and a
+text-only step open as a page over the diff, where a text-only step can
+stand before or after any step to explain a concept the notes cannot
+carry, sparingly, next to the step that needs it rather than in the
+overview; and that a diagram is a small Mermaid one
+(|duet-diagrams|) that may explain any concept on a page, never in a note
+on code. It also
 knows that an explanation with `read_only` (a pull request, a teammate's
 branch) shows changes that are not its own: it never edits that code,
 never posts anything, and answers your annotations with `show`.

@@ -17,7 +17,8 @@ local TEXT = table.concat({
   "",
   "1. Read the diff first (git diff, or the files themselves). Quote code only from what a tool shows "
     .. "you, never from memory.",
-  "2. Overview (`overview`, shown in the panel): what the changes are for and why, the route the tour "
+  "2. Overview (`overview`, opened first as a page over the diff): what the changes are for and why, "
+    .. "the route the tour "
     .. "takes, where the risk is, what is mechanical, and what you verified and how (the tests or "
     .. "commands you ran).",
   "3. Groups: one concern each, untangled from the others. A group's `summary`, a line or two shown "
@@ -33,17 +34,22 @@ local TEXT = table.concat({
     .. 'a short `reason` (a few words on why it needs care, e.g. "concurrency", "public API").',
   '   - `title`: a specific statement of what the chunk does that stands alone, never "Fix", "Part 2" '
     .. "or a file name.",
-  "   - `body`, the note shown under the title in the diff (in the panel for a step without `line`): "
+  "   - `body`, the note shown under the title in the diff (on its page for a text-only step, in the "
+    .. "panel for a step on a whole file, `file` without `line`): "
     .. "1 to 3 sentences of prose. First what this chunk does and why it is needed; then, only when "
     .. "there is something to say, what to check (an assumption it makes, a risk, an edge case) or its "
     .. 'link to another step ("the caller is step 2.3"). A step with nothing more to add stays one '
-    .. "sentence. No code quoted from the lines it points at (naming an identifier is not quoting).",
+    .. "sentence. No code quoted from the lines it points at (naming an identifier is not quoting). "
+    .. "A page (a text-only step, item 7) is not held to 1 to 3 sentences: it runs to the few short "
+    .. "paragraphs its concept needs.",
   "   - Markdown in the overview, a `summary` and a `body` is drawn, its markers hidden: use it "
     .. "sparingly. `code` for identifiers (a function, a field, an option), **bold** for the one thing "
     .. "the reader must check, a few words rather than a sentence, and a short list only when a note "
     .. "has parallel points; italic, strikethrough and links work but are rarely needed. Emphasis is "
-    .. "for the one thing that matters: a note with several bold phrases has none. Headings and tables "
-    .. "are shown as written, so leave them out, and keep each span on one line.",
+    .. "for the one thing that matters: a note with several bold phrases has none. A short heading is "
+    .. "highlighted on a page (the overview, a text-only step), to split a longer one; leave headings out of a "
+    .. "`summary` and a note on code. Tables are shown as written, so leave them out, and keep each span on "
+    .. "one line.",
   "   - Do not restate the diff line by line, claim anything the diff does not contain, or praise the "
     .. "change. Give the reason you know from the task, an issue or the code; when you only infer it, "
     .. "say so. Never call something tested or safe without saying what you ran.",
@@ -53,17 +59,26 @@ local TEXT = table.concat({
     .. "explains, with a note that says what connects them; only where it explains a change. A context "
     .. "step (a step on a file outside the diff) shows that file read-only at the reviewed version, new "
     .. 'side only (no `side` "old"), and covers no change.',
-  "7. Diagrams: draw one only when the control or data flow changes, and only in the overview or in a "
-    .. "text-only step (no `file`); never in a note on code. A diagram is a ```mermaid fenced block, "
-    .. "preferably a `flowchart` with a direction (e.g. `flowchart LR`) or a `sequenceDiagram`, the kinds "
-    .. "every renderer draws. Keep it small (about a dozen nodes or participants at most, short labels), "
-    .. "since it is drawn as text in a float; one diagram per text is the norm.",
-  "8. Call `explain` on the diff you present, since every step is checked against it: no `base` "
+  "7. Pages: the overview and every text-only step (no `file`) open as a page over the diff, their "
+    .. "markdown drawn and each Mermaid diagram drawn in place, so a diagram goes next to the text it supports. "
+    .. "A text-only step can stand before or after any step, the first and the last included, to stop the "
+    .. "tour and explain a concept: before a step, a concept the reader needs to follow its code; after "
+    .. "steps, what they did together. Add one only for a concept the notes cannot carry in 1 to 3 "
+    .. "sentences (a protocol, a lifecycle, a data flow, an invariant across files), and sparingly: a "
+    .. "trivial change needs none. Such a concept goes on a page next to the step that needs it, not in "
+    .. "the overview, which stays the big picture in a few lines. A page neither repeats the notes nor "
+    .. "restates the diff.",
+  "8. Diagrams: one may explain any concept on a page (the overview or a text-only step); never in a "
+    .. "note on code. A diagram is a ```mermaid fenced block, preferably a `flowchart` with a direction "
+    .. "(e.g. `flowchart LR`) or a `sequenceDiagram`, the kinds every renderer draws. Keep it small "
+    .. "(about a dozen nodes or participants at most, short labels), since it is drawn as text; one "
+    .. "diagram per text is the norm.",
+  "9. Call `explain` on the diff you present, since every step is checked against it: no `base` "
     .. 'for the uncommitted changes, `staged` for the staged ones, `base` "HEAD~1" for the last commit, '
     .. '`base` "default" for this branch (against the default one), or another ref. When it returns my '
     .. "annotations, answer the questions among them with `show` and apply the change requests, as after "
     .. "a review (with `read_only`: answer them only).",
-  "9. A pull request or a teammate's branch: the changes are not yours. With `gh`, read the PR's title, "
+  "10. A pull request or a teammate's branch: the changes are not yours. With `gh`, read the PR's title, "
     .. "description and base (`gh pr view`) and fetch its head, without checking it out, into a ref of its "
     .. "own (e.g. `git fetch origin pull/123/head:refs/duet/pr-123`), never FETCH_HEAD; else use git alone. "
     .. "Fetch the base too and use its remote ref (e.g. `origin/main`), never a local branch that may be "
