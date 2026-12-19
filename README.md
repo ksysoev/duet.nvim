@@ -13,7 +13,7 @@
 
 **Pair with your AI coding agent in Neovim: review its changes line by line, and let it drive your editor.**
 
-<img width="1280" height="720" alt="duet: Claude walks the user through its change in a review tab: a Mermaid diagram of it in a float, each step marked in the diff with its note; a question is added on a step, handed back, and Claude answers it" src="https://ksysoev.github.io/duet.nvim/demo/explain.gif" />
+<img width="1280" height="720" alt="duet: Claude walks the user through its change in a review tab: the overview on a page over the diff with its Mermaid diagram in place, each step marked in the diff with its note; a question is added on a step, handed back, and Claude answers it" src="https://ksysoev.github.io/duet.nvim/demo/explain.gif" />
 
 <sub>The clips are rendered on CI by replaying a recorded Claude Code session.</sub>
 
@@ -37,7 +37,8 @@ opencode, GitHub Copilot CLI, pi and Kiro CLI are built in.
 ### Explain
 
 Ask the agent to explain its change, or run `:Duet explain`: the review tab lists its tour, the overview,
-then groups of steps, each marked in the diff. A Mermaid diagram in the tour shows in a float over the diff (`gm`).
+then groups of steps, each marked in the diff. The overview and a text-only step show on a page over the diff, their
+markdown drawn and each Mermaid diagram rendered in its place (`gm` moves into it).
 Step through with `]s` and `[s`, annotate as you go, and `q` hands your notes back. `:Duet explain PR 123`
 explains a pull request: the agent reads it with `gh`, walks you through it read-only, and answers your annotations
 without touching the code.

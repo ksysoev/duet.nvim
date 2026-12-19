@@ -7,8 +7,9 @@
 --- start under its text; a fenced block (``` or ~~~) is not parsed, fences included, its lines
 --- shown as written. Text with no markdown wraps as duet.buf.wrap() does. Pure (render_logged()
 --- logs): no window or buffer. It also draws a review's description in the panel and the header
---- (draw_parts()). fence_open() and fence_closes() are shared with duet.diagrams, so the two agree
---- on what a fence is.
+--- (draw_parts()). fence_open() and fence_closes() are shared with duet.diagrams and an
+--- explanation's page (duet.review.explain.compose), so they agree on what a fence is; hidden()
+--- gives the page the bytes a line's rendering hides.
 
 local M = {}
 
@@ -137,12 +138,20 @@ local function runs_of(chars)
   return row
 end
 
----The runs of `text` (one line) as shown: the markers the query conceals left out, each span in
----its group (where spans nest, every enclosing span's, the outermost first).
+---The parse of `text` (one line) by the `markdown_inline` parser and its `highlights` query:
+---the bytes render hides (1-based), those shown as another text (an entity's character), and the
+---spans (0-based byte ranges, end exclusive) with their group.
+---@class duet.markdown.Parse
+---@field hidden table<integer, true>
+---@field shown table<integer, string>
+---@field spans { from: integer, to: integer, name: string, n: integer }[]
+
+---Parse `text` (one line): what render hides and highlights.
 ---@param text string
----@return duet.markdown.Run[]|nil runs
+---@param query_only? boolean only what the highlights query conceals (as treesitter draws it): no override of duet's
+---@return duet.markdown.Parse|nil parse
 ---@return string|nil err
-local function inline(text)
+local function parse(text, query_only)
   local ok, added, why = pcall(vim.treesitter.language.add, "markdown_inline")
   if not ok or not added then
     return nil, ("markdown: no markdown_inline parser: %s"):format(tostring(ok and (why or "not found") or added))
@@ -174,7 +183,11 @@ local function inline(text)
       local parent = node:parent()
       local link = parent and LINKS[parent:type()] and parent or nil
       local name = CAPTURES[capture] ---@type string|nil
-      if capture == "markup.link" then
+      if query_only then
+        -- As the query conceals, nothing more (a reference link's brackets hidden, an escape's
+        -- backslash shown up to Neovim 0.12, hidden from 0.13).
+        name = nil
+      elseif capture == "markup.link" then
         -- A link's brackets and URL: hidden for an inline link or image only, below; a
         -- reference or shortcut link (`[1]`, `items[i]`, `- [ ] x`) is shown as written.
         conceal = nil
@@ -188,7 +201,7 @@ local function inline(text)
           name = nil
         end
       end
-      if node:type() == "backslash_escape" then
+      if node:type() == "backslash_escape" and not query_only then
         -- `\*`: the character, without its backslash (Neovim's query does not hide it).
         hide(from, from + 1)
       end
@@ -209,45 +222,77 @@ local function inline(text)
         spans[#spans + 1] = { from = from, to = to, name = name, n = #spans }
       end
     end
-    -- The outermost first: the longest, then the first captured.
-    table.sort(spans, function(a, b)
-      if a.to - a.from ~= b.to - b.from then
-        return a.to - a.from > b.to - b.from
-      end
-      return a.n < b.n
-    end)
-    -- Each run's pieces, joined once at the end: a string grown a byte at a time is copied each
-    -- time, quadratic in a long run.
-    local runs, pieces, keys = {}, {}, {} ---@type duet.markdown.Run[], string[][], string[]
-    for i = 1, #text do
-      if not hidden[i] then
-        local groups = {} ---@type string[]
-        for _, span in ipairs(spans) do
-          if i > span.from and i <= span.to and groups[#groups] ~= span.name then
-            groups[#groups + 1] = span.name
-          end
-        end
-        local group = #groups > 1 and groups or groups[1] ---@type duet.markdown.Groups
-        local piece = shown[i] or text:sub(i, i)
-        local key = key_of(group)
-        if #runs > 0 and keys[#runs] == key then
-          local list = pieces[#runs]
-          list[#list + 1] = piece
-        else
-          runs[#runs + 1] = { "", group }
-          pieces[#runs], keys[#runs] = { piece }, key
-        end
-      end
-    end
-    for k, run in ipairs(runs) do
-      run[1] = table.concat(pieces[k])
-    end
-    return runs
+    return { hidden = hidden, shown = shown, spans = spans }
   end)
   if not parsed then
     return nil, ("markdown: %s"):format(tostring(result))
   end
   return result
+end
+
+---The bytes of `text` (one line) that its rendering hides, 1-based: the markers of its spans, a
+---link's brackets and URL, an escape's backslash, an entity's text but its first byte (shown as
+---one character). With `query_only`, those Neovim's treesitter highlighting conceals with the
+---highlights query (an explanation's page): no more than its conceals, so a reference or shortcut
+---link's brackets are hidden (`items[i]`) and an escape's backslash shown (`\*`). nil and why when
+---the markdown_inline parser or its query cannot be used.
+---@param text string
+---@param query_only? boolean
+---@return table<integer, true>|nil hidden
+---@return string|nil err
+function M.hidden(text, query_only)
+  local parsed, err = parse(text, query_only)
+  if not parsed then
+    return nil, err
+  end
+  return parsed.hidden
+end
+
+---The runs of `text` (one line) as shown: the markers the query conceals left out, each span in
+---its group (where spans nest, every enclosing span's, the outermost first).
+---@param text string
+---@return duet.markdown.Run[]|nil runs
+---@return string|nil err
+local function inline(text)
+  local parsed, err = parse(text)
+  if not parsed then
+    return nil, err
+  end
+  local hidden, shown, spans = parsed.hidden, parsed.shown, parsed.spans
+  -- The outermost first: the longest, then the first captured.
+  table.sort(spans, function(a, b)
+    if a.to - a.from ~= b.to - b.from then
+      return a.to - a.from > b.to - b.from
+    end
+    return a.n < b.n
+  end)
+  -- Each run's pieces, joined once at the end: a string grown a byte at a time is copied each
+  -- time, quadratic in a long run.
+  local runs, pieces, keys = {}, {}, {} ---@type duet.markdown.Run[], string[][], string[]
+  for i = 1, #text do
+    if not hidden[i] then
+      local groups = {} ---@type string[]
+      for _, span in ipairs(spans) do
+        if i > span.from and i <= span.to and groups[#groups] ~= span.name then
+          groups[#groups + 1] = span.name
+        end
+      end
+      local group = #groups > 1 and groups or groups[1] ---@type duet.markdown.Groups
+      local piece = shown[i] or text:sub(i, i)
+      local key = key_of(group)
+      if #runs > 0 and keys[#runs] == key then
+        local list = pieces[#runs]
+        list[#list + 1] = piece
+      else
+        runs[#runs + 1] = { "", group }
+        pieces[#runs], keys[#runs] = { piece }, key
+      end
+    end
+  end
+  for k, run in ipairs(runs) do
+    run[1] = table.concat(pieces[k])
+  end
+  return runs
 end
 
 ---Wrap `chars` (a line's text, without its indent) to rows of `room` cells at most, as
@@ -400,7 +445,7 @@ local TABSTOP = 4
 ---`text` with each tab as the spaces up to the next tab stop (TABSTOP), from its display column.
 ---@param text string
 ---@return string
-local function expand_tabs(text)
+function M.expand_tabs(text)
   if not text:find("\t", 1, true) then
     return text
   end
@@ -424,7 +469,7 @@ end
 ---@param width integer
 ---@param out duet.markdown.Row[]
 local function add_verbatim(line, width, out)
-  local text = expand_tabs((line:gsub("%s+$", "")))
+  local text = M.expand_tabs((line:gsub("%s+$", "")))
   if vim.fn.strdisplaywidth(text) <= width then
     out[#out + 1] = { { text } }
     return
@@ -451,26 +496,22 @@ end
 ---markers hidden, its spans in their DuetMarkdown* group (run[2]; nil: the base). A list item's
 ---bullet is shown as written and its rows after the first are indented under its text; a line's
 ---own indent is kept on each of its rows; a fenced block is not parsed, its lines as written (cut
----into rows when wider than `width`). A line of `hl_lines` (its index in `lines`) is not parsed:
----its text in that group, its indent and a list item's bullet as on any other line, wrapped the
----same way (an explanation's diagram placeholder in a list item). nil and why when the
----markdown_inline parser or its query cannot be used.
+---into rows when wider than `width`). nil and why when the markdown_inline parser or its query
+---cannot be used.
 ---@param lines string[]
 ---@param width integer
----@param hl_lines? table<integer, string>
 ---@return duet.markdown.Row[]|nil rows
 ---@return string|nil err
-function M.render(lines, width, hl_lines)
+function M.render(lines, width)
   local out = {} ---@type duet.markdown.Row[]
   local fence_char, fence_len ---@type string|nil, integer|nil
-  for i, line in ipairs(lines) do
-    local hl = hl_lines and hl_lines[i]
+  for _, line in ipairs(lines) do
     if fence_char and fence_len then
       if M.fence_closes(line, fence_char, fence_len) then
         fence_char, fence_len = nil, nil
       end
       add_verbatim(line, width, out)
-    elseif not hl and M.fence_open(line) then
+    elseif M.fence_open(line) then
       fence_char, fence_len = M.fence_open(line)
       add_verbatim(line, width, out)
     elseif not line:find("%S") then
@@ -491,12 +532,7 @@ function M.render(lines, width, hl_lines)
         end
       end
       local text = line:sub(#indent + (bullet and #bullet or 0) + 1)
-      local runs, err ---@type duet.markdown.Run[]|nil, string|nil
-      if hl then
-        runs = { { text, hl } }
-      else
-        runs, err = inline(text)
-      end
+      local runs, err = inline(text)
       if not runs then
         return nil, err
       end
@@ -535,12 +571,8 @@ end
 ---@class duet.markdown.Part
 ---@field text string
 ---@field markdown boolean
----@field hl? string drawn as written, each of its lines in this group (a span of depth 1)
----@field hl_lines? table<integer, string> lines of its text (1-based) drawn in a group and not
----parsed, in place (a list item's bullet and indent kept: render()), e.g. an explanation's diagram
----placeholders
 ---@field diagrams? boolean its ```mermaid fences are an explanation's diagrams (the overview, a
----text step's body): the explanation shows a placeholder line for each
+---text step's body): the explanation's page shows each rendered in its place
 
 ---The text of `rows` as buffer lines, and their spans for extmarks: each run's groups, the
 ---outermost first.
@@ -574,10 +606,9 @@ local failed = false
 ---plain text.
 ---@param lines string[]
 ---@param width integer
----@param hl_lines? table<integer, string>
 ---@return duet.markdown.Row[]|nil
-function M.render_logged(lines, width, hl_lines)
-  local rows, err = M.render(lines, width, hl_lines)
+function M.render_logged(lines, width)
+  local rows, err = M.render(lines, width)
   if not rows and not failed then
     failed = true
     require("duet.log").warn("markdown: drawn as plain text: %s", err)
@@ -600,10 +631,8 @@ end
 
 ---The buffer lines of `parts`, one after the other, and the spans of their markdown: a part with
 ---`markdown` rendered on its own (render_logged(): its blank lines at the start and the end left
----out, a fence that it leaves open closed at its end), wrapped to `width`, its `hl_lines` in their
----group; a part without, or one whose rendering failed, line by line through `plain` (a line's
----rows), the rows of its `hl_lines` in their group; a part with `hl`, line by line through
----`plain`, each row in that group.
+---out, a fence that it leaves open closed at its end), wrapped to `width`; a part without, or one
+---whose rendering failed, line by line through `plain` (a line's rows).
 ---@param parts duet.markdown.Part[]
 ---@param width integer
 ---@param plain fun(line: string): string[]
@@ -613,16 +642,8 @@ function M.draw_parts(parts, width, plain)
   local lines, spans = {}, {} ---@type string[], duet.markdown.Span[]
   for _, part in ipairs(parts) do
     local rows ---@type duet.markdown.Row[]|nil
-    if part.markdown and not part.hl then
-      local texts, dropped = M.lines_of(part.text)
-      local hl_lines ---@type table<integer, string>|nil
-      if part.hl_lines then
-        hl_lines = {}
-        for i, group in pairs(part.hl_lines) do
-          hl_lines[i - dropped] = group
-        end
-      end
-      rows = M.render_logged(texts, width, hl_lines)
+    if part.markdown then
+      rows = M.render_logged((M.lines_of(part.text)), width)
     end
     if rows then
       local texts, part_spans = M.to_lines(rows)
@@ -632,14 +653,8 @@ function M.draw_parts(parts, width, plain)
       end
       vim.list_extend(lines, texts)
     else
-      for i, line in ipairs(vim.split(part.text, "\n", { plain = true })) do
-        local hl = part.hl or part.hl_lines and part.hl_lines[i]
-        for _, row in ipairs(plain(line)) do
-          lines[#lines + 1] = row
-          if hl then
-            spans[#spans + 1] = { #lines - 1, 0, #row, hl, 1 }
-          end
-        end
+      for _, line in ipairs(vim.split(part.text, "\n", { plain = true })) do
+        vim.list_extend(lines, plain(line))
       end
     end
   end

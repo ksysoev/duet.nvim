@@ -90,7 +90,7 @@ M.defaults = {
       next_group = "]g",
       prev_group = "[g",
       mark_group = "gR",
-      -- Show, focus or hide the float of the overview's and a text step's Mermaid diagrams.
+      -- Show, focus or close the page of the overview and a text step (their text and diagrams).
       diagram = "gm",
       sign = "", -- U+EB70 nf-cod-triangle_right
       -- Draw the inline markdown of the current step's note and a group's summary in the diff

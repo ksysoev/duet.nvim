@@ -448,6 +448,85 @@ T["render() without the parser"]["nil and why"] = function(_, stub, want)
   eq({ ok, out, err }, { true, nil, want })
 end
 
+---The bytes of `text` that hidden() gives, in order.
+---@param text string
+---@return integer[]
+---@param query_only? boolean
+local function hidden(text, query_only)
+  local set = assert(require("duet.review.markdown").hidden(text, query_only))
+  local out = vim.tbl_keys(set)
+  table.sort(out)
+  return out
+end
+
+-- An explanation's page (#745) counts a line's width as shown: the bytes render() hides.
+T["hidden()"] = MiniTest.new_set({
+  parametrize = {
+    { "no markdown: none", "plain text", {} },
+    { "emphasis: its markers", "a **b** c", { 3, 4, 6, 7 } },
+    { "a code span: its backticks", "`x`", { 1, 3 } },
+    { "an inline link: all but its label", "[ab](u)", { 1, 4, 5, 6, 7 } },
+    { "a reference link: none", "[1] and x[i]", {} },
+    { "an escape: its backslash", "\\*a", { 1 } },
+    { "an entity: its text but the first byte", "&lt;", { 2, 3, 4 } },
+  },
+})
+
+T["hidden()"]["%s"] = function(_, text, want)
+  eq(hidden(text), want)
+end
+
+-- The page's treesitter highlighting conceals as Neovim's query does, without duet's overrides:
+-- a reference or shortcut link's brackets hidden, an escape's backslash as the query does (shown up
+-- to 0.12, hidden from 0.13).
+T["hidden() as the query conceals"] = MiniTest.new_set({
+  parametrize = {
+    { "a shortcut link's brackets hidden", "use items[i] here", {}, { 10, 12 } },
+    { "reference links: their brackets", "[1] and x[i]", {}, { 1, 3, 10, 12 } },
+    {
+      "emphasis and an inline link: as render()",
+      "**a** [b](u)",
+      { 1, 2, 4, 5, 7, 9, 10, 11, 12 },
+      { 1, 2, 4, 5, 7, 9, 10, 11, 12 },
+    },
+    { "an inline link's title shown", 'a [b](u "t") c', { 3, 5, 6, 7, 8, 9, 10, 11, 12 }, { 3, 5, 6, 7, 12 } },
+  },
+})
+
+T["hidden() as the query conceals"]["%s"] = function(_, text, duet, query)
+  eq({ hidden(text), hidden(text, true) }, { duet, query })
+end
+
+T["hidden() as the query conceals"]["an escape's backslash: hidden by duet, as the query does on the page"] = function()
+  local text = "use \\*ptr here"
+  eq({ hidden(text), hidden(text, true) }, { { 5 }, h.query_hides_escape() and { 5 } or {} })
+end
+
+T["hidden()"]["the shown bytes are render()'s text"] = function()
+  local text = "See **the parser**, `parse()` and [the docs](https://example.com/x) first."
+  local set = assert(require("duet.review.markdown").hidden(text))
+  local shown = {} ---@type string[]
+  for i = 1, #text do
+    if not set[i] then
+      shown[#shown + 1] = text:sub(i, i)
+    end
+  end
+  eq(table.concat(shown), texts({ text }, 200)[1])
+end
+
+T["hidden()"]["without the parser: nil and why"] = function()
+  local add = vim.treesitter.language.add
+  local function none()
+    return nil, "none"
+  end
+  -- selene: allow(incorrect_standard_library_use)
+  vim.treesitter.language.add = none
+  local ok, out, err = pcall(require("duet.review.markdown").hidden, "**a**")
+  -- selene: allow(incorrect_standard_library_use)
+  vim.treesitter.language.add = add
+  eq({ ok, out, err }, { true, nil, "markdown: no markdown_inline parser: none" })
+end
+
 T["define_highlights()"] = MiniTest.new_set()
 
 T["define_highlights()"]["links each group by default; a user's definition wins"] = function()

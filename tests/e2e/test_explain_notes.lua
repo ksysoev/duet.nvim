@@ -396,9 +396,10 @@ end
 
 T["a step with a body: its lines between its title and its first line, the description empty"] = function()
   explain(walk({ { title = "Five", body = "First line.\n\nSecond line.", file = "nums.lua", line = 5 } }))
-  -- At the overview: the step's title only; the overview in the panel.
+  -- At the overview: the step's title only; the overview on its page (#745), not in the panel.
   wait_marks({ { 5, { heading(), title("1.1: Five", STEP) } } })
-  eq(vim.list_slice(panel_head(), 1, 4), { "uncommitted changes", "Nums", "", "Upper-cased line 1." })
+  eq(panel_head(), NO_DESCRIPTION)
+  eq(e.page_lines(child), { "Nums", "", "Upper-cased line 1." })
   e.type(child, "]s")
   wait_marks({
     { 5, { heading(), title("1.1: Five", CURRENT), note("First line."), note(""), note("Second line.") } },
@@ -652,13 +653,14 @@ T["a context step's note starts with the context line; the attention and reason 
   approve("q")
 end
 
-T["the overview and a text step: their text in the panel, no note in the diff"] = function()
+T["the overview and a text step: their text on their page, not in the panel, no note in the diff"] = function()
   explain(walk({
     { title = "Five", body = "About five.", file = "nums.lua", line = 5 },
     { title = "Why", body = "Because.\nReally." },
   }, { summary = "The core." }))
-  -- The overview.
-  eq(vim.list_slice(panel_head(), 1, 4), { "uncommitted changes", "Nums", "", "Upper-cased line 1." })
+  -- The overview, on its page (#745).
+  eq(panel_head(), NO_DESCRIPTION)
+  eq(e.page_lines(child), { "Nums", "", "Upper-cased line 1." })
   wait_marks({ { 5, { heading(), title("1.1: Five", STEP) } } })
   eq({ note_lines("new"), note_lines("old") }, { {}, {} })
   -- The step on code, then the text step: the diff stays, the note and the group's summary go.
@@ -667,8 +669,8 @@ T["the overview and a text step: their text in the panel, no note in the diff"] 
   eq(panel_head(), NO_DESCRIPTION)
   e.type(child, "]s")
   wait_marks({ { 5, { heading(), title("1.1: Five", STEP) } } })
-  eq(vim.list_slice(panel_head(), 1, 7), {
-    "uncommitted changes",
+  eq(panel_head(), NO_DESCRIPTION)
+  eq(e.page_lines(child), {
     "Group 1/1 · Step 2/3",
     "Core › Why",
     "The core.",
@@ -677,6 +679,21 @@ T["the overview and a text step: their text in the panel, no note in the diff"] 
     "Really.",
   })
   eq({ note_lines("new"), note_lines("old") }, { {}, {} })
+  -- The page closed (gm into it, gm again), so the screen shows the diff under it.
+  e.type(child, "gm")
+  eq(
+    h.wait(function()
+      return child.lua_get("vim.api.nvim_buf_get_name(0)"):find("explain-page", 1, true) ~= nil
+    end, e.TIMEOUT),
+    true
+  )
+  e.type(child, "gm")
+  eq(
+    h.wait(function()
+      return e.page_lines(child) == nil
+    end, e.TIMEOUT),
+    true
+  )
   wait_span(
     "new",
     { { "line 4", "line 4" }, { HEADING, "" }, { h.glyph(0xEB70) .. " step 1.1: Five", "" }, { "line 5", "line 5" } }
@@ -686,7 +703,8 @@ T["the overview and a text step: their text in the panel, no note in the diff"] 
   h.wait(function()
     return current() == "Overview"
   end, e.TIMEOUT)
-  eq(vim.list_slice(panel_head(), 1, 4), { "uncommitted changes", "Nums", "", "Upper-cased line 1." })
+  eq(panel_head(), NO_DESCRIPTION)
+  eq(e.page_lines(child), { "Nums", "", "Upper-cased line 1." })
   wait_marks({ { 5, { heading(), title("1.1: Five", STEP) } } })
   no_errors()
   approve()

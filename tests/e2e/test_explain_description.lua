@@ -1,10 +1,11 @@
 -- Acceptance tests of the inline markdown in an explanation's description in the review's panel
 -- (issue #576): the agent calls the MCP tool `explain` through the real bridge (`nvim -l
--- bridge/mcp.lua`), the case being the agent. The overview and a text step's description are
--- drawn with their markdown's markers hidden, each span in its DuetMarkdown* group over
+-- bridge/mcp.lua`), the case being the agent. A step on a whole file's description is drawn
+-- with its markdown's markers hidden, each span in its DuetMarkdown* group over
 -- DuetReviewDescription, a list item's rows under its text, a fenced block as written, wrapped to
--- the panel's width. Another review's description (request_review) is shown as written. The
--- agent's terminal runs the Claude-like fake.
+-- the panel's width. The overview and a text step have no description: their text is on their
+-- page (#745, tests/e2e/test_explain_diagrams.lua). Another review's description
+-- (request_review) is shown as written. The agent's terminal runs the Claude-like fake.
 --
 -- Criterion 4's header (a view without a panel): no user entry point opens an explanation without
 -- a panel, so tests/test_review_outline.lua tests it at the view.
@@ -29,25 +30,37 @@ local FIVE = { title = "Five", body = "About five.", file = "nums.lua", line = 5
 -- An overview with bold, code and a link, wider than the panel's 30 columns (the editor's 120 / 4).
 local OVERVIEW = "See **the parser**, `parse()` and [the docs](https://example.com/x) first."
 
--- The panel's description of an explanation titled Nums with OVERVIEW, and its spans (line of the
--- panel, start and end column, group).
+-- The head of the panel's description of the step on the whole file (REST), the last step.
+local HEAD = { "Group 1/1 · Step 2/2", "Core › The rest", "" }
+
+-- The panel's description of the step on the whole file with OVERVIEW as its body, and its
+-- spans (line of the panel, start and end column, group).
 local DRAWN = {
-  lines = { "Nums", "", "See the parser, parse() and", "the docs first." },
+  lines = vim.list_extend(vim.deepcopy(HEAD), { "See the parser, parse() and", "the docs first." }),
   spans = {
-    { 4, 4, 14, "DuetMarkdownStrong" },
-    { 4, 16, 23, "DuetMarkdownCode" },
-    { 5, 0, 8, "DuetMarkdownLink" },
+    { 5, 4, 14, "DuetMarkdownStrong" },
+    { 5, 16, 23, "DuetMarkdownCode" },
+    { 6, 0, 8, "DuetMarkdownLink" },
   },
 }
 
----An explanation titled Nums of nums.lua with `overview` and a group "Core" of `steps`, then REST.
+---An explanation titled Nums of nums.lua with `overview` and a group "Core" of `steps`, then REST
+---(with `body` as its body, given).
 ---@param overview string
 ---@param steps? table[]
+---@param body? string
 ---@return table
-local function walk(overview, steps)
+local function walk(overview, steps, body)
   local list = vim.deepcopy(steps or {})
-  list[#list + 1] = REST
+  list[#list + 1] = vim.tbl_extend("force", REST, { body = body })
   return { title = "Nums", overview = overview, groups = { { title = "Core", steps = list } } }
+end
+
+---The overview "Plain." and a step on code, then the step on the whole file with `body`.
+---@param body string
+---@return table
+local function whole(body)
+  return walk("Plain.", { FIVE }, body)
 end
 
 -- The child of the case running: each set's hook sets it.
@@ -208,9 +221,11 @@ T["markdown"] = on
 
 -- Criterion 1 --------------------------------------------------------------------------------
 
-on["the overview: bold, code and a link drawn over DuetReviewDescription, wrapped to the panel"] = function()
-  call("explain", walk(OVERVIEW))
+on["a step on a whole file: bold, code and a link drawn over DuetReviewDescription, wrapped to the panel"] = function()
+  call("explain", whole(OVERVIEW))
   eq(panel().width, 30)
+  e.type(child, "]s")
+  e.type(child, "]s")
   wait_panel(DRAWN.lines, DRAWN.spans)
   local text = table.concat(panel().lines, "\n")
   eq({ text:find("*", 1, true), text:find("`", 1, true), text:find("example.com", 1, true) }, {})
@@ -220,45 +235,73 @@ end
 
 -- Criterion 2 --------------------------------------------------------------------------------
 
-on["a text step's list: drawn when it is current (]s, <CR>), a long item's rows under its text"] = function()
-  local why =
-    { title = "Why", body = "Two points:\n- **short**\n- a long item that goes on past the panel's width for sure" }
-  call("explain", walk("Plain.", { why, FIVE }))
-  wait_panel({ "Nums", "", "Plain." }, {})
-  local step = {
-    "Group 1/1 · Step 1/3",
-    "Core › Why",
-    "",
+on["a whole file step's list: drawn when it is current (]s, <CR>), a long item's rows under its text"] = function()
+  call("explain", whole("Two points:\n- **short**\n- a long item that goes on past the panel's width for sure"))
+  local step = vim.list_extend(vim.deepcopy(HEAD), {
     "Two points:",
     "- short",
     "- a long item that goes on",
     "  past the panel's width for",
     "  sure",
-  }
+  })
   local bold = { { 6, 2, 7, "DuetMarkdownStrong" } }
   e.type(child, "]s")
+  e.type(child, "]s")
   wait_panel(step, bold)
-  -- Back to the overview, then <CR> on the step's entry in the panel.
+  -- Back to the step on code, then <CR> on the step's entry in the panel.
   e.type(child, "[s")
-  wait_panel({ "Nums", "", "Plain." }, {})
+  wait_panel({}, {})
   e.cmd(child, "wincmd t")
-  e.search(child, "1.1 Why")
+  e.search(child, "1.2 The rest")
   e.type(child, "<CR>")
   wait_panel(step, bold)
   no_errors()
   close(APPROVED)
 end
 
+-- #745: the overview and a text step are on their page.
+on["the overview and a text step: no description in the panel, their text on their page"] = function()
+  call("explain", walk("Plain **text**.", { { title = "Why", body = "Because." }, FIVE }))
+  ---Wait until the panel has no description and the page shows `want`.
+  ---@param want string
+  local function on_page(want)
+    wait_panel({}, {})
+    if
+      not h.wait(function()
+        return child.lua(
+          [[
+          for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+            local buf = vim.api.nvim_win_get_buf(win)
+            if vim.api.nvim_buf_get_name(buf):find("duet://explain-page", 1, true) then
+              return vim.list_contains(vim.api.nvim_buf_get_lines(buf, 0, -1, false), ...)
+            end
+          end
+          return false
+        ]],
+          { want }
+        )
+      end, e.TIMEOUT)
+    then
+      error("no page with " .. want, 2)
+    end
+  end
+  on_page("Plain **text**.")
+  e.type(child, "]s")
+  on_page("Because.")
+  no_errors()
+  close(APPROVED)
+end
+
 on["the titles as written, the summary and the body each parsed apart"] = function()
   -- A title with markers, and a summary that leaves a fence open: the body is drawn still.
-  local why = { title = "Handle *.lua and *.vim", body = "**bold** here" }
-  local w = walk("Plain.", { why, FIVE })
+  local w = whole("**bold** here")
+  w.groups[1].steps[2].title = "Handle *.lua and *.vim"
   w.groups[1].summary = "Check:\n```"
   call("explain", w)
-  wait_panel({ "Nums", "", "Plain." }, {})
+  e.type(child, "]s")
   e.type(child, "]s")
   wait_panel({
-    "Group 1/1 · Step 1/3",
+    "Group 1/1 · Step 2/2",
     "Core › Handle *.lua and *.vim",
     "Check:",
     "```",
@@ -280,8 +323,10 @@ on["a fenced ASCII diagram: its lines as written, leading and inner spaces kept,
     "   **not bold**  `x`",
     "```",
   }
-  call("explain", walk("Flow:\n" .. table.concat(fence, "\n") .. "\n**Done**."))
-  local lines = { "Nums", "", "Flow:" }
+  call("explain", whole("Flow:\n" .. table.concat(fence, "\n") .. "\n**Done**."))
+  e.type(child, "]s")
+  e.type(child, "]s")
+  local lines = vim.list_extend(vim.deepcopy(HEAD), { "Flow:" })
   vim.list_extend(lines, fence)
   lines[#lines + 1] = "Done."
   wait_panel(lines, { { #lines + 1, 0, 4, "DuetMarkdownStrong" } })
@@ -292,7 +337,9 @@ end
 -- Criterion 4 --------------------------------------------------------------------------------
 
 on["the panel hidden and shown again (f f): the description drawn the same"] = function()
-  call("explain", walk(OVERVIEW))
+  call("explain", whole(OVERVIEW))
+  e.type(child, "]s")
+  e.type(child, "]s")
   wait_panel(DRAWN.lines, DRAWN.spans)
   e.cmd(child, "wincmd t")
   e.type(child, "f")
@@ -311,13 +358,15 @@ end
 
 -- Criterion 7 --------------------------------------------------------------------------------
 
-on["a step on code, then the overview again: no span left on the empty description, drawn again"] = function()
-  call("explain", walk(OVERVIEW, { FIVE }))
-  wait_panel(DRAWN.lines, DRAWN.spans)
+on["a step on code, then the whole file again: no span left on the empty description, drawn again"] = function()
+  call("explain", whole(OVERVIEW))
   e.type(child, "]s")
+  e.type(child, "]s")
+  wait_panel(DRAWN.lines, DRAWN.spans)
+  e.type(child, "[s")
   -- The step on code has no description: its note is in the diff.
   wait_panel({}, {})
-  e.type(child, "[s")
+  e.type(child, "]s")
   wait_panel(DRAWN.lines, DRAWN.spans)
   no_errors()
   close(APPROVED)
@@ -340,9 +389,11 @@ end
 local off = new_set({ markdown = false })
 T["markdown off"] = off
 
-off["review.explain.markdown = false: the overview as written, in DuetReviewDescription only"] = function()
-  call("explain", walk("A **b**, `c` and [d](u)."))
-  wait_panel({ "Nums", "", "A **b**, `c` and [d](u)." }, {})
+off["review.explain.markdown = false: a whole file step's body as written, in DuetReviewDescription only"] = function()
+  call("explain", whole("A **b**, `c` and [d](u)."))
+  e.type(child, "]s")
+  e.type(child, "]s")
+  wait_panel(vim.list_extend(vim.deepcopy(HEAD), { "A **b**, `c` and [d](u)." }), {})
   no_errors()
   close(APPROVED)
 end

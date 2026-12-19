@@ -21,10 +21,11 @@ local NEW =
   { "one", "local ALPHA = 1", "local BETA = 2", "three", "four", "local GAMMA = 3", "local DELTA = 4", "five" }
 
 -- A step on old beta (line 3), one on new DELTA (line 7), and one on the whole file, so no
--- change is left uncovered (no steps of the group "Not covered", nor their markers).
+-- change is left uncovered (no steps of the group "Not covered", nor their markers). No
+-- overview: no page over the diff at the overview, whose screen the cases read (#745).
 local WALK = {
   title = "Names",
-  overview = "Upper-cased the names.",
+  overview = "",
   groups = {
     {
       title = "Core",
@@ -674,7 +675,8 @@ end
 -- A step on tall.lua's top, one on other.lua, and one on tall.lua's changed line.
 local TALL_WALK = {
   title = "Tall",
-  overview = "A change far down.",
+  -- No page over the diff at the overview (#745).
+  overview = "",
   groups = {
     {
       title = "Core",

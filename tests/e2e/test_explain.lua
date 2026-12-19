@@ -309,12 +309,14 @@ T["explanation"] = main
 
 -- Criterion 1 --------------------------------------------------------------------------------
 
-main["the panel lists the overview, the groups and the steps in the given order; the header shows the overview"] = function()
+main["the panel lists the overview, the groups and the steps in the given order; the page shows the overview"] = function()
   connect()
   call(1)
   wait_review()
   eq(where()[2], "panel")
-  eq(vim.list_slice(panel(), 1, 4), { "uncommitted changes", "Upper-case", "", "Upper-cased some lines." })
+  -- The overview on its page (#745), no description in the panel.
+  eq(vim.list_slice(panel(), 1, 2), NO_DESCRIPTION)
+  eq(e.page_lines(child), { "Upper-case", "", "Upper-cased some lines." })
   eq(outline(), OUTLINE)
   eq(bridge:response(1), nil)
   e.type(child, "q")
@@ -334,14 +336,14 @@ main["]s and [s step through the groups, each step at its range, highlighted; <C
   eq(position(), "1.1")
   eq(vim.list_slice(panel(), 1, 2), NO_DESCRIPTION)
   e.type(child, "]s")
-  -- A text step: the description changes, the diff stays, without a highlight.
+  -- A text step: its page shows, the diff stays, without a highlight.
   eq(
     h.wait(function()
-      return panel()[2] == "Group 1/2 · Step 2/2"
+      return (e.page_lines(child) or {})[1] == "Group 1/2 · Step 2/2"
     end, e.TIMEOUT),
     true
   )
-  eq({ panel()[2], where()[1], highlighted("new") }, { "Group 1/2 · Step 2/2", "zeta.lua", nil })
+  eq({ e.page_lines(child)[1], where()[1], highlighted("new") }, { "Group 1/2 · Step 2/2", "zeta.lua", nil })
   e.type(child, "]s")
   wait_step("mid.lua", "new", 1, { 1, 2 })
   eq(position(), "2.1")
@@ -364,7 +366,7 @@ main["]s and [s step through the groups, each step at its range, highlighted; <C
   e.type(child, "r")
   eq(
     h.wait(function()
-      return panel()[2] == "Group 1/2 · Step 2/2"
+      return (e.page_lines(child) or {})[1] == "Group 1/2 · Step 2/2"
     end, e.TIMEOUT),
     true
   )
@@ -381,7 +383,7 @@ main["]s and [s step through the groups, each step at its range, highlighted; <C
   e.type(child, "[s", "[s")
   eq(
     h.wait(function()
-      return panel()[2] == "Upper-case"
+      return (e.page_lines(child) or {})[1] == "Upper-case"
     end, e.TIMEOUT),
     true
   )
@@ -415,13 +417,7 @@ main["changes no step covers: a last group lists them, ]s visits them, the overv
   })
   wait_review()
   local lines = panel()
-  eq(vim.list_slice(lines, 1, 5), {
-    "uncommitted changes",
-    "Upper-case",
-    "2 changes not covered",
-    "",
-    "Upper-cased some lines.",
-  })
+  eq(e.page_lines(child), { "Upper-case", "2 changes not covered", "", "Upper-cased some lines." })
   eq(vim.list_slice(lines, #lines - 6), {
     "> Overview",
     "  1. Core",
@@ -436,7 +432,7 @@ main["changes no step covers: a last group lists them, ]s visits them, the overv
   e.type(child, "]s")
   eq(
     h.wait(function()
-      return panel()[2] == "Group 1/2 · Step 2/2"
+      return (e.page_lines(child) or {})[1] == "Group 1/2 · Step 2/2"
     end, e.TIMEOUT),
     true
   )
@@ -460,9 +456,9 @@ main["an explanation that covers every change has no such group and no count"] =
   call(1)
   wait_review()
   local lines = panel()
-  eq(vim.list_slice(lines, 2, 3), { "Upper-case", "" })
+  eq(e.page_lines(child), { "Upper-case", "", "Upper-cased some lines." })
   eq(outline(), OUTLINE)
-  for _, line in ipairs(lines) do
+  for _, line in ipairs(vim.list_extend(lines, assert(e.page_lines(child)))) do
     eq(line:lower():find("not covered", 1, true), nil)
   end
   e.type(child, "q")
@@ -567,6 +563,7 @@ main["an open explanation draws no 'walkthrough': panel, markers, notes, help, m
       DuetExplainFocus = "WarningMsg",
       DuetExplainGroup = "Title",
       DuetExplainNote = "Comment",
+      DuetExplainPageHead = "Title",
       DuetExplainRangeLine = "own",
       DuetExplainRangeNr = "own",
       DuetExplainSkim = "Comment",
@@ -668,14 +665,14 @@ keys["the step key options change the keys"] = function()
     "",
     "duet: next step of the explanation",
   })
-  eq({ panel()[2], where()[2] }, { "Upper-case", "panel" })
+  eq({ e.page_lines(child)[1], where()[2] }, { "Upper-case", "panel" })
   e.type(child, "gn")
   wait_step("zeta.lua", "new", 2, { 2, 3 })
   -- On the file's own buffer too.
   e.type(child, "gn")
   eq(
     h.wait(function()
-      return panel()[2] == "Group 1/2 · Step 2/2"
+      return (e.page_lines(child) or {})[1] == "Group 1/2 · Step 2/2"
     end, e.TIMEOUT),
     true
   )

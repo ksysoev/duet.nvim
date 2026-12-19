@@ -157,6 +157,19 @@ local function wait_current(label)
   end
 end
 
+---Wait until the page (#745) shows `want` under its position line; fail with what it shows.
+---@param want string[]
+local function wait_page(want)
+  local function got()
+    return vim.list_slice(e.page_lines(child) or {}, 2, #want + 1)
+  end
+  if not h.wait(function()
+    return vim.deep_equal(got(), want)
+  end, e.TIMEOUT) then
+    eq(got(), want)
+  end
+end
+
 ---The screen rows of the current review's diff windows, from their top: `{ old = { … }, new =
 ---{ … } }`, each row's text area with the blanks at its end dropped (an indent kept).
 ---@return table
@@ -486,10 +499,10 @@ T["a group whose first step is text: the heading above its first step on a file,
     { 4, { heading(CORE), title("1.1: Four", STEP) } },
     { 8, { heading(EDGES), title("2.2: Eight", STEP) } },
   })
-  -- The text step current: the summary in the panel, not in the diff.
+  -- The text step current: the summary on its page (#745), not in the diff.
   e.type(child, "]s", "]s")
   wait_current("2.1 Why")
-  eq(vim.list_slice(panel_head(), 3, 4), { "Edges › Why", "The edges." })
+  wait_page({ "Edges › Why", "The edges." })
   wait_marks({
     { 4, { heading(CORE), title("1.1: Four", STEP) } },
     { 8, { heading(EDGES), title("2.2: Eight", STEP) } },
@@ -575,10 +588,10 @@ T["the panel shows no group summary for a step on code"] = function()
     { 8, { heading(EDGES), summary("The edges."), title("2.1: Eight", CURRENT), note("About eight.") } },
   })
   eq(panel_head(), { "uncommitted changes", "? help" })
-  -- A text step of the group: the summary in the panel.
+  -- A text step of the group: the summary on its page (#745).
   e.type(child, "]s")
   wait_current("2.2 Why")
-  eq(vim.list_slice(panel_head(), 3, 4), { "Edges › Why", "The edges." })
+  wait_page({ "Edges › Why", "The edges." })
   no_errors()
   approve()
 end

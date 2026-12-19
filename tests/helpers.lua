@@ -531,4 +531,24 @@ function H.is_utf8(s)
   return s:find("[\128-\255]") == nil
 end
 
+---Whether the running Neovim's markdown_inline highlights query conceals a backslash escape's
+---backslash (it shows it up to 0.12, hides it from 0.13): what an explanation page shows, so
+---tests of the page's widths expect what the query does.
+---@return boolean
+function H.query_hides_escape()
+  local text = "\\*"
+  local tree = vim.treesitter.get_string_parser(text, "markdown_inline"):parse()[1]
+  local query = assert(vim.treesitter.query.get("markdown_inline", "highlights"))
+  for id, node, metadata in query:iter_captures(tree:root(), text) do
+    local conceal = metadata.conceal
+    if conceal == nil and metadata[id] then
+      conceal = metadata[id].conceal
+    end
+    if node:type() == "backslash_escape" and conceal ~= nil then
+      return true
+    end
+  end
+  return false
+end
+
 return H
