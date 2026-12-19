@@ -3607,7 +3607,8 @@ The tools ~
                `nowrap`. A diagram wider than that region widens the float
                to the left, over the panel, its right edge kept, as far as
                the editor's width allows. One still wider is cut: the
-               title says so (`Overview · gm, zl/zh scroll`), each row that
+               title says so (`Overview · gm, zl/zh scroll`; while the
+               page has the focus, `Overview · zl/zh scroll`), each row that
                goes on past the float's right edge shows `→` in its last
                column, and once scrolled (`zl`, `zL` and the like) each
                row with text left of the view shows `←` in its first
@@ -3629,7 +3630,9 @@ The tools ~
                page of each position a step or group key (`]s`, `[s`,
                `]g`, `[g`, `r`, `gR`) or <CR> on its panel entry goes to.
                A left click on the entry opens the page and leaves the
-               focus in the panel; `gm` then moves into it. Keys typed
+               focus in the panel; `gm` then moves into it. A page that
+               can open only later (no diff shown yet) takes the focus then,
+               unless you typed a key meanwhile. Keys typed
                while the review opens are ignored there too for
                |duet-config-review-key_guard_ms|. In a page, Vim's
                motions, scrolling and search work as in any buffer, and so

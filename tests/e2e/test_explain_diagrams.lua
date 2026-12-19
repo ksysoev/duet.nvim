@@ -700,16 +700,19 @@ main["gm from the diff moves into the page, zl scrolls a wide diagram, q closes 
   local wide = "graph LR; " .. ("A"):rep(200)
   call("explain", walk(fence({ wide })))
   -- Wider than the editor: over the panel up to the editor's left edge, its right edge the diff
-  -- area's; still cut, the title says it scrolls.
-  local float = wait_page({ "Nums", "", "R| " .. wide }, "Overview · gm, zl/zh scroll")
+  -- area's; still cut, the title says it scrolls (focused: without the page key, which closes it).
+  local float = wait_page({ "Nums", "", "R| " .. wide }, "Overview · zl/zh scroll")
   eq({ float.left, float.right, float.top }, { 0, float.area.right, float.area.top })
   eq(float.left < float.area.left, true)
   -- The cut row (the page's third): → in the float's last text column, nothing at its first.
   wait_cell(float.top + 3, float.right - 2, "→")
   eq(cell(float.top + 3, float.left + 1), "R")
   local old = focus_diff("old")
+  -- Out of it: the title names the key that moves back in.
+  wait_page({ "Nums", "", "R| " .. wide }, "Overview · gm, zl/zh scroll")
   e.type(child, "gm")
   eq(page().current, true)
+  wait_page({ "Nums", "", "R| " .. wide }, "Overview · zl/zh scroll")
   e.type(child, "zl")
   eq(page().leftcol, 1)
   -- Scrolled: ← in its first text column, → still in its last.
@@ -1013,8 +1016,9 @@ T["a user's key"] = own
 own["review.explain.page: the user's key in the page's title, moves into the page and back"] = function()
   local wide = "graph LR; " .. ("A"):rep(200)
   call("explain", walk(fence({ wide })))
-  wait_page({ "Nums", "", "R| " .. wide }, "Overview · gD, zl/zh scroll")
+  wait_page({ "Nums", "", "R| " .. wide }, "Overview · zl/zh scroll")
   local old = focus_diff("old")
+  wait_page({ "Nums", "", "R| " .. wide }, "Overview · gD, zl/zh scroll")
   e.type(child, "gD")
   eq(page().current, true)
   e.type(child, "gD")
