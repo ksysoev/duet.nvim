@@ -414,7 +414,7 @@ on["without the markdown_inline parser: the note as written, logged once, no not
     end, e.TIMEOUT),
     true
   )
-  eq(e.page_lines(child), { "Nums", "", "Upper-cased line 1." })
+  eq(e.page_lines(child), { "# Overview", "", "Nums", "", "Upper-cased line 1." })
   eq({ logged() }, { 1, 1 })
   e.type(child, "]s")
   wait_lines({ { { "  Calls **this**.", NOTE } } })

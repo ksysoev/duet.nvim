@@ -241,8 +241,8 @@ M.tools = {
       .. "diff. A page's `body` (a text-only step) runs instead to the few short paragraphs its concept "
       .. "needs. Markdown in `overview`, `summary` and `body` is drawn, its markers hidden: use it "
       .. "sparingly, `code` for identifiers, **bold** for the one thing to check (a few words), a short "
-      .. "list only for parallel points, no tables, short headings only on a page (they are highlighted), "
-      .. "never in a `summary` or a note on code, each span on one line. A diagram is a "
+      .. "list only for parallel points, short headings and small tables (where a comparison reads better "
+      .. "as one) only on a page, never in a `summary` or a note on code, each span on one line. A diagram is a "
       .. "```mermaid fenced block, preferably a `flowchart` with a direction (e.g. `flowchart LR`) or a "
       .. "`sequenceDiagram`, small (about a dozen nodes or participants at most, short labels: it is "
       .. "drawn as text), one per text, only on a page, where it may explain any concept, never in a "
@@ -278,7 +278,7 @@ M.tools = {
             .. "lines (may be empty): "
             .. "what the changes are for and why, the route the tour takes, where the risk is, what is "
             .. "mechanical, and what you verified and how. Markdown is drawn, its markers hidden: sparingly, "
-            .. "as in `body`; a short heading is highlighted. A diagram, drawn in place, may explain any "
+            .. "as in `body`; a short heading may split it, a small table show a comparison. A diagram, drawn in place, may explain any "
             .. "concept: a small ```mermaid fenced block, a `flowchart` with a direction (e.g. "
             .. "`flowchart LR`) or a `sequenceDiagram`, one per text. A concept that a step needs goes "
             .. "on a page (a text-only step) next to that step instead.",
@@ -295,7 +295,7 @@ M.tools = {
                 type = "string",
                 description = "Shown above the group's first step, in a line or two: what the group is for "
                   .. 'and the rule its steps are ordered by (e.g. "the type, then its two callers, then the test"). '
-                  .. "Markdown is drawn, its markers hidden: sparingly, as in a step's `body`; no headings.",
+                  .. "Markdown is drawn, its markers hidden: sparingly, as in a step's `body`; no headings or tables.",
               },
               attention = {
                 type = "string",
@@ -331,9 +331,9 @@ M.tools = {
                         .. "concept needs instead. Markdown is drawn, its markers hidden: use it sparingly, `code` "
                         .. "for identifiers (a function, a field, an option), **bold** for the one thing the "
                         .. "reader must check, a few words (a note with several bold phrases has none), a "
-                        .. "short list only when the note has parallel points, no tables, a short heading "
-                        .. "only on a page (a text-only step, where it is highlighted), each span on one "
-                        .. "line. A diagram only on a page (a text-only step), where it may explain any "
+                        .. "short list only when the note has parallel points, a short heading or a small "
+                        .. "table (where a comparison reads better as one) only on a page (a text-only "
+                        .. "step), each span on one line. A diagram only on a page (a text-only step), where it may explain any "
                         .. "concept, drawn in place: a small ```mermaid fenced block, a `flowchart` with a "
                         .. "direction (e.g. `flowchart LR`) or a `sequenceDiagram`, one per text; never in "
                         .. "a note on code.",

@@ -270,7 +270,7 @@ main["]g and [g go to the first step of each group in order and stop at the ends
   -- From the overview there is no previous group: [g says where it is, as [s does.
   e.type(child, "[g")
   wait_note("explanation: this is the overview")
-  eq(e.page_lines(child)[1], "Upper-case")
+  eq(e.page_lines(child)[3], "Upper-case")
   e.type(child, "]g")
   wait_at("zeta.lua", "new", 2)
   wait_where("1.1")
@@ -296,7 +296,7 @@ main["]g and [g go to the first step of each group in order and stop at the ends
   -- From the group's second step (a text step), ]g goes to the next group's first.
   e.type(child, "]s")
   wait_where("1.2")
-  eq(e.page_lines(child)[1], "Group 1/3 · Step 2/2")
+  eq(vim.startswith(e.page_lines(child)[3], "Group 1/3 · Step 2/2 · "), true)
   e.type(child, "]g")
   wait_at("mid.lua", "new", 1)
   wait_where("2.1")

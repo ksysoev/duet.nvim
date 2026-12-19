@@ -47,10 +47,11 @@ local TEXT = table.concat({
     .. "sparingly. `code` for identifiers (a function, a field, an option), **bold** for the one thing "
     .. "the reader must check, a few words rather than a sentence, and a short list only when a note "
     .. "has parallel points; italic, strikethrough and links work but are rarely needed. Emphasis is "
-    .. "for the one thing that matters: a note with several bold phrases has none. A short heading is "
-    .. "highlighted on a page (the overview, a text-only step), to split a longer one; leave headings out of a "
-    .. "`summary` and a note on code. Tables are shown as written, so leave them out, and keep each span on "
-    .. "one line.",
+    .. "for the one thing that matters: a note with several bold phrases has none. On a page (the "
+    .. "overview, a text-only step), a short heading may split a longer text, and a small table may show "
+    .. "a comparison that reads better as one (a markdown render plugin draws it aligned when the user "
+    .. "has one; else it is shown as written, never wrapped); leave headings and tables out of a "
+    .. "`summary` and a note on code. Keep each span on one line.",
   "   - Do not restate the diff line by line, claim anything the diff does not contain, or praise the "
     .. "change. Give the reason you know from the task, an issue or the code; when you only infer it, "
     .. "say so. Never call something tested or safe without saying what you ran.",

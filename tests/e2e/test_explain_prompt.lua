@@ -94,9 +94,10 @@ claude_set["tools/list: the explain tool says where its overview, summary, title
   )
   has(
     tool.description,
-    "no tables, short headings only on a page (they are highlighted), never in a `summary` or a note on code"
+    "short headings and small tables (where a comparison reads better as one) only on a page, never in a "
+      .. "`summary` or a note on code"
   )
-  has(group.summary.description, "as in a step's `body`; no headings")
+  has(group.summary.description, "as in a step's `body`; no headings or tables.")
   has(
     tool.description,
     "Such a concept goes on a page next to the step that needs it, not in the overview, which stays the big picture."
@@ -122,7 +123,7 @@ claude_set["tools/list: the explain tool says where its overview, summary, title
   has(tool.description, "one per text, only on a page, where it may explain any concept, never in a note on code")
   has(tool.description, "right before the change it explains")
   has(props.overview.description, "opened first as a page in the diff area, in place of a file, in a few lines")
-  has(props.overview.description, "a short heading is highlighted")
+  has(props.overview.description, "a short heading may split it, a small table show a comparison")
   has(props.overview.description, "what you verified and how")
   has(props.overview.description, "Markdown is drawn, its markers hidden: sparingly, as in `body`")
   has(props.overview.description, "A diagram, drawn in place, may explain any concept: a small ```mermaid fenced block")
@@ -150,7 +151,10 @@ claude_set["tools/list: the explain tool says where its overview, summary, title
   has(step.body.description, "**bold** for the one thing the reader must check")
   has(step.body.description, "a note with several bold phrases has none")
   has(step.body.description, "naming an identifier is not quoting")
-  has(step.body.description, "no tables, a short heading only on a page (a text-only step, where it is highlighted)")
+  has(
+    step.body.description,
+    "a short heading or a small table (where a comparison reads better as one) only on a page (a text-only step)"
+  )
   has(tool.description, "**bold** for the one thing to check (a few words)")
   has(step.body.description, "a short list only when the note has parallel points")
   -- The guidance of #547 that forbade it is gone.
@@ -171,7 +175,9 @@ claude_set["tools/list: the explain tool says where its overview, summary, title
       "in the panel,",
       "(shown in the panel",
       "step without `line`",
-      "no headings or tables",
+      -- Tables were ruled out everywhere before pages became markdown buffers.
+      "no tables",
+      "is highlighted",
     }) do
       eq({ needle, text:find(needle, 1, true) ~= nil }, { needle, false })
     end
@@ -248,7 +254,7 @@ claude_set["the system prompt tells the agent to offer an explanation, never to 
   )
   -- Pages, one before or after any step to explain a concept, and diagrams on them (#580, #747).
   for _, needle in ipairs({
-    "no tables, short headings only on a page",
+    "short headings and small tables only on a page",
     "on a page, the few short paragraphs its concept needs;",
     "never repeating the notes or the diff, next to the step that needs it rather than in the overview.",
     "The overview and a text-only step open as a page in the diff area, in place of a file: markdown with "
