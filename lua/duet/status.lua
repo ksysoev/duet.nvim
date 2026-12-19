@@ -621,7 +621,8 @@ end
 
 ---Run the hook `status` (duet.broker's, from the agent through `bridge/hook.lua`): the agent's
 ---conversation id in the payload, when it has one (duet.agents.read_conversation()), kept as
----`session.conversation_id`, with whether it has had a turn, unless its hook started before the one
+---`session.conversation_id`, with whether it has had a turn (a payload that says nothing of it keeps
+---what duet knew of the same id), unless its hook started before the one
 ---that gave the id kept; the status event in the payload, read by the session's adapter
 ---(duet.agents.read_status()), reported with the request's `started` as its `at` (the hook
 ---bridge's start), so a stale report is dropped, and its turn (duet.agents.read_turn()), so a
@@ -646,6 +647,10 @@ function M.hook(payload, req)
     local late = req.started and state.conversation_at and req.started < state.conversation_at
     if conversation and not late then
       state.conversation_at = req.started or state.conversation_at
+      -- A payload that says nothing of a turn (empty nil) keeps what the last one said of this id.
+      if empty == nil then
+        empty = conversation == session.conversation_id and session.conversation_empty == true
+      end
       session.conversation_id, session.conversation_empty = conversation, empty
       log.debug("status: session %s: conversation %s", session.id, conversation)
     end

@@ -740,10 +740,34 @@ T["hook"]["a conversation id from a hook started before the last one's is droppe
     _G.hook({ status = "idle", conversation = "new", empty = true }, nil, 300)
     _G.hook({ status = "done", conversation = "old" }, nil, 200)
     local late = { _G.s.conversation_id, _G.s.conversation_empty }
-    _G.hook({ status = "busy", conversation = "new" }, nil, 400)
+    _G.hook({ status = "busy", conversation = "new", empty = false }, nil, 400)
     return { late, { _G.s.conversation_id, _G.s.conversation_empty } }
   ]])
   eq(got, { { "new", true }, { "new", false } })
+end
+
+-- A payload that says nothing of a turn (empty nil: Claude's idle_prompt Notification, which
+-- can come before any prompt) keeps what the last one said of the same id; of a new id: a turn.
+T["hook"]["a payload with no word on a turn keeps the conversation's emptiness"] = function()
+  start()
+  local got = child.lua([[
+    local function now()
+      return { _G.s.conversation_id, _G.s.conversation_empty }
+    end
+    local out = {}
+    _G.hook({ status = "idle", conversation = "c1", empty = true })
+    _G.hook({ status = "idle", conversation = "c1" })
+    out.unknown = now()
+    _G.hook({ status = "busy", conversation = "c1", empty = false })
+    out.prompt = now()
+    _G.hook({ status = "done", conversation = "c1" })
+    out.after = now()
+    _G.hook({ status = "idle", conversation = "c2", empty = true })
+    _G.hook({ status = "idle", conversation = "c3" })
+    out.new_id = now()
+    return out
+  ]])
+  eq(got, { unknown = { "c1", true }, prompt = { "c1", false }, after = { "c1", false }, new_id = { "c3", false } })
 end
 
 T["send"] = MiniTest.new_set({ hooks = { post_case = child.stop } })

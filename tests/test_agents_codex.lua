@@ -323,8 +323,8 @@ for _, case in ipairs(resume_cases) do
   end
 end
 
--- A restart resumes the project's conversation by id (`resume <id>`, where a fork's `fork <id>`
--- goes) in place of a `resume --last` of the user's; other args stay as they are.
+-- A restart resumes the project's conversation by id (`resume <id>`, where the user's `resume`
+-- was, its options after it) in place of a `resume --last` of the user's; other args stay as they are.
 local restart_cases = {
   {
     name = "resume --last: by id",
@@ -332,9 +332,15 @@ local restart_cases = {
     argv = { "codex", "resume", "m1" },
   },
   {
-    name = "resume --last with options and a prompt: its options kept, at the root",
+    name = "resume --last with options and a prompt: its options kept, after the id",
     args = { "-m", "o3", "resume", "--last", "--search", "go on" },
-    argv = { "codex", "-m", "o3", "--search", "resume", "m1" },
+    argv = { "codex", "-m", "o3", "resume", "m1", "--search" },
+  },
+  {
+    -- `--image` takes many values: after it, the id would be one.
+    name = "resume --last with a variadic option: the id before it",
+    args = { "resume", "--last", "--image", "shot.png" },
+    argv = { "codex", "resume", "m1", "--image", "shot.png" },
   },
   {
     name = "a bare resume (the picker): as it is",

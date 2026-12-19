@@ -48,7 +48,8 @@
 ---   the copy; the original goes on. It wins over a `--continue` or `--resume` before it, so duet's
 ---   comes after the user's `args`. An id with no conversation on disk exits with 1. The id is the
 ---   hooks' `session_id`: `/clear`, `/resume` and `/branch` change it, and SessionStart's `source`
----   tells a new conversation (startup, clear) from one with turns in it.
+---   tells a new conversation (startup, clear) from one with turns in it. A Notification
+---   (idle_prompt can come before any prompt) says nothing about it: duet keeps what it knew.
 --- - A side session (`spec.side`, fresh or a fork) leaves the user's flags that pick a conversation or
 ---   its id out of `args` (M.SIDE_FLAGS: `-c`/`--continue`, `-r`/`--resume [value]`, `--from-pr
 ---   [value]`, `--teleport [session]`, `--cloud [session_id]`, `--session-id <uuid>`,
@@ -510,7 +511,8 @@ function M:read_status(payload)
 end
 
 ---Claude Code's conversation id in the input of a hook: its `session_id`. Empty when the hook says that
----it has just begun: SessionStart at a start or a `/clear`, not at a resume.
+---it has just begun: SessionStart at a start or a `/clear`, not at a resume; nil (unknown) for a
+---Notification, which can come before any prompt (idle_prompt).
 ---@param payload any the hook's input
 ---@return string|nil id
 ---@return boolean|nil empty
@@ -519,7 +521,11 @@ function M:read_conversation(payload)
   if type(payload) ~= "table" then
     return nil
   end
-  local source = util.arg(payload.hook_event_name) == "SessionStart" and util.arg(payload.source) or nil
+  local name = util.arg(payload.hook_event_name)
+  if name == "Notification" then
+    return util.arg(payload.session_id), nil
+  end
+  local source = name == "SessionStart" and util.arg(payload.source) or nil
   return util.arg(payload.session_id), source == "startup" or source == "clear"
 end
 

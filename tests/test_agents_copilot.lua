@@ -601,7 +601,9 @@ end
 T["read_conversation()"] = MiniTest.new_set({
   parametrize = {
     { "session_id", { session_id = "s-1", hook_event_name = "Stop" }, { "s-1", false } },
-    { "a notification's sessionId", { sessionId = "s-2", hook_event_name = "Notification" }, { "s-2", false } },
+    -- A Notification, which can come before any prompt, says nothing about a turn.
+    { "a notification's sessionId", { sessionId = "s-2", hook_event_name = "Notification" }, { "s-2", nil } },
+    { "a notification, camelCase", { sessionId = "s-2", hookEventName = "Notification" }, { "s-2", nil } },
     { "session_id first", { session_id = "s-1", sessionId = "s-2" }, { "s-1", false } },
     { "an empty session_id: sessionId", { session_id = "", sessionId = "s-2" }, { "s-2", false } },
     {

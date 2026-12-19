@@ -92,8 +92,9 @@
 ---   … fork <id>`, and a fresh side session would resume.
 --- - Resume (`spec.resume`, a restart): a `resume --last` in `args` (resumes_last()) would open the
 ---   most recent session of the folder, maybe a review's side conversation: duet leaves it out with
----   what picks its session (drop_resume()) and adds `resume <id>` where a fork's `fork <id>` goes,
----   the id the hooks or the notify gave. A `fork --last`, a bare `resume` (the picker) and a
+---   what picks its session (drop_resume()) and puts `resume <id>` where the user's `resume` was,
+---   the subcommand's options after it (a variadic one, `--image`, would take an id after it), the
+---   id the hooks or the notify gave. A `fork --last`, a bare `resume` (the picker) and a
 ---   `resume <id>` of the user's stay as they are, and so do `args` without a `resume --last`.
 --- - Read-only (`spec.read_only`): `--sandbox read-only --ask-for-approval never`, last, so they
 ---   apply to the fork too. The sandbox covers apply_patch and the shell (a write is "operation not
@@ -575,16 +576,18 @@ function M:launch(spec)
   if spec.read_only then
     args = drop_permission_flags(args)
   end
-  local resume
   if spec.resume and not spec.fork and not spec.side and resumes_last(args) then
-    args, resume = drop_resume(args), spec.resume
+    -- `resume <id>` where the user's `resume` was: the root's words before it, its options after
+    -- (the TUI's, which `resume` takes; at the end, a variadic one would take the id).
+    local sub = assert(resume_subcommand(args))
+    local kept = drop_resume(args)
+    args = vim.list_extend(vim.list_slice(kept, 1, sub - 1), { "resume", spec.resume })
+    vim.list_extend(args, kept, sub)
   end
   local argv = vim.list_extend(vim.deepcopy(self.cmd), args)
   local fork_off
   if spec.fork and require("duet.agents").version_at_least(spec.version, M.FORK_SINCE, VERSION_PREFIX) then
     vim.list_extend(argv, { "fork", spec.fork })
-  elseif resume then
-    vim.list_extend(argv, { "resume", resume })
   elseif spec.fork then
     local version = require("duet.agents").parse_version(spec.version, VERSION_PREFIX)
     fork_off = ("codex %s has no `codex fork` (it needs %s)"):format(version, M.FORK_SINCE)

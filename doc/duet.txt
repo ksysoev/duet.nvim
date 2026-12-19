@@ -2179,7 +2179,8 @@ conversation also leaves out a `resume` or `fork` of
 `--include-non-interactive`, session id and prompt, which would open
 another conversation; its other options stay. A restart (|:Duet-restart|)
 with `resume --last` in |duet-config-agents-args| runs `codex resume <id>`
-of the session's thread instead, once duet knows it.
+of the session's thread instead, once duet knows it, with the other
+options of that `resume` after the id.
 
 Codex runs a hook only once you trust it. At the start of a session that
 gives duet's hooks a new command, Codex shows "Hooks need review" with the
@@ -2956,14 +2957,18 @@ Fields:
                   agent's conversation id in the input of its hook
                   `status`, or `nil`; and `true` when that input says that
                   the conversation has had no turn yet, so there is nothing
-                  to fork. duet keeps the last one on the session
+                  to fork, `false` when it has had one, and `nil` when
+                  that input says nothing about it (duet keeps what it
+                  knew of the same id; of a new id: has had a turn). duet
+                  keeps the last one on the session
                   (`session.conversation_id`, |:Duet-info|). Must be pure.
                   Claude Code's adapter reads a hook's `session_id`, with
                   no turn yet at a `SessionStart` whose `source` is
-                  `startup` or `clear`; Codex's a hook's `session_id` or
-                  the notification's `thread-id`; Copilot CLI's a hook's
-                  `session_id`, with no turn yet at a `SessionStart` whose
-                  `source` is `startup` or `new`.
+                  `startup` or `clear`, and `nil` at a `Notification`;
+                  Codex's a hook's `session_id` or the notification's
+                  `thread-id`; Copilot CLI's a hook's `session_id`, with
+                  no turn yet at a `SessionStart` whose `source` is
+                  `startup` or `new`, and `nil` at a `Notification`.
 - `read_turn`     (optional) `fun(self, payload): string|nil`: the turn the
                   input of its hook `status` belongs to, or `nil`. A
                   `"done"` of the turn whose `"done"` duet took last is

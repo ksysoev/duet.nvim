@@ -156,7 +156,9 @@ local M = {}
 ---  can. duet then does not offer that hook (duet.launch.spec())
 ---@field read_conversation? fun(self: duet.Agent, payload: any): string|nil, boolean|nil pure: the agent's
 ---  conversation id in a payload of the hook `status`, nil when it has none; and true when the payload says
----  that the conversation has had no turn yet, so there is nothing to fork. Required with `capabilities.fork`
+---  that the conversation has had no turn yet, so there is nothing to fork, false when it says it has had
+---  one, nil when this payload says nothing about it (duet keeps what it knew of that id). Required with
+---  `capabilities.fork`
 ---@field read_turn? fun(self: duet.Agent, payload: any): string|nil pure: the turn a payload of the hook
 ---  `status` belongs to, nil when it has none: an agent that reports a turn's end twice (Codex's Stop hook
 ---  and its `notify`) gives both the same turn, and duet.status takes one done per turn
@@ -583,7 +585,8 @@ end
 ---@param agent duet.Agent
 ---@param payload any the hook's payload (decoded JSON; `vim.NIL` for null)
 ---@return string|nil id
----@return boolean|nil empty with an id: whether the conversation has had no turn yet
+---@return boolean|nil empty with an id: whether the conversation has had no turn yet; nil when the
+---  adapter gives nil, the payload saying nothing about it
 function M.read_conversation(agent, payload)
   if not agent.read_conversation then
     return nil
@@ -595,6 +598,9 @@ function M.read_conversation(agent, payload)
   end
   if type(result) ~= "string" or result == "" then
     return nil
+  end
+  if empty == nil then
+    return result, nil
   end
   return result, empty == true
 end

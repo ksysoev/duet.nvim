@@ -803,7 +803,8 @@ for _, case in ipairs(conversation_cases) do
   end
 end
 
-for _, case in ipairs({ { true, true }, { false, false }, { nil, false }, { "yes", false } }) do
+-- nil passes through: the payload says nothing about a turn (duet.status keeps what it knew).
+for _, case in ipairs({ { true, true }, { false, false }, { nil, nil }, { "yes", false } }) do
   T["read_conversation()"]["empty: " .. tostring(case[1])] = function()
     agents().register(fake("x", {
       read_conversation = function()

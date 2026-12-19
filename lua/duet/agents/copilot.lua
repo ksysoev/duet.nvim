@@ -75,7 +75,8 @@
 ---   stay as they are. SessionStart runs as Copilot starts, with the new session's id and a
 ---   `source` of "startup", "resume" or "new" (hooks-configuration reference): read_conversation()
 ---   calls that session empty for "startup" and "new" only (any other source, or none, not), so a
----   restart before the first prompt leaves `args` as they are.
+---   restart before the first prompt leaves `args` as they are. A Notification, which can come
+---   before any prompt, says nothing about it: duet keeps what it knew.
 --- - Read-only (`spec.read_only`; docs …/copilot-cli/allowing-tools, cli-command-reference, 1.0.128):
 ---   `--deny-tool=write` (M.READ_ONLY_FLAG, last), the tool kind "File creation or modification".
 ---   A deny wins over `--allow-all`, `--yolo`, `--allow-all-tools`, an `--allow-tool` and approvals
@@ -465,7 +466,8 @@ end
 ---The session id in a payload of the hook `status`: `session_id`, else `sessionId` (a
 ---Notification's), nil without one; and whether the session has had no turn yet: a SessionStart
 ---whose `source` is "startup" or "new" (Copilot runs it as it starts, before any prompt; not
----"resume", another source or none). Pure.
+---"resume", another source or none); nil (unknown) for a Notification, which can come before any
+---prompt. Pure.
 ---@param payload any the hook's input
 ---@return string|nil
 ---@return boolean|nil empty
@@ -477,9 +479,12 @@ function M:read_conversation(payload)
   for _, key in ipairs({ "session_id", "sessionId" }) do
     local id = payload[key]
     if type(id) == "string" and id ~= "" then
-      local start = field(payload, { "hook_event_name", "hookEventName" }) == "SessionStart"
+      local name = field(payload, { "hook_event_name", "hookEventName" })
+      if name == "Notification" then
+        return id, nil
+      end
       local source = field(payload, { "source" })
-      return id, start and (source == "startup" or source == "new")
+      return id, name == "SessionStart" and (source == "startup" or source == "new")
     end
   end
   return nil

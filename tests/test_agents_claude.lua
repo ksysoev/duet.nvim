@@ -668,6 +668,12 @@ local read_conversation_cases = {
     payload = input({ hook_event_name = "SessionStart", source = "resume" }),
     want = { "abc", false },
   },
+  -- idle_prompt can come before any prompt: it says nothing about a turn.
+  {
+    name = "a notification: unknown",
+    payload = input({ hook_event_name = "Notification", notification_type = "idle_prompt" }),
+    want = { "abc" },
+  },
   { name = "no session_id", payload = { hook_event_name = "Stop", session_id = vim.NIL }, want = {} },
   { name = "JSON null", payload = vim.NIL, want = {} },
 }
