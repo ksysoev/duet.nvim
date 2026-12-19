@@ -451,8 +451,9 @@ end
 ---The bytes of `text` that hidden() gives, in order.
 ---@param text string
 ---@return integer[]
-local function hidden(text)
-  local set = assert(require("duet.review.markdown").hidden(text))
+---@param query_only? boolean
+local function hidden(text, query_only)
+  local set = assert(require("duet.review.markdown").hidden(text, query_only))
   local out = vim.tbl_keys(set)
   table.sort(out)
   return out
@@ -473,6 +474,26 @@ T["hidden()"] = MiniTest.new_set({
 
 T["hidden()"]["%s"] = function(_, text, want)
   eq(hidden(text), want)
+end
+
+-- The page's treesitter highlighting conceals as Neovim's query does, without duet's overrides:
+-- a reference or shortcut link's brackets hidden, an escape's backslash shown.
+T["hidden() as the query conceals"] = MiniTest.new_set({
+  parametrize = {
+    { "an escape shown, a shortcut link's brackets hidden", "use \\*ptr and items[i] here", { 5 }, { 20, 22 } },
+    { "reference links: their brackets", "[1] and x[i]", {}, { 1, 3, 10, 12 } },
+    {
+      "emphasis and an inline link: as render()",
+      "**a** [b](u)",
+      { 1, 2, 4, 5, 7, 9, 10, 11, 12 },
+      { 1, 2, 4, 5, 7, 9, 10, 11, 12 },
+    },
+    { "an inline link's title shown", 'a [b](u "t") c', { 3, 5, 6, 7, 8, 9, 10, 11, 12 }, { 3, 5, 6, 7, 12 } },
+  },
+})
+
+T["hidden() as the query conceals"]["%s"] = function(_, text, duet, query)
+  eq({ hidden(text), hidden(text, true) }, { duet, query })
 end
 
 T["hidden()"]["the shown bytes are render()'s text"] = function()

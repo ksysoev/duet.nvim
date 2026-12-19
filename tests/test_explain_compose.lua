@@ -302,6 +302,107 @@ T["lines(): each line's source line, shared by the rows wrapped from it and by a
   eq(page.sources, { "1:1", "1:1", "1:1", "2:1", "2:1", "2:2", "2:2", "2:2", "2:2", "2:5" })
 end
 
+---The blocks the markdown parser reads in `lines` (the page's buffer), in order: its lists,
+---list items, fenced and indented code blocks and tables.
+---@param lines string[]
+---@return string[]
+local function blocks(lines)
+  local parser = vim.treesitter.get_string_parser(table.concat(lines, "\n") .. "\n", "markdown")
+  local out = {} ---@type string[]
+  local kinds =
+    { list = true, list_item = true, fenced_code_block = true, indented_code_block = true, pipe_table = true }
+  ---@param node TSNode
+  local function walk(node)
+    for child in node:iter_children() do
+      if kinds[child:type()] then
+        out[#out + 1] = child:type()
+      end
+      walk(child)
+    end
+  end
+  walk(parser:parse()[1]:root())
+  return out
+end
+
+T["lines(): a table ends where another block starts"] = MiniTest.new_set({
+  parametrize = {
+    {
+      "a fence: hidden, the text after it wrapped",
+      { "a | b", "--|--", "1 | 2", "```lua", "x = 1", "```", "after text here" },
+      { "5|a | b", "5|--|--", "5|1 | 2", "0|```lua", "5|x = 1", "0|```", "10|after text", "4|here" },
+      { "pipe_table", "fenced_code_block" },
+    },
+    {
+      "a list item: wrapped",
+      { "a | b", "--|--", "- one two three" },
+      { "5|a | b", "5|--|--", "9|- one two", "7|  three" },
+      { "pipe_table", "list", "list_item" },
+    },
+    {
+      "a heading and a quote: the heading as written, the quote wrapped",
+      { "a | b", "--|--", "# Head line here", "> one two three" },
+      { "5|a | b", "5|--|--", "16|# Head line here", "9|> one two", "7|> three" },
+      { "pipe_table" },
+    },
+  },
+})
+
+T["lines(): a table ends where another block starts"]["%s"] = function(_, text, want, want_blocks)
+  local lines, page = compose({ md(text) }, { width = 10 })
+  eq(lines, want)
+  eq(blocks(page.lines), want_blocks)
+end
+
+T["lines(): a fence on a list item's line: read as a fence, the bullet an overlay"] = MiniTest.new_set({
+  parametrize = {
+    {
+      "a diagram on a wide bullet of a list's first item: the fence at 3, not a code block indented",
+      { "-   ```mermaid", "flowchart LR", "```", "-   next item" },
+      { "0|   ```", "14|    rendering…", "0|   ```", "13|-   next item" },
+      { { row = 1, col = 0, text = "-", hl = "@markup.list" } },
+      { "fenced_code_block", "list", "list_item" },
+    },
+    {
+      "a diagram on a wide bullet after an item: the fence in that item",
+      { "- one", "-   ```mermaid", "flowchart LR", "```" },
+      { "5|- one", "0|    ```", "14|    rendering…", "0|    ```" },
+      { { row = 2, col = 0, text = "-", hl = "@markup.list" } },
+      { "list", "list_item", "fenced_code_block" },
+    },
+    {
+      "an agent's fence on a bullet line: the fence at the item's indent, the list one list",
+      { "- a", "- ```sh", "  ls", "  ```", "- b" },
+      { "3|- a", "0|  ```sh", "4|  ls", "0|  ```", "3|- b" },
+      { { row = 2, col = 0, text = "-", hl = "@markup.list" } },
+      { "list", "list_item", "fenced_code_block", "list_item" },
+    },
+    {
+      "an agent's fence on a wide numbered bullet, first: at 3, closed at 3",
+      { "10.  ```sh", "     ls", "     ```" },
+      { "0|   ```sh", "7|     ls", "0|   ```" },
+      { { row = 1, col = 0, text = "10.", hl = "@markup.list" } },
+      { "fenced_code_block" },
+    },
+  },
+})
+
+T["lines(): a fence on a list item's line: read as a fence, the bullet an overlay"]["%s"] = function(
+  _,
+  text,
+  want,
+  want_overlays,
+  want_blocks
+)
+  local lines, page = compose({ md(text, true) }, { width = 30 })
+  eq(lines, want)
+  eq(page.overlays, want_overlays)
+  eq(blocks(page.lines), want_blocks)
+end
+
+T["lines(): widths as Neovim's query conceals: an escape's backslash shown, a shortcut link's brackets hidden"] = function()
+  eq((compose({ md("use \\*ptr and items[i] here") }, { width = 90 })), { "25|use \\*ptr and items[i] here" })
+end
+
 T["sources()"] = function()
   local compose_mod = require("duet.review.explain.compose")
   eq(

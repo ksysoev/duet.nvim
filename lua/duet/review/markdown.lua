@@ -148,9 +148,10 @@ end
 
 ---Parse `text` (one line): what render hides and highlights.
 ---@param text string
+---@param query_only? boolean only what the highlights query conceals (as treesitter draws it): no override of duet's
 ---@return duet.markdown.Parse|nil parse
 ---@return string|nil err
-local function parse(text)
+local function parse(text, query_only)
   local ok, added, why = pcall(vim.treesitter.language.add, "markdown_inline")
   if not ok or not added then
     return nil, ("markdown: no markdown_inline parser: %s"):format(tostring(ok and (why or "not found") or added))
@@ -182,7 +183,11 @@ local function parse(text)
       local parent = node:parent()
       local link = parent and LINKS[parent:type()] and parent or nil
       local name = CAPTURES[capture] ---@type string|nil
-      if capture == "markup.link" then
+      if query_only then
+        -- As the query conceals, nothing more (a reference link's brackets hidden, an escape's
+        -- backslash shown).
+        name = nil
+      elseif capture == "markup.link" then
         -- A link's brackets and URL: hidden for an inline link or image only, below; a
         -- reference or shortcut link (`[1]`, `items[i]`, `- [ ] x`) is shown as written.
         conceal = nil
@@ -196,7 +201,7 @@ local function parse(text)
           name = nil
         end
       end
-      if node:type() == "backslash_escape" then
+      if node:type() == "backslash_escape" and not query_only then
         -- `\*`: the character, without its backslash (Neovim's query does not hide it).
         hide(from, from + 1)
       end
@@ -227,12 +232,16 @@ end
 
 ---The bytes of `text` (one line) that its rendering hides, 1-based: the markers of its spans, a
 ---link's brackets and URL, an escape's backslash, an entity's text but its first byte (shown as
----one character). nil and why when the markdown_inline parser or its query cannot be used.
+---one character). With `query_only`, those Neovim's treesitter highlighting conceals with the
+---highlights query (an explanation's page): no more than its conceals, so a reference or shortcut
+---link's brackets are hidden (`items[i]`) and an escape's backslash shown (`\*`). nil and why when
+---the markdown_inline parser or its query cannot be used.
 ---@param text string
+---@param query_only? boolean
 ---@return table<integer, true>|nil hidden
 ---@return string|nil err
-function M.hidden(text)
-  local parsed, err = parse(text)
+function M.hidden(text, query_only)
+  local parsed, err = parse(text, query_only)
   if not parsed then
     return nil, err
   end

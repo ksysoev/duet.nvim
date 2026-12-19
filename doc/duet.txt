@@ -1073,13 +1073,14 @@ review ~
             group's summary in the diff, of the explanation's
             description in the panel (or the header without one: a step
             on a whole file's) (see |duet-tools-explain|), and the
-            markdown of its pages (|duet-explain-pages|):
-            bold, italic, `code`, strikethrough and a link's label in
-            their |hl-DuetMarkdownStrong| … groups, the markers and a
-            link's URL hidden, a list item's rows indented under its
-            text. The text is read as CommonMark reads it: `__init__` is
-            bold `init` and `a*b*c` an italic `b`, so an identifier with
-            such characters keeps them in backticks (a code span). A
+            markdown of its pages (|duet-explain-pages|).
+            In the diff and the panel: bold, italic, `code`,
+            strikethrough and a link's label in their
+            |hl-DuetMarkdownStrong| … groups, the markers and a link's
+            URL hidden, a list item's rows indented under its text. The
+            text is read as CommonMark reads it: `__init__` is bold
+            `init` and `a*b*c` an italic `b`, so an identifier with such
+            characters keeps them in backticks (a code span). A
             backslash before a marker (`\*`) shows it as is, and the
             entities `&lt;`, `&gt;`, `&amp;`, `&quot;`, `&nbsp;`, `&ensp;`
             and `&emsp;` as their character (others as written). Each line
@@ -1089,9 +1090,11 @@ review ~
             blocks are known: an indented code block (4 spaces or more) is
             read as text: put code in a fenced block, whose lines are
             shown as written, spaces kept (a line wider than the window
-            cut into rows of its width). In the description and on a
-            page, the titles are shown as written: only the agent's text
-            (the overview, a group's summary, a step's body) is markdown.
+            cut into rows of its width). A page is drawn by Neovim's
+            treesitter markdown highlighting instead, as
+            |duet-explain-pages| says. In the description and on a page,
+            the titles are shown as written: only the agent's text (the
+            overview, a group's summary, a step's body) is markdown.
             `false`: the text with its markers shown (a page still wraps
             it, and still draws its diagrams). Read each time the markers
             are drawn, the description when a step is shown, and the page
@@ -3570,8 +3573,9 @@ The tools ~
                The page is a buffer named `duet://explain-page`, of
                filetype `duet_explain_page`, drawn by Neovim's treesitter
                markdown highlighting with 'conceallevel' 2: emphasis,
-               code spans and a link's brackets and URL show without
-               their markers, and the fence lines of a fenced block are
+               code spans and links show without their markers (a
+               reference link's brackets hidden too, a backslash before a
+               marker shown), and the fence lines of a fenced block are
                hidden (a render plugin that you enable for the filetype
                `duet_explain_page` draws it instead). duet wraps the text
                at word boundaries to 90 columns, or to the diff's width
@@ -3579,10 +3583,13 @@ The tools ~
                its text, and a row never starts with a word that would
                make it another block (`-`, `#`, `1.`, `>`, …). Fenced
                blocks, diagrams, headings and tables (with or without a
-               leading `|`) are never wrapped; the spaces between two
-               words of a row are kept, and tabs are expanded to stops of
-               4 columns. Wrapped again (a resize, a diagram's result), the
-               page keeps the line at the top of its view there. The
+               leading `|`, up to a blank line or another block) are never
+               wrapped; the spaces between two words of a row are kept,
+               and tabs are expanded to stops of 4 columns. A fenced block
+               or a diagram opened on a list item's line keeps its bullet,
+               drawn over its first row. Wrapped again (a resize, a
+               diagram's result), the page keeps the line at the top of
+               its view there. The
                markdown is drawn only with the `markdown` and
                `markdown_inline` parsers and a markdown highlights query
                that hides fence lines (`conceal_lines`, as Neovim's own

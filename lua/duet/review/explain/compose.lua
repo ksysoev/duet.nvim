@@ -5,7 +5,7 @@
 --- without `markdown`) are not markdown: with markdown on they go into a fenced block whose fence
 --- lines the runtime query hides, each row in DuetExplainPageHead. The agent's text is wrapped at
 --- word boundaries to a width (PROSE_WIDTH at most), each row's width counted as shown (the hidden
---- markers left out, markdown.hidden()), the white space between two words of a row kept: a list
+--- markers Neovim's query conceals left out, markdown.hidden() with `query`), the white space between two words of a row kept: a list
 --- item's further rows under its text, a block quote's after its prefix, a paragraph line's after
 --- its indent; a fenced block, a heading, a table (its delimiter row's block, with or without a
 --- leading `|`) and a thematic break as written, never wrapped; a word wider than the room on a
@@ -143,6 +143,7 @@ end
 ---@field head { text: string, hl: boolean, source: string }[] duet's rows not added yet (one fenced block with markdown on)
 ---@field diagram integer the diagrams placed so far
 ---@field source string the source line of the lines added now (`<part>:<line>`)
+---@field list_col integer|nil the content column of the list item the line added now may be in
 local Composer = {}
 Composer.__index = Composer
 
@@ -230,6 +231,33 @@ function Composer:add_head(n, text)
   end
 end
 
+---The indent (cells) of a fence that replaces a list item's bullet line whose content starts at
+---`width`, for the markdown to read it as a fence: `width` when the list item before it holds it
+---(`list_col`, less than 4 more), else as near as the markdown reads a fence (3 cells past that
+---item's content, or 3 without one), so it is not an indented code block.
+---@param width integer
+---@return integer
+function Composer:fence_indent(width)
+  local col = self.list_col
+  if col and width < col + 4 then
+    return width
+  end
+  return math.min(width, (col or 0) + 3)
+end
+
+---The overlay of the bullet in `prefix` (a fence's prefix, a list item's bullet in it) on row
+---`row`, nil without a bullet.
+---@param prefix string
+---@param row integer
+---@return duet.explain.PageOverlay|nil
+local function bullet_overlay(prefix, row)
+  local at = prefix:find("%S")
+  if not at then
+    return nil
+  end
+  return { row = row, col = vim.fn.strdisplaywidth(prefix:sub(1, at - 1)), text = vim.trim(prefix), hl = "@markup.list" }
+end
+
 ---Add the diagram of index `self.diagram + 1` in place of a ```mermaid fence opened by `line`:
 ---with markdown on, in a fenced block opened after the fence's prefix (its indent, a list item's
 ---bullet), its lines under it, so it stays in a list item and the list goes on; with markdown off,
@@ -257,11 +285,12 @@ function Composer:add_diagram(line, source)
   end
   local on = self.opts.markdown
   local fence ---@type string|nil
+  -- The fence's indent: a fence line is hidden, a list item's bullet on it too, so the bullet is
+  -- drawn over the first row's indent instead (an overlay).
+  local fence_lead = (" "):rep(self:fence_indent(#spaces))
   if on then
-    -- At the bullet's indent, not after it: a fence line is hidden, and the bullet with it. The
-    -- bullet is drawn over the first row's indent instead.
     fence = fence_for(content)
-    self:add(spaces .. fence, 0, true)
+    self:add(fence_lead .. fence, 0, true)
   end
   local first = #self.out.lines
   for i, text in ipairs(content) do
@@ -271,22 +300,20 @@ function Composer:add_diagram(line, source)
       self:hl_last(#lead, group)
     end
   end
-  local bullet_at = prefix:find("%S")
-  if on and bullet_at then
-    local bullet_col = vim.fn.strdisplaywidth(prefix:sub(1, bullet_at - 1))
-    self.out.overlays[#self.out.overlays + 1] =
-      { row = first, col = bullet_col, text = vim.trim(prefix), hl = "@markup.list" }
+  local overlay = on and bullet_overlay(prefix, first)
+  if overlay then
+    self.out.overlays[#self.out.overlays + 1] = overlay
   end
   self.out.blocks[index] = { first = first, count = #content }
   if fence then
-    self:add(spaces .. fence, 0, true)
+    self:add(fence_lead .. fence, 0, true)
   end
 end
 
 ---Add a line as written, its width as shown (with markdown on, its inline markers left out).
 ---@param line string
 function Composer:add_written(line)
-  local hidden = self.opts.markdown and require("duet.review.markdown").hidden(line) or nil
+  local hidden = self.opts.markdown and require("duet.review.markdown").hidden(line, true) or nil
   self:add(line, shown_width(line, 1, #line, hidden))
 end
 
@@ -296,7 +323,7 @@ end
 ---@param rest string
 ---@param text string
 function Composer:add_wrapped(first, rest, text)
-  local hidden = self.opts.markdown and require("duet.review.markdown").hidden(text) or nil
+  local hidden = self.opts.markdown and require("duet.review.markdown").hidden(text, true) or nil
   -- Each word with the white space before it (`gap`), kept between two words of a row: a code
   -- span's run of spaces stays. A row's first word drops its gap.
   local words = {} ---@type { text: string, width: integer, gap: string }[]
@@ -405,6 +432,36 @@ local function delimiter_row(line)
   return true
 end
 
+---Follow the list items after `line` (not in a fenced block, nor a diagram's): a list item's sets
+---`list_col` to its content's column, a line at column 0 that is no list item ends them; a fence
+---(a list item's whose line it replaces too) leaves them.
+---@param line string
+function Composer:follow_list(line)
+  if require("duet.review.markdown").fence_open(line) then
+    return
+  end
+  local bullet = line:match("^(%s*[-*+]%s+)%S") or line:match("^(%s*%d+[.)]%s+)%S")
+  if bullet then
+    self.list_col = vim.fn.strdisplaywidth(bullet)
+  elseif line:find("^%S") then
+    self.list_col = nil
+  end
+end
+
+---Whether `line` ends a table: a blank line, or a line that starts another block (a fence, a
+---heading, a list item, a block quote), as GFM reads it.
+---@param line string
+---@return boolean
+local function ends_table(line)
+  return not line:find("%S")
+    or require("duet.review.markdown").fence_open(line) ~= nil
+    or line:find("^%s*#+%s") ~= nil
+    or line:find("^%s*#+$") ~= nil
+    or line:find("^%s*[-*+]%s+%S") ~= nil
+    or line:find("^%s*%d+[.)]%s+%S") ~= nil
+    or line:find("^%s*>") ~= nil
+end
+
 ---Add part number `n`, of the agent's markdown: its blank lines at the start and the end left
 ---out, its fenced blocks and tables as written (a fenced block left open closed at its end with
 ---markdown on), its diagrams (with `diagrams`) in place of their fences, the rest wrapped.
@@ -421,22 +478,30 @@ function Composer:add_markdown(n, part)
       at[fence.first - dropped] = { source = fence.source, last = fence.last - dropped }
     end
   end
-  local open ---@type { char: string, length: integer }|nil
-  -- In a table, from its header row to the next blank line.
+  -- The fenced block open: with markdown on, one opened on a list item's bullet line is written
+  -- at `lead` (fence_indent()), its bullet drawn over its first row (`bullet`).
+  local open ---@type { char: string, length: integer, lead?: string, bullet?: string }|nil
+  -- In a table, from its header row to a line that ends it (ends_table()).
   local in_table = false
+  self.list_col = nil
   local i = 1
   while i <= #lines do
     local line = lines[i]
     self.source = ("%d:%d"):format(n, i)
-    if in_table and not line:find("%S") then
+    if in_table and ends_table(line) then
       in_table = false
     end
     if open then
       if markdown.fence_closes(line, open.char, open.length) then
+        self:add(open.lead and open.lead .. vim.trim(line) or line, vim.fn.strdisplaywidth(line), self.opts.markdown)
         open = nil
-        self:add_fence(line)
       else
         self:add(line, vim.fn.strdisplaywidth(line))
+        local overlay = open.bullet and bullet_overlay(open.bullet, #self.out.lines - 1)
+        if overlay then
+          self.out.overlays[#self.out.overlays + 1] = overlay
+          open.bullet = nil
+        end
       end
     elseif at[i] then
       self:add_diagram(line, at[i].source)
@@ -444,20 +509,28 @@ function Composer:add_markdown(n, part)
     elseif in_table or (line:find("|", 1, true) and lines[i + 1] and delimiter_row(lines[i + 1])) then
       in_table = true
       self:add_written(line)
+      self:follow_list(line)
     else
-      local char, length = markdown.fence_open(line)
-      if char and length then
+      local char, length, _, indent = markdown.fence_open(line)
+      local prefix = line:sub(1, indent or 0)
+      if char and length and self.opts.markdown and prefix:find("%S") then
+        -- On a list item's bullet line: the fence at fence_indent(), the bullet an overlay.
+        local lead = (" "):rep(self:fence_indent(vim.fn.strdisplaywidth(prefix)))
+        open = { char = char, length = length, lead = lead, bullet = prefix }
+        self:add(lead .. line:sub(#prefix + 1), 0, true)
+      elseif char and length then
         open = { char = char, length = length }
         self:add_fence(line)
       else
         self:add_markdown_line(line)
       end
+      self:follow_list(line)
     end
     i = i + 1
   end
   if open and self.opts.markdown then
     -- Closed where the part ends, so the next part is not in it.
-    self:add(open.char:rep(open.length), 0, true)
+    self:add((open.lead or "") .. open.char:rep(open.length), 0, true)
   end
 end
 
