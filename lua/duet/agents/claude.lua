@@ -54,6 +54,10 @@
 ---   [value]`, `--teleport [session]`, `--cloud [session_id]`, `--session-id <uuid>`,
 ---   `--fork-session`; `claude --help` of 2.1.348, `--name=value` forms too): with them it would
 ---   open the user's conversation.
+--- - Resume (`spec.resume`, a restart): with `-c`/`--continue` in `args` (M.CONTINUE_FLAGS), which
+---   would open the most recent conversation of the project, maybe a review's side conversation,
+---   duet leaves it out and adds `--resume <id>` (2.1.348) after the `args`, the id the hooks gave.
+---   Without one, `args` stay as they are.
 --- - Read-only (`spec.read_only`): `--disallowedTools "Edit(//**)"`, a deny rule on every path. It
 ---   refuses Edit, Write and NotebookEdit (https://code.claude.com/docs/en/permissions; 2.1.348),
 ---   wins over allow rules, acceptEdits and bypassPermissions, and adds to a `--disallowedTools` of
@@ -91,6 +95,7 @@ M.capabilities = {
   status = { "busy", "done", "needs_you", "idle" },
   screen_busy = true,
   fork = true,
+  resume = true,
   read_only = true,
 }
 
@@ -159,6 +164,11 @@ M.SIDE_FLAGS = {
   ["--session-id"] = "value",
   ["--fork-session"] = "switch",
 }
+
+-- The user's flags that continue the most recent conversation, which a restart resumes by id
+-- instead (`spec.resume`).
+---@type table<string, duet.agents.FlagKind>
+M.CONTINUE_FLAGS = { ["-c"] = "switch", ["--continue"] = "switch" }
 
 -- The deny rule of a read-only session: the files every tool of Claude Code's edits, at any path.
 M.READ_ONLY_RULE = "Edit(//**)"
@@ -270,9 +280,17 @@ end
 function M:launch(spec)
   vim.validate("spec", spec, "table")
   vim.validate("spec.run_dir", spec.run_dir, "string")
+  local agents = require("duet.agents")
   local args = vim.deepcopy(self.args or {})
   if spec.side then
-    args = require("duet.agents").drop_flags(args, M.SIDE_FLAGS)
+    args = agents.drop_flags(args, M.SIDE_FLAGS)
+  end
+  local resume
+  if spec.resume and not spec.fork and not spec.side then
+    local kept = agents.drop_flags(args, M.CONTINUE_FLAGS)
+    if #kept < #args then
+      args, resume = kept, spec.resume
+    end
   end
   local argv = vim.list_extend(vim.deepcopy(self.cmd), args)
   local env = vim.deepcopy(M.SUGGESTION_ENV) ---@type table<string, any>
@@ -289,6 +307,8 @@ function M:launch(spec)
 
   if spec.fork then
     vim.list_extend(argv, { "--resume", spec.fork, "--fork-session" })
+  elseif resume then
+    vim.list_extend(argv, { "--resume", resume })
   end
   if spec.read_only then
     vim.list_extend(argv, { "--disallowedTools", M.READ_ONLY_RULE })

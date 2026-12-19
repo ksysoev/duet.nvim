@@ -119,6 +119,10 @@
 ---   handlers/default.ts) has no `--fork` for its TUI, only `opencode mini` and `run`, and `-s
 ---   <id>` of an unknown id makes a new session of that id: a v2, a v1 before 1.1.54 and a version
 ---   that tells neither start fresh (`fork_off`).
+--- - Resume (`spec.resume`, a restart): with `-c`/`--continue` in `args` (M.CONTINUE_FLAGS), which
+---   would open the most recent session, maybe a review's side conversation, duet leaves it out and
+---   adds `-s`'s `--session <id>` where a fork's flags go (v1 and v2: both TUIs take it), the id the
+---   status plugin gave. Without one, `args` stay as they are.
 --- - Read-only (`spec.read_only`), in the config (M.config_content). v1 (permission/index.ts,
 ---   agent/agent.ts, config/config.ts at v1.19.6): `permission.edit = "deny"`; edit, write and
 ---   apply_patch all ask `edit`, and a deny of every pattern hides them from the model. The last
@@ -162,6 +166,7 @@ M.capabilities = {
   screen_busy = true,
   -- v1 from 1.1.54 (M.FORK_SINCE_V1): `--session <id> --fork`.
   fork = true,
+  resume = true,
   read_only = true,
 }
 
@@ -935,6 +940,11 @@ function M.config_content(spec, user)
   return ordered.encode(config)
 end
 
+-- The user's flags that continue the most recent session, which a restart resumes by id instead
+-- (`spec.resume`).
+---@type table<string, duet.agents.FlagKind>
+M.CONTINUE_FLAGS = { ["-c"] = "switch", ["--continue"] = "switch" }
+
 -- The user's flags that pick the session the TUI opens (or fork it), which a side session leaves
 -- out of `args`: they would open the user's session, or fork another one than the main session's.
 local SESSION_SWITCHES = {
@@ -1017,7 +1027,8 @@ end
 ---`args` (drop_session_flags). A fork (spec.fork) adds `--session <id> --fork` after the user's `args`
 ---(before their `--`; fork_flags); an opencode that cannot fork (a v2, a
 ---v1 before M.FORK_SINCE_V1, a version that tells neither) starts fresh, and the plan's
----`fork_off` says why. A read-only session's denial is in the config (M.config_content).
+---`fork_off` says why. A restart's `spec.resume` puts `--session <id>` there in place of the user's
+---M.CONTINUE_FLAGS, when `args` have one. A read-only session's denial is in the config (M.config_content).
 ---@param spec duet.LaunchSpec
 ---@return duet.LaunchPlan
 function M:launch(spec)
@@ -1034,6 +1045,13 @@ function M:launch(spec)
   end
   local fork, fork_off
   args, fork, fork_off = fork_flags(spec, args)
+  if spec.resume and not spec.fork and not spec.side then
+    local kept = require("duet.agents").drop_flags(args, M.CONTINUE_FLAGS)
+    if #kept < #args then
+      -- In the fork's place: `-s` continues that session.
+      args, fork = kept, { "--session", spec.resume }
+    end
+  end
   -- The fork's flags before a `--` of the user's, after which every word is positional.
   local dashes = (vim.iter(ipairs(args)):find(function(_, word)
     return word == "--"

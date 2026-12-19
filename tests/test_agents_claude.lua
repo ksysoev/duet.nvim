@@ -147,6 +147,31 @@ local launch_cases = {
     env = {},
     files = {},
   },
+  -- A restart resumes the project's conversation by id in place of the user's --continue.
+  {
+    name = "a restart with --continue: resumes the conversation by id, after the user's args",
+    opts = { args = { "--model", "x", "--continue", "-c" } },
+    spec = { resume = "c1", mcp = MCP },
+    argv = { "claude", "--model", "x", "--resume", "c1", "--mcp-config", MCP_PATH },
+    env = {},
+    files = { [MCP_PATH] = mcp_json({ NVIM = "/s.sock" }) },
+  },
+  {
+    name = "a restart without --continue: the user's args as they are",
+    opts = { args = { "--model", "x", "--resume", "--", "-c" } },
+    spec = { resume = "c1" },
+    argv = { "claude", "--model", "x", "--resume", "--", "-c" },
+    env = {},
+    files = {},
+  },
+  {
+    name = "--continue without a conversation to resume: kept",
+    opts = { args = { "--continue" } },
+    spec = {},
+    argv = { "claude", "--continue" },
+    env = {},
+    files = {},
+  },
   {
     name = "read-only, fresh",
     spec = { read_only = true },

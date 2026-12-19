@@ -534,6 +534,44 @@ for _, case in ipairs(fork_cases) do
   end
 end
 
+-- A restart resumes the project's session by id (`--session <id>`, where a fork's flags go) in
+-- place of the user's -c or --continue; without one, their args as they are. v1 and v2 alike.
+T["launch()"]["a restart"] = MiniTest.new_set({
+  parametrize = {
+    {
+      "--continue: by id",
+      "1.19.6",
+      { "--model", "x/y", "--continue" },
+      { "opencode", "--model", "x/y", "--session", "ses_m" },
+    },
+    { "-c of a v2: by id", "opencode v2.6.3", { "-c" }, { "opencode", "--standalone", "--session", "ses_m" } },
+    { "an unknown version: by id", false, { "-c" }, { "opencode", "--session", "ses_m" } },
+    {
+      "before the user's --",
+      "1.19.6",
+      { "-c", "--model", "m", "--", "-c" },
+      { "opencode", "--model", "m", "--session", "ses_m", "--", "-c" },
+    },
+    {
+      "no continue flag: as they are",
+      "1.19.6",
+      { "--model", "x/y", "-s", "ses_a" },
+      { "opencode", "--model", "x/y", "-s", "ses_a" },
+    },
+    { "after --: as they are", "1.19.6", { "--", "--continue" }, { "opencode", "--", "--continue" } },
+  },
+})
+
+T["launch()"]["a restart"]["works"] = function(_, version, args, want)
+  version = version or nil
+  require("duet.config").setup({ agents = { opencode = { args = args } } })
+  eq(opencode():launch(spec({ version = version, resume = "ses_m" })).argv, want)
+  -- Without a session to resume, the user's args as they are.
+  local plain = opencode():launch(spec({ version = version })).argv
+  eq(vim.list_slice(plain, #plain - #args + 1), args)
+  eq(vim.list_contains(plain, "ses_m"), false)
+end
+
 local V2_PERMISSION = { action = "edit", resource = "*", effect = "deny" }
 local V2_POLICY = { action = "tool.use", resource = "edit:*", effect = "deny" }
 

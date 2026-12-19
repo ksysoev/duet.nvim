@@ -68,6 +68,13 @@
 ---   one. A side session starts fresh, and leaves the user's flags that pick a session or its id out
 ---   of `args` (M.SIDE_FLAGS: `--continue`, `-r`/`--resume[=VALUE]`, `--session-id <id>`,
 ---   `--connect[=ID]`; 1.0.128's cli-command-reference): with them it would open the user's session.
+--- - Resume (`spec.resume`, a restart; `copilot --help` of 1.0.129): with `--continue` in `args`
+---   (M.CONTINUE_FLAGS), which would open the most recent session, maybe a review's side
+---   conversation, duet leaves it out and adds `--resume=<id>` (one word: a bare `--resume` opens
+---   the picker) after the `args`, the id the hooks gave. Without one, `args` stay as they are.
+---   SessionStart runs as Copilot starts, with the new session's id: read_conversation() calls
+---   that session empty unless its `source` is "resume", so a restart before the first prompt
+---   leaves `args` as they are.
 --- - Read-only (`spec.read_only`; docs …/copilot-cli/allowing-tools, cli-command-reference, 1.0.128):
 ---   `--deny-tool=write` (M.READ_ONLY_FLAG, last), the tool kind "File creation or modification".
 ---   A deny wins over `--allow-all`, `--yolo`, `--allow-all-tools`, an `--allow-tool` and approvals
@@ -95,6 +102,7 @@ M.capabilities = {
   status = { "busy", "done", "needs_you", "idle" },
   screen_busy = true,
   -- No fork: Copilot CLI forks only from inside a session (`/fork`).
+  resume = true,
   read_only = true,
 }
 
@@ -108,6 +116,11 @@ M.SIDE_FLAGS = {
   ["--session-id"] = "value",
   ["--connect"] = "optional",
 }
+
+-- The user's flags that continue the most recent session, which a restart resumes by id instead
+-- (`spec.resume`).
+---@type table<string, duet.agents.FlagKind>
+M.CONTINUE_FLAGS = { ["--continue"] = "switch" }
 
 -- The flag of a read-only session, last: one word, so no variadic option before it takes more.
 M.READ_ONLY_FLAG = "--deny-tool=write"
@@ -274,9 +287,17 @@ end
 function M:launch(spec)
   vim.validate("spec", spec, "table")
   vim.validate("spec.run_dir", spec.run_dir, "string")
+  local agents = require("duet.agents")
   local args = vim.deepcopy(self.args or {})
   if spec.side then
-    args = require("duet.agents").drop_flags(args, M.SIDE_FLAGS)
+    args = agents.drop_flags(args, M.SIDE_FLAGS)
+  end
+  if spec.resume and not spec.side then
+    local kept = agents.drop_flags(args, M.CONTINUE_FLAGS)
+    if #kept < #args then
+      -- One word: a bare `--resume` opens the picker.
+      args = vim.list_extend(kept, { "--resume=" .. spec.resume })
+    end
   end
   local argv = vim.list_extend(vim.deepcopy(self.cmd), args)
   local env = {}
@@ -441,9 +462,11 @@ function M:read_status(payload)
 end
 
 ---The session id in a payload of the hook `status`: `session_id`, else `sessionId` (a
----Notification's), nil without one. Pure.
+---Notification's), nil without one; and whether the session has had no turn yet: a SessionStart
+---whose `source` is not "resume" (Copilot runs it as it starts, before any prompt). Pure.
 ---@param payload any the hook's input
 ---@return string|nil
+---@return boolean|nil empty
 function M:read_conversation(payload)
   payload = util.arg(payload)
   if type(payload) ~= "table" then
@@ -452,7 +475,8 @@ function M:read_conversation(payload)
   for _, key in ipairs({ "session_id", "sessionId" }) do
     local id = payload[key]
     if type(id) == "string" and id ~= "" then
-      return id
+      local start = field(payload, { "hook_event_name", "hookEventName" }) == "SessionStart"
+      return id, start and field(payload, { "source" }) ~= "resume"
     end
   end
   return nil

@@ -47,6 +47,7 @@ T["get()"]["returns the default agent"] = function()
     status = { "busy", "done", "needs_you", "idle" },
     screen_busy = true,
     fork = true,
+    resume = true,
     read_only = true,
   })
 end
@@ -64,6 +65,7 @@ T["get()"]["returns the built-in codex adapter"] = function()
     screen_busy = true,
     status_trust = true,
     fork = true,
+    resume = true,
     read_only = true,
   })
   eq(agents().complete_names("co"), { "codex", "copilot" })
@@ -81,6 +83,7 @@ T["get()"]["returns the built-in copilot adapter, with its status and plan hook"
     skills = true,
     status = { "busy", "done", "needs_you", "idle" },
     screen_busy = true,
+    resume = true,
     read_only = true,
   })
   eq(type(agent.read_status), "function")
@@ -406,6 +409,8 @@ local side_caps_errors = {
   { name = "fork not a boolean", caps = { fork = "yes" }, reads = true, err = "adapter.capabilities.fork:" },
   { name = "fork without read_conversation", caps = { fork = true }, err = "fork needs read_conversation" },
   { name = "read_only not a boolean", caps = { read_only = 1 }, err = "adapter.capabilities.read_only:" },
+  { name = "resume not a boolean", caps = { resume = "yes" }, reads = true, err = "adapter.capabilities.resume:" },
+  { name = "resume without read_conversation", caps = { resume = true }, err = "resume needs read_conversation" },
 }
 
 for _, case in ipairs(side_caps_errors) do

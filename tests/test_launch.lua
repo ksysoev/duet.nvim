@@ -56,6 +56,7 @@ local ALL = {
   skills = { { name = "tour", description = "When asked for a tour", content = "Give the tour." } },
   tool_timeout_ms = 1000,
   fork = "c1",
+  resume = "m1",
   read_only = true,
 }
 -- The base fields every spec has; the run dir is always under run_root(), so remove() can delete it.
@@ -91,13 +92,26 @@ local spec_cases = {
     want = { fork = "c1" },
   },
   {
+    name = "resume keeps resume",
+    caps = { mcp = false, plan_hook = false, system_prompt = false, resume = true },
+    want = { resume = "m1" },
+  },
+  {
     name = "read_only keeps read_only",
     caps = { mcp = false, plan_hook = false, system_prompt = false, read_only = true },
     want = { read_only = true },
   },
   {
     name = "all capabilities keep every part",
-    caps = { mcp = true, plan_hook = true, system_prompt = true, skills = true, fork = true, read_only = true },
+    caps = {
+      mcp = true,
+      plan_hook = true,
+      system_prompt = true,
+      skills = true,
+      fork = true,
+      resume = true,
+      read_only = true,
+    },
     want = {
       mcp = MCP,
       tool_timeout_ms = 1000,
@@ -105,6 +119,7 @@ local spec_cases = {
       system_prompt = "be nice",
       skills = ALL.skills,
       fork = "c1",
+      resume = "m1",
       read_only = true,
     },
   },

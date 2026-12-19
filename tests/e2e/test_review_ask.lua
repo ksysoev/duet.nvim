@@ -1126,6 +1126,37 @@ continued["a fork starts without it, with duet's --resume <id> --fork-session"] 
   eq(vim.list_slice(args, 1, 5), { "--model", "m", "--resume", "m1", "--fork-session" })
 end
 
+---`:Duet restart`, and the args the main agent that replaces session `old` was started with.
+---@param old string
+---@return string[]
+local function restart_args(old)
+  e.cmd(child, "Duet restart")
+  return e.wait_for_info(child, function(info)
+    local session = e.session(child)
+    return session ~= nil and session.id ~= old and info.pid == child.lua_get("vim.fn.jobpid(...)", { session.job })
+  end).args
+end
+
+-- A restart after a side conversation, which --continue could reopen, resumes the main one by id.
+continued[":Duet restart after a side conversation resumes the main conversation by id"] = function()
+  main_session({ { "SessionStart", "m1", "startup" }, { "UserPromptSubmit", "m1" } })
+  local main = e.session(child).id
+  local _, args = ask_side()
+  eq(flag(args, "--resume"), "m1")
+  local restarted = restart_args(main)
+  eq(vim.list_contains(restarted, "--continue"), false)
+  eq(vim.list_slice(restarted, 1, 4), { "--model", "m", "--resume", "m1" })
+end
+
+continued[":Duet restart before any turn keeps it"] = function()
+  main_session({ { "SessionStart", "m1", "startup" } })
+  local main = e.session(child).id
+  ask_side()
+  local restarted = restart_args(main)
+  eq(vim.list_slice(restarted, 1, 3), { "--continue", "--model", "m" })
+  eq(flag(restarted, "--resume"), nil)
+end
+
 fork["an adapter without the capabilities starts fresh, read-only by its instructions"] = function()
   child.lua([[
     local claude = require("duet.agents.claude")

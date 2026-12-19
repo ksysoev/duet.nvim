@@ -323,6 +323,60 @@ for _, case in ipairs(resume_cases) do
   end
 end
 
+-- A restart resumes the project's conversation by id (`resume <id>`, where a fork's `fork <id>`
+-- goes) in place of a `resume --last` of the user's; other args stay as they are.
+local restart_cases = {
+  {
+    name = "resume --last: by id",
+    args = { "resume", "--last" },
+    argv = { "codex", "resume", "m1" },
+  },
+  {
+    name = "resume --last with options and a prompt: its options kept, at the root",
+    args = { "-m", "o3", "resume", "--last", "--search", "go on" },
+    argv = { "codex", "-m", "o3", "--search", "resume", "m1" },
+  },
+  {
+    name = "a bare resume (the picker): as it is",
+    args = { "resume", "--search" },
+    argv = { "codex", "resume", "--search" },
+  },
+  {
+    name = "resume of an id of the user's: as it is",
+    args = { "resume", "abc" },
+    argv = { "codex", "resume", "abc" },
+  },
+  {
+    name = "fork --last: as it is",
+    args = { "fork", "--last" },
+    argv = { "codex", "fork", "--last" },
+  },
+  {
+    name = "--last after the subcommand's --: as it is",
+    args = { "resume", "--", "--last" },
+    argv = { "codex", "resume", "--", "--last" },
+  },
+  {
+    name = "no subcommand: as it is",
+    args = { "--search", "--last" },
+    argv = { "codex", "--search", "--last" },
+  },
+}
+
+for _, case in ipairs(restart_cases) do
+  T["launch()"]["a restart: " .. case.name] = function()
+    require("duet.config").setup({ agents = { codex = { args = case.args } } })
+    eq(codex():launch(spec({ resume = "m1" })).argv, case.argv)
+    -- Without a conversation to resume, the user's args as they are.
+    eq(codex():launch(spec({})).argv, vim.list_extend({ "codex" }, case.args))
+  end
+end
+
+T["launch()"]["a restart: by id before duet's -c"] = function()
+  require("duet.config").setup({ agents = { codex = { args = { "resume", "--last" } } } })
+  eq(codex():launch(spec({ resume = "m1", mcp = MCP })).argv, vim.list_extend({ "codex", "resume", "m1" }, mcp_flags()))
+end
+
 T["launch()"]["side sessions: the user's cmd is left as it is"] = function()
   require("duet.config").setup({ agents = { codex = { cmd = { "codex", "--yolo" } } } })
   eq(codex():launch(spec({ read_only = true })).argv, vim.list_extend({ "codex", "--yolo" }, READ_ONLY))

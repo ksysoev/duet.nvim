@@ -90,6 +90,11 @@
 ---   `--include-non-interactive` and its positional words (a session id, a prompt): drop_resume().
 ---   Its options stay, at the root, which takes them all. Else a fork would be `codex resume --last
 ---   … fork <id>`, and a fresh side session would resume.
+--- - Resume (`spec.resume`, a restart): a `resume --last` in `args` (resumes_last()) would open the
+---   most recent session of the folder, maybe a review's side conversation: duet leaves it out with
+---   what picks its session (drop_resume()) and adds `resume <id>` where a fork's `fork <id>` goes,
+---   the id the hooks or the notify gave. A `fork --last`, a bare `resume` (the picker) and a
+---   `resume <id>` of the user's stay as they are, and so do `args` without a `resume --last`.
 --- - Read-only (`spec.read_only`): `--sandbox read-only --ask-for-approval never`, last, so they
 ---   apply to the fork too. The sandbox covers apply_patch and the shell (a write is "operation not
 ---   permitted"); `never`: an edit is refused at once rather than offered to the user, who could
@@ -124,6 +129,7 @@ M.capabilities = {
   -- Its hooks run only once the user trusts them; its notify always does.
   status_trust = true,
   fork = true,
+  resume = true,
   read_only = true,
 }
 
@@ -475,21 +481,18 @@ local function drop_permission_flags(words)
   return out
 end
 
----`words` (the user's `args`) without a `resume` or `fork` subcommand and what picks its session:
----the subcommand is the first word that is neither an option nor an option's value
----(M.VALUE_OPTIONS), before any `--`; after it, RESUME_SWITCHES and every positional word go (the
----session id, a prompt for it), and its options stay. `words` as they are when that first word is
----another (a prompt, another subcommand). Pure.
+---Where a `resume` or `fork` subcommand is in `words` (the user's `args`): the first word that is
+---neither an option nor an option's value (M.VALUE_OPTIONS), before any `--`, when it is one of
+---them; nil when that word is another (a prompt, another subcommand) or there is none. Pure.
 ---@param words string[]
----@return string[]
-local function drop_resume(words)
+---@return integer|nil
+local function resume_subcommand(words)
   local i = 1
-  local sub
-  while i <= #words and not sub do
+  while i <= #words do
     local word = words[i]
     local takes = M.VALUE_OPTIONS[word]
     if word == "--" then
-      return words
+      return nil
     elseif takes == "one" then
       i = i + 1
     elseif takes == "many" then
@@ -497,18 +500,45 @@ local function drop_resume(words)
         i = i + 1
       end
     elseif not vim.startswith(word, "-") then
-      if word ~= "resume" and word ~= "fork" then
-        return words
-      end
-      sub = i
+      return (word == "resume" or word == "fork") and i or nil
     end
     i = i + 1
   end
+  return nil
+end
+
+---Whether `words` (the user's `args`) continue the most recent session: a `resume` subcommand
+---(resume_subcommand()) with `--last` after it, before any `--`. A `fork --last` copies it, and a
+---bare `resume` opens the picker: neither is. Pure.
+---@param words string[]
+---@return boolean
+local function resumes_last(words)
+  local sub = resume_subcommand(words)
+  if not sub or words[sub] ~= "resume" then
+    return false
+  end
+  for i = sub + 1, #words do
+    if words[i] == "--" then
+      return false
+    elseif words[i] == "--last" then
+      return true
+    end
+  end
+  return false
+end
+
+---`words` (the user's `args`) without a `resume` or `fork` subcommand and what picks its session
+---(resume_subcommand()): after it, RESUME_SWITCHES and every positional word go (the session id, a
+---prompt for it), and its options stay. `words` as they are without one. Pure.
+---@param words string[]
+---@return string[]
+local function drop_resume(words)
+  local sub = resume_subcommand(words)
   if not sub then
     return words
   end
   local out = vim.list_slice(words, 1, sub - 1)
-  i = sub + 1
+  local i = sub + 1
   while i <= #words do
     local word = words[i]
     local takes = M.VALUE_OPTIONS[word]
@@ -545,10 +575,16 @@ function M:launch(spec)
   if spec.read_only then
     args = drop_permission_flags(args)
   end
+  local resume
+  if spec.resume and not spec.fork and not spec.side and resumes_last(args) then
+    args, resume = drop_resume(args), spec.resume
+  end
   local argv = vim.list_extend(vim.deepcopy(self.cmd), args)
   local fork_off
   if spec.fork and require("duet.agents").version_at_least(spec.version, M.FORK_SINCE, VERSION_PREFIX) then
     vim.list_extend(argv, { "fork", spec.fork })
+  elseif resume then
+    vim.list_extend(argv, { "resume", resume })
   elseif spec.fork then
     local version = require("duet.agents").parse_version(spec.version, VERSION_PREFIX)
     fork_off = ("codex %s has no `codex fork` (it needs %s)"):format(version, M.FORK_SINCE)

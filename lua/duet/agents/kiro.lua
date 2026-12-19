@@ -118,6 +118,10 @@
 ---   a copy only from inside a session, `/chat save` then `/chat load`, or `/tangent`). A side
 ---   session starts fresh, and leaves the user's `-r`/`--resume`, `--resume-id <id>` and
 ---   `--resume-picker` out of `args` (M.SIDE_FLAGS): with them it would open the user's conversation.
+--- - Resume (`spec.resume`, a restart; `kiro-cli chat --help` of 3.10.2): with `-r`/`--resume` in
+---   `args` (M.CONTINUE_FLAGS), which would open the most recent conversation of the folder, maybe
+---   a review's side conversation, duet leaves it out and adds `--resume-id <id>` after the `args`,
+---   the id the hooks gave. Without one, `args` stay as they are.
 --- - Read-only (`spec.read_only`), in duet's agent file (M.agent_config(); the main session's is
 ---   unchanged): M.WRITE_TOOLS added to its `excludedTools`, which hides them
 ---   (https://kiro.dev/docs/custom-agents/configuration-reference/), and the permission rule
@@ -161,6 +165,7 @@ M.capabilities = {
   status = { "busy", "done", "needs_you" },
   screen_busy = true,
   -- No fork: Kiro CLI copies a session only from inside one (`/chat save`, `/chat load`).
+  resume = true,
   read_only = true,
 }
 
@@ -684,6 +689,11 @@ M.SIDE_FLAGS = {
   ["--resume-picker"] = "switch",
 }
 
+-- The user's flags that continue the most recent conversation, which a restart resumes by id
+-- instead (`spec.resume`).
+---@type table<string, duet.agents.FlagKind>
+M.CONTINUE_FLAGS = { ["-r"] = "switch", ["--resume"] = "switch" }
+
 ---Build the command line, environment, files and mirrors for a session. Pure: no I/O.
 ---@param spec duet.LaunchSpec
 ---@return duet.LaunchPlan
@@ -695,6 +705,11 @@ function M:launch(spec)
   local _, args = M.split_agent_arg(self.args or {})
   if spec.side then
     args = require("duet.agents").drop_flags(args, M.SIDE_FLAGS)
+  elseif spec.resume then
+    local kept = require("duet.agents").drop_flags(args, M.CONTINUE_FLAGS)
+    if #kept < #args then
+      args = vim.list_extend(kept, { "--resume-id", spec.resume })
+    end
   end
   vim.list_extend(argv, args)
   local user_home = M.user_home(given_home(self.env))

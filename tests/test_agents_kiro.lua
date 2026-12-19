@@ -817,6 +817,28 @@ for _, case in ipairs(side_cases) do
   end
 end
 
+-- A restart resumes the project's conversation by id (`--resume-id <id>`, after the user's args) in
+-- place of their -r or --resume; without one, their args as they are.
+local restart_cases = {
+  {
+    name = "--resume and -r: by id",
+    args = { "-r", "--model", "m", "--resume" },
+    argv = { "--model", "m", "--resume-id", "k1" },
+  },
+  { name = "the picker: as it is", args = { "--resume-picker" }, argv = { "--resume-picker" } },
+  { name = "a --resume-id of the user's: as it is", args = { "--resume-id", "k9" }, argv = { "--resume-id", "k9" } },
+}
+
+for _, case in ipairs(restart_cases) do
+  T["launch()"]["a restart: " .. case.name] = function()
+    require("duet.config").setup({ agents = { kiro = { args = case.args } } })
+    local main = kiro():launch(spec())
+    local start = vim.list_slice(main.argv, 1, #main.argv - #case.args)
+    eq(vim.list_slice(main.argv, #start + 1), case.args)
+    eq(kiro():launch(spec({ resume = "k1" })).argv, vim.list_extend(vim.deepcopy(start), case.argv))
+  end
+end
+
 T["launch()"]["gets read-only but no fork from duet.launch, its capabilities"] = function()
   vim.env.KIRO_HOME = h.tmp_dir()
   local cli = h.tmp_dir() .. "/kiro-cli"

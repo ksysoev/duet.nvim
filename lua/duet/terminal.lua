@@ -526,6 +526,8 @@ end
 ---@field hooks_off? string[] duet's hooks a side session's agent is not given (the same)
 ---@field fork? string the conversation a side session starts with a copy of, if its agent can
 ---@field read_only? boolean a side session's agent is kept from changing files, if it can be
+---@field resume? string the conversation a restart resumes in place of the user's flag that continues the
+---  most recent one, if its agent can (see Session:restart())
 
 ---Create a session and start the agent: prepare its launch plan with `duet.launch` (spec,
 ---adapter plan, files in the run dir) and spawn the job in a terminal buffer.
@@ -545,7 +547,7 @@ function Session.new(agent, opts)
   if not options then
     return nil, ("terminal: %s launch failed: %s"):format(agent.name, options_err)
   end
-  options.fork, options.read_only = opts.fork, opts.read_only
+  options.fork, options.read_only, options.resume = opts.fork, opts.read_only, opts.resume
   -- Every side session, so its adapter leaves out the user's flags that pick a conversation.
   options.side = opts.side ~= nil or nil
   local spec = launch.spec(agent, options)
@@ -1205,7 +1207,10 @@ end
 ---one's job is still being stopped. If the new session fails to start, this one is left as
 ---it was. When this one's buffer can't be wiped yet (see Session:stop()), the new session
 ---is returned with a warning that says so. A side session is not restarted: its owner would be
----left with the old one.
+---left with the old one. The new session resumes this one's conversation by id (`spec.resume`), when
+---duet knows it and it has had a turn: an adapter with `capabilities.resume` puts that in place of
+---a flag of the user's `args` that continues the most recent conversation, which could be a
+---review's side conversation.
 ---@return duet.Session|nil session the new session
 ---@return string|nil err why the new session did not start, or, with a session, a warning:
 ---  the old buffer is wiped later
@@ -1219,7 +1224,12 @@ function Session:restart()
     return nil, err
   end
   local win = self:window()
-  local new, new_err = Session.new(agent, { root = self.root, win = win, hidden = win == nil, replaces = self })
+  local resume = not self.conversation_empty and self.conversation_id or nil
+  if resume then
+    require("duet.log").debug("terminal: restarting %s: its conversation is %s", self.id, resume)
+  end
+  local new, new_err =
+    Session.new(agent, { root = self.root, win = win, hidden = win == nil, replaces = self, resume = resume })
   if not new then
     return nil, new_err
   end

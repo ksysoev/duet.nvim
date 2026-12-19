@@ -25,6 +25,11 @@ local M = {}
 ---  `fork`'s copy, never one the user's `args` pick, so the adapter leaves its CLI's flags that open,
 ---  continue or pick a conversation, or set the new one's id, out of `args` (M.drop_flags()), whether
 ---  it forks or not; for every agent, no capability needed
+---@field resume? string the conversation (an id its read_conversation() gave, one with a turn) of the
+---  session this one restarts (duet.Session:restart()): when the user's `args` carry the CLI's flag
+---  that continues the most recent conversation (which may be a review's side conversation), the
+---  adapter leaves that flag out and resumes this one by id in its place; without such a flag,
+---  `args` stay as they are. Only with `capabilities.resume`; never set with `fork` or `side`
 ---@field config? any what the adapter's `read_config(cwd)` returned for this session; nil without
 ---  `read_config`, when it returned nil or when it threw
 
@@ -105,6 +110,9 @@ local M = {}
 ---@field fork? boolean the agent can start with a copy of one of its conversations, also while that one runs
 ---  a tool (`spec.fork`). Requires read_conversation, which gives duet the id. Missing: a side session that
 ---  would be a copy starts fresh
+---@field resume? boolean on a restart, the agent can resume one of its conversations by id in place of
+---  the user's flag that continues the most recent one (`spec.resume`). Requires read_conversation,
+---  which gives duet the id. Missing: a restart keeps the user's `args` as they are
 ---@field read_only? boolean the agent can start with its own tools barred from changing files
 ---  (`spec.read_only`); its shell may still do so. Missing: only its instructions say not to
 
@@ -251,8 +259,9 @@ end
 ---one whose `capabilities.status` is not a non-empty list of status events, one with it but
 ---without `read_status` and the events that run the hook `status` (`hook_events.status`), and one
 ---whose `capabilities.screen_busy` is not a boolean, or is true without `read_screen`, and one whose
----`capabilities.status_trust`, `capabilities.fork` or `capabilities.read_only` is not a boolean, or
----whose `capabilities.fork` is true without `read_conversation`; a malformed
+---`capabilities.status_trust`, `capabilities.fork`, `capabilities.resume` or `capabilities.read_only`
+---is not a boolean, or whose `capabilities.fork` or `capabilities.resume` is true without
+---`read_conversation`; a malformed
 ---`hook_events`, and a `hook_off`, `read_conversation` or `read_turn` that is not a function, are too.
 ---@param adapter duet.Agent
 function M.register(adapter)
@@ -305,6 +314,11 @@ function M.register(adapter)
   -- What a fork is of comes from the hook `status`.
   if adapter.capabilities.fork and not adapter.read_conversation then
     error(("agents: %s: capabilities.fork needs read_conversation"):format(adapter.name), 2)
+  end
+  vim.validate("adapter.capabilities.resume", adapter.capabilities.resume, "boolean", true)
+  -- So does the id a restart resumes.
+  if adapter.capabilities.resume and not adapter.read_conversation then
+    error(("agents: %s: capabilities.resume needs read_conversation"):format(adapter.name), 2)
   end
   if adapter.name == "" then
     error("agents: adapter name must not be empty", 2)
