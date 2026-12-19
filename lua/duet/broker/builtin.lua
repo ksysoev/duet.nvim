@@ -221,15 +221,17 @@ M.tools = {
     description = "Walk the user through changes in their Neovim editor, as an ordered tour, and wait "
       .. "for their review. Call it when the user asks you to explain, present or walk them through "
       .. "changes: yours, or others' that you explain (see `read_only`). Give a `title`, an `overview` (opened "
-      .. "first as a page over the diff: what the changes are for and why, the route, the risk, what you "
-      .. "verified; a few lines) and `groups` of `steps`, in the order to read them: related changes together, what a "
-      .. "part depends on before it. A step points at a range of a file of the diff (`file`, `line`, "
+      .. "first as a page in the diff area, in place of a file: what the changes are for and why, the route, "
+      .. "the risk, what you verified; a few lines) and `groups` of `steps`, in the order to read them: "
+      .. "related changes together, what a part depends on before it. A step points at a range of a file "
+      .. "of the diff (`file`, `line`, "
       .. '`end_line`; `side` "old" for removed lines, old-file numbering), or is text only (no `file`). '
-      .. "The overview and a text-only step open as a page over the diff: markdown, with each Mermaid "
-      .. "diagram drawn in place, next to the text it supports. A text-only step may stand before or after "
-      .. "any step, the first and the last included: before a step, a concept the reader needs to follow its "
-      .. "code; after steps, what they did together. Add one sparingly, only for a concept the notes cannot "
-      .. "carry in 1 to 3 sentences (a protocol, a lifecycle, a data flow, an invariant across files), and "
+      .. "The overview and a text-only step open as a page in the diff area, in place of a file: markdown, "
+      .. "with each Mermaid diagram drawn in place, next to the text it supports. A text-only step may "
+      .. "stand before or after any step, the first and the last included: before a step, a concept the "
+      .. "reader needs to follow its code; after steps, what they did together. Add one sparingly, only "
+      .. "for a concept the notes cannot carry in 1 to 3 sentences (a protocol, a lifecycle, a data flow, "
+      .. "an invariant across files), and "
       .. "never to repeat the notes or restate the diff. Such a concept goes on a page next to the step "
       .. "that needs it, not in the overview, which stays the big picture. "
       .. "Every step explains itself in `body`, a note shown under the step's title in the diff (on its "
@@ -272,7 +274,8 @@ M.tools = {
         title = { type = "string", description = "The explanation's title, one line." },
         overview = {
           type = "string",
-          description = "The big picture, opened first as a page over the diff, in a few lines (may be empty): "
+          description = "The big picture, opened first as a page in the diff area, in place of a file, in a few "
+            .. "lines (may be empty): "
             .. "what the changes are for and why, the route the tour takes, where the risk is, what is "
             .. "mechanical, and what you verified and how. Markdown is drawn, its markers hidden: sparingly, "
             .. "as in `body`; a short heading is highlighted. A diagram, drawn in place, may explain any "
@@ -349,7 +352,8 @@ M.tools = {
                       type = "string",
                       description = "A file of the diff, or an unchanged file at the reviewed version (a "
                         .. "context step, new side only), relative to the project root; none: a text-only step, "
-                        .. "a page over the diff that explains a concept before or after any step.",
+                        .. "a page in the diff area, in place of a file, that explains a concept before or after "
+                        .. "any step.",
                     },
                     side = {
                       type = "string",
