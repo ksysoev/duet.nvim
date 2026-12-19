@@ -91,7 +91,8 @@
 ---   none). No idle: SessionStart runs at the first prompt, not at start-up, and again for each
 ---   subagent. A subagent runs the agent's hooks with its own `session_id` and nothing that marks
 ---   it: its prompt and tool calls report busy, its permission requests needs you. Its end runs
----   SubagentStop and SessionEnd, not Stop (seen with 3.10.2), so it reports no done. Esc or
+---   SubagentStop and SessionEnd, not Stop (seen with 3.10.2), so it reports no done. So the
+---   session's conversation id is a Stop's `session_id` only (M:read_conversation()). Esc or
 ---   Ctrl+C mid-turn runs no Stop, an Esc on a permission prompt runs PostToolUse (the call
 ---   cancelled) and no Stop, and an Esc while an allowed command runs runs no hook: the screen
 ---   ends the busy or needs you they leave (`capabilities.screen_busy`). PermissionRequest runs
@@ -121,7 +122,7 @@
 --- - Resume (`spec.resume`, a restart; `kiro-cli chat --help` of 3.10.2): with `-r`/`--resume` in
 ---   `args` (M.CONTINUE_FLAGS), which would open the most recent conversation of the folder, maybe
 ---   a review's side conversation, duet leaves it out and adds `--resume-id <id>` after the `args`,
----   the id the hooks gave. Without one, `args` stay as they are.
+---   the id a Stop gave (a turn's end). Without one, `args` stay as they are.
 --- - Read-only (`spec.read_only`), in duet's agent file (M.agent_config(); the main session's is
 ---   unchanged): M.WRITE_TOOLS added to its `excludedTools`, which hides them
 ---   (https://kiro.dev/docs/custom-agents/configuration-reference/), and the permission rule
@@ -812,11 +813,13 @@ function M:read_status(payload)
   return event
 end
 
----The session id in a payload of the hook `status`: `session_id`, nil without one. Pure.
+---The session id in a payload of the hook `status`: `session_id` of a Stop, nil without one or for
+---another event. Only Stop is the main agent's alone: a subagent runs the other hooks with its own
+---`session_id`, and ends with SubagentStop. Pure.
 ---@param payload any the hook's input
 ---@return string|nil
 function M:read_conversation(payload)
-  if type(payload) ~= "table" then
+  if type(payload) ~= "table" or payload.hook_event_name ~= "Stop" then
     return nil
   end
   local id = payload.session_id

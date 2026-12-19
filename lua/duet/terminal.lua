@@ -36,6 +36,8 @@ local windows = require("duet.terminal.windows")
 ---@field conversation_id string|nil the agent's conversation id, from its last payload of the hook
 ---  `status` that had one (duet.status; the adapter's read_conversation)
 ---@field conversation_empty boolean|nil that conversation has had no turn yet, as far as the payload says
+---@field resumed string|nil the conversation the session was started to resume (`spec.resume`; see
+---  Session:restart()), which a restart resumes again until a hook reports the agent's own
 ---@field forked_from string|nil the id of the conversation a side session started with a copy of; nil when
 ---  it started fresh, also when the adapter declined the fork (its plan's `fork_off`)
 ---@field buf integer terminal buffer
@@ -562,6 +564,7 @@ function Session.new(agent, opts)
     agent = agent,
     root = root,
     side = opts.side,
+    resumed = opts.resume,
     forked_from = not plan.fork_off and spec.fork or nil,
     run_dir = spec.run_dir,
     argv = plan.argv,
@@ -1210,7 +1213,9 @@ end
 ---left with the old one. The new session resumes this one's conversation by id (`spec.resume`), when
 ---duet knows it and it has had a turn: an adapter with `capabilities.resume` puts that in place of
 ---a flag of the user's `args` that continues the most recent conversation, which could be a
----review's side conversation.
+---review's side conversation. Before any hook has reported one, that is the conversation this
+---session was started to resume (`self.resumed`), so a second restart resumes it too; a reported
+---one wins, also an empty one (after `/clear`), which resumes none.
 ---@return duet.Session|nil session the new session
 ---@return string|nil err why the new session did not start, or, with a session, a warning:
 ---  the old buffer is wiped later
@@ -1224,7 +1229,10 @@ function Session:restart()
     return nil, err
   end
   local win = self:window()
-  local resume = not self.conversation_empty and self.conversation_id or nil
+  local resume = self.resumed
+  if self.conversation_id ~= nil then
+    resume = not self.conversation_empty and self.conversation_id or nil
+  end
   if resume then
     require("duet.log").debug("terminal: restarting %s: its conversation is %s", self.id, resume)
   end

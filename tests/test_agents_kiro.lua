@@ -1342,11 +1342,18 @@ end
 
 T["read_conversation()"] = MiniTest.new_set({
   parametrize = {
-    { "session_id", PAYLOADS.Stop, "k-1" },
+    { "Stop: its session_id", PAYLOADS.Stop, "k-1" },
+    { "Stop with a subagent still running: its session_id", PAYLOADS.StopSubagent, "k-1" },
+    -- A subagent runs these with its own session_id: only Stop is the main agent's alone.
+    { "UserPromptSubmit: none", PAYLOADS.UserPromptSubmit, false },
+    { "PermissionRequest: none", PAYLOADS.PermissionRequest, false },
+    { "PostToolUse: none", PAYLOADS.PostToolUse, false },
+    { "SessionStart: none", PAYLOADS.SessionStart, false },
+    { "SubagentStop: none", { session_id = "k-2", hook_event_name = "SubagentStop" }, false },
     { "none", { hook_event_name = "Stop" }, false },
-    { "empty", { session_id = "" }, false },
-    { "null", { session_id = vim.NIL }, false },
-    { "not a string", { session_id = 1 }, false },
+    { "empty", { session_id = "", hook_event_name = "Stop" }, false },
+    { "null", { session_id = vim.NIL, hook_event_name = "Stop" }, false },
+    { "not a string", { session_id = 1, hook_event_name = "Stop" }, false },
     { "not an object", "k-1", false },
   },
 })
