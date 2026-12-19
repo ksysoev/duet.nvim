@@ -1107,10 +1107,17 @@ M.register_system_prompt(
     .. "changes together, what a part depends on before it, the core or riskiest group as early as that "
     .. "allows. Each step has a note in `body` (1 to 3 sentences of prose: what the chunk does and "
     .. "why, never a restatement of the diff; markdown, which duet draws, sparingly: `code` for "
-    .. "identifiers, **bold** for the one thing to check) and points at a range of a file of the diff (`file`, "
-    .. '`line`, `end_line`; `side` "old" for removed lines), or is text only. A Mermaid diagram (a '
-    .. "small ```mermaid fenced block, a `flowchart` or a `sequenceDiagram`) goes only in the overview "
-    .. "or a text-only step, and only when the control or data flow changes. Where unchanged code "
+    .. "identifiers, **bold** for the one thing to check, no tables, short headings only on a page) "
+    .. "and points at a range of a file of the diff (`file`, "
+    .. '`line`, `end_line`; `side` "old" for removed lines), or is text only. The overview and a '
+    .. "text-only step open as a page over the diff: markdown with Mermaid diagrams drawn in place. A "
+    .. "text-only step can stand before or after any step, the first and the last included: before a "
+    .. "step, a concept the reader needs to follow its code; after steps, what they did together. Add "
+    .. "one sparingly, only for a concept the notes cannot carry in 1 to 3 sentences (a protocol, a "
+    .. "lifecycle, a data flow, an invariant across files), never repeating the notes or the diff. A "
+    .. "Mermaid diagram (a small ```mermaid fenced block, a `flowchart` with a direction or a "
+    .. "`sequenceDiagram`) may explain any concept on a page, next to the text it supports; never in a "
+    .. "note on code. Where unchanged code "
     .. "explains a change (a caller, an interface), add a step on those lines, or a context step on a "
     .. "file the changes leave unchanged (read-only, new side only), right before that change. Mark "
     .. 'what needs care with `attention` "focus" and what is routine with "skim". The user steps '

@@ -72,11 +72,31 @@ claude_set["tools/list: the explain tool says where its overview, summary, title
   local function has(text, needle)
     eq({ needle, text:find(needle, 1, true) ~= nil }, { needle, true })
   end
-  has(tool.description, "an `overview` (shown in the panel")
+  has(tool.description, "an `overview` (opened first as a page over the diff")
   has(
     tool.description,
-    "a note shown under the step's title in the diff (in the panel for a step without `line`): 1 to 3 sentences of prose"
+    "a note shown under the step's title in the diff (on its page for a text-only step, in the panel for a step on "
+      .. "a whole file): 1 to 3 sentences of prose"
   )
+  -- Pages: the overview and text-only steps, one before or after any step to explain a concept (#747).
+  has(
+    tool.description,
+    "The overview and a text-only step open as a page over the diff: markdown, with each Mermaid diagram drawn "
+      .. "in place, next to the text it supports."
+  )
+  has(tool.description, "A text-only step may stand before or after any step, the first and the last included")
+  has(tool.description, "before a step, a concept the reader needs to follow its code; after steps, what they did")
+  has(
+    tool.description,
+    "Add one sparingly, only for a concept the notes cannot carry in 1 to 3 sentences (a protocol, a lifecycle, "
+      .. "a data flow, an invariant across files), and never to repeat the notes or restate the diff."
+  )
+  has(
+    tool.description,
+    "no tables, short headings only on a page (they are highlighted), never in a `summary` or a note on code"
+  )
+  has(group.summary.description, "as in a step's `body`; no headings")
+  has(step.file.description, "none: a text-only step, a page over the diff that explains a concept")
   -- Markdown is drawn, so the agent may use it, sparingly (#577).
   has(tool.description, "Markdown in `overview`, `summary` and `body` is drawn, its markers hidden: use it sparingly")
   has(tool.description, "`code` for identifiers, **bold** for the one thing to check")
@@ -84,16 +104,17 @@ claude_set["tools/list: the explain tool says where its overview, summary, title
   has(tool.description, "A diagram is a ```mermaid fenced block")
   has(tool.description, "preferably a `flowchart` with a direction (e.g. `flowchart LR`) or a `sequenceDiagram`")
   has(tool.description, "small (about a dozen nodes or participants at most, short labels")
-  has(tool.description, "one per text, and only when the control or data flow changes")
+  has(tool.description, "one per text, only on a page, where it may explain any concept, never in a note on code")
   has(tool.description, "right before the change it explains")
-  has(props.overview.description, "shown first, in the panel, in a few lines")
+  has(props.overview.description, "opened first as a page over the diff, in a few lines")
+  has(props.overview.description, "a short heading is highlighted")
   has(props.overview.description, "what you verified and how")
   has(props.overview.description, "Markdown is drawn, its markers hidden: sparingly, as in `body`")
+  has(props.overview.description, "A diagram, drawn in place, may explain any concept: a small ```mermaid fenced block")
   has(
     props.overview.description,
-    "A diagram only when the control or data flow changes: a small ```mermaid fenced block"
+    "a `flowchart` with a direction (e.g. `flowchart LR`) or a `sequenceDiagram`, one per text"
   )
-  has(props.overview.description, "a `flowchart` (e.g. `flowchart LR`) or a `sequenceDiagram`, one per text")
   has(group.summary.description, "Shown above the group's first step, in a line or two")
   has(group.summary.description, "the rule its steps are ordered by")
   has(group.summary.description, "Markdown is drawn, its markers hidden: sparingly, as in a step's `body`")
@@ -102,10 +123,11 @@ claude_set["tools/list: the explain tool says where its overview, summary, title
   has(step.body.description, "shown under the step's title in the diff")
   has(step.body.description, "1 to 3 sentences")
   has(step.body.description, "no restating of the diff")
-  has(step.body.description, "A diagram only in a text-only step, when the control or data flow changes")
+  has(step.body.description, "on its page for a text-only step, in the panel for a step on a whole file")
+  has(step.body.description, "A diagram only on a page (a text-only step), where it may explain any concept")
   has(
     step.body.description,
-    "a small ```mermaid fenced block, a `flowchart` (e.g. `flowchart LR`) or a `sequenceDiagram`"
+    "a small ```mermaid fenced block, a `flowchart` with a direction (e.g. `flowchart LR`) or a `sequenceDiagram`"
   )
   has(step.body.description, "never in a note on code")
   has(step.body.description, "Markdown is drawn, its markers hidden: use it sparingly")
@@ -113,7 +135,7 @@ claude_set["tools/list: the explain tool says where its overview, summary, title
   has(step.body.description, "**bold** for the one thing the reader must check")
   has(step.body.description, "a note with several bold phrases has none")
   has(step.body.description, "naming an identifier is not quoting")
-  has(step.body.description, "no headings or tables, each span on one line")
+  has(step.body.description, "no tables, a short heading only on a page (a text-only step, where it is highlighted)")
   has(tool.description, "**bold** for the one thing to check (a few words)")
   has(step.body.description, "a short list only when the note has parallel points")
   -- The guidance of #547 that forbade it is gone.
@@ -124,7 +146,18 @@ claude_set["tools/list: the explain tool says where its overview, summary, title
     step.body.description,
   }) do
     -- ... and so is "a markdown diagram" (#580: a Mermaid fence instead).
-    for _, needle in ipairs({ "plain prose", "no markdown", "No markdown", "markdown diagram" }) do
+    -- ... and so are a diagram only for a change of flow and the overview in the panel (#747: pages).
+    for _, needle in ipairs({
+      "plain prose",
+      "no markdown",
+      "No markdown",
+      "markdown diagram",
+      "control or data flow changes",
+      "in the panel,",
+      "(shown in the panel",
+      "step without `line`",
+      "no headings or tables",
+    }) do
       eq({ needle, text:find(needle, 1, true) ~= nil }, { needle, false })
     end
   end
@@ -198,16 +231,22 @@ claude_set["the system prompt tells the agent to offer an explanation, never to 
     ) ~= nil,
     true
   )
-  -- Diagrams as Mermaid fences, in a line (#580).
-  eq(
-    prompt:find(
-      "A Mermaid diagram (a small ```mermaid fenced block, a `flowchart` or a `sequenceDiagram`) goes only "
-        .. "in the overview or a text-only step, and only when the control or data flow changes.",
-      1,
-      true
-    ) ~= nil,
-    true
-  )
+  -- Pages, one before or after any step to explain a concept, and diagrams on them (#580, #747).
+  for _, needle in ipairs({
+    "no tables, short headings only on a page",
+    "The overview and a text-only step open as a page over the diff: markdown with Mermaid diagrams drawn in place.",
+    "A text-only step can stand before or after any step, the first and the last included: before a step, a "
+      .. "concept the reader needs to follow its code; after steps, what they did together.",
+    "Add one sparingly, only for a concept the notes cannot carry in 1 to 3 sentences (a protocol, a lifecycle, a "
+      .. "data flow, an invariant across files), never repeating the notes or the diff.",
+    "A Mermaid diagram (a small ```mermaid fenced block, a `flowchart` with a direction or a `sequenceDiagram`) "
+      .. "may explain any concept on a page, next to the text it supports; never in a note on code.",
+  }) do
+    eq({ needle, prompt:find(needle, 1, true) ~= nil }, { needle, true })
+  end
+  for _, needle in ipairs({ "control or data flow changes", "in the panel" }) do
+    eq({ needle, prompt:find(needle, 1, true) ~= nil }, { needle, false })
+  end
 end
 
 local plain_set, plain = e.new_set()
