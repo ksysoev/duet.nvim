@@ -1,7 +1,8 @@
 # vim.yml: the generated Neovim std (nvim.yml, `mise run std`) and its hand-kept additions.
 std = "vim"
 # .claude/: local agent worktrees, each a checkout of its own.
-exclude = [".tests/*", ".claude/*"]
+# .git/: local agent workflows keep notes and scratch .lua probes there, which aren't the repo's.
+exclude = [".tests/*", ".claude/*", ".git/*"]
 
 [lints]
 # Off by default in selene; duet's code is under the default threshold (40).
