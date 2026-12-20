@@ -20,7 +20,9 @@ local M = {}
 ---@field fork? string start with a copy of this conversation of the agent (an id its read_conversation() gave),
 ---  which goes on undisturbed in its own session; only with `capabilities.fork`
 ---@field read_only? boolean start unable to change files with the agent's own tools, whatever the user's
----  settings, `args` or env allow; only with `capabilities.read_only`
+---  settings, `args` or env allow: its edit tools refused on every path the CLI has, over the user's `args`
+---  (less those of them that conflict); the tools kept listed where the CLI can, so a fork reuses the
+---  original's prompt cache. Only with `capabilities.read_only`
 ---@field side? boolean a side session (duet.terminal.start_side()): it starts a new conversation, or
 ---  `fork`'s copy, never one the user's `args` pick, so the adapter leaves its CLI's flags that open,
 ---  continue or pick a conversation, or set the new one's id, out of `args` (M.drop_flags()), whether
@@ -89,8 +91,9 @@ local M = {}
 ---@field dirs? string[] absolute paths of empty directories inside `spec.run_dir` that the core
 ---  makes (mode 0700) before the files, where a mirror would otherwise link the source's entry of
 ---  that name (an agent that refuses a link there). Missing means none
----@field skills_off? string why the agent takes none of `spec.skills` (e.g. its version is unknown): the
----  session then records no skills, so duet's MCP prompts of those names stay listed. Missing: it takes them all
+---@field skills_off? string why the agent takes none of `spec.skills` (e.g. its version is unknown): duet.launch
+---  logs it (the adapter does not), and the session records no skills, so duet's MCP prompts of those names stay
+---  listed. Missing: it takes them all
 ---@field fork_off? string why the agent was not given `spec.fork` (e.g. its version has no fork): the session
 ---  starts fresh, its `forked_from` nil. Missing: it was
 
@@ -136,7 +139,8 @@ local M = {}
 ---@field read_config? fun(self: duet.Agent, cwd: string): any, string[]|nil reads what `launch` needs
 ---  from the user's own files (only files: no processes; quick, synchronous), once per session start,
 ---  in the session's root `cwd`: a value for `spec.config` (nil: none) and warnings, each one line
----  that duet shows the user (duet.launch.options()). Called under pcall: a throw is a warning, no config
+---  that duet shows the user (duet.launch.options()); never a throw for the user's content (a problem in it is a
+---  warning). Called under pcall: a throw is a warning, no config
 ---@field read_screen? fun(self: duet.Agent, lines: string[]): duet.ScreenState the TUI's state on its screen.
 ---  Without it, the agent is ready once its start-up output has gone quiet (see duet.Session:read)
 ---@field format_ref? fun(self: duet.Agent, path: string, range?: integer[]): string file reference
