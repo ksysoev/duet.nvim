@@ -781,23 +781,33 @@ end
 -- A version: `1.2`, `1.2.3`, `1.2.3-beta.1+build.7`, a `v` before it, a dot after it (captured).
 local VERSION = "v?(%d+%.%d+[%w%.%-+]*)"
 
+---@class duet.agents.VersionLine what a CLI prints around its version on that line
+---@field prefix? string e.g. `"codex-cli "`
+---@field suffix? string e.g. `" (Claude Code)"`
+
 ---The version in what an agent CLI's `--version` printed (`agent 1.2.3.`), without escape
 ---sequences, a `v` before it or a dot after it: the first line that is only a version, after
----`prefix` (so a notice printed before it, such as `Update available: node 0.5.1`, is passed
----over); else the first version number in it; else its first non-blank line; nil when it printed
----nothing. Pure.
+---trimming it and dropping `line`'s literal prefix at its start and suffix at its end (so a notice
+---printed before it, such as `Update available: node 0.5.1`, is passed over); else the first
+---version number in it; else its first non-blank line; nil when it printed nothing. Pure.
 ---@param output string
----@param prefix? string what the CLI prints before its version on that line (e.g. `"agent "`)
+---@param line? string|duet.agents.VersionLine what the CLI prints around its version on that
+---line; a string is the prefix (e.g. `"agent "`)
 ---@return string|nil
-function M.parse_version(output, prefix)
+function M.parse_version(output, line)
+  local around = type(line) == "table" and line or { prefix = line }
+  local prefix, suffix = around.prefix, around.suffix
   local text = output:gsub("\27%[[%d;?]*[%a@]", ""):gsub("\27%][^\7]*\7", "")
   local version
-  for line in text:gmatch("[^\r\n]+") do
-    line = vim.trim(line)
-    if prefix and vim.startswith(line, prefix) then
-      line = vim.trim(line:sub(#prefix + 1))
+  for raw in text:gmatch("[^\r\n]+") do
+    local trimmed = vim.trim(raw)
+    if prefix and vim.startswith(trimmed, prefix) then
+      trimmed = vim.trim(trimmed:sub(#prefix + 1))
     end
-    version = line:match("^" .. VERSION .. "$")
+    if suffix and suffix ~= "" and vim.endswith(trimmed, suffix) then
+      trimmed = vim.trim(trimmed:sub(1, #trimmed - #suffix))
+    end
+    version = trimmed:match("^" .. VERSION .. "$")
     if version then
       break
     end
@@ -810,17 +820,17 @@ function M.parse_version(output, prefix)
 end
 
 ---Whether the agent CLI whose `--version` printed `output` has a feature first released in
----`since`: not when its version (parse_version(), with `prefix`) parses and is before `since`; yes
+---`since`: not when its version (parse_version(), with `line`) parses and is before `since`; yes
 ---when `output` is nil (unknown) or the version does not parse. Pure.
 ---@param output string|nil what the CLI's `--version` printed (`spec.version`)
 ---@param since string the first release with the feature, e.g. "1.0.21"
----@param prefix? string parse_version()'s
+---@param line? string|duet.agents.VersionLine parse_version()'s
 ---@return boolean
-function M.version_at_least(output, since, prefix)
+function M.version_at_least(output, since, line)
   if not output then
     return true
   end
-  local parsed = vim.version.parse(M.parse_version(output, prefix) or "")
+  local parsed = vim.version.parse(M.parse_version(output, line) or "")
   return not parsed or not vim.version.lt(parsed, since)
 end
 

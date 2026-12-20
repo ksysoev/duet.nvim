@@ -1032,6 +1032,52 @@ for _, case in ipairs(version_line_cases) do
   end
 end
 
+-- A line around the version: a table with a prefix, a suffix or both (both literal).
+local version_around_cases = {
+  {
+    name = "a suffix alone",
+    output = "Update available: node 0.5.1\n2.1.200 (Claude Code)\n",
+    line = { suffix = " (Claude Code)" },
+    want = "2.1.200",
+  },
+  {
+    name = "a suffix alone, past a newer notice",
+    output = "Now using node v22.1.0\n  2.1.78 (Claude Code)  \r\n",
+    line = { suffix = " (Claude Code)" },
+    want = "2.1.78",
+  },
+  {
+    name = "a prefix and a suffix",
+    output = "Update available: node 0.5.1\nagent v1.2.3 (build)\n",
+    line = { prefix = "agent ", suffix = " (build)" },
+    want = "1.2.3",
+  },
+  {
+    name = "another remark: the first number",
+    output = "Update available: node 0.5.1\n2.1.200 (built with node 22.1.0)\n",
+    line = { suffix = " (Claude Code)" },
+    want = "0.5.1",
+  },
+  {
+    name = "a table without a suffix is the prefix",
+    output = "Update available: node 0.5.1\nagent 3.10.2\n",
+    line = { prefix = "agent " },
+    want = "3.10.2",
+  },
+  {
+    name = "a table without a suffix: a suffix is no version line",
+    output = "Update available: node 0.5.1\n2.1.200 (Claude Code)\n",
+    line = {},
+    want = "0.5.1",
+  },
+}
+
+for _, case in ipairs(version_around_cases) do
+  T["parse_version()"]["around the version: " .. case.name] = function()
+    eq(agents().parse_version(case.output, case.line), case.want)
+  end
+end
+
 T["version_at_least()"] = MiniTest.new_set()
 
 local version_at_least_cases = {
@@ -1054,6 +1100,12 @@ T["version_at_least()"]["reads the version past a notice, after the prefix"] = f
   local output = "Update available: node 0.5.1\nagent 1.0.21\n"
   eq(agents().version_at_least(output, "1.0.21", "agent "), true)
   eq(agents().version_at_least("Now using node v22.1.0\nagent 1.0.20\n", "1.0.21", "agent "), false)
+end
+
+T["version_at_least()"]["passes the line around the version on"] = function()
+  local line = { suffix = " (Claude Code)" }
+  eq(agents().version_at_least("Update available: node 0.5.1\n2.1.78 (Claude Code)\n", "2.1.78", line), true)
+  eq(agents().version_at_least("Now using node v22.1.0\n2.1.77 (Claude Code)\n", "2.1.78", line), false)
 end
 
 T["drop_flags()"] = MiniTest.new_set()
