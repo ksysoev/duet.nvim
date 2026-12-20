@@ -754,27 +754,25 @@ M.STOP_FAILURE_SINCE = { 2, 1, 78 }
 -- The first Claude Code release whose changelog names the hook event PostToolUseFailure.
 M.POST_TOOL_USE_FAILURE_SINCE = { 2, 1, 119 }
 
----Whether the Claude Code of `--version`'s output is `since` or later, from the first
----`<major>.<minor>.<patch>` in it. Pure.
+-- What `claude --version` prints after its version (`2.1.78 (Claude Code)`).
+local VERSION_LINE = { suffix = " (Claude Code)" }
+
+---Whether the Claude Code of `--version`'s output is `since` or later, from its version
+---(agents.parse_version(), so a notice line before it is passed over), compared strictly. Pure.
 ---@param output string|nil what `claude --version` printed
 ---@param since integer[] major, minor, patch
 ---@return boolean|nil at_least true or false, nil when the output has no version
 local function version_at_least(output, since)
-  local major, minor, patch = (output or ""):match("(%d+)%.(%d+)%.(%d+)")
-  if not major then
+  local version = require("duet.agents").parse_version(output or "", VERSION_LINE)
+  local parsed = vim.version.parse(version or "", { strict = true })
+  if not parsed then
     return nil
   end
-  local version = { tonumber(major), tonumber(minor), tonumber(patch) }
-  for i, part in ipairs(since) do
-    if version[i] ~= part then
-      return version[i] > part
-    end
-  end
-  return true
+  return not vim.version.lt(parsed, since)
 end
 
 ---Whether the Claude Code of `--version`'s output has `claude auth status`
----(M.AUTH_STATUS_SINCE or later), from the first `<major>.<minor>.<patch>` in it. Pure.
+---(M.AUTH_STATUS_SINCE or later), from its version. Pure.
 ---@param output string|nil what `claude --version` printed
 ---@return boolean|nil has true or false, nil when the output has no version
 function M.has_auth_status(output)
@@ -782,7 +780,7 @@ function M.has_auth_status(output)
 end
 
 ---Whether the Claude Code of `--version`'s output runs the hook event StopFailure
----(M.STOP_FAILURE_SINCE or later), from the first `<major>.<minor>.<patch>` in it. Pure.
+---(M.STOP_FAILURE_SINCE or later), from its version. Pure.
 ---@param output string|nil what `claude --version` printed (`spec.version`)
 ---@return boolean|nil has true or false, nil when the output has no version
 function M.has_stop_failure(output)
@@ -790,7 +788,7 @@ function M.has_stop_failure(output)
 end
 
 ---Whether the Claude Code of `--version`'s output runs the hook event PostToolUseFailure
----(M.POST_TOOL_USE_FAILURE_SINCE or later), from the first `<major>.<minor>.<patch>` in it. Pure.
+---(M.POST_TOOL_USE_FAILURE_SINCE or later), from its version. Pure.
 ---@param output string|nil what `claude --version` printed (`spec.version`)
 ---@return boolean|nil has true or false, nil when the output has no version
 function M.has_post_tool_use_failure(output)

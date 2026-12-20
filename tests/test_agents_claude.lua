@@ -561,6 +561,24 @@ for _, case in ipairs(post_tool_use_failure_cases) do
   end
 end
 
+-- A notice a wrapper prints before Claude's version (an older and a newer number) changes no plan.
+for _, notice in ipairs({ "Update available: node 0.5.1\n", "Now using node v22.1.0\n" }) do
+  T["launch()"]["hooks: a notice before the version: " .. vim.trim(notice)] = function()
+    local offer = { name = "status", command = PROMPT_HOOK.command, timeout_s = 30, async = true }
+    local function plan(version)
+      local opts = { cwd = "/w", session_id = "s1", hooks = { offer }, version = version }
+      local spec_ = require("duet.launch").spec(claude(), opts)
+      return claude():launch(spec({ hooks = spec_.hooks, version = spec_.version }))
+    end
+    local version = "2.1.200 (Claude Code)\n"
+    local with, without = plan(notice .. version), plan(version)
+    eq(with, without)
+    local hooks = decoded_files(with)[SETTINGS_PATH].hooks
+    eq(hooks.StopFailure ~= nil, true)
+    eq(hooks.PostToolUseFailure ~= nil, true)
+  end
+end
+
 T["launch()"]["hooks: no settings file for StopFailure alone, with no version"] = function()
   local hook = { name = "status", event = "StopFailure", command = PROMPT_HOOK.command, timeout_s = 30, async = true }
   local plan = claude():launch(spec({ hooks = { hook } }))
@@ -1669,6 +1687,27 @@ T["has_post_tool_use_failure()"] = MiniTest.new_set({
 T["has_post_tool_use_failure()"]["%s"] = function(_, output, want)
   local got = require("duet.agents.claude").has_post_tool_use_failure(output)
   eq(got == nil and vim.NIL or got, want)
+end
+
+-- A notice a wrapper prints before Claude's version, with an older or a newer number, changes no
+-- answer.
+T["version past a notice"] = MiniTest.new_set({
+  parametrize = {
+    { "has_auth_status", "2.1.40 (Claude Code)\n", true },
+    { "has_auth_status", "2.1.39 (Claude Code)\n", false },
+    { "has_stop_failure", "2.1.200 (Claude Code)\n", true },
+    { "has_stop_failure", "2.1.77 (Claude Code)\n", false },
+    { "has_post_tool_use_failure", "2.1.200 (Claude Code)\n", true },
+    { "has_post_tool_use_failure", "2.1.118 (Claude Code)\n", false },
+  },
+})
+
+T["version past a notice"]["works"] = function(fn, version, want)
+  local claude_ = require("duet.agents.claude")
+  eq(claude_[fn](version), want)
+  for _, notice in ipairs({ "Update available: node 0.5.1\n", "Now using node v22.1.0\n" }) do
+    eq(claude_[fn](notice .. version), want)
+  end
 end
 
 return T
