@@ -1,6 +1,7 @@
 ---@brief Configuration: defaults, schema validation, merge and access.
 --- Every option has an entry in `schema` (the source of truth for allowed keys) and,
---- when it has one, a default in `defaults`. See |duet-config|.
+--- when it has one, a default in `defaults`. The explanation's keys are checked against the
+--- review's, and its errors name the leaders as they are now. See |duet-config|.
 
 local M = {}
 
