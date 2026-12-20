@@ -161,6 +161,8 @@ local EXIT_GRACE_MS = 1000
 -- The git calls still running, so the editor's exit can kill them.
 local running = {} ---@type table<vim.SystemObj, true>
 local leave_set = false
+-- The editor is exiting: no git is started any more, which nothing would kill.
+local leaving = false
 
 ---Kill a git call and every process it started: it runs in a process group of its own
 ---(`detach`), so a child of git (a pager, a filter, a credential or fsmonitor helper) goes with
@@ -182,7 +184,9 @@ local function kill_git(proc)
   end
 end
 
----Kill each git call still running when the editor exits, so none outlives it.
+---Kill each git call still running when the editor exits, so none outlives it, and start none
+---after that: a killed call's callback still runs while the editor goes, and a caller that
+---falls back on another git call would start it.
 local function kill_git_on_leave()
   if leave_set then
     return
@@ -191,6 +195,7 @@ local function kill_git_on_leave()
   vim.api.nvim_create_autocmd("VimLeavePre", {
     group = vim.api.nvim_create_augroup("duet.review.source.git", { clear = true }),
     callback = function()
+      leaving = true
       for proc in pairs(running) do
         kill_git(proc)
       end
@@ -204,7 +209,8 @@ end
 -----verify --quiet` and `merge-base`, anything else a failure. A git that has not exited after
 ---`M.GIT_TIMEOUT_MS` is killed with its process group (kill_git()), and the error is
 ---`source: git <cmd>: timed out after <N> ms`. A git that has exited by then, with its output
----not read to the end, has `EXIT_GRACE_MS` more before that error.
+---not read to the end, has `EXIT_GRACE_MS` more before that error. Once the editor is exiting,
+---git is not started: the error is `source: git <cmd>: the editor is exiting`.
 ---@param root string
 ---@param args string[]
 ---@param opts? { stdin?: string, index?: string }
@@ -232,6 +238,12 @@ local function git(root, args, opts, cb)
       deadline:cancel()
     end
     cb(stdout, err, code)
+  end
+  if leaving then
+    vim.schedule(function()
+      finish(nil, ("source: git %s: the editor is exiting"):format(args[1]))
+    end)
+    return
   end
   local ok, spawned = pcall(vim.system, cmd, sys_opts, function(res)
     -- Reaped: its process group may be another's by now, so nothing signals it any more.

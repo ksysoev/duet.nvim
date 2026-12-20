@@ -1300,6 +1300,30 @@ T["deadline"]["the editor's exit kills the git calls still running"] = function(
   end)
 end
 
+T["deadline"]["once the editor's exit began, no git is started"] = function()
+  local root = new_repo({ ["f.txt"] = "a\n" }, "initial")
+  h.write_file(root, "f.txt", "b\n")
+  -- The first git call sets the exit's hook.
+  local src = must_resolve({ cwd = root })
+  vim.api.nvim_exec_autocmds("VimLeavePre", { group = "duet.review.source.git" })
+  local spawned = 0
+  with_stub(vim, "system", function(real, ...)
+    spawned = spawned + 1
+    return real(...)
+  end, function()
+    local calls = calls_of(function(cb)
+      src:files(cb)
+    end)
+    eq(#calls, 0)
+    h.wait(function()
+      return #calls > 0
+    end)
+    eq(#calls, 1)
+    eq(calls[1][2]:match("^source: git %S+: the editor is exiting$") ~= nil, true)
+    eq(spawned, 0)
+  end)
+end
+
 T["default base"] = MiniTest.new_set()
 
 T["default base"]["origin/HEAD, then main, then master; an error without them"] = function()
