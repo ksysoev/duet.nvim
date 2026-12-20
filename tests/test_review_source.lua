@@ -1329,6 +1329,25 @@ T["deadline"]["once the editor's exit began, no git is started"] = function()
   end)
 end
 
+T["deadline"]["a --numstat that did not answer: its error, no listing by name, even with an unreadable file"] = function()
+  local root = new_repo({ ["a.txt"] = "a\n", ["special.txt"] = "s\n" }, "initial")
+  h.write_file(root, "a.txt", "A\n")
+  h.write_file(root, "special.txt", "s\nchanged\n")
+  unreadable(root, "special.txt")
+  local src = must_resolve({ cwd = root })
+  with_slow_git("--numstat", function()
+    local ms = h.timeout(300)
+    source().GIT_TIMEOUT_MS = ms
+    local result, runs = with_git_runs(function()
+      return { wait(function(cb)
+        src:files(cb)
+      end) }
+    end)
+    eq(result, { nil, ("source: git diff: timed out after %d ms"):format(ms) })
+    eq(#numstat_runs(runs), 1)
+  end)
+end
+
 T["default base"] = MiniTest.new_set()
 
 T["default base"]["origin/HEAD, then main, then master; an error without them"] = function()
@@ -1346,6 +1365,45 @@ T["default base"]["origin/HEAD, then main, then master; an error without them"] 
 
   local neither = new_repo({ ["a.txt"] = "a\n" }, "initial", "dev")
   eq({ resolve({ cwd = neither, base = "default" }) }, { nil, "source: no default branch (origin/HEAD, main, master)" })
+end
+
+T["default base"]["origin/HEAD's lookup that did not answer: its error, not main"] = function()
+  local root = fixture()
+  h.git(root, "update-ref", "refs/remotes/origin/develop", "v1")
+  h.git(root, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/develop")
+  with_slow_git("refs/remotes/origin/HEAD", function()
+    local ms = h.timeout(300)
+    source().GIT_TIMEOUT_MS = ms
+    local want = { nil, ("source: git symbolic-ref: timed out after %d ms"):format(ms) }
+    eq({ resolve({ cwd = root, base = "default" }) }, want)
+    eq({ resolve({ cwd = root, base = "v1", against = "default" }) }, want)
+  end)
+end
+
+T["default base"]["origin/HEAD's lookup: exit 1 falls back to main, another exit is the error"] = function()
+  -- No origin/HEAD: symbolic-ref exits 1.
+  local root = fixture()
+  local src, runs = with_git_runs(function()
+    return must_resolve({ cwd = root, base = "default" })
+  end)
+  eq(src.base, "main")
+  eq(#vim.tbl_filter(function(args)
+    return args[1] == "symbolic-ref"
+  end, runs), 1)
+
+  -- A fatal one (exit 128): git cannot change to a directory that does not exist.
+  local missing = vim.fs.joinpath(h.tmp_dir(), "missing")
+  local result = with_git_runs(function()
+    return { resolve({ cwd = root, base = "default" }) }
+  end, function(cmd)
+    if cmd[4] ~= "symbolic-ref" then
+      return cmd
+    end
+    return vim.list_extend({ "git", "-C", missing }, cmd, 2)
+  end)
+  eq(result[1], nil)
+  eq(vim.startswith(result[2], "source: git symbolic-ref: "), true)
+  eq(result[2]:find(missing, 1, true) ~= nil, true)
 end
 
 T["default base"]["either side of a range, and as against"] = function()
@@ -1503,6 +1561,66 @@ T["repo_state()"]["a root commit has no parent; no repository is an error"] = fu
     end) },
     { nil, "source: not a git repository: " .. plain }
   )
+end
+
+T["repo_state()"]["a git that did not answer is an error, not a state"] = MiniTest.new_set({
+  parametrize = {
+    { "refs/remotes/origin/HEAD", "symbolic-ref" },
+    { "main^{commit}", "rev-parse" },
+    { "HEAD^{commit}", "rev-parse" },
+  },
+})
+
+T["repo_state()"]["a git that did not answer is an error, not a state"]["%s"] = function(arg, subcommand)
+  local root = new_repo({ ["a.txt"] = "a\n" }, "initial")
+  h.write_file(root, "a.txt", "A\n")
+  h.commit(root, "change")
+  with_slow_git(arg, function()
+    local ms = h.timeout(300)
+    source().GIT_TIMEOUT_MS = ms
+    eq(
+      { wait(function(cb)
+        source().repo_state(root, nil, cb)
+      end) },
+      { nil, ("source: git %s: timed out after %d ms"):format(subcommand, ms) }
+    )
+  end)
+end
+
+T["repo_state()"]["the default branch's tip: git's failure is the error"] = function()
+  local root = new_repo({ ["a.txt"] = "a\n" }, "initial")
+  local missing = vim.fs.joinpath(h.tmp_dir(), "missing")
+  local verified = 0
+  local result = with_git_runs(function()
+    return { wait(function(cb)
+      source().repo_state(root, nil, cb)
+    end) }
+  end, function(cmd)
+    if not vim.tbl_contains(cmd, "main^{commit}") then
+      return cmd
+    end
+    -- The first is the default branch's lookup, the second its tip.
+    verified = verified + 1
+    return verified == 2 and vim.list_extend({ "git", "-C", missing }, cmd, 2) or cmd
+  end)
+  eq({ verified, result[1] }, { 2, nil })
+  eq(vim.startswith(result[2], "source: git rev-parse: "), true)
+  eq(result[2]:find(missing, 1, true) ~= nil, true)
+end
+
+T["repo_state()"]["an unborn HEAD beside a default branch is no error, and not at it"] = function()
+  local root = new_repo({ ["a.txt"] = "a\n" }, "initial")
+  h.git(root, "checkout", "-q", "--orphan", "dev")
+  local state = state_of(root)
+  eq({ state.branch, state.default, state.has_parent, state.at_default }, { "dev", "main", false, false })
+end
+
+T["repo_state()"]["no origin/HEAD, main or master: no default branch, and no error"] = function()
+  local root = new_repo({ ["a.txt"] = "a\n" }, "initial", "dev")
+  h.write_file(root, "a.txt", "A\n")
+  h.commit(root, "change")
+  local state = state_of(root)
+  eq({ state.branch, state.default, state.at_default }, { "dev", nil, false })
 end
 
 T["describe()"] = MiniTest.new_set()

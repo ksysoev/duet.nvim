@@ -459,16 +459,24 @@ local function verify(root, ref)
   return nil, err
 end
 
----The default branch: origin/HEAD's target, else main, else master.
+---The default branch: origin/HEAD's target, else main, else master. Only "not found" falls back
+---to the next: `symbolic-ref --quiet` exiting 1 (no origin/HEAD, or not a symbolic ref), a
+---candidate verify() calls missing. Any other git failure, a git that did not answer included
+---(a timeout, a signal, no git), is returned as git's error.
 ---@param root string
 ---@return string|nil name
 ---@return string|nil err
+---@return boolean|nil none true when there is no default branch: none of origin/HEAD, main, master exists
 ---@async
 local function default_branch(root)
   local candidates = {}
-  local origin = run_git(root, { "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD" })
-  if origin and vim.trim(origin) ~= "" then
-    candidates[#candidates + 1] = vim.trim(origin)
+  local origin, origin_err, code = run_git(root, { "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD" })
+  if origin then
+    if vim.trim(origin) ~= "" then
+      candidates[#candidates + 1] = vim.trim(origin)
+    end
+  elseif code ~= 1 then
+    return nil, origin_err
   end
   vim.list_extend(candidates, { "main", "master" })
   for _, name in ipairs(candidates) do
@@ -479,7 +487,7 @@ local function default_branch(root)
       return nil, err
     end
   end
-  return nil, "source: no default branch (origin/HEAD, main, master)"
+  return nil, "source: no default branch (origin/HEAD, main, master)", true
 end
 
 ---@param value any
@@ -924,9 +932,11 @@ end
 ---@class duet.review.GitRun
 ---@field out? string
 ---@field err? string
+---@field code? integer git's exit code with `err`; nil when git did not answer (see git())
 
----After a `--numstat` of the worktree failed while `--raw` listed `files`: a tracked file git
----cannot hash there (a FIFO, a socket, a device, a file the user cannot read) fails `--numstat`,
+---After a `--numstat` of the worktree failed with an exit code of git's while `--raw` listed
+---`files` (one that got no answer is not this case: Source:files() returns its error at once).
+---A tracked file git cannot hash there (a FIFO, a socket, a device, a file the user cannot read) fails `--numstat`,
 ---which `--raw` lists without hashing it (#622). The `--numstat` of the other files, by name
 ---(both sides of a rename), so the file left out keeps +0 -0; nil when no file is left out (the
 ---failure was another one). git's error text is not read: it differs between versions and
@@ -1030,8 +1040,8 @@ function Source:files(cb)
       args[#args + 1] = "--"
       vim.list_extend(args, paths or {})
       return function(done)
-        git(self.root, args, { index = index }, function(out, err)
-          done({ out = out, err = err })
+        git(self.root, args, { index = index }, function(out, err, code)
+          done({ out = out, err = err, code = code })
         end)
       end
     end
@@ -1045,7 +1055,9 @@ function Source:files(cb)
     end
     local results = run({ task("--raw"), task("--numstat") })
     local raw, numstat = results[1], results[2]
-    if raw.out and not numstat.out and self.new.kind == "worktree" then
+    -- Only a --numstat that git ended with an exit code may be an unhashable file; one that got
+    -- no answer would only get none again, chunk by chunk.
+    if raw.out and not numstat.out and numstat.code and self.new.kind == "worktree" then
       numstat = numstat_hashable(
         self.root,
         parse_raw(raw.out),
@@ -1453,7 +1465,9 @@ end
 ---@field at_default boolean HEAD is the default branch's commit (e.g. detached there)
 
 ---The state of the repository at `cwd` that the smart default of |:Duet-review| reads (see
----duet.review.args.smart_default()); `cb(state)` or `cb(nil, err)`, on the main loop.
+---duet.review.args.smart_default()); `cb(state)` or `cb(nil, err)`, on the main loop. `err` is
+---git's on any git failure, a git that did not answer included; only "not found" is not one: no
+---default branch (`default` nil), a detached HEAD, an unborn HEAD.
 ---@param cwd string
 ---@param opts? { untracked?: boolean, files?: string[], include?: string[], exclude?: string[] } untracked
 ---files count as changes (a review with `--untracked`); only the changes the filters keep count
@@ -1529,12 +1543,23 @@ function M.repo_state(cwd, opts, cb)
         return nil, parent_err
       end
     end
-    -- No default branch is not an error here: the smart default does without.
-    local default = default_branch(root)
+    -- No default branch (none of origin/HEAD, main, master exists) is not an error here: the
+    -- smart default does without. A git failure while looking for it is.
+    local default, default_err, none = default_branch(root)
+    if not default and not none then
+      return nil, default_err
+    end
     local at_default = false
     if default then
-      local head = run_git(root, { "rev-parse", "--verify", "--quiet", "HEAD^{commit}" })
-      local tip = verify(root, default)
+      -- An unborn HEAD (exit 1) is not at the default branch; any other failure is git's.
+      local head, head_err, head_code = run_git(root, { "rev-parse", "--verify", "--quiet", "HEAD^{commit}" })
+      if not head and head_code ~= 1 then
+        return nil, head_err
+      end
+      local tip, tip_err, missing = verify(root, default)
+      if not tip and not missing then
+        return nil, tip_err
+      end
       at_default = head ~= nil and tip ~= nil and vim.trim(head) == tip
     end
     return {
