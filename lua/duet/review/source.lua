@@ -913,6 +913,8 @@ local function untracked_index(root, paths)
   )
   if not added then
     fs("fs_unlink", tmp)
+    -- A git that was killed (its deadline, the editor's exit) leaves the lock of its write.
+    fs("fs_unlink", tmp .. ".lock")
     return nil, err
   end
   return tmp

@@ -1257,6 +1257,10 @@ T["deadline"]["the temporary index of the untracked files does not stay"]["%s"] 
       end, 10000)
       -- The index is there while git works on it.
       eq({ slow:hung(), vim.uv.fs_stat(index) ~= nil }, { true, true })
+      if subcommand == "add" then
+        -- What a real `git add` holds when it is killed: the lock of the index it writes.
+        h.write_file(vim.fs.dirname(index), vim.fs.basename(index) .. ".lock", "")
+      end
       h.wait(function()
         return #got > 0
       end, 10000)
@@ -1264,9 +1268,10 @@ T["deadline"]["the temporary index of the untracked files does not stay"]["%s"] 
     end)
     eq(#calls, 1)
     eq(calls[1][2]:match("^source: git %S+: timed out after %d+ ms$") ~= nil, true)
-    eq({ vim.uv.fs_stat(index), slow:gone() or h.wait(function()
+    eq({ vim.uv.fs_stat(index) == nil, vim.uv.fs_stat(index .. ".lock") == nil }, { true, true })
+    eq(slow:gone() or h.wait(function()
       return slow:gone()
-    end) }, { nil, true })
+    end), true)
   end)
 end
 
