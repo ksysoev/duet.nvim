@@ -1117,9 +1117,19 @@ T["options()"]["the explain part asks for the tour and the notes the protocol as
   local all = { part = true, protocol = true, tool = true }
   eq(where("related changes together"), all)
   eq(where("1 to 3 sentences of prose"), all)
-  -- Markdown, sparingly (#577), and no longer forbidden.
+  -- Markdown (#577), no longer forbidden.
   eq(where("`code` for identifiers"), all)
   eq(where("**bold** for the one thing"), all)
+  -- Any markdown on a page; the subset elsewhere (#783).
+  eq(where("any markdown"), all)
+  eq(where("block quotes"), all)
+  eq(where("no headings or tables"), all)
+  eq(where("each span on one line"), all)
+  eq(where("short headings"), { part = false, protocol = false, tool = false })
+  eq(where("small tables"), { part = false, protocol = false, tool = false })
+  -- A page anywhere in the tour, between groups too (#783).
+  eq(where("anywhere in the tour"), all)
+  eq(where("at the start or the end of a group"), all)
   eq(where("plain prose"), { part = false, protocol = false, tool = false })
   eq(where("no markdown"), { part = false, protocol = false, tool = false })
   eq(where("what a part depends on before"), all)

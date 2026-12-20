@@ -10,7 +10,8 @@ local M = {}
 -- agent's skill). Based on the research in the Walkthrough milestone: order and
 -- grouping of the changes matter to the reader. The notes (#547): short, what and why first,
 -- nothing the diff does not hold, and unchanged code where it explains a change. Markdown
--- (#577): duet draws it, so sparingly, for the one thing that matters.
+-- (#577): duet draws it; a page takes any (a markdown buffer), every other text the subset that
+-- virtual lines draw, one line at a time (#783).
 local TEXT = table.concat({
   "Explain the changes to me with the `explain` tool of the `duet` MCP server: an ordered, grouped "
     .. "tour of them that I step through in my editor and annotate. Build it this way:",
@@ -43,15 +44,18 @@ local TEXT = table.concat({
     .. "sentence. No code quoted from the lines it points at (naming an identifier is not quoting). "
     .. "A page (a text-only step, item 7) is not held to 1 to 3 sentences: it runs to the few short "
     .. "paragraphs its concept needs.",
-  "   - Markdown in the overview, a `summary` and a `body` is drawn, its markers hidden: use it "
-    .. "sparingly. `code` for identifiers (a function, a field, an option), **bold** for the one thing "
-    .. "the reader must check, a few words rather than a sentence, and a short list only when a note "
-    .. "has parallel points; italic, strikethrough and links work but are rarely needed. Emphasis is "
-    .. "for the one thing that matters: a note with several bold phrases has none. On a page (the "
-    .. "overview, a text-only step), a short heading may split a longer text, and a small table may show "
-    .. "a comparison that reads better as one (a markdown render plugin draws it aligned when the user "
-    .. "has one; else it is shown as written, never wrapped); leave headings and tables out of a "
-    .. "`summary` and a note on code. Keep each span on one line.",
+  "   - Markdown in the overview, a `summary` and a `body` is drawn, its markers hidden. `code` for "
+    .. "identifiers (a function, a field, an option), **bold** for the one thing the reader must check, "
+    .. "a few words rather than a sentence; italic, strikethrough and links work but are rarely needed. "
+    .. "Emphasis is for the one thing that matters: a note with several bold phrases has none. Add "
+    .. "structure (headings, tables, lists) only where it helps the reader.",
+  "   - A page (the overview, a text-only step) takes any markdown: headings, tables (a markdown render "
+    .. "plugin draws them aligned when the user has one; else they are shown as written, never wrapped), "
+    .. "lists, nested ones too, block quotes, fenced code blocks, and spans across lines.",
+  "   - Every other text is drawn one line at a time: a note on code, the note of a step on a whole "
+    .. "file and every group's `summary` (on a page too, since it is shown with the group's code "
+    .. "steps). There, no headings or tables, a short list only when a note has parallel points, and "
+    .. "each span on one line.",
   "   - Do not restate the diff line by line, claim anything the diff does not contain, or praise the "
     .. "change. Give the reason you know from the task, an issue or the code; when you only infer it, "
     .. "say so. Never call something tested or safe without saying what you ran.",
@@ -62,14 +66,15 @@ local TEXT = table.concat({
     .. "step (a step on a file outside the diff) shows that file read-only at the reviewed version, new "
     .. 'side only (no `side` "old"), and covers no change.',
   "7. Pages: the overview and every text-only step (no `file`) open as a page in the diff area, in "
-    .. "place of a file, their "
-    .. "markdown drawn and each Mermaid diagram drawn in place, so a diagram goes next to the text it supports. "
-    .. "A text-only step can stand before or after any step, the first and the last included, to stop the "
-    .. "tour and explain a concept: before a step, a concept the reader needs to follow its code; after "
-    .. "steps, what they did together. Add one only for a concept the notes cannot carry in 1 to 3 "
+    .. "place of a file, their markdown drawn and each Mermaid diagram drawn in place, so a diagram goes "
+    .. "next to the text it supports. A text-only step is a page that can stand anywhere in the tour, to "
+    .. "stop it and explain a concept where the reader needs it: before or after any step, the first and "
+    .. "the last included, at the start or the end of a group, or between two groups, as a group of its "
+    .. "own whose steps are all text-only. Before a step, a concept the reader needs to follow its code; "
+    .. "after steps, what they did together. Add one only for a concept the notes cannot carry in 1 to 3 "
     .. "sentences (a protocol, a lifecycle, a data flow, an invariant across files), and sparingly: a "
-    .. "trivial change needs none. Such a concept goes on a page next to the step that needs it, not in "
-    .. "the overview, which stays the big picture in a few lines. A page neither repeats the notes nor "
+    .. "trivial change needs none. Such a concept goes on a page where the reader needs it, not in the "
+    .. "overview, which stays the big picture in a few lines. A page neither repeats the notes nor "
     .. "restates the diff.",
   "8. Diagrams: one may explain any concept on a page (the overview or a text-only step); never in a "
     .. "note on code. A diagram is a ```mermaid fenced block, preferably a `flowchart` with a direction "

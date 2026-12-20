@@ -3370,26 +3370,31 @@ The tools ~
                (|duet-prompts-explain|): duet checks neither, and
                shows a longer note whole. The overview, a `summary` and a
                `body` are markdown, which duet draws with its markers
-               hidden (|duet-config-review-explain-markdown|), and the
-               descriptions ask the agent to use it sparingly: `code` for
-               identifiers, bold for the one thing to check, a few words
-               (a note with several bold phrases has none), a short list
-               only for parallel points, no tables, and short headings
-               only on a page, where they are highlighted (never in a
-               `summary` or a note on code), each span on one line. The
-               overview and a text-only step open as a page in the diff
-               area (|duet-explain-pages|): markdown with each Mermaid
-               diagram drawn in place, next to the text it supports. The
-               descriptions tell the agent that a text-only step can
-               stand before or after any step, the first and the last
-               included: before a step, a concept the reader needs to
-               follow its code; after steps, what they did together; and
-               to add one sparingly, only for a concept the notes cannot
-               carry in 1 to 3 sentences (a protocol, a lifecycle, a data
-               flow, an invariant across files), never repeating the
-               notes or restating the diff, and next to the step that
-               needs it rather than in the overview, which stays the big
-               picture. A diagram is a fenced block
+               hidden (|duet-config-review-explain-markdown|). The
+               descriptions ask the agent for `code` for identifiers,
+               bold for the one thing to check, a few words (a note with
+               several bold phrases has none), and structure (headings,
+               tables, lists) only where it helps the reader. A page (the
+               overview, a text-only step) takes any markdown: headings,
+               tables, nested lists, block quotes, fenced code blocks and
+               spans across lines. A note on code, a step on a whole file
+               and a `summary` are drawn one line at a time: no headings
+               or tables, a short list only for parallel points, each
+               span on one line. The overview and a text-only step open
+               as a page in the diff area (|duet-explain-pages|):
+               markdown with each Mermaid diagram drawn in place, next to
+               the text it supports. The descriptions tell the agent that
+               a text-only step can stand anywhere in the tour: before or
+               after any step, the first and the last included, at the
+               start or the end of a group, or between groups, as a group
+               of its own text-only steps; before a step, a concept the
+               reader needs to follow its code; after steps, what they
+               did together; and to add one sparingly, only for a concept
+               the notes cannot carry in 1 to 3 sentences (a protocol, a
+               lifecycle, a data flow, an invariant across files), never
+               repeating the notes or restating the diff, and where the
+               reader needs it rather than in the overview, which stays
+               the big picture. A diagram is a fenced block
                whose info string is `mermaid`, preferably a `flowchart`
                with a direction (e.g. `flowchart LR`) or a
                `sequenceDiagram`, the kinds both renderers draw
@@ -3812,26 +3817,30 @@ was given to the session's agent when it started.
                called tested without what was run); a step on unchanged
                lines, or a context step, right before a change that only
                makes sense through that code, saying what connects them;
-               markdown, which duet draws, used sparingly in the
-               overview, summaries and notes (`code` for identifiers,
-               bold for the one thing the reader must check, a few words,
-               never several bold phrases in a note, a short list only
-               for parallel points, no tables, a short heading only on a
-               page, never in a summary or a note on code, each span on
-               one line; italic, strikethrough and links rarely); pages:
-               the overview and each text-only step open as a page in
-               the diff area (|duet-explain-pages|), markdown with each Mermaid
-               diagram drawn in place, so a diagram goes next to the text
-               it supports; a text-only step can stand before or after
-               any step, the first and the last included, to explain a
-               concept (before a step, one the reader needs to follow its
-               code; after steps, what they did together), added
-               sparingly, only for a concept the notes cannot carry in 1
-               to 3 sentences (a protocol, a lifecycle, a data flow, an
-               invariant across files), in the few short paragraphs it
-               needs, never repeating the notes or restating the diff,
-               next to the step that needs it rather than in the
-               overview, and none for a trivial change; a
+               markdown, which duet draws, in the overview, summaries
+               and notes (`code` for identifiers, bold for the one thing
+               the reader must check, a few words, never several bold
+               phrases in a note, structure only where it helps; italic,
+               strikethrough and links rarely): any markdown on a page
+               (headings, tables, nested lists, block quotes, fenced code
+               blocks, spans across lines), and in a note on code, a step
+               on a whole file and a summary no headings or tables, a
+               short list only for parallel points, each span on one
+               line; pages: the overview and each text-only step open as
+               a page in the diff area (|duet-explain-pages|), markdown
+               with each Mermaid diagram drawn in place, so a diagram
+               goes next to the text it supports; a text-only step can
+               stand anywhere in the tour, before or after any step, the
+               first and the last included, at the start or the end of a
+               group, or between groups as a group of its own text-only
+               steps, to explain a concept (before a step, one the reader
+               needs to follow its code; after steps, what they did
+               together), added sparingly, only for a concept the notes
+               cannot carry in 1 to 3 sentences (a protocol, a lifecycle,
+               a data flow, an invariant across files), in the few short
+               paragraphs it needs, never repeating the notes or
+               restating the diff, where the reader needs it rather than
+               in the overview, and none for a trivial change; a
                diagram may explain any concept on a page, never in a note
                on code: a fenced block whose info string is `mermaid`,
                preferably a `flowchart` with a direction or a
@@ -3868,12 +3877,14 @@ review or to have a document reviewed, or to walk you through its changes.
 With duet's built-in system prompt (|duet-config-system_prompt|), the
 agent also ends its reply after a change to two or more files with a
 line that offers an explanation; it never opens one unasked. It knows that
-an explanation's notes may carry markdown, sparingly: `code` for
-identifiers, bold for the one thing to check; that the overview and a
-text-only step open as a page in the diff area, where a text-only step can
-stand before or after any step to explain a concept the notes cannot
-carry, sparingly, next to the step that needs it rather than in the
-overview; and that a diagram is a small Mermaid one
+an explanation's notes may carry markdown: `code` for identifiers, bold
+for the one thing to check; any markdown on a page, and no headings or
+tables, each span on one line, in a note on code or a group's summary;
+that the overview and a text-only step open as a page in the diff area,
+where a text-only step can stand anywhere in the tour (before or after any
+step, or between groups as a group of its own) to explain a concept the
+notes cannot carry, sparingly, where the reader needs it rather than in
+the overview; and that a diagram is a small Mermaid one
 (|duet-diagrams|) that may explain any concept on a page, never in a note
 on code. It also
 knows that an explanation with `read_only` (a pull request, a teammate's
