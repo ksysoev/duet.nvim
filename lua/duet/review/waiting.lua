@@ -11,6 +11,10 @@
 --- (`busy`, `hold`), the review sessions they no longer wait for, and the answers. The owner gives
 --- the request, a function that opens the review session and the answers
 --- (duet.review.WaitingAnswers): a tool's text, or a hook's duet.broker.HookResult.
+---
+--- duet.review.ui.conflict() is asked first: a review that cannot open (another view of its
+--- annotation store is open) fails, telling the user, before it closes or supersedes the
+--- session's earlier review or leaves Terminal mode. A superseded view stands in no one's way.
 
 local util = require("duet.util")
 local M = {}
