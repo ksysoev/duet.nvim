@@ -7,7 +7,10 @@
 --- hook. The annotations go out in the revdiff format (duet.review.format). What became of them
 --- and of the view, owners hear through events (ReviewSession:on()); the review history
 --- (duet.history) is one such listener. A session reviews a source, or a document
---- (duet.review.document) without a diff.
+--- (duet.review.document) without a diff. `q` and `Q` close the view first, then hand the
+--- annotations over or clear them: a view that cannot close keeps them. |:Duet-review| and
+--- |:Duet-annotate| ask to resume saved annotations (open_resumable()); the agent's reviews
+--- never ask.
 
 local util = require("duet.util")
 local M = {}
@@ -15,11 +18,12 @@ local M = {}
 ---@alias duet.review.SessionEvent
 ---| "handed" # `q` or `O` gave the annotations to `on_submit`: duet.review.HandedEvent
 ---| "discarded" # `Q` closed the view and cleared the annotations: duet.review.DiscardedEvent
----| "closed" # the view went away without `q` or `Q`, e.g. its tab closed with `:tabclose`
+---| "closed" # the view went away without `q` or `Q`, e.g. its tab closed with `:tabclose`;
+---never when new() fails (nor "ended")
 ---| "shown" # the view has shown a file: duet.review.ShownEvent (e.g. an owner's marks drawn on it)
 ---| "relined" # the sides of the file shown may pair other lines (an edit of its own buffer, the
 ---file read again, another 'diffopt' or 'fillchars'), after the annotations' text is padded again:
----duet.review.RelinedEvent (e.g. an owner's pad drawn again)
+---duet.review.RelinedEvent (e.g. an owner's pad drawn again); the view owns its triggers
 ---| "ended" # the view went away, however it did (after "closed"); on `q` and `Q` it comes before
 ---"handed" and "discarded", since the view closes first: not the last event
 
@@ -283,7 +287,8 @@ end
 ---other listeners still run. An unknown `event` is a programmer error: it throws.
 ---@param event duet.review.SessionEvent
 ---@param fn fun(event?: table)
----@return fun() off stop calling `fn` (e.g. the owner no longer needs to hear it)
+---@return fun() off stop calling `fn` (e.g. the owner no longer needs to hear it), at once: also
+---during an emit, where a listener stopped by an earlier one does not run
 function ReviewSession:on(event, fn)
   local list = self.listeners[event]
   assert(list, ("review: no session event %s"):format(vim.inspect(event)))

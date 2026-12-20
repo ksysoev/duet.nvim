@@ -69,43 +69,26 @@ Details: `ui.lua` (`duet.Renderer`), `render/native.lua`.
 ### Annotator and pads
 
 - **The annotator works on a `duet.review.AnnotateTarget`** the view gives, never on the renderer or `ui.lua`, so
-  any view can reuse it. A "-" annotation is drawn only when there is an old window.
+  any view can reuse it.
 - **Neovim lines up a diff's windows by lines and filler only.** Each owner of virtual lines in the diff (the
-  annotator, an explanation's markers) pads the other window with a `Pad` of its own (`pad.lua`), placed with the
-  view's `across()`; the pads of two owners add up. Blank rows facing a note go into the note's own mark, after its
-  text, through the annotator's `fit` (`view:fit()` for the other owners: Neovim does not keep two marks at one place
-  in the order they were made), each tagged with its pad, so one pad's `fit` or `clear` touches only its own rows.
-- **A block of lines facing filler lines is the view's filler layer's** (`view:layer()`): Neovim draws virtual lines
-  before a gap's filler, so a pad leaves those gaps to the layer. A pad draws nothing above the first line (diff
-  mode's `'topfill'`); the explanation's markers draw their own lines there (`explain/markers.lua`).
+  annotator, an explanation's markers) pads the other window with a `Pad` of its own, placed with the view's
+  `across()`; a block facing filler lines is the view's filler layer's.
 
-Details: `annotate.lua`, `pad.lua` (header: the pad and the layer).
+Details: `annotate.lua` (header), `pad.lua` (header: the pads, `fit`, the layer, the first line),
+`explain/markers.lua`.
 
 ### View and review session
 
 - **The view is internal**: the review session (`session.lua`) is its one owner, and no public API opens one.
-  `ui.open()` without `store` and without `store_error` throws. The view maps no close key: the owner gives `q`.
-- **Owners reach the annotations only through the view's methods** (`view:annotations()`,
-  `view:clear_annotations()`, `view:restore_annotations()`, …), never `view.store` or `view.annotator`.
-- **`on_submit` is the one decider** of what becomes of the annotations. It returns true or `nil, err`; on an error
-  they stay in the store (and on `O` the view stays). Once it takes them, only those handed over are removed
-  (`Store:clear(handed)`: one another editor saved meanwhile stays) and every view of the store is drawn again.
-- **`q` closes the view first**, then calls `on_submit`; `Q` closes it before the store is cleared (confirmed when
-  there are annotations); `O` hands them over and keeps the view open.
-- **Owners hear the rest through events** (`session:on()`): `handed`, `discarded`, `closed`, `shown`, `relined`,
-  `ended`. Each listener runs under `pcall`, in the order added; `off()` stops it at once, also during an emit.
-  `ended` comes however the view went, after `closed`; on `q` and `Q` it comes before `handed` and `discarded`, as the
-  view closes first. `closed` (no `q` or `Q`) never comes when `new()` fails. `relined` comes after the annotator has
-  padded again: the view owns its triggers. The review history is one listener (`handed`, `discarded`).
-- **One view per annotation store with `exclusive`.** `ui.conflict()` is asked first, so a waited review fails,
-  telling the user, before it closes or supersedes an earlier review or leaves Terminal mode. A superseded view
-  stands in no one's way.
-- **Every review key but the panel's `<CR>` works on the file's own buffer** too (the panel's `f F r` only in a view
-  with a panel): those Vim uses there after `<LocalLeader>`, the others as typed. `keys.lua` is the one table of the
-  keys; the overlay puts the buffer's own mappings back.
-- `:Duet review` and `:Duet annotate` ask to resume saved annotations; the agent's reviews never ask.
+  Owners reach the annotations only through the view's methods, never `view.store` or `view.annotator`.
+- **`on_submit` is the one decider** of what becomes of the annotations; owners hear the rest through the session's
+  events (`session:on()`).
+- **One view per annotation store with `exclusive`**: `ui.conflict()` is asked before anything else changes.
+- **Every review key but the panel's `<CR>` works on the file's own buffer** too; `keys.lua` is the one table of the
+  keys.
 
-Details: `session.lua` (`duet.review.SessionOpts`, `SessionEvent`), `ui.lua` (`ViewOpts`, `View`), `keys.lua`.
+Details: `session.lua` (header, `SessionOpts`, `SessionEvent`, `on()`), `ui.lua` (header, `ViewOpts`, `View`,
+`open()`, `conflict()`), `waiting.lua` (header), `keys.lua` (header), `overlay.lua`.
 
 ### Waiting review
 

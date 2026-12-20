@@ -13,6 +13,8 @@
 --- Each owner of virtual lines in the diff (the annotator, the explanation's step markers)
 --- has a Pad of its own and draws it again after its own lines: the pads of two owners add up
 --- at a place.
+--- A pad draws nothing above the first line (gap 0, diff mode's 'topfill'): an owner with lines
+--- there draws their blank lines itself (duet.review.explain.markers).
 ---
 --- Where a pad meets the owner's own lines below a line (the shorter of two paired notes),
 --- its blank lines go after them in the owner's own mark, through the owner's `fit`: Neovim
