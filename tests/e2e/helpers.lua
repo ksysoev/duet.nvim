@@ -1425,13 +1425,43 @@ function E.codex_notify(child, payload, name)
   return hook:wait_exit()
 end
 
----Kill every bridge still running (`E.new_set` does after each case), and the terminal UIs of
----`E.focus`.
+-- The fake gits of `E.slow_git` in the case running.
+local slow_gits = {} ---@type duet.test.SlowGit[]
+
+---Put a git that never answers `subcommand` (`h.slow_git`) first on the child's PATH, for the
+---git calls the child makes from now on, and give its review's git calls `timeout_ms` when set
+---(else the default deadline). `E.new_set` kills what is left of the hung calls after the case.
+---@param child table
+---@param subcommand string e.g. "diff"
+---@param timeout_ms? integer not scaled
+---@return duet.test.SlowGit
+function E.slow_git(child, subcommand, timeout_ms)
+  local slow = h.slow_git(child.home, subcommand)
+  slow_gits[#slow_gits + 1] = slow
+  child.lua(
+    [[
+      local bin, ms = ...
+      vim.env.PATH = bin .. ":" .. vim.env.PATH
+      if ms then
+        require("duet.review.source").GIT_TIMEOUT_MS = ms
+      end
+    ]],
+    { slow.bin, timeout_ms }
+  )
+  return slow
+end
+
+---Kill every bridge still running (`E.new_set` does after each case), the terminal UIs of
+---`E.focus`, and what is left of the hung calls of `E.slow_git`.
 function E.stop_bridges()
   for _, bridge in ipairs(bridges) do
     bridge:kill()
   end
   bridges = {}
+  for _, slow in ipairs(slow_gits) do
+    slow:kill()
+  end
+  slow_gits = {}
   for _, ui in pairs(focus_uis) do
     pcall(vim.fn.jobstop, ui.job)
   end

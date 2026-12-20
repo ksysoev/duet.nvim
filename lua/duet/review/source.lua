@@ -10,7 +10,10 @@
 --- A ref `"default"` (the base, either side of a range, or against) is origin/HEAD, else main,
 --- else master. Every git call runs through
 --- |vim.system()| with a callback, and every callback of this module runs on the main loop on a
---- later turn. `M.wait()` is a synchronous wrapper for tests.
+--- later turn. A git call has `M.GIT_TIMEOUT_MS` to answer: after that it is killed with every
+--- process it started, and fails with `source: git <cmd>: timed out after <N> ms`; the calls
+--- still running when the editor exits are killed too. `M.wait()` is a synchronous wrapper for
+--- tests.
 ---
 --- ```lua
 --- require("duet.review.source").resolve({ base = "main...HEAD" }, function(src, err)
@@ -19,6 +22,10 @@
 --- ```
 
 local M = {}
+
+---How long one git call may take, in ms, read at each call. Each call of a chain has its own.
+---@type integer
+M.GIT_TIMEOUT_MS = 60000
 
 ---@class duet.review.Spec
 ---@field cwd? string directory inside the repository (default: the current directory)
@@ -148,9 +155,47 @@ local function git_env(extra)
   return vim.tbl_extend("force", env, extra)
 end
 
----Run git in `root`; `cb(stdout, nil)` or `cb(nil, err, code)` on the main loop. `code` is git's
----exit code (nil when git did not run): 1 is "not found" for `rev-parse --verify --quiet` and
----`merge-base`, anything else a failure.
+-- The git calls still running, so the editor's exit can kill them.
+local running = {} ---@type table<vim.SystemObj, true>
+local leave_set = false
+
+---Kill a git call and every process it started: it runs in a process group of its own
+---(`detach`), so a child of git (a pager, a filter, a credential or fsmonitor helper) goes with
+---it, which would also hold its output open and the call's exit with it. The cost of its own
+---session: no SIGHUP reaches it when the terminal goes, so an editor that dies without
+---VimLeavePre (a crash, SIGKILL) leaves a git that never answers running.
+---@param proc vim.SystemObj
+local function kill_git(proc)
+  if not proc.pid then
+    return
+  end
+  if not vim.uv.kill(-proc.pid, "sigkill") then
+    pcall(proc.kill, proc, "sigkill")
+  end
+end
+
+---Kill each git call still running when the editor exits, so none outlives it.
+local function kill_git_on_leave()
+  if leave_set then
+    return
+  end
+  leave_set = true
+  vim.api.nvim_create_autocmd("VimLeavePre", {
+    group = vim.api.nvim_create_augroup("duet.review.source.git", { clear = true }),
+    callback = function()
+      for proc in pairs(running) do
+        kill_git(proc)
+      end
+      running = {}
+    end,
+  })
+end
+
+---Run git in `root`; `cb(stdout, nil)` or `cb(nil, err, code)` on the main loop, once. `code` is
+---git's exit code (nil when git did not run, or was stopped): 1 is "not found" for `rev-parse
+-----verify --quiet` and `merge-base`, anything else a failure. A git that has not exited after
+---`M.GIT_TIMEOUT_MS` is killed with its process group (kill_git()), and the error is
+---`source: git <cmd>: timed out after <N> ms`.
 ---@param root string
 ---@param args string[]
 ---@param opts? { stdin?: string, index?: string }
@@ -160,23 +205,65 @@ local function git(root, args, opts, cb)
   local cmd = { "git", "-c", "core.quotepath=off" }
   vim.list_extend(cmd, args)
   local env = git_env({ GIT_LITERAL_PATHSPECS = "1", GIT_OPTIONAL_LOCKS = "0", GIT_INDEX_FILE = opts.index })
-  local sys_opts = { cwd = root, env = env, clear_env = true, text = false, stdin = opts.stdin }
-  local ok, err = pcall(vim.system, cmd, sys_opts, function(res)
+  local sys_opts = { cwd = root, env = env, clear_env = true, text = false, stdin = opts.stdin, detach = true }
+  local timeout_ms = M.GIT_TIMEOUT_MS
+  -- This call's end: git's exit or the deadline, whichever comes first; the other is ignored.
+  local ended, exited = false, false
+  local deadline ---@type duet.Poll|nil
+  local proc ---@type vim.SystemObj|nil
+  ---@param stdout string|nil
+  ---@param err string|nil
+  ---@param code? integer
+  local function finish(stdout, err, code)
+    if ended then
+      return
+    end
+    ended = true
+    if deadline then
+      deadline:cancel()
+    end
+    cb(stdout, err, code)
+  end
+  local ok, spawned = pcall(vim.system, cmd, sys_opts, function(res)
+    -- Reaped: its process group may be another's by now, so nothing signals it any more.
+    exited = true
+    if proc then
+      running[proc] = nil
+    end
     vim.schedule(function()
       if (res.signal or 0) ~= 0 then
-        cb(nil, ("source: git %s: killed by signal %d"):format(args[1], res.signal))
+        finish(nil, ("source: git %s: killed by signal %d"):format(args[1], res.signal))
       elseif res.code ~= 0 then
-        cb(nil, ("source: git %s: %s"):format(args[1], reason(res.stderr)), res.code)
+        finish(nil, ("source: git %s: %s"):format(args[1], reason(res.stderr)), res.code)
       else
-        cb(res.stdout or "", nil)
+        finish(res.stdout or "", nil)
       end
     end)
   end)
   if not ok then
     vim.schedule(function()
-      cb(nil, "source: git: " .. tostring(err))
+      finish(nil, "source: git: " .. tostring(spawned))
     end)
+    return
   end
+  proc = spawned --[[@as vim.SystemObj]]
+  if not exited then
+    running[proc] = true
+    kill_git_on_leave()
+  end
+  -- Not vim.system's own timeout: it sends SIGTERM to git alone, and calls back only once the
+  -- output pipes close, which a child of git may keep open.
+  deadline = require("duet.util").poll(timeout_ms, function()
+    return ended
+  end, function(_, timed_out)
+    if timed_out and not ended then
+      if not exited then
+        running[proc] = nil
+        kill_git(proc)
+      end
+      finish(nil, ("source: git %s: timed out after %d ms"):format(args[1], timeout_ms))
+    end
+  end, { later = true, name = "source" })
 end
 
 ---`git()` inside `async`: returns stdout, or nil, the error and git's exit code.

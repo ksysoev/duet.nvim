@@ -357,6 +357,81 @@ function H.tmp_git_repo(files)
   return H.git_repo({ { files = files } })
 end
 
+---A fake `git` that never answers one subcommand (`H.slow_git`).
+---@class duet.test.SlowGit
+---@field bin string the directory to put first on PATH
+---@field dir string where each hung call leaves a file: its pid for a name, its child's pid inside
+local SlowGit = {}
+SlowGit.__index = SlowGit
+
+---The pids of the hung calls so far and of the child each started.
+---@return integer[]
+function SlowGit:pids()
+  local pids = {}
+  for name in vim.fs.dir(self.dir) do
+    local f = io.open(vim.fs.joinpath(self.dir, name))
+    pids[#pids + 1] = tonumber(name)
+    pids[#pids + 1] = f and tonumber(f:read("*l"))
+    if f then
+      f:close()
+    end
+  end
+  return pids
+end
+
+---Whether `n` calls hang by now (default: at least one).
+---@param n? integer
+---@return boolean
+function SlowGit:hung(n)
+  return #self:pids() >= 2 * (n or 1)
+end
+
+---Whether every hung call and its child are gone (a zombie counts until it is reaped).
+---@return boolean
+function SlowGit:gone()
+  for _, pid in ipairs(self:pids()) do
+    if vim.uv.kill(pid, 0) == 0 then
+      return false
+    end
+  end
+  return true
+end
+
+---Kill what is left of the hung calls, so a failed case leaves no process behind.
+function SlowGit:kill()
+  for _, pid in ipairs(self:pids()) do
+    vim.uv.kill(pid, "sigkill")
+  end
+end
+
+---Write a fake `git` into a new directory under `dir`: the real one (found on PATH now), but a
+---call with the argument `subcommand` hangs instead, having started a child that hangs too. It is
+---run once here, so the system's check of a new script is not part of a case's deadline.
+---@param dir string
+---@param subcommand string e.g. "diff"
+---@return duet.test.SlowGit
+function H.slow_git(dir, subcommand)
+  local self = setmetatable({ bin = dir .. "/slow-git/bin", dir = dir .. "/slow-git/pids" }, SlowGit)
+  vim.fn.mkdir(self.bin, "p")
+  vim.fn.mkdir(self.dir, "p")
+  local path = self.bin .. "/git"
+  H.write_file(self.bin, "git", {
+    "#!/bin/sh",
+    'case " $* " in',
+    ('*" %s "*)'):format(subcommand),
+    "  sleep 60 &",
+    ('  echo $! > "%s/../$$" && mv "%s/../$$" "%s/$$"'):format(self.dir, self.dir, self.dir),
+    "  wait",
+    "  exit 1",
+    "  ;;",
+    "esac",
+    ("exec '%s' \"$@\""):format(vim.fn.exepath("git")),
+  })
+  assert(vim.uv.fs_chmod(path, tonumber("755", 8)))
+  H.run({ path, "--version" })
+  return self
+end
+
 -- Runs in each child right after it starts.
 local BOOTSTRAP = [[
   _G.h = dofile("tests/helpers.lua")

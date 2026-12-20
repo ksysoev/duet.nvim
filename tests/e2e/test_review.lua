@@ -638,6 +638,50 @@ T["a tracked file replaced by a FIFO, a socket or an unreadable file: listed, th
   eq(e.wait_for_exit(child), true)
 end
 
+-- A git call that does not answer -----------------------------------------------------------
+
+T["a git that does not answer: the panel shows the error after the deadline, q closes the review"] = function()
+  local slow = e.slow_git(child, "diff", h.timeout(1000))
+  e.cmd(child, "Duet review HEAD~1 HEAD")
+  local want = ("error: source: git diff: timed out after %d ms"):format(h.timeout(1000))
+  local shown = h.wait(function()
+    return review() ~= vim.NIL and vim.tbl_contains(panel(), want)
+  end, e.TIMEOUT)
+  eq({ shown, shown or panel() }, { true, true })
+  eq(
+    h.wait(function()
+      return slow:hung() and slow:gone()
+    end, e.TIMEOUT),
+    true
+  )
+  e.type(child, "q")
+  h.wait(function()
+    return review() == vim.NIL
+  end, e.TIMEOUT)
+  eq({ review(), child.lua("return #vim.api.nvim_list_tabpages()") }, { vim.NIL, 1 })
+end
+
+T["quitting Neovim while a review's git call runs leaves no git behind"] = function()
+  local slow = e.slow_git(child, "diff")
+  e.cmd(child, "Duet review HEAD~1 HEAD")
+  -- Both diffs of the listing, each with its child, under the default deadline.
+  eq(
+    h.wait(function()
+      return slow:hung(2)
+    end, e.TIMEOUT),
+    true
+  )
+  eq(slow:gone(), false)
+  child.api.nvim_input("<Esc>:qa!<CR>")
+  eq(e.wait_for_exit(child), true)
+  eq(
+    h.wait(function()
+      return slow:gone()
+    end, e.TIMEOUT),
+    true
+  )
+end
+
 T[":Duet review errors"] = MiniTest.new_set({
   parametrize = {
     { "a bad ref", "Duet review nosuchref", "[duet] source: invalid ref 'nosuchref'" },

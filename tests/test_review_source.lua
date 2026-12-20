@@ -1109,6 +1109,130 @@ T["errors"]["the current directory is read when resolve() is called"] = function
   eq(result, { root, nil })
 end
 
+T["deadline"] = MiniTest.new_set()
+
+---Run `fn(slow)` with a git on PATH that never answers `subcommand` (`h.slow_git`); PATH is put
+---back after, and what is left of the hung calls killed.
+local function with_slow_git(subcommand, fn)
+  local slow = h.slow_git(h.tmp_dir(), subcommand)
+  local path = vim.env.PATH
+  vim.env.PATH = slow.bin .. ":" .. path
+  local ok, err = pcall(fn, slow)
+  vim.env.PATH = path
+  slow:kill()
+  if not ok then
+    error(err, 0)
+  end
+end
+
+---`start(cb)`'s calls of `cb` so far, each with its arguments.
+local function calls_of(start)
+  local calls = {}
+  start(function(...)
+    calls[#calls + 1] = { ... }
+  end)
+  return calls
+end
+
+T["deadline"]["a git that does not answer"] = MiniTest.new_set({ parametrize = { { "rev-parse" }, { "diff" } } })
+
+T["deadline"]["a git that does not answer"]["%s: one error, git and its child gone"] = function(subcommand)
+  local root = new_repo({ ["f.txt"] = "a\n" }, "initial")
+  h.write_file(root, "f.txt", "b\n")
+  local src = must_resolve({ cwd = root })
+  with_slow_git(subcommand, function(slow)
+    local ms = h.timeout(300)
+    source().GIT_TIMEOUT_MS = ms
+    local calls = calls_of(function(cb)
+      if subcommand == "diff" then
+        src:files(cb)
+      else
+        source().resolve({ cwd = root }, cb)
+      end
+    end)
+    h.wait(function()
+      return #calls > 0
+    end, 10000)
+    eq(calls, { { nil, ("source: git %s: timed out after %d ms"):format(subcommand, ms) } })
+    eq(slow:hung(), true)
+    eq(
+      h.wait(function()
+        return slow:gone()
+      end),
+      true
+    )
+    -- The exit of the killed git does not call back again.
+    h.settle(100)
+    eq(#calls, 1)
+  end)
+end
+
+T["deadline"]["the temporary index of the untracked files does not stay"] = MiniTest.new_set({
+  parametrize = { { "add" }, { "diff" } },
+})
+
+T["deadline"]["the temporary index of the untracked files does not stay"]["%s"] = function(subcommand)
+  local root = new_repo({ ["f.txt"] = "a\n" }, "initial")
+  h.write_file(root, "new.txt", "new\n")
+  local src = must_resolve({ cwd = root, untracked = true })
+  with_slow_git(subcommand, function(slow)
+    source().GIT_TIMEOUT_MS = h.timeout(1000)
+    local index
+    local calls = with_stub(vim.fn, "tempname", function(real)
+      index = real()
+      return index
+    end, function()
+      local got = calls_of(function(cb)
+        src:files(cb)
+      end)
+      h.wait(function()
+        return slow:hung()
+      end, 10000)
+      -- The index is there while git works on it.
+      eq({ slow:hung(), vim.uv.fs_stat(index) ~= nil }, { true, true })
+      h.wait(function()
+        return #got > 0
+      end, 10000)
+      return got
+    end)
+    eq(#calls, 1)
+    eq(calls[1][2]:match("^source: git %S+: timed out after %d+ ms$") ~= nil, true)
+    eq({ vim.uv.fs_stat(index), slow:gone() or h.wait(function()
+      return slow:gone()
+    end) }, { nil, true })
+  end)
+end
+
+T["deadline"]["the editor's exit kills the git calls still running"] = function()
+  local root = new_repo({ ["f.txt"] = "a\n" }, "initial")
+  h.write_file(root, "f.txt", "b\n")
+  local src = must_resolve({ cwd = root })
+  with_slow_git("diff", function(slow)
+    local calls = calls_of(function(cb)
+      src:files(cb)
+    end)
+    -- Both diffs of the listing.
+    eq(
+      h.wait(function()
+        return slow:hung(2)
+      end, 10000),
+      true
+    )
+    eq({ source().GIT_TIMEOUT_MS, #calls, slow:gone() }, { 60000, 0, false })
+    vim.api.nvim_exec_autocmds("VimLeavePre", { group = "duet.review.source.git" })
+    eq(
+      h.wait(function()
+        return slow:gone()
+      end),
+      true
+    )
+    h.wait(function()
+      return #calls > 0
+    end)
+    eq(calls, { { nil, "source: git diff: killed by signal 9" } })
+  end)
+end
+
 T["default base"] = MiniTest.new_set()
 
 T["default base"]["origin/HEAD, then main, then master; an error without them"] = function()
