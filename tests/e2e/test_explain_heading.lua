@@ -154,11 +154,11 @@ local function wait_current(label)
   end
 end
 
----Wait until the page (#745) shows `want` under its position line; fail with what it shows.
+---Wait until the page (#745) shows `want` from its first line; fail with what it shows.
 ---@param want string[]
 local function wait_page(want)
   local function got()
-    return vim.list_slice(e.page_lines(child) or {}, 2, #want + 1)
+    return vim.list_slice(e.page_lines(child) or {}, 1, #want)
   end
   if not h.wait(function()
     return vim.deep_equal(got(), want)
@@ -500,7 +500,7 @@ T["a group whose first step is text: the heading above its first step on a file,
   -- marker there.
   e.type(child, "]s", "]s")
   wait_current("2.1 Why")
-  wait_page({ "Edges › Why", "The edges." })
+  wait_page({ "# Why", "", "Group 2/2 · Step 1/3 · Edges", "", "The edges." })
   wait_marks({})
   -- The first step on a file current: the summary under the name line.
   e.type(child, "]s")
@@ -586,7 +586,7 @@ T["the panel shows no group summary for a step on code"] = function()
   -- A text step of the group: the summary on its page (#745).
   e.type(child, "]s")
   wait_current("2.2 Why")
-  wait_page({ "Edges › Why", "The edges." })
+  wait_page({ "# Why", "", "Group 2/2 · Step 2/3 · Edges", "", "The edges." })
   no_errors()
   -- The focus in the page: q submits from it.
   approve("q")

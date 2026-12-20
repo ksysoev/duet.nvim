@@ -1076,12 +1076,15 @@ review ~
             blocks are known: an indented code block (4 spaces or more) is
             read as text: put code in a fenced block, whose lines are
             shown as written, spaces kept (a line wider than the window
-            cut into rows of its width). A page is drawn by Neovim's
-            treesitter markdown highlighting instead, as
-            |duet-explain-pages| says. In the description and on a page,
-            the titles are shown as written: only the agent's text (the
-            overview, a group's summary, a step's body) is markdown.
-            `false`: the text with its markers shown (a page still wraps
+            cut into rows of its width). A page is a markdown buffer
+            drawn by Neovim's treesitter markdown highlighting (or a
+            render plugin) instead, as |duet-explain-pages| says, its
+            head (duet's heading and position line) markdown too. In the
+            description, the titles are shown as written: only the
+            agent's text (the overview, a group's summary, a step's body)
+            is markdown.
+            `false`: the text with its markers shown (a page, of filetype
+            `text`, with no markdown highlighting or conceal, still wraps
             it, and still draws its diagrams). Read each time the markers
             are drawn, the description when a step is shown, and the page
             each time it is drawn again (a diagram's result, a resize).
@@ -3616,25 +3619,53 @@ The tools ~
                a page leaves no step marker, note or padding behind. The
                page's winbar is its name in place of a file's path:
                `Overview` or `Step 1.2 · <step title>`. It shows its whole
-               text: duet's lines (the title and the count of changes not
-               covered; or where the step is, its group's and its own
-               title with the attention and reason, and the context note)
-               in |hl-DuetExplainPageHead|, the agent's text (the
-               overview; the group's summary and the step's body) with
-               its markdown drawn, and each Mermaid diagram in it, a
-               fenced block whose info string is `mermaid`
-               (|duet-diagrams|), rendered by |duet-diagrams|' renderer in
-               its place: a diagram in a list item stays in the item and
-               the list goes on.
-               The page is a buffer named `duet://explain-page`, of
-               filetype `duet_explain_page`, drawn by Neovim's treesitter
-               markdown highlighting with 'conceallevel' 2: emphasis,
-               code spans and links show without their markers (a
-               reference link's brackets hidden too, a backslash before a
-               marker as your Neovim's query draws it: shown up to 0.12,
-               hidden from 0.13), and the fence lines of a fenced block are
-               hidden (a render plugin that you enable for the filetype
-               `duet_explain_page` draws it instead). Its window has no
+               text as markdown. At its top, duet's head: a heading
+               (`# Overview`, or `# <step title>`) and under it, for the
+               overview, the explanation's title and the count of changes
+               not covered; for a step, where it is
+               (`Group 1/3 · Step 2/4`, then `· context` for a context
+               step), its group's title and the attention and reason
+               (`· **focus**: concurrency`), with the context note under
+               it, then the group's summary. Then the agent's text (the
+               overview, or the step's body) with its markdown drawn, and
+               each Mermaid diagram in it, a fenced block whose info
+               string is `mermaid` (|duet-diagrams|), rendered by
+               |duet-diagrams|' renderer in its place, in a plain fenced
+               block (no info string, so an image plugin does not draw it
+               too): a diagram in a list item stays in the item and the
+               list goes on.
+               The page is a markdown buffer named `duet://explain-page`,
+               of filetype `markdown` (`text` with
+               |duet-config-review-explain-markdown| `false`), so your
+               markdown ftplugins and a render plugin attach to it. With
+               no render plugin, Neovim's treesitter markdown highlighting
+               draws it with 'conceallevel' 2: emphasis, code spans and
+               links show without their markers (a reference link's
+               brackets hidden too, a backslash before a marker as your
+               Neovim's query draws it: shown up to 0.12, hidden from
+               0.13), headings are highlighted, and the fence lines of a
+               fenced block are hidden where the markdown highlights
+               query, as it is loaded, hides them (`conceal_lines`, as
+               Neovim's own does); where it does not (another query on
+               'runtimepath', or a plugin that turned those patterns
+               off), the fence lines show and the page reads the same.
+               A render plugin draws more: tables with aligned borders,
+               headings drawn, fence lines hidden, a background behind
+               fenced blocks and diagrams. render-markdown.nvim
+               (https://github.com/MeanderingProgrammer/render-markdown.nvim)
+               is recommended (LazyVim's `lang.markdown` extra is one way
+               to get it): it attaches to the page as it is, sets
+               'conceallevel' 3 while it draws and shows the cursor's line
+               raw. The widths it draws may differ by a few columns from
+               duet's, so the `→` and `←` of a cut row are approximate
+               there. It draws only while the window is not scrolled
+               sideways: once scrolled with `zl` (to read a wide diagram),
+               the page shows its markdown source, markers and all, until
+               it is scrolled back (`zH`, `0`), and the `→` and `←` are
+               then approximate too. markview.nvim skips buffers of 'buftype' `nofile`,
+               such as the page, unless you change its
+               `preview.ignore_buftypes`.
+               Its window has no
                line numbers, sign or fold column and 'nowrap', in the page
                only (a file shown there again has its own). duet wraps the
                text at word boundaries to 90 columns, or to the width of
@@ -3651,12 +3682,10 @@ The tools ~
                result), the page keeps the line at the top of its view
                there. The
                markdown is drawn only with the `markdown` and
-               `markdown_inline` parsers and a markdown highlights query
-               that hides fence lines (`conceal_lines`, as Neovim's own
-               does). Without them, or with another query on
-               'runtimepath', the page is drawn as with
-               |duet-config-review-explain-markdown| `false`: the text
-               with its markers, still wrapped, its diagrams still drawn.
+               `markdown_inline` parsers. Without them the page is drawn
+               as with |duet-config-review-explain-markdown| `false`: the
+               text as written, with its markers, still wrapped, its
+               diagrams still drawn.
                A diagram or fenced block wider than the window is cut,
                never over the panel: each row that goes on past the
                window's right edge shows `→` in its last column, and once
@@ -5713,10 +5742,6 @@ DuetMarkdownStrike    `~~strikethrough~~` text. Linked to
                     `@markup.strikethrough`.
 
 An explanation's pages (|duet-explain-pages|):
-                                                      *hl-DuetExplainPageHead*
-DuetExplainPageHead   duet's own lines on a page: the title and the count of
-                    changes not covered, or where the step is and its
-                    group's and its own title. Linked to |hl-Title|.
                                                           *hl-DuetDiagramHint*
 DuetDiagramHint       A diagram's `rendering…` on a page, and the `→` and
                     `←` of a row cut at the page's edge. Linked to

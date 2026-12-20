@@ -11,13 +11,14 @@ local T = MiniTest.new_set({ hooks = { pre_case = h.reset_modules } })
 
 ---The page of `parts`, its lines written `<width>|<line>`, and the rest of it.
 ---@param parts duet.markdown.Part[]
----@param opts table width, markdown (default true), results (default {})
+---@param opts table width, markdown (default true), hide_fences (default true), results (default {})
 ---@return string[] lines
 ---@return duet.explain.PageLines page
 local function compose(parts, opts)
   local page = require("duet.review.explain.compose").lines(parts, {
     width = opts.width or 30,
     markdown = opts.markdown ~= false,
+    hide_fences = opts.hide_fences ~= false,
     results = opts.results or {},
   })
   local out = {} ---@type string[]
@@ -170,7 +171,7 @@ T["lines(): fenced blocks"] = MiniTest.new_set({
     {
       "one left open is closed at the part's end, the next part after it",
       { md({ "```", "**not bold**" }), { text = "Head", markdown = false } },
-      { "0|```", "12|**not bold**", "0|```", "0|", "0|```", "4|Head", "0|```" },
+      { "0|```", "12|**not bold**", "0|```", "4|Head" },
     },
     {
       "a ```mermaid fence of a part without diagrams: as written",
@@ -182,39 +183,6 @@ T["lines(): fenced blocks"] = MiniTest.new_set({
 
 T["lines(): fenced blocks"]["%s"] = function(_, parts, want)
   eq((compose(parts, { width = 20 })), want)
-end
-
-T["lines(): duet's own lines"] = MiniTest.new_set()
-
-T["lines(): duet's own lines"]["in one hidden fenced block, as written, each row in DuetExplainPageHead"] = function()
-  local lines, page = compose({
-    { text = "Group 1/2 · Step 1/3\nCore › Handle *.lua and *.vim [focus]", markdown = false },
-    md("Summary **here**."),
-    { text = "", markdown = false },
-    md("Body."),
-  }, { width = 20 })
-  eq(lines, {
-    "0|```",
-    "20|Group 1/2 · Step 1/3",
-    "19|Core › Handle *.lua",
-    "17|and *.vim [focus]",
-    "0|```",
-    "13|Summary **here**.",
-    -- The blank row between: outside a fence, so the markdown before it ends there.
-    "0|",
-    "5|Body.",
-  })
-  eq(page.hls, {
-    { 1, 0, #"Group 1/2 · Step 1/3", "DuetExplainPageHead" },
-    { 2, 0, #"Core › Handle *.lua", "DuetExplainPageHead" },
-    { 3, 0, #"and *.vim [focus]", "DuetExplainPageHead" },
-  })
-  eq(page.rows, 6)
-end
-
-T["lines(): duet's own lines"]["a fence longer than a backtick run in them"] = function()
-  local lines = compose({ { text = "Use ``` here", markdown = false } }, { width = 30 })
-  eq(lines, { "0|````", "12|Use ``` here", "0|````" })
 end
 
 -- Diagrams --------------------------------------------------------------------------------------
@@ -297,8 +265,8 @@ T["lines(): each line's source line, shared by the rows wrapped from it and by a
     { text = "Head", markdown = false },
     md({ "one two three", "```mermaid", "graph", "```", "end" }, true),
   }, { width = 8, results = { { lines = { "a", "b" } } } })
-  eq(page.lines, { "```", "Head", "```", "one two", "three", "```", "a", "b", "```", "end" })
-  eq(page.sources, { "1:1", "1:1", "1:1", "2:1", "2:1", "2:2", "2:2", "2:2", "2:2", "2:5" })
+  eq(page.lines, { "Head", "one two", "three", "```", "a", "b", "```", "end" })
+  eq(page.sources, { "1:1", "2:1", "2:1", "2:2", "2:2", "2:2", "2:2", "2:5" })
 end
 
 ---The blocks the markdown parser reads in `lines` (the page's buffer), in order: its lists,
@@ -364,6 +332,44 @@ local function hidden_rows(page)
   return out
 end
 
+T["lines(): a part not markdown"] = MiniTest.new_set()
+
+T["lines(): a part not markdown"]["its lines plain rows, wrapped to the width: no fence, no highlight"] = function()
+  local lines, page = compose({
+    md("# Title"),
+    { text = "", markdown = false },
+    { text = "Use ``` and *.lua here, plainly", markdown = false },
+    md("Body."),
+  }, { width = 20 })
+  eq(lines, { "7|# Title", "0|", "17|Use ``` and *.lua", "13|here, plainly", "5|Body." })
+  eq(page.hls, {})
+  eq(page.rows, 5)
+  eq(page.first, 1)
+end
+
+T["lines(): a part not markdown"]["a page's head: its heading and position line as markdown, at the top"] = function()
+  local lines, page = compose({
+    md("# Handle the tour\n\nGroup 1/2 · Step 1/3 · Core · **focus**: risky"),
+    { text = "", markdown = false },
+    md("Summary **here**."),
+    { text = "", markdown = false },
+    md("Body."),
+  }, { width = 90 })
+  eq(lines, {
+    "17|# Handle the tour",
+    "0|",
+    "42|Group 1/2 · Step 1/3 · Core · **focus**: risky",
+    "0|",
+    "13|Summary **here**.",
+    "0|",
+    "5|Body.",
+  })
+  -- No fenced block: the head is markdown, not fenced.
+  eq(blocks(page.lines), {})
+  eq(page.hls, {})
+  eq(page.first, 1)
+end
+
 T["lines(): a fenced block in a block quote: as written, its fence lines hidden as parsed"] = function()
   local lines, page = compose(
     { md({ "> ```sh", "> echo one two three four", "> ```", "> after quote text" }) },
@@ -379,20 +385,42 @@ T["lines(): a fenced block in a block quote: as written, its fence lines hidden 
   eq(hidden_rows(open), fence_rows(open.lines))
 end
 
-T["lines(): duet's lines after an HTML block line: a blank line first, so their fence is a fence"] = function()
-  local lines = compose({
-    { text = "Head", markdown = false },
-    md("Summary <br>"),
-    { text = "", markdown = false },
-    md("Body"),
-  }, {})
-  -- The head's own blank row between them: no fence for it.
-  eq(lines, { "0|```", "4|Head", "0|```", "12|Summary <br>", "0|", "4|Body" })
-  local _, added = compose({ md("<details>"), { text = "Note", markdown = false }, md("Body") }, {})
-  eq(added.lines, { "<details>", "", "```", "Note", "```", "Body" })
-  eq(blocks(added.lines), { "html_block", "fenced_code_block" })
-  eq(hidden_rows(added), fence_rows(added.lines))
-  eq(added.hls, { { 3, 0, 4, "DuetExplainPageHead" } })
+T["lines(): fence lines shown where the highlighting cannot hide them (hide_fences false)"] = function()
+  local lines, page = compose({
+    md({ "Code:", "```lua", "x = 1", "```", "Flow:", "```mermaid", "graph LR", "```" }, true),
+  }, { width = 30, hide_fences = false, results = { { lines = { "+--+" } } } })
+  -- Every fence line counts as shown; the diagram's fence is plain (no `mermaid` info string).
+  eq(lines, { "5|Code:", "6|```lua", "5|x = 1", "3|```", "5|Flow:", "3|```", "4|+--+", "3|```" })
+  eq(page.rows, 8)
+  eq(page.blocks, { { first = 6, count = 1 } })
+  -- A fence line first: it is the first line shown.
+  local _, first = compose({ md({ "```", "x", "```" }) }, { hide_fences = false })
+  eq({ first.first, first.rows }, { 1, 3 })
+  local _, hidden = compose({ md({ "```", "x", "```" }) }, {})
+  eq({ hidden.first, hidden.rows }, { 2, 1 })
+end
+
+T["lines(): a table row wider than the width stays one line, its width reported"] = MiniTest.new_set({
+  parametrize = {
+    {
+      "with a leading pipe",
+      { "| name | what it is for |", "| --- | --- |", "| `compose` | the lines of the page, never wrapped |" },
+      { "25|| name | what it is for |", "13|| --- | --- |", "50|| `compose` | the lines of the page, never wrapped |" },
+    },
+    {
+      "without a leading pipe",
+      { "name | what", "--- | ---", "`compose` | the lines of the page, never wrapped" },
+      { "11|name | what", "9|--- | ---", "46|`compose` | the lines of the page, never wrapped" },
+    },
+  },
+})
+
+T["lines(): a table row wider than the width stays one line, its width reported"]["%s"] = function(_, text, want)
+  local lines, page = compose({ md(text) }, { width = 12 })
+  eq(lines, want)
+  eq(blocks(page.lines), { "pipe_table" })
+  -- Wider than the window: the page cuts it (its → marks).
+  eq(require("duet.review.explain.page").cut(page.widths, 12), true)
 end
 
 T["lines(): a table ends where another block starts"] = MiniTest.new_set({
@@ -470,6 +498,47 @@ T["lines(): a fence on a list item's line: read as a fence, the bullet an overla
   eq(blocks(page.lines), want_blocks)
 end
 
+T["lines(): a fence on a list item's line, fence lines shown: the bullet as written, no overlay"] = MiniTest.new_set({
+  parametrize = {
+    {
+      "a diagram on a wide bullet of a list's first item: the item goes on",
+      { "-   ```mermaid", "flowchart LR", "```", "-   next item" },
+      { "7|-   ```", "14|    rendering…", "7|    ```", "13|-   next item" },
+      { "list", "list_item", "fenced_code_block", "list_item" },
+    },
+    {
+      "a diagram on a bullet after an item",
+      { "- one", "- ```mermaid", "flowchart LR", "```" },
+      { "5|- one", "5|- ```", "12|  rendering…", "5|  ```" },
+      { "list", "list_item", "list_item", "fenced_code_block" },
+    },
+    {
+      "an agent's fence on a bullet line: as written",
+      { "- a", "- ```sh", "  ls", "  ```", "- b" },
+      { "3|- a", "7|- ```sh", "4|  ls", "5|  ```", "3|- b" },
+      { "list", "list_item", "list_item", "fenced_code_block", "list_item" },
+    },
+    {
+      "an agent's fence on a bullet line left open: closed at the item's content column",
+      { "- step", "- ```lua", "  code" },
+      { "6|- step", "8|- ```lua", "6|  code", "5|  ```" },
+      { "list", "list_item", "list_item", "fenced_code_block" },
+    },
+  },
+})
+
+T["lines(): a fence on a list item's line, fence lines shown: the bullet as written, no overlay"]["%s"] = function(
+  _,
+  text,
+  want,
+  want_blocks
+)
+  local lines, page = compose({ md(text, true) }, { width = 30, hide_fences = false })
+  eq(lines, want)
+  eq(page.overlays, {})
+  eq(blocks(page.lines), want_blocks)
+end
+
 T["lines(): widths as Neovim's query conceals: an escape's backslash as it does, a shortcut link's brackets hidden"] = function()
   local width = h.query_hides_escape() and 24 or 25
   eq((compose({ md("use \\*ptr and items[i] here") }, { width = 90 })), { width .. "|use \\*ptr and items[i] here" })
@@ -507,7 +576,7 @@ T["lines() with markdown off"]["as written: no fence added, raw widths, diagrams
     "6|```lua",
     "1|x",
   })
-  eq(page.hls, { { 0, 0, 4, "DuetExplainPageHead" } })
+  eq(page.hls, {})
   eq(page.blocks, { { first = 4, count = 2 } })
   eq(page.rows, 8)
 end

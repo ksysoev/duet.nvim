@@ -694,6 +694,21 @@ function M.subject(walk, kind, at)
   }
 end
 
+---The attention and reason of step `step` where it is the current one: the step's attention,
+---else its group's; the step's reason, else the group's when the step has no other attention than
+---its group's.
+---@param step duet.explain.Step
+---@param group duet.explain.Group
+---@return duet.explain.Attention|nil attention
+---@return string|nil reason
+local function current_attention(step, group)
+  local reason = step.reason
+  if not reason and (step.attention == nil or step.attention == group.attention) then
+    reason = group.reason
+  end
+  return step.attention or group.attention, reason
+end
+
 ---The mark of step `step`'s attention and reason where the step is the current one (the
 ---description of a step with no line, the title line of a step on code): the attention is the step's,
 ---else its group's. The group's reason goes with the group's attention: a step with an
@@ -703,11 +718,7 @@ end
 ---@return string suffix "" without either
 ---@return string|nil hl the attention's highlight group
 local function current_suffix(step, group)
-  local reason = step.reason
-  if not reason and (step.attention == nil or step.attention == group.attention) then
-    reason = group.reason
-  end
-  return attention_suffix(step.attention or group.attention, reason)
+  return attention_suffix(current_attention(step, group))
 end
 
 ---The view's description at position `pos`: the title and the overview (0); for a step on code
@@ -784,9 +795,52 @@ function M.description_parts(walk, pos)
   return parts
 end
 
----The parts of the page at position `pos` (duet.review.explain.page), description_parts(): the
----overview's when it is not empty, a text step's (one without a file); nil where there is no
----page (an empty overview, a step on code or on a whole file), whose description is the view's.
+---A title on one line: its line breaks as spaces.
+---@param title string
+---@return string
+local function one_line(title)
+  return (title:gsub("\r?\n", " "))
+end
+
+---The head of the page of text step `step` (markdown): its title as a heading, a blank line, and
+---where it is (`Group g/n · Step j/m`, `· context` for a context step, `· <group title>`, and the
+---attention and reason: ` · **focus**: <reason>`, ` · **focus**`, or ` · <reason>`), with the line
+---`Not in the diff, shown for context.` under it for a context step.
+---@param walk duet.explain.Explanation
+---@param step duet.explain.Step
+---@return string
+local function step_head(walk, step)
+  local group = walk.groups[step.group]
+  local position = ("Group %d/%d · Step %d/%d%s · %s"):format(
+    step.group,
+    #walk.groups,
+    step.index,
+    #group.steps,
+    step.context and " · context" or "",
+    one_line(group.title)
+  )
+  local attention, reason = current_attention(step, group)
+  if attention and reason then
+    position = ("%s · **%s**: %s"):format(position, attention, reason)
+  elseif attention then
+    position = ("%s · **%s**"):format(position, attention)
+  elseif reason then
+    position = ("%s · %s"):format(position, reason)
+  end
+  local lines = { "# " .. one_line(step.title), "", position }
+  if step.context then
+    lines[#lines + 1] = M.CONTEXT_NOTE
+  end
+  return table.concat(lines, "\n")
+end
+
+---The page at position `pos` (duet.review.explain.page) in parts, all markdown but the blank
+---lines between them: the overview's when it is not empty (the heading `# Overview`, the
+---explanation's title and the count of changes not covered on the lines under it, then the
+---overview), a text step's (one without a file: its head, step_head(), then its group's summary and
+---its body); nil where there is no page (an empty overview, a step on code or on a whole file),
+---whose description is the view's (description_parts()). The overview and a text step's body have
+---`diagrams`: their ```mermaid fences are the diagrams the page shows.
 ---@param walk duet.explain.Explanation
 ---@param pos integer 0: the overview; k: the k-th step of steps()
 ---@return duet.markdown.Part[]|nil
@@ -795,10 +849,40 @@ function M.page_parts(walk, pos)
     if not walk.overview:find("%S") then
       return nil
     end
-  elseif assert(M.steps(walk)[pos], "explain: no such step").file then
+    local head = { "# Overview" } ---@type string[]
+    local about = {} ---@type string[]
+    local title = one_line(walk.title)
+    if title:find("%S") then
+      about[#about + 1] = title
+    end
+    if walk.uncovered then
+      about[#about + 1] = ("%d change%s not covered"):format(walk.uncovered, walk.uncovered == 1 and "" or "s")
+    end
+    if #about > 0 then
+      head[#head + 1] = ""
+      vim.list_extend(head, about)
+    end
+    return {
+      { text = table.concat(head, "\n"), markdown = true },
+      { text = "", markdown = false },
+      { text = walk.overview, markdown = true, diagrams = true },
+    }
+  end
+  local step = assert(M.steps(walk)[pos], "explain: no such step")
+  if step.file then
     return nil
   end
-  return M.description_parts(walk, pos)
+  local parts = { { text = step_head(walk, step), markdown = true } } ---@type duet.markdown.Part[]
+  local group = walk.groups[step.group]
+  if group.summary then
+    parts[#parts + 1] = { text = "", markdown = false }
+    parts[#parts + 1] = { text = group.summary, markdown = true }
+  end
+  if step.body ~= "" then
+    parts[#parts + 1] = { text = "", markdown = false }
+    parts[#parts + 1] = { text = step.body, markdown = true, diagrams = true }
+  end
+  return parts
 end
 
 ---The note of a step on code while it is the current one, drawn in the diff under its title.

@@ -1111,7 +1111,7 @@ M.register_system_prompt(
     .. "allows. Each step has a note in `body` (1 to 3 sentences of prose: what the chunk does and "
     .. "why, never a restatement of the diff; on a page, the few short paragraphs its concept needs; "
     .. "markdown, which duet draws, sparingly: `code` for "
-    .. "identifiers, **bold** for the one thing to check, no tables, short headings only on a page) "
+    .. "identifiers, **bold** for the one thing to check, short headings and small tables only on a page) "
     .. "and points at a range of a file of the diff (`file`, "
     .. '`line`, `end_line`; `side` "old" for removed lines), or is text only. The overview and a '
     .. "text-only step open as a page in the diff area, in place of a file: markdown with Mermaid "

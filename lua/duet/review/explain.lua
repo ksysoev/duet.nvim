@@ -93,9 +93,7 @@ local function define_highlights()
     DuetExplainStepCurrent = "Title",
     DuetExplainNote = "Comment",
     DuetExplainSummary = "Comment",
-    -- duet's own lines on a page (the title, the position), a diagram's `rendering…` and the
-    -- page's cut marks, and a failed render's reason.
-    DuetExplainPageHead = "Title",
+    -- A diagram's `rendering…` and the page's cut marks, and a failed render's reason.
     DuetDiagramHint = "Special",
     DuetDiagramError = "Comment",
   }) do

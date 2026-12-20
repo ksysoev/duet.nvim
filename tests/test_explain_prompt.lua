@@ -60,11 +60,12 @@ T["text() holds every rule of the protocol"] = function()
     "a note with several bold phrases has none",
     "naming an identifier is not quoting",
     "a few words rather than a sentence",
-    -- Headings only on a page, where they are highlighted (#747); tables never.
-    "A short heading is highlighted on a page (the overview, a text-only step)",
-    "leave headings out of a `summary` and a note on code",
-    "Tables are shown as written, so leave them out",
-    "keep each span on one line",
+    -- Headings and tables only on a page, drawn by a render plugin (tables never wrapped).
+    "On a page (the overview, a text-only step), a short heading may split a longer text",
+    "a small table may show a comparison that reads better as one",
+    "else it is shown as written, never wrapped",
+    "leave headings and tables out of a `summary` and a note on code",
+    "Keep each span on one line",
     "on its page for a text-only step, in the panel for a step on a whole file, `file` without `line`",
     "group related changes together above all",
     "Do not restate the diff line by line",
@@ -128,6 +129,9 @@ T["text() no longer asks for long notes or diagrams in them"] = function()
     "shown in the panel",
     "a step without `line`)",
     "Headings and tables",
+    -- Tables were ruled out everywhere before pages became markdown buffers.
+    "so leave them out",
+    "A short heading is highlighted",
   }) do
     eq({ needle, text:find(needle, 1, true) ~= nil }, { needle, false })
   end

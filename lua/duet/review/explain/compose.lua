@@ -1,9 +1,9 @@
 ---@brief The lines of an explanation's page (duet.review.explain.page): the parts of a position's
---- description (duet.review.explain.model.page_parts()) as the markdown source of a buffer, hard
---- wrapped by duet, that Neovim's treesitter markdown highlighting draws with its markers hidden
---- ('conceallevel' 2). duet's own lines (the titles, the position, the context note: the parts
---- without `markdown`) are not markdown: with markdown on they go into a fenced block whose fence
---- lines the runtime query hides, each row in DuetExplainPageHead. The agent's text is wrapped at
+--- page (duet.review.explain.model.page_parts(): duet's head and the agent's text, all markdown, and
+--- the blank lines between them) as the markdown source of a buffer, hard wrapped by duet, that
+--- Neovim's treesitter markdown highlighting (or a render plugin) draws with its markers hidden
+--- ('conceallevel' 2). A part without `markdown` is added line by line, each wrapped plainly to the
+--- width. The agent's text is wrapped at
 --- word boundaries to a width (PROSE_WIDTH at most), each row's width counted as shown (the hidden
 --- markers Neovim's query conceals left out, markdown.hidden() with `query`), the white space between two words of a row kept: a list
 --- item's further rows under its text, a block quote's after its prefix, a paragraph line's after
@@ -12,10 +12,13 @@
 --- row of its own, not cut. Tabs are expanded to stops of 4 columns first (markdown.expand_tabs()), so a width does not
 --- depend on a window's 'tabstop'. A wrapped row never starts with a word that would change what
 --- the line is (`-`, `#`, `1.`, `>`, …): the word before it goes down with it. Each ```mermaid
---- fence of a part with `diagrams` is replaced by its diagram in a fenced block at its place
---- (its indent, under a list item's bullet, which an overlay draws on its first row, as a fence
---- line is hidden): the rendered lines, `rendering…` (DuetDiagramHint) while pending, or the
---- reason (DuetDiagramError) and the Mermaid source of a failure. Each line says which line of
+--- fence of a part with `diagrams` is replaced by its diagram in a plain fenced block (no info
+--- string, so an image plugin does not draw it too) at its place
+--- (its indent, under a list item's bullet, which an overlay draws on its first row when the
+--- fence line is hidden; a fence line shown keeps it as written): the rendered lines, `rendering…` (DuetDiagramHint) while pending, or the
+--- reason (DuetDiagramError) and the Mermaid source of a failure. A fence line counts as hidden
+--- (width 0, not a shown row) only with `hide_fences`, when the loaded highlights query hides it;
+--- else it is shown. Each line says which line of
 --- the source it comes from (`sources`), so a page wrapped again keeps the reader's line. With
 --- markdown off, the text is wrapped the same with its markers shown: no fence is added and the
 --- widths are the text's. Pure: no window or buffer.
@@ -44,7 +47,7 @@ M.PROSE_WIDTH = 90
 ---A page's buffer lines and what goes with them.
 ---@class duet.explain.PageLines
 ---@field lines string[] the buffer's lines
----@field widths integer[] each line's width as shown (0 for a line hidden: a fence line with markdown on)
+---@field widths integer[] each line's width as shown (0 for a line hidden: a fence line with markdown on and `hide_fences`)
 ---@field rows integer how many lines are shown (not hidden)
 ---@field first integer the first line shown (1-based; 1 without one)
 ---@field hls duet.explain.PageHl[]
@@ -59,7 +62,8 @@ M.PROSE_WIDTH = 90
 
 ---@class duet.explain.ComposeOpts
 ---@field width integer the width prose is wrapped to
----@field markdown boolean drawn as markdown (treesitter, markers hidden): fences hide duet's lines
+---@field markdown boolean drawn as markdown (treesitter, markers hidden)
+---@field hide_fences? boolean the highlighting hides fence lines (the loaded highlights query does): they count as hidden
 ---@field results table<integer, duet.explain.DiagramResult> the diagrams' results so far, by index
 
 ---The sources of the ```mermaid fences of the parts with `diagrams`, in order: the page's
@@ -141,11 +145,9 @@ end
 ---@class duet.explain.Composer
 ---@field opts duet.explain.ComposeOpts
 ---@field out duet.explain.PageLines
----@field head { text: string, hl: boolean, source: string }[] duet's rows not added yet (one fenced block with markdown on)
 ---@field diagram integer the diagrams placed so far
 ---@field source string the source line of the lines added now (`<part>:<line>`)
 ---@field list_col integer|nil the content column of the list item the line added now may be in
----@field after_markdown? boolean the last lines added are a part of the agent's markdown
 local Composer = {}
 Composer.__index = Composer
 
@@ -166,10 +168,16 @@ function Composer:add(line, width, hidden)
   end
 end
 
----Add a fence line of the agent's: hidden with markdown on, else shown as written.
+---Whether a fence line is hidden: with markdown on, where the highlighting hides fence lines.
+---@return boolean
+function Composer:fence_hidden()
+  return self.opts.markdown and self.opts.hide_fences == true
+end
+
+---Add a fence line: hidden where fence_hidden(), else shown as written.
 ---@param line string
 function Composer:add_fence(line)
-  self:add(line, vim.fn.strdisplaywidth(line), self.opts.markdown)
+  self:add(line, vim.fn.strdisplaywidth(line), self:fence_hidden())
 end
 
 ---Highlight the last line from byte `from` to its end in `group` (an empty range: none).
@@ -197,62 +205,16 @@ local function fence_for(lines)
   return ("`"):rep(math.max(3, longest + 1))
 end
 
----Add duet's rows waiting (head): with markdown on in a fenced block, whose fences are hidden.
-function Composer:flush_head()
-  local head = self.head
-  if #head == 0 then
-    return
-  end
-  self.head = {}
-  if self.opts.markdown and self.after_markdown then
-    -- A blank line between the agent's markdown and the fence, so the fence opens a block of its
-    -- own (after an HTML block line, `<br>`, it would be in it): the head's own blank rows, else
-    -- one added.
-    local blank = 0
-    while blank < #head and not head[blank + 1].text:find("%S") do
-      blank = blank + 1
-      self.source = head[blank].source
-      self:add("", 0)
-    end
-    if blank == 0 then
-      self.source = head[1].source
-      self:add("", 0)
-    end
-    head = vim.list_slice(head, blank + 1)
-    if #head == 0 then
-      self.after_markdown = false
-      return
-    end
-  end
-  self.after_markdown = false
-  local fence ---@type string|nil
-  if self.opts.markdown then
-    fence = fence_for(vim.tbl_map(function(row)
-      return row.text
-    end, head))
-    self.source = head[1].source
-    self:add(fence, 0, true)
-  end
-  for _, row in ipairs(head) do
-    self.source = row.source
-    self:add(row.text, vim.fn.strdisplaywidth(row.text))
-    if row.hl then
-      self:hl_last(0, "DuetExplainPageHead")
-    end
-  end
-  if fence then
-    self:add(fence, 0, true)
-  end
-end
-
----Add part number `n`, one of duet's own (not markdown): each line plainly wrapped to the width.
+---Add part number `n`, not markdown (a blank line between two parts): each line wrapped plainly
+---to the width, no fence, no highlight.
 ---@param n integer
 ---@param text string
-function Composer:add_head(n, text)
+function Composer:add_plain(n, text)
   local markdown = require("duet.review.markdown")
   for i, line in ipairs(vim.split(text, "\n", { plain = true })) do
+    self.source = ("%d:%d"):format(n, i)
     for _, row in ipairs(require("duet.buf").wrap(markdown.expand_tabs(line), self.opts.width)) do
-      self.head[#self.head + 1] = { text = row, hl = row:find("%S") ~= nil, source = ("%d:%d"):format(n, i) }
+      self:add(row, vim.fn.strdisplaywidth(row))
     end
   end
 end
@@ -285,7 +247,7 @@ local function bullet_overlay(prefix, row)
 end
 
 ---Add the diagram of index `self.diagram + 1` in place of a ```mermaid fence opened by `line`:
----with markdown on, in a fenced block opened after the fence's prefix (its indent, a list item's
+---with markdown on, in a plain fenced block (no info string) opened after the fence's prefix (its indent, a list item's
 ---bullet), its lines under it, so it stays in a list item and the list goes on; with markdown off,
 ---its first line after the prefix, the others under it.
 ---@param line string the fence's opening line
@@ -311,12 +273,15 @@ function Composer:add_diagram(line, source)
   end
   local on = self.opts.markdown
   local fence ---@type string|nil
-  -- The fence's indent: a fence line is hidden, a list item's bullet on it too, so the bullet is
-  -- drawn over the first row's indent instead (an overlay).
-  local fence_lead = (" "):rep(self:fence_indent(#spaces))
+  -- The fence's indent: a hidden fence line hides a list item's bullet on it too, so the bullet
+  -- is drawn over the first row's indent instead (an overlay). A fence line shown keeps it as
+  -- written, the closing fence under the item's text.
+  local bullet = on and prefix:find("%S") ~= nil
+  local keep = bullet and not self:fence_hidden()
+  local fence_lead = keep and spaces or (" "):rep(self:fence_indent(#spaces))
   if on then
     fence = fence_for(content)
-    self:add(fence_lead .. fence, 0, true)
+    self:add_fence((keep and prefix or fence_lead) .. fence)
   end
   local first = #self.out.lines
   for i, text in ipairs(content) do
@@ -326,13 +291,13 @@ function Composer:add_diagram(line, source)
       self:hl_last(#lead, group)
     end
   end
-  local overlay = on and bullet_overlay(prefix, first)
+  local overlay = on and not keep and bullet_overlay(prefix, first)
   if overlay then
     self.out.overlays[#self.out.overlays + 1] = overlay
   end
   self.out.blocks[index] = { first = first, count = #content }
   if fence then
-    self:add(fence_lead .. fence, 0, true)
+    self:add_fence(fence_lead .. fence)
   end
 end
 
@@ -507,7 +472,7 @@ function Composer:add_markdown(n, part)
   -- The fenced block open: with markdown on, one opened on a list item's bullet line is written
   -- at `lead` (fence_indent()), its bullet drawn over its first row (`bullet`); one in a block
   -- quote (`quote`) ends with it.
-  local open ---@type { char: string, length: integer, lead?: string, bullet?: string, quote?: boolean }|nil
+  local open ---@type { char: string, length: integer, lead?: string, bullet?: string, quote?: boolean, close?: string }|nil
   -- In a table, from its header row to a line that ends it (ends_table()).
   local in_table = false
   self.list_col = nil
@@ -524,7 +489,7 @@ function Composer:add_markdown(n, part)
     local quote = line:match("^(%s*>[%s>]*)")
     if open then
       if markdown.fence_closes(open.quote and line:sub(#(quote or "") + 1) or line, open.char, open.length) then
-        self:add(open.lead and open.lead .. vim.trim(line) or line, vim.fn.strdisplaywidth(line), self.opts.markdown)
+        self:add_fence(open.lead and open.lead .. vim.trim(line) or line)
         open = nil
       else
         self:add(line, vim.fn.strdisplaywidth(line))
@@ -542,7 +507,7 @@ function Composer:add_markdown(n, part)
       self:add_written(line)
       self:follow_list(line)
     elseif quote and markdown.fence_open(line:sub(#quote + 1)) then
-      -- A fenced block in a block quote: its lines as written, its fence lines hidden.
+      -- A fenced block in a block quote: its lines as written, its fence lines as add_fence().
       local char, length = markdown.fence_open(line:sub(#quote + 1))
       open = { char = char or "`", length = length or 3, quote = true }
       self:add_fence(line)
@@ -550,13 +515,16 @@ function Composer:add_markdown(n, part)
     else
       local char, length, _, indent = markdown.fence_open(line)
       local prefix = line:sub(1, indent or 0)
-      if char and length and self.opts.markdown and prefix:find("%S") then
-        -- On a list item's bullet line: the fence at fence_indent(), the bullet an overlay.
+      if char and length and self:fence_hidden() and prefix:find("%S") then
+        -- On a list item's bullet line, the fence line hidden: the fence at fence_indent(), the
+        -- bullet an overlay (a fence line shown keeps its bullet as written).
         local lead = (" "):rep(self:fence_indent(vim.fn.strdisplaywidth(prefix)))
         open = { char = char, length = length, lead = lead, bullet = prefix }
-        self:add(lead .. line:sub(#prefix + 1), 0, true)
+        self:add_fence(lead .. line:sub(#prefix + 1))
       elseif char and length then
-        open = { char = char, length = length }
+        -- Left open, closed at its own indent (a list item's content column), not at column 0,
+        -- where it would open another block.
+        open = { char = char, length = length, close = (" "):rep(vim.fn.strdisplaywidth(prefix)) }
         self:add_fence(line)
       else
         self:add_markdown_line(line)
@@ -565,10 +533,9 @@ function Composer:add_markdown(n, part)
     end
     i = i + 1
   end
-  self.after_markdown = true
   if open and not open.quote and self.opts.markdown then
     -- Closed where the part ends, so the next part is not in it (a block quote's ends with it).
-    self:add((open.lead or "") .. open.char:rep(open.length), 0, true)
+    self:add_fence((open.lead or open.close or "") .. open.char:rep(open.length))
   end
 end
 
@@ -581,19 +548,16 @@ function M.lines(parts, opts)
   local self = setmetatable({
     opts = opts,
     out = { lines = {}, widths = {}, rows = 0, first = 1, hls = {}, blocks = {}, sources = {}, overlays = {} },
-    head = {},
     diagram = 0,
     source = "",
   }, Composer)
   for n, part in ipairs(parts) do
     if part.markdown then
-      self:flush_head()
       self:add_markdown(n, part)
     else
-      self:add_head(n, part.text)
+      self:add_plain(n, part.text)
     end
   end
-  self:flush_head()
   return self.out
 end
 

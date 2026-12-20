@@ -14,12 +14,6 @@ local T = MiniTest.new_set()
 
 local HINT = "DuetDiagramHint"
 
-T["hides_fences()"] = function()
-  eq(page.hides_fences({ '(fenced_code_block (fenced_code_block_delimiter) @conceal (#set! conceal_lines ""))' }), true)
-  eq(page.hides_fences({ "(fenced_code_block_delimiter) @punctuation.delimiter", "; extends" }), false)
-  eq(page.hides_fences({}), false)
-end
-
 ---A page's lines from their sources (compose's `sources`) only.
 ---@param sources string[]
 ---@return duet.explain.PageLines
@@ -152,7 +146,7 @@ T["without a panel"]["the header shows no description at the overview, its page 
           if vim.api.nvim_buf_get_name(buf):find("duet://explain-page", 1, true) then
             return vim.deep_equal(
               vim.api.nvim_buf_get_lines(buf, 0, -1, false),
-              { "```", "T", "", "```", "Flow:", "```", "R| graph LR", "```" }
+              { "# Overview", "", "T", "", "Flow:", "```", "R| graph LR", "```" }
             )
           end
         end
@@ -228,6 +222,14 @@ local PAGE = [[
           desc = "a key",
           run = function()
             _G.ran = true
+          end,
+        },
+        -- A key Neovim's markdown ftplugin maps too: two closing brackets, split in this long string.
+        {
+          lhs = "]" .. "]",
+          desc = "a key the ftplugin maps",
+          run = function()
+            _G.section = (_G.section or 0) + 1
           end,
         },
       }
@@ -528,11 +530,11 @@ T["a page"]["scrolled past content that got narrower: back in view, no ← (#602
   eq(got, { leftcol = 0, marks = 0 })
 end
 
-T["a page"]["markdown on: treesitter draws it, fence lines and markers hidden"] = function()
+T["a page"]["markdown on: a markdown buffer treesitter draws, fence lines and markers hidden"] = function()
   child.lua([[
     require("duet").setup({ review = { explain = { markdown = true } } })
     _G.d:set(0, {
-      { text = "Head", markdown = false },
+      { text = "# Head", markdown = true },
       { text = "A **b** c\n```lua\nx\n```", markdown = true },
     }, "Overview")
   ]])
@@ -546,19 +548,81 @@ T["a page"]["markdown on: treesitter draws it, fence lines and markers hidden"] 
       cursor = vim.wo[win].concealcursor,
     }
   ]])
-  eq(got, { ft = "duet_explain_page", ts = true, conceal = 2, cursor = "nc" })
-  child.lua([[require("duet").setup({ review = { explain = { markdown = false } } }); _G.d:refresh()]])
+  eq(got, { ft = "markdown", ts = true, conceal = 2, cursor = "nc" })
+  -- The page's keys over the markdown ftplugin's (`]]`), set after it.
+  child.lua([[vim.api.nvim_set_current_win(_G.win)]])
+  child.type_keys("]]")
+  eq(child.lua("return _G.section"), 1)
+  -- The fence lines hidden: counted so (Neovim's query hides them).
+  eq(child.lua("return { _G.d.composed.widths[3], _G.d.composed.rows }"), { 0, 3 })
+  -- Off: a new buffer of filetype text in the page's window, the old one (which a render plugin
+  -- may be attached to) wiped.
+  child.lua([[
+    _G.old = _G.d.buf
+    _G.old_lines = vim.api.nvim_buf_get_lines(_G.old, 0, -1, false)
+    vim.api.nvim_win_set_cursor(_G.win, { 2, 2 })
+    require("duet").setup({ review = { explain = { markdown = false } } })
+    _G.d:refresh()
+  ]])
   eq(
-    child.lua("return { vim.wo[_G.d:window()].conceallevel, vim.treesitter.highlighter.active[_G.d.buf] == nil }"),
-    { 0, true }
+    child.lua([[return {
+      vim.wo[_G.d:window()].conceallevel,
+      vim.treesitter.highlighter.active[_G.d.buf] == nil,
+      vim.bo[_G.d.buf].filetype,
+      vim.api.nvim_buf_is_valid(_G.old),
+      vim.api.nvim_win_get_buf(_G.win) == _G.d.buf,
+      vim.api.nvim_buf_get_name(_G.d.buf):match("duet://explain%-page$") ~= nil,
+      vim.api.nvim_buf_get_lines(_G.d.buf, 0, -1, false)[1],
+      vim.api.nvim_win_get_cursor(_G.win),
+      vim.wo[_G.win].wrap,
+    }]]),
+    { 0, true, "text", false, true, true, "# Head", { 2, 2 }, false }
   )
+  -- The new buffer has the page's keys.
+  child.type_keys("]]")
+  eq(child.lua("return _G.section"), 2)
+  -- On again: markdown again.
+  child.lua([[require("duet").setup({ review = { explain = { markdown = true } } }); _G.d:refresh()]])
+  eq(child.lua("return { vim.bo[_G.d.buf].filetype, vim.wo[_G.d:window()].conceallevel }"), { "markdown", 2 })
+  -- A render plugin's higher level (render-markdown.nvim's 3) is kept by a refresh, not fought.
+  child.lua([[vim.wo[_G.d:window()][0].conceallevel = 3; _G.d:refresh()]])
+  eq(child.lua("return vim.wo[_G.d:window()].conceallevel"), 3)
+end
+
+T["a page"]["markdown off from the start: filetype text, no highlighting, no conceal"] = function()
+  child.lua([[_G.d:set(0, { { text = "# Head\nA **b**", markdown = true } }, "Overview")]])
+  eq(
+    child.lua([[return {
+      vim.bo[_G.d.buf].filetype,
+      vim.treesitter.highlighter.active[_G.d.buf] == nil,
+      vim.wo[_G.d:window()].conceallevel,
+      _G.page_lines(),
+    }]]),
+    { "text", true, 0, { "# Head", "A **b**" } }
+  )
+end
+
+T["a page"]["hides_fences(): the highlights query as loaded"] = function()
+  eq(child.lua([[return require("duet.review.explain.page").hides_fences()]]), true)
+  -- A render plugin disables its conceal_lines patterns for the session (render-markdown does).
+  child.lua([[
+    local q = vim.treesitter.query.get("markdown", "highlights")
+    for id, directives in pairs(q.info.patterns) do
+      for _, d in ipairs(directives) do
+        if d[1] == "set!" and d[2] == "conceal_lines" then
+          q.query:disable_pattern(id)
+        end
+      end
+    end
+  ]])
+  eq(child.lua([[return require("duet.review.explain.page").hides_fences()]]), false)
 end
 
 T["a page"]["markdown on: the focus puts the cursor on the first line shown, not a hidden fence line"] = function()
   child.lua([[
     require("duet").setup({ review = { explain = { markdown = true } } })
     vim.api.nvim_set_current_win(_G.other)
-    _G.d:set(0, { { text = "Head", markdown = false }, { text = "A b", markdown = true } }, "Overview", { focus = true })
+    _G.d:set(0, { { text = "```\nHead\n```\nA b", markdown = true } }, "Overview", { focus = true })
   ]])
   eq(child.lua("return { vim.api.nvim_get_current_win() == _G.d:window(), vim.api.nvim_win_get_cursor(0) }"), {
     true,
@@ -567,25 +631,28 @@ T["a page"]["markdown on: the focus puts the cursor on the first line shown, not
   -- At another position: its top, the cursor on its first line shown again.
   child.lua([[
     vim.api.nvim_set_current_win(_G.other)
-    _G.d:set(1, { { text = "Step", markdown = false }, { text = "B", markdown = true } }, "Step 1.2")
+    _G.d:set(1, { { text = "```\nStep\n```\nB", markdown = true } }, "Step 1.2")
   ]])
   eq(child.lua("return vim.api.nvim_win_get_cursor(_G.d:window())"), { 2, 0 })
 end
 
-T["a page"]["markdown on with a highlights query that shows fence lines: plain text, logged once"] = function()
+T["a page"]["markdown on with a query whose fence patterns are off: still markdown, fence lines shown"] = function()
   child.lua([[
-    local file = vim.fn.tempname()
-    vim.fn.writefile({ "(fenced_code_block_delimiter) @punctuation.delimiter" }, file)
-    -- selene: allow(incorrect_standard_library_use)
-    vim.treesitter.query.get_files = function()
-      return { file }
-    end
     _G.warned = {}
     require("duet.log").warn = function(fmt, ...)
       _G.warned[#_G.warned + 1] = fmt:format(...)
     end
     require("duet").setup({ review = { explain = { markdown = true } } })
-    _G.d:set(0, { { text = "Head", markdown = false }, { text = "A **b** c", markdown = true } }, "Overview")
+    _G.d:set(0, { { text = "```\nx\n```\nA **b** c", markdown = true } }, "Overview", { focus = true })
+    -- A render plugin turns the patterns off after the page first showed: the next refresh reads it.
+    local q = vim.treesitter.query.get("markdown", "highlights")
+    for id, directives in pairs(q.info.patterns) do
+      for _, d in ipairs(directives) do
+        if d[1] == "set!" and d[2] == "conceal_lines" then
+          q.query:disable_pattern(id)
+        end
+      end
+    end
     _G.d:refresh()
   ]])
   eq(
@@ -593,19 +660,23 @@ T["a page"]["markdown on with a highlights query that shows fence lines: plain t
       local win = _G.d:window()
       return {
         lines = vim.api.nvim_buf_get_lines(_G.d.buf, 0, -1, false),
+        widths = _G.d.composed.widths,
+        first = _G.d.composed.first,
+        ft = vim.bo[_G.d.buf].filetype,
         ts = vim.treesitter.highlighter.active[_G.d.buf] ~= nil,
         conceal = vim.wo[win].conceallevel,
         warned = _G.warned,
       }
     ]]),
     {
-      -- No fence added: each line shown.
-      lines = { "Head", "A **b** c" },
-      ts = false,
-      conceal = 0,
-      warned = {
-        "explain: the page drawn as plain text: the markdown highlights query hides no fence line (conceal_lines)",
-      },
+      lines = { "```", "x", "```", "A **b** c" },
+      -- The fence lines count as shown, the first line too; the markers still hidden.
+      widths = { 3, 1, 3, 5 },
+      first = 1,
+      ft = "markdown",
+      ts = true,
+      conceal = 2,
+      warned = {},
     }
   )
 end

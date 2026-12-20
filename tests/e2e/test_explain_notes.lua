@@ -668,7 +668,7 @@ T["the overview and a text step: their text on their page, not in the panel, no 
   )
   -- The overview, on its page (#745) in place of a file (#777): no marker in its window.
   eq(panel_head(), NO_DESCRIPTION)
-  eq(e.page_lines(child), { "Nums", "", "Upper-cased line 1." })
+  eq(e.page_lines(child), { "# Overview", "", "Nums", "", "Upper-cased line 1." })
   eq({ marks("new"), marks("old") }, { {}, {} })
   -- The step on code, then the text step: its page replaces the file, the markers go with it.
   e.type(child, "]s")
@@ -683,8 +683,10 @@ T["the overview and a text step: their text on their page, not in the panel, no 
   )
   eq(panel_head(), NO_DESCRIPTION)
   eq(e.page_lines(child), {
-    "Group 1/1 · Step 2/3",
-    "Core › Why",
+    "# Why",
+    "",
+    "Group 1/1 · Step 2/3 · Core",
+    "",
     "The core.",
     "",
     "Because.",
@@ -702,7 +704,7 @@ T["the overview and a text step: their text on their page, not in the panel, no 
   eq(panel_head(), NO_DESCRIPTION)
   eq(
     h.wait(function()
-      return vim.deep_equal(e.page_lines(child), { "Nums", "", "Upper-cased line 1." })
+      return vim.deep_equal(e.page_lines(child), { "# Overview", "", "Nums", "", "Upper-cased line 1." })
     end, e.TIMEOUT),
     true
   )

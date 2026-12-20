@@ -139,8 +139,8 @@ local function wait_outline(want)
   end
 end
 
----Wait until a text step's page (#745) shows `want` (where the step is, its group's and its own
----title); fail with it. A long line is wrapped: its rows are joined with spaces.
+---Wait until a text step's page (#745) shows `want` (its title as a heading, where it is, its
+---group's title, the attention and reason); fail with it. A long line is wrapped: its rows are joined with spaces.
 ---@param want string[]
 local function wait_description(want)
   local text = table.concat(want, " ")
@@ -255,7 +255,7 @@ set["reasons in the panel's marks, on a step's title in the diff and in a text s
   wait_title(h.glyph(0xEB70) .. " step 1.1: The change [focus: public API]")
   -- A text step: on its page (#745).
   e.type(child, "]s")
-  wait_description({ "Group 1/2 · Step 2/2", "Core › Why [focus: concurrency]" })
+  wait_description({ "# Why", "", "Group 1/2 · Step 2/2 · Core · **focus**: concurrency" })
   e.type(child, "]s")
   wait_title(h.glyph(0xEB70) .. " step 2.1: A new file [skim: generated]")
   -- The step's file takes the focus once it is read: back to the panel only after that, else
@@ -280,7 +280,7 @@ set["without reasons: the marks and the description as before"] = function()
   e.type(child, "]s")
   wait_title(h.glyph(0xEB70) .. " step 1.1: The change [focus]")
   e.type(child, "]s")
-  wait_description({ "Group 1/2 · Step 2/2", "Core › Why [focus]" })
+  wait_description({ "# Why", "", "Group 1/2 · Step 2/2 · Core · **focus**" })
   e.type(child, "]s")
   wait_title(h.glyph(0xEB70) .. " step 2.1: A new file [skim]")
   wait_focused("mid.lua", 1)

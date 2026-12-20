@@ -472,7 +472,7 @@ T["the view: the outline and the overview, steps with their range highlighted, t
   local panel = child.lua_get("_G.panel()")
   -- The overview on its page (#745), no description in the panel.
   eq(vim.list_slice(panel, 1, 2), { "uncommitted changes", "? help" })
-  eq(child.lua_get("_G.page_lines()"), { "```", "Rename", "", "```", "Upper-cased lines." })
+  eq(child.lua_get("_G.page_lines()"), { "# Overview", "", "Rename", "", "Upper-cased lines." })
   eq(vim.list_slice(panel, #panel - 5), {
     "> Overview",
     "  1. Zeta",
@@ -500,10 +500,11 @@ T["the view: the outline and the overview, steps with their range highlighted, t
     child.lua_get([[{
       _G.highlighted("new"),
       _G.ranges(vim.fn.bufnr("zeta.lua")),
-      _G.page_lines()[2],
+      _G.page_lines()[1],
+      _G.page_lines()[3],
       require("duet.review.ui").current().shown or "none",
     }]]),
-    { {}, {}, "Group 1/2 · Step 2/2", "none" }
+    { {}, {}, "# Why", "Group 1/2 · Step 2/2 · Zeta", "none" }
   )
   -- A step on the old side: alpha.lua's line 1 there.
   child.lua("require('duet.review.ui').current():extra_key(']s').run()")
@@ -969,7 +970,7 @@ T["<CR> on a group goes to its first step; on the overview, to the overview"] = 
     vim.api.nvim_win_set_cursor(0, { #lines - 5, 0 })
     view:open_under_cursor()
   ]])
-  eq(child.lua_get("{ _G.page_lines()[2], _G.panel()[#_G.panel() - 5], _G.highlighted('new') }"), {
+  eq(child.lua_get("{ _G.page_lines()[3], _G.panel()[#_G.panel() - 5], _G.highlighted('new') }"), {
     "Rename",
     "> Overview",
     {},
@@ -1283,7 +1284,7 @@ T["<LocalLeader>r on the file's own buffer marks the current step reviewed"] = f
   child.type_keys(",r")
   eq(
     h.wait(function()
-      return child.lua_get("_G.page_lines()[2]") == "Group 1/2 · Step 2/2"
+      return child.lua_get("_G.page_lines()[3]") == "Group 1/2 · Step 2/2 · Zeta"
     end),
     true
   )

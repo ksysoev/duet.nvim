@@ -625,9 +625,116 @@ T["page_parts"]["%s"] = function(_, patch, pos, paged)
   local walk = assert(model.parse(input))
   local parts = model.page_parts(walk, pos)
   eq(parts ~= nil, paged)
-  if parts then
-    eq(parts, model.description_parts(walk, pos))
-  end
+end
+
+---A text step's explanation: one group of `group` with the step `step`, after a step on code.
+---@param group table
+---@param step table
+---@return duet.explain.Explanation
+local function text_step(group, step)
+  return assert(model.parse({
+    title = "T",
+    overview = "O",
+    groups = {
+      vim.tbl_extend("force", {
+        title = "Core",
+        steps = {
+          { title = "Code", body = "", file = "a.lua", line = 1 },
+          vim.tbl_extend("force", { title = "Why it works", body = "" }, step),
+        },
+      }, group),
+      { title = "Rest", steps = { { title = "R", body = "", file = "b.lua", line = 1 } } },
+    },
+  }))
+end
+
+---The parts of `walk`'s page at `pos`, each `<m|·><d|·>|<text>` (markdown, diagrams).
+---@param walk duet.explain.Explanation
+---@param pos integer
+---@return string[]
+local function page_of(walk, pos)
+  return vim.tbl_map(function(part)
+    return ("%s%s|%s"):format(part.markdown and "m" or "·", part.diagrams and "d" or "·", part.text)
+  end, assert(model.page_parts(walk, pos)))
+end
+
+T["page_parts: the head, in markdown"] = MiniTest.new_set({
+  parametrize = {
+    {
+      "a text step: its title a heading, where it is under it, then its body",
+      {},
+      { body = "Because **it** does." },
+      { "m·|# Why it works\n\nGroup 1/2 · Step 2/2 · Core", "··|", "md|Because **it** does." },
+    },
+    {
+      "no body: the head alone",
+      {},
+      {},
+      { "m·|# Why it works\n\nGroup 1/2 · Step 2/2 · Core" },
+    },
+    {
+      "the group's summary under the head, before the body",
+      { summary = "The *core*." },
+      { body = "B" },
+      { "m·|# Why it works\n\nGroup 1/2 · Step 2/2 · Core", "··|", "m·|The *core*.", "··|", "md|B" },
+    },
+    {
+      "the step's attention and reason",
+      {},
+      { attention = "focus", reason = "concurrency" },
+      { "m·|# Why it works\n\nGroup 1/2 · Step 2/2 · Core · **focus**: concurrency" },
+    },
+    {
+      "the group's attention and reason",
+      { attention = "skim", reason = "generated" },
+      {},
+      { "m·|# Why it works\n\nGroup 1/2 · Step 2/2 · Core · **skim**: generated" },
+    },
+    {
+      "an attention alone",
+      { attention = "focus" },
+      {},
+      { "m·|# Why it works\n\nGroup 1/2 · Step 2/2 · Core · **focus**" },
+    },
+    {
+      "a reason alone",
+      {},
+      { reason = "subtle" },
+      { "m·|# Why it works\n\nGroup 1/2 · Step 2/2 · Core · subtle" },
+    },
+    {
+      "titles of two lines: on one",
+      { title = "Core\npart" },
+      { title = "Why\nit works" },
+      { "m·|# Why it works\n\nGroup 1/2 · Step 2/2 · Core part" },
+    },
+  },
+})
+
+T["page_parts: the head, in markdown"]["%s"] = function(_, group, step, want)
+  eq(page_of(text_step(group, step), 2), want)
+end
+
+T["page_parts: the head, in markdown"]["a context step: the position says so, the context note under it"] = function()
+  local walk = text_step({}, {})
+  local step = model.steps(walk)[2]
+  step.context = true
+  eq(page_of(walk, 2), { "m·|# Why it works\n\nGroup 1/2 · Step 2/2 · context · Core\n" .. model.CONTEXT_NOTE })
+end
+
+T["page_parts: the head, in markdown"]["the overview: `# Overview`, the title and the count under it"] = function()
+  local walk = assert(model.parse(args()))
+  eq(page_of(walk, 0), { "m·|# Overview\n\nRename b", "··|", "md|Renamed b to B." })
+  walk.uncovered = 2
+  eq(page_of(walk, 0)[1], "m·|# Overview\n\nRename b\n2 changes not covered")
+  walk.uncovered = 1
+  eq(page_of(walk, 0)[1], "m·|# Overview\n\nRename b\n1 change not covered")
+  walk.title = "Two\nlines"
+  eq(page_of(walk, 0)[1], "m·|# Overview\n\nTwo lines\n1 change not covered")
+  walk.title = ""
+  eq(page_of(walk, 0)[1], "m·|# Overview\n\n1 change not covered")
+  walk.uncovered = nil
+  eq(page_of(walk, 0)[1], "m·|# Overview")
 end
 
 T["subject"] = MiniTest.new_set({

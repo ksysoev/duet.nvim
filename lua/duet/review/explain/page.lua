@@ -3,17 +3,22 @@
 --- (duet.review.explain.compose) in place of a file, alone in the new window as an added file is
 --- but with no coloring, no diff, scrollbind or folds (the renderer's page, duet.Renderer.page),
 --- its winbar the page's name (`Overview`, `Step <g>.<i> · <title>`). Its buffer
---- (`duet://explain-page`, filetype `duet_explain_page`) draws the markdown by Neovim's treesitter
---- highlighting ('conceallevel' 2: the markers and the fence lines hidden), each ```mermaid
---- fence's diagram in its place, rendered by duet.diagrams (`rendering…` while pending, the
+--- (`duet://explain-page`) is a markdown buffer (filetype `markdown`; `text` with the markdown off,
+--- so no markdown ftplugin, highlighting or render plugin attaches: turned off, in a new buffer
+--- shown in place of the old one, which a render plugin stayed attached to), drawn by Neovim's treesitter
+--- highlighting ('conceallevel' 2: the markers hidden, the fence lines too where the highlights
+--- query as loaded hides them, hides_fences(); else shown) or by a render plugin the user has
+--- (render-markdown.nvim, which sets its own 'conceallevel'), each ```mermaid fence's diagram in
+--- its place, rendered by duet.diagrams (`rendering…` while pending, the
 --- reason and the source of one that failed; a visit renders a failed one again). Prose is
 --- wrapped to compose.PROSE_WIDTH, or the width of the window's text when narrower, again on a
 --- resize of the editor or of the window; a wider diagram or fenced block is cut, never wrapped:
 --- a row cut there shows `→` (DuetDiagramHint) in its last column, a row with text left of the
 --- view (scrolled with zl/zh) `←` in its first, drawn again when it scrolls (WinScrolled). The
---- markdown is drawn only when the markdown and markdown_inline parsers are there and the
---- markdown highlights query hides fence lines (`conceal_lines`, as Neovim's own does; another
---- one on 'runtimepath' may not): else, logged once, as markdown off. Composed again (a render's
+--- markdown is drawn only when the markdown and markdown_inline parsers are there: else, logged
+--- once, as markdown off. The filetype is set (its ftplugins run) away from a terminal window, and
+--- the target's keys mapped again after it, so an ftplugin's map (`]]`, `gO`) does not shadow one.
+--- Composed again (a render's
 --- result, a resize, the option), the page keeps the reader where they are: the line at the top
 --- of the view, and the cursor's, stay on the source line they showed (keep()). A position
 --- without a page shows its file in the diff in place of the page. A visit that asks for the
@@ -23,14 +28,15 @@
 --- current) takes it once it can, dropped by any key the user types meanwhile (vim.on_key while
 --- the focus is pending). In it, the target's keys are mapped (the explanation's, the review's help,
 --- submit and quit, `c`, the next and previous file, the panel, filter and reload keys, `a`/`A`,
---- which say a page cannot be annotated, and <C-o>, which does nothing there). cut(), markers(),
---- hides_fences() and keep() are pure.
+--- which say a page cannot be annotated, and <C-o>, which does nothing there). cut(), markers()
+--- and keep() are pure.
 
 local M = {}
 
--- The page's buffer name, its filetype and the namespace of its highlights.
+-- The page's buffer name, its filetype (with the markdown on, and off) and the namespace of its
+-- highlights.
 local NAME = "duet://explain-page"
-local FILETYPE = "duet_explain_page"
+local FILETYPE = { on = "markdown", off = "text" }
 local ns = vim.api.nvim_create_namespace("duet.explain.page")
 -- The namespace of the cut rows' markers (→ and ←).
 local marks_ns = vim.api.nvim_create_namespace("duet.explain.page.marks")
@@ -75,17 +81,36 @@ function M.markers(widths, leftcol, width)
   return out
 end
 
----Whether the markdown highlights query, `texts` the texts of its files, hides a fenced block's
----fence lines: it uses the `conceal_lines` metadata (Neovim's own does).
----@param texts string[]
+-- A fenced block the query probe of hides_fences() parses.
+local FENCE_SAMPLE = "```\nx\n```\n"
+
+---Whether the markdown highlights query as it is loaded now hides a plain fenced block's fence
+---lines: a match of it on a sample fence sets `conceal_lines` (Neovim's own query does). A pattern
+---disabled since it was loaded (a render plugin's TSQuery:disable_pattern(), for the session)
+---matches nothing, so it is read here, not from the query's files. False without the parser or
+---the query.
 ---@return boolean
-function M.hides_fences(texts)
-  for _, text in ipairs(texts) do
-    if text:find("conceal_lines", 1, true) then
-      return true
+function M.hides_fences()
+  local ok, hides = pcall(function()
+    local query = vim.treesitter.query.get("markdown", "highlights")
+    if not query then
+      return false
     end
-  end
-  return false
+    local parser = vim.treesitter.get_string_parser(FENCE_SAMPLE, "markdown")
+    local tree = parser:parse()[1]
+    for _, match, metadata in query:iter_matches(tree:root(), FENCE_SAMPLE, 0, -1) do
+      if metadata.conceal_lines ~= nil then
+        return true
+      end
+      for id in pairs(match) do
+        if metadata[id] and metadata[id].conceal_lines ~= nil then
+          return true
+        end
+      end
+    end
+    return false
+  end)
+  return ok and hides == true
 end
 
 ---Where line `line` (1-based) of the page `before` is in the page `after`: the same row of its
@@ -187,33 +212,99 @@ function Page:window()
   return nil
 end
 
+---Map the target's keys on `buf`.
+---@param buf integer
+function Page:map_keys(buf)
+  for _, key in ipairs(self.target.keys()) do
+    vim.keymap.set("n", key.lhs, key.run, { buffer = buf, nowait = true, desc = "duet: " .. key.desc })
+  end
+end
+
 ---The page's buffer, made the first time, the target's keys mapped on it.
 ---@return integer
 function Page:buffer()
   if self.buf and vim.api.nvim_buf_is_valid(self.buf) then
     return self.buf
   end
-  local buf = require("duet.buf").scratch({ name = NAME, filetype = FILETYPE })
+  local buf = require("duet.buf").scratch({ name = NAME })
   self.buf = buf
   self.highlighted, self.failed = false, false
-  for _, key in ipairs(self.target.keys()) do
-    vim.keymap.set("n", key.lhs, key.run, { buffer = buf, nowait = true, desc = "duet: " .. key.desc })
-  end
+  self:map_keys(buf)
   return buf
 end
 
+---Give `buf` the filetype `filetype` when it has another: its ftplugins and FileType autocmds run
+---away from a terminal window (a failure in one is logged), then the target's keys are mapped
+---again, over any map of the same key an ftplugin set or its undo took away, and the page's
+---window, while it shows the page, dressed again (a FileType autocmd may have set its options:
+---'wrap', 'spell').
+---@param buf integer
+---@param filetype string
+function Page:set_filetype(buf, filetype)
+  if vim.bo[buf].filetype == filetype then
+    return
+  end
+  local ok, err = pcall(require("duet.buf").away_from_terminal, function()
+    vim.bo[buf].filetype = filetype
+  end)
+  if not ok then
+    require("duet.log").warn("explain: the page's filetype %s: %s", filetype, err)
+  end
+  if vim.api.nvim_buf_is_valid(buf) then
+    self:map_keys(buf)
+  end
+  local win = self:window()
+  if win then
+    self:dress(win)
+  end
+end
+
+---Replace the page's buffer `old` (filetype markdown) by a new one of filetype text with its lines,
+---its keys mapped, shown in its place when the review shows the page (its view kept, its window
+---dressed), and wipe `old`: a render plugin attached to `old` stays attached until the buffer goes,
+---so the page would still be drawn as markdown. A show that fails keeps `old`, its filetype text.
+---@param old integer
+function Page:renew(old)
+  local win = self:window()
+  local view = win and vim.api.nvim_win_call(win, vim.fn.winsaveview) or nil
+  local failed = self.failed
+  self.buf = nil
+  local buf = self:buffer()
+  self.failed = failed
+  require("duet.buf").set_lines(buf, vim.api.nvim_buf_get_lines(old, 0, -1, false))
+  self:set_filetype(buf, FILETYPE.off)
+  if win then
+    local ok, err = self.target.show(buf, self.name)
+    if not ok then
+      require("duet.log").warn("explain: the page's new buffer not shown: %s", err)
+      pcall(vim.api.nvim_buf_delete, buf, { force = true })
+      self.buf = old
+      self:set_filetype(old, FILETYPE.off)
+      return
+    end
+    self:dress(win)
+    pcall(vim.api.nvim_win_call, win, function()
+      vim.fn.winrestview(view)
+    end)
+  end
+  pcall(vim.api.nvim_buf_delete, old, { force = true })
+  if vim.api.nvim_buf_is_valid(buf) then
+    require("duet.buf").set_unique_name(buf, NAME)
+  end
+end
+
 ---Whether the page is drawn as markdown: review.explain.markdown (read now) is on and treesitter's
----markdown highlighting runs in `buf` (started here; stopped when the option is off). A start that
----fails (a parser missing, a highlights query that hides no fence line) is logged once, and the
----page drawn as markdown off.
+---markdown highlighting runs in `buf` (started here, after its filetype is set to `markdown`;
+---stopped, the filetype `text`, when the option is off: then in a new buffer, renew(), so read
+---self.buf after it). A start that fails (a parser missing) is logged once, and the page drawn as
+---markdown off.
 ---@param buf integer
 ---@return boolean
 function Page:markdown(buf)
   local on = require("duet.config").get().review.explain.markdown == true
   if on and not self.highlighted and not self.failed then
     -- Both parsers first: the markdown one injects markdown_inline, which, missing, would fail in
-    -- each redraw rather than here. Treesitter's highlighter sets a buffer option through the
-    -- autocmd window.
+    -- each redraw rather than here.
     local ok, err = pcall(function()
       for _, lang in ipairs({ "markdown", "markdown_inline" }) do
         local added, why = vim.treesitter.language.add(lang)
@@ -221,33 +312,38 @@ function Page:markdown(buf)
           error(("no %s parser: %s"):format(lang, why or "not found"), 0)
         end
       end
-      -- A query that shows fence lines would show duet's fences among the text.
-      local texts = {} ---@type string[]
-      for _, file in ipairs(vim.treesitter.query.get_files("markdown", "highlights")) do
-        local f = io.open(file, "rb")
-        if f then
-          texts[#texts + 1] = f:read("*a") or ""
-          f:close()
-        end
-      end
-      if not M.hides_fences(texts) then
-        error("the markdown highlights query hides no fence line (conceal_lines)", 0)
-      end
-      require("duet.buf").away_from_terminal(function()
-        vim.treesitter.start(buf, "markdown")
-      end)
+    end)
+    if not ok then
+      self.failed = true
+      require("duet.log").warn("explain: the page drawn as plain text: %s", err)
+    end
+  end
+  local want = on and not self.failed
+  if not want and vim.bo[buf].filetype == FILETYPE.on then
+    self.highlighted = false
+    self:renew(buf)
+    return false
+  end
+  self:set_filetype(buf, want and FILETYPE.on or FILETYPE.off)
+  if want and not self.highlighted then
+    -- Treesitter's highlighter sets a buffer option through the autocmd window. Neovim's markdown
+    -- ftplugin may have started it already: started again, the same.
+    local ok, err = pcall(require("duet.buf").away_from_terminal, function()
+      vim.treesitter.start(buf, "markdown")
     end)
     if ok then
       self.highlighted = true
     else
       self.failed = true
       require("duet.log").warn("explain: the page drawn as plain text: %s", err)
+      self:renew(buf)
+      return false
     end
-  elseif not on and self.highlighted then
+  elseif not want and self.highlighted then
     pcall(vim.treesitter.stop, buf)
     self.highlighted = false
   end
-  return on and self.highlighted == true
+  return want and self.highlighted == true
 end
 
 ---The width of the text of `win`: its width without the number, sign and fold columns.
@@ -270,10 +366,24 @@ function Page:prose_width()
   return math.min(compose.PROSE_WIDTH, text_width(win))
 end
 
+---Set the 'conceallevel' of the page's window `win`: 2 with `markdown`, a higher one a render
+---plugin set kept (render-markdown.nvim's 3); 0 without.
+---@param win integer
+---@param markdown boolean
+function M.conceal(win, markdown)
+  local wo = vim.wo[win][0]
+  if not markdown then
+    wo.conceallevel = 0
+  elseif wo.conceallevel < 2 then
+    wo.conceallevel = 2
+  end
+end
+
 ---Give the page's window its options, in the page's buffer only (a file shown there again has
 ---its own): no wrap (a wider diagram is cut, scrolled with zl/zh: the prose is wrapped by
 ---compose), no line numbers, sign or fold column, spell, list or cursor line, and the markdown's
----markers and fence lines hidden, on the cursor's line too.
+---markers and fence lines hidden, on the cursor's line too (a render plugin sets its own
+---'conceallevel' when it draws: not fought).
 ---@param win integer
 function Page:dress(win)
   local wo = vim.wo[win][0]
@@ -288,7 +398,7 @@ function Page:dress(win)
   wo.list = false
   wo.cursorline = false
   wo.cursorcolumn = false
-  wo.conceallevel = self.highlighted and 2 or 0
+  M.conceal(win, self.highlighted == true)
   wo.concealcursor = "nc"
 end
 
@@ -300,12 +410,15 @@ function Page:refresh()
   if self.ended or not self.parts then
     return
   end
+  local markdown = self:markdown(self:buffer())
+  -- A new buffer when the markdown went off (renew()).
   local buf = self:buffer()
-  local markdown = self:markdown(buf)
   local before = self.composed
   local page = require("duet.review.explain.compose").lines(self.parts, {
     width = self:prose_width(),
     markdown = markdown,
+    -- Read on each refresh: a render plugin may disable the query's patterns after the first.
+    hide_fences = markdown and M.hides_fences(),
     results = self.results,
   })
   local win = self:window()
@@ -331,7 +444,7 @@ function Page:refresh()
   if not win then
     return
   end
-  vim.wo[win][0].conceallevel = markdown and 2 or 0
+  M.conceal(win, markdown)
   if self.top then
     pcall(vim.api.nvim_win_call, win, function()
       -- The cursor on the first line shown (not a hidden fence line): `j` and `zl` act at once.
@@ -375,9 +488,9 @@ function Page:show()
     end
     return
   end
-  local buf = self:buffer()
   -- The markdown's highlighting first: dress() hides its markers once it runs.
-  self:markdown(buf)
+  self:markdown(self:buffer())
+  local buf = self:buffer()
   local ok, err = self.target.show(buf, self.name)
   if not ok then
     require("duet.util").notify(
