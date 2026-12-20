@@ -679,7 +679,8 @@ end
 
 -- #580: the entries of the explain tool and of the explain protocol give
 -- the diagram guidance (Mermaid, flowchart or sequence, small) and link to the diagrams chapter;
--- #747: a page before or after any step to explain a concept, a diagram for any concept on it.
+-- #747: a page before or after any step to explain a concept, a diagram for any concept on it;
+-- #783: any markdown on a page, the subset in a note on code, a page anywhere in the tour.
 T["the explain tool and protocols describe the diagram guidance"] = MiniTest.new_set({
   parametrize = { { "duet-tools-explain" }, { "duet-prompts-explain" } },
 })
@@ -694,14 +695,24 @@ T["the explain tool and protocols describe the diagram guidance"]["%s"] = functi
     "|duet-explain-pages|",
     "before or after any step, the first and the last included",
     "what they did together",
-    "next to the step that needs it rather than in the",
+    "where the reader needs it rather than in the",
     "only for a concept the notes cannot carry in 1 to 3 sentences (a protocol, a lifecycle, a data flow, an "
       .. "invariant across files)",
     "never in a note on code",
-    "no tables",
     "on a page",
+    -- #783: any markdown on a page, the subset elsewhere, a page anywhere in the tour.
+    "any markdown",
+    "block quotes",
+    "no headings or tables",
+    "each span on one line",
+    "anywhere in the tour",
+    "at the start or the end of a group",
+    "between groups",
   }) do
     eq({ tag, needle, text:find(needle, 1, true) ~= nil }, { tag, needle, true })
+  end
+  for _, needle in ipairs({ "no tables", "sparingly in the", "short heading", "next to the step that needs it" }) do
+    eq({ tag, needle, text:find(needle, 1, true) }, { tag, needle, nil })
   end
   eq({ tag, text:lower():find("mermaid", 1, true) ~= nil }, { tag, true })
   eq({ tag, text:find("inside a fenced block", 1, true) }, { tag, nil })

@@ -1066,6 +1066,114 @@ main["the explanation opens at the overview: its page in place of a file, focuse
   eq(answer(2), { APPROVED, false })
 end
 
+-- Pages anywhere in the tour (issue #783) ----------------------------------------------------
+
+-- A group of code steps opened and closed by a text-only step, a group of text-only steps only,
+-- then a group of code steps. The second page's body is a page's full markdown.
+local ANYWHERE = {
+  title = "Pages anywhere",
+  overview = "Pages before, after and between.",
+  groups = {
+    {
+      title = "Core",
+      steps = {
+        { title = "Before the change", body = "What zeta.lua is for." },
+        { title = "The change", body = "Z2 and Z3.", file = "zeta.lua", line = 2, end_line = 3 },
+        { title = "After the change", body = "What it did." },
+      },
+    },
+    {
+      title = "Concepts",
+      steps = {
+        {
+          title = "The protocol",
+          body = table.concat({
+            "## Messages",
+            "",
+            "| kind | sent by |",
+            "| --- | --- |",
+            "| request | the agent |",
+            "",
+            "> A quote that runs",
+            "> across lines.",
+            "",
+            "- one",
+            "  - nested",
+          }, "\n"),
+        },
+        { title = "The lifecycle", body = "Start, then stop." },
+      },
+    },
+    {
+      title = "Around",
+      steps = {
+        { title = "A new file", body = "mid.lua.", file = "mid.lua", line = 1, end_line = 2 },
+        { title = "The old a1", body = "Was lower-case.", file = "alpha.lua", side = "old", line = 1 },
+      },
+    },
+  },
+}
+
+---Wait until the explanation's page of the step `title` at `pos` (`Group 1/3 · Step 1/3`) is
+---shown, the panel on its entry `entry` (`1.1`); fail with what the page shows.
+---@param title string
+---@param pos string
+---@param entry string
+local function wait_page(title, pos, entry)
+  if
+    not h.wait(function()
+      local lines = e.page_lines(child) or {}
+      return lines[1] == "# " .. title and vim.startswith(lines[3] or "", pos .. " · ") and position() == entry
+    end, e.TIMEOUT)
+  then
+    error(("not on the page of %s (%s): %s, at %s"):format(title, pos, vim.inspect(e.page_lines(child)), position()), 2)
+  end
+end
+
+main["a text-only step's page shows anywhere: first and last in a group, and a group of pages between two"] = function()
+  connect()
+  call(1, ANYWHERE)
+  wait_review(true)
+  eq(
+    h.wait(function()
+      return e.in_page(child) and (e.page_lines(child) or {})[3] == "Pages anywhere"
+    end, e.TIMEOUT),
+    true
+  )
+  -- ]s: the first step of the first group, a page, then its code, then its last step, a page.
+  e.type(child, "]s")
+  wait_page("Before the change", "Group 1/3 · Step 1/3", "1.1")
+  e.type(child, "]s")
+  wait_step("zeta.lua", "new", 2, { 2, 3 })
+  e.type(child, "]s")
+  wait_page("After the change", "Group 1/3 · Step 3/3", "1.3")
+  -- The group of pages only, between the two groups of code: each page in turn, its markdown whole.
+  e.type(child, "]s")
+  wait_page("The protocol", "Group 2/3 · Step 1/2", "2.1")
+  local page = e.page_lines(child) or {}
+  for _, line in ipairs({ "## Messages", "| request | the agent |", "> across lines.", "  - nested" }) do
+    eq({ line, vim.tbl_contains(page, line) }, { line, true })
+  end
+  e.type(child, "]s")
+  wait_page("The lifecycle", "Group 2/3 · Step 2/2", "2.2")
+  -- Then the third group's code, in order.
+  e.type(child, "]s")
+  wait_step("mid.lua", "new", 1, { 1, 2 })
+  e.type(child, "]s")
+  wait_step("alpha.lua", "old", 1, { 1, 1 })
+  -- [s back across the group of pages to the last page of the first group.
+  e.type(child, "[s")
+  wait_step("mid.lua", "new", 1, { 1, 2 })
+  e.type(child, "[s")
+  wait_page("The lifecycle", "Group 2/3 · Step 2/2", "2.2")
+  e.type(child, "[s")
+  wait_page("The protocol", "Group 2/3 · Step 1/2", "2.1")
+  e.type(child, "[s")
+  wait_page("After the change", "Group 1/3 · Step 3/3", "1.3")
+  e.type(child, ",q")
+  eq(answer(1), { APPROVED, false })
+end
+
 -- The range highlight off its step (issue #370) ----------------------------------------------
 
 ---How many marks of an explanation's range are in all buffers (two a range: the text's group, and

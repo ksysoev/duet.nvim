@@ -50,22 +50,24 @@ T["text() holds every rule of the protocol"] = function()
     "First what this chunk does and why it is needed",
     "stays one sentence",
     "No code quoted from the lines it points at",
-    -- Markdown, sparingly (#577).
+    -- Markdown, drawn (#577): the style for every text.
     "1 to 3 sentences of prose",
-    "is drawn, its markers hidden: use it sparingly",
+    "is drawn, its markers hidden.",
     "`code` for identifiers (a function, a field, an option)",
     "**bold** for the one thing the reader must check",
-    "a short list only when a note has parallel points",
     "rarely needed",
     "a note with several bold phrases has none",
     "naming an identifier is not quoting",
     "a few words rather than a sentence",
-    -- Headings and tables only on a page, drawn by a render plugin (tables never wrapped).
-    "On a page (the overview, a text-only step), a short heading may split a longer text",
-    "a small table may show a comparison that reads better as one",
-    "else it is shown as written, never wrapped",
-    "leave headings and tables out of a `summary` and a note on code",
-    "Keep each span on one line",
+    "Add structure (headings, tables, lists) only where it helps the reader.",
+    -- A page takes any markdown (#783), a table drawn by a render plugin (never wrapped).
+    "A page (the overview, a text-only step) takes any markdown: headings, tables",
+    "else they are shown as written, never wrapped",
+    "lists, nested ones too, block quotes, fenced code blocks, and spans across lines.",
+    -- The subset of virtual lines for every other text, a summary on a page too (#783).
+    "Every other text is drawn one line at a time: a note on code, the note of a step on a whole file and "
+      .. "every group's `summary` (on a page too",
+    "There, no headings or tables, a short list only when a note has parallel points, and each span on one line.",
     "on its page for a text-only step, in the panel for a step on a whole file, `file` without `line`",
     "group related changes together above all",
     "Do not restate the diff line by line",
@@ -78,19 +80,21 @@ T["text() holds every rule of the protocol"] = function()
     "only where it explains a change",
     "a step on a file outside the diff",
     "new side only",
-    -- Pages: the overview and text-only steps, before or after any step, sparingly (#747).
+    -- Pages: the overview and text-only steps, anywhere in the tour (#747, #783), added sparingly.
     "Overview (`overview`, opened first as a page in the diff area, in place of a file)",
     "the overview and every text-only step (no `file`) open as a page in the diff area, in place of a file",
     "each Mermaid diagram drawn in place, so a diagram goes next to the text it supports",
-    "before or after any step, the first and the last included",
-    "before a step, a concept the reader needs to follow its code",
+    "A text-only step is a page that can stand anywhere in the tour",
+    "before or after any step, the first and the last included, at the start or the end of a group, or "
+      .. "between two groups, as a group of its own whose steps are all text-only.",
+    "Before a step, a concept the reader needs to follow its code",
     "after steps, what they did together",
     "a concept the notes cannot carry in 1 to 3 sentences (a protocol, a lifecycle, a data flow, an "
       .. "invariant across files)",
     "and sparingly",
     "A page neither repeats the notes nor restates the diff",
     "a trivial change needs none",
-    "Such a concept goes on a page next to the step that needs it, not in the overview, which stays the big "
+    "Such a concept goes on a page where the reader needs it, not in the overview, which stays the big "
       .. "picture in a few lines.",
     "A page (a text-only step, item 7) is not held to 1 to 3 sentences: it runs to the few short paragraphs its "
       .. "concept needs",
@@ -132,6 +136,12 @@ T["text() no longer asks for long notes or diagrams in them"] = function()
     -- Tables were ruled out everywhere before pages became markdown buffers.
     "so leave them out",
     "A short heading is highlighted",
+    -- A page was held to the subset: markdown sparingly, short headings, small tables, one-line spans (#783).
+    "use it sparingly",
+    "a short heading may split",
+    "a small table",
+    "Keep each span on one line",
+    "next to the step that needs it",
   }) do
     eq({ needle, text:find(needle, 1, true) ~= nil }, { needle, false })
   end

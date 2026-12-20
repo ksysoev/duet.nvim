@@ -227,22 +227,26 @@ M.tools = {
       .. "of the diff (`file`, `line`, "
       .. '`end_line`; `side` "old" for removed lines, old-file numbering), or is text only (no `file`). '
       .. "The overview and a text-only step open as a page in the diff area, in place of a file: markdown, "
-      .. "with each Mermaid diagram drawn in place, next to the text it supports. A text-only step may "
-      .. "stand before or after any step, the first and the last included: before a step, a concept the "
-      .. "reader needs to follow its code; after steps, what they did together. Add one sparingly, only "
-      .. "for a concept the notes cannot carry in 1 to 3 sentences (a protocol, a lifecycle, a data flow, "
-      .. "an invariant across files), and "
-      .. "never to repeat the notes or restate the diff. Such a concept goes on a page next to the step "
-      .. "that needs it, not in the overview, which stays the big picture. "
+      .. "with each Mermaid diagram drawn in place, next to the text it supports. A text-only step is a "
+      .. "page that can stand anywhere in the tour: before or after any step, the first and the last "
+      .. "included, at the start or the end of a group, or between two groups, as a group of its own "
+      .. "whose steps are all text-only. Before a step, a concept the reader needs to follow its code; "
+      .. "after steps, what they did together. Add one sparingly, only for a concept the notes cannot "
+      .. "carry in 1 to 3 sentences (a protocol, a lifecycle, a data flow, an invariant across files), "
+      .. "and never to repeat the notes or restate the diff. Such a concept goes on a page where the "
+      .. "reader needs it, not in the overview, which stays the big picture. "
       .. "Every step explains itself in `body`, a note shown under the step's title in the diff (on its "
       .. "page for a text-only step, in the panel for a step on a whole file): 1 to 3 sentences of "
       .. "prose, what the chunk does and why "
       .. "first, then what to check, only when there is something to say; never a restatement of the "
       .. "diff. A page's `body` (a text-only step) runs instead to the few short paragraphs its concept "
-      .. "needs. Markdown in `overview`, `summary` and `body` is drawn, its markers hidden: use it "
-      .. "sparingly, `code` for identifiers, **bold** for the one thing to check (a few words), a short "
-      .. "list only for parallel points, short headings and small tables (where a comparison reads better "
-      .. "as one) only on a page, never in a `summary` or a note on code, each span on one line. A diagram is a "
+      .. "needs. Markdown in `overview`, `summary` and `body` is drawn, its markers hidden: `code` for "
+      .. "identifiers, **bold** for the one thing to check (a few words; a note with several bold phrases "
+      .. "has none), structure (headings, tables, lists) only where it helps the reader. A page (the "
+      .. "overview, a text-only step) takes any markdown: headings, tables, lists, nested ones too, block "
+      .. "quotes, fenced code blocks, and spans across lines. A note on code, a step on a whole file and "
+      .. "a `summary` are drawn one line at a time: no headings or tables, a short list only for "
+      .. "parallel points, each span on one line. A diagram is a "
       .. "```mermaid fenced block, preferably a `flowchart` with a direction (e.g. `flowchart LR`) or a "
       .. "`sequenceDiagram`, small (about a dozen nodes or participants at most, short labels: it is "
       .. "drawn as text), one per text, only on a page, where it may explain any concept, never in a "
@@ -277,11 +281,14 @@ M.tools = {
           description = "The big picture, opened first as a page in the diff area, in place of a file, in a few "
             .. "lines (may be empty): "
             .. "what the changes are for and why, the route the tour takes, where the risk is, what is "
-            .. "mechanical, and what you verified and how. Markdown is drawn, its markers hidden: sparingly, "
-            .. "as in `body`; a short heading may split it, a small table show a comparison. A diagram, drawn in place, may explain any "
+            .. "mechanical, and what you verified and how. Markdown is drawn, its markers hidden, with the "
+            .. "style of `body`: as a page, it takes any markdown (headings, tables, lists, nested ones too, "
+            .. "block quotes, fenced code blocks, spans across lines), structure only where it helps the "
+            .. "reader. A diagram, drawn in place, may explain any "
             .. "concept: a small ```mermaid fenced block, a `flowchart` with a direction (e.g. "
             .. "`flowchart LR`) or a `sequenceDiagram`, one per text. A concept that a step needs goes "
-            .. "on a page (a text-only step) next to that step instead.",
+            .. "on a page (a text-only step) where the reader needs it instead: before or after any step, "
+            .. "or between groups.",
         },
         groups = {
           type = "array",
@@ -295,7 +302,9 @@ M.tools = {
                 type = "string",
                 description = "Shown above the group's first step, in a line or two: what the group is for "
                   .. 'and the rule its steps are ordered by (e.g. "the type, then its two callers, then the test"). '
-                  .. "Markdown is drawn, its markers hidden: sparingly, as in a step's `body`; no headings or tables.",
+                  .. "Markdown is drawn, its markers hidden, as in a note on code (one line at a time, on a "
+                  .. "text-only step's page too): no headings or tables, a short list only for parallel "
+                  .. "points, each span on one line.",
               },
               attention = {
                 type = "string",
@@ -328,12 +337,14 @@ M.tools = {
                         .. "first, then what to check, only when there is something to say; no code quoted "
                         .. "from its lines (naming an identifier is not quoting), no restating of the diff "
                         .. "(may be empty); on a page (a text-only step), the few short paragraphs its "
-                        .. "concept needs instead. Markdown is drawn, its markers hidden: use it sparingly, `code` "
-                        .. "for identifiers (a function, a field, an option), **bold** for the one thing the "
-                        .. "reader must check, a few words (a note with several bold phrases has none), a "
-                        .. "short list only when the note has parallel points, a short heading or a small "
-                        .. "table (where a comparison reads better as one) only on a page (a text-only "
-                        .. "step), each span on one line. A diagram only on a page (a text-only step), where it may explain any "
+                        .. "concept needs instead. Markdown is drawn, its markers hidden: `code` for "
+                        .. "identifiers (a function, a field, an option), **bold** for the one thing the "
+                        .. "reader must check, a few words (a note with several bold phrases has none), "
+                        .. "structure only where it helps the reader. On a page (a text-only step), any "
+                        .. "markdown: headings, tables, lists, nested ones too, block quotes, fenced code "
+                        .. "blocks, spans across lines. A note on code or on a whole file is drawn one line "
+                        .. "at a time: no headings or tables, a short list only when the note has parallel "
+                        .. "points, each span on one line. A diagram only on a page (a text-only step), where it may explain any "
                         .. "concept, drawn in place: a small ```mermaid fenced block, a `flowchart` with a "
                         .. "direction (e.g. `flowchart LR`) or a `sequenceDiagram`, one per text; never in "
                         .. "a note on code.",
@@ -352,8 +363,8 @@ M.tools = {
                       type = "string",
                       description = "A file of the diff, or an unchanged file at the reviewed version (a "
                         .. "context step, new side only), relative to the project root; none: a text-only step, "
-                        .. "a page in the diff area, in place of a file, that explains a concept before or after "
-                        .. "any step.",
+                        .. "a page in the diff area, in place of a file, that explains a concept anywhere in the "
+                        .. "tour: before or after any step, or between groups, in a group of its own.",
                     },
                     side = {
                       type = "string",
