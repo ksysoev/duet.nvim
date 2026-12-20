@@ -5462,10 +5462,11 @@ the agent kills cancels its request ("bridge gone").
 left and the diff of one file on the right, its old version left of its new one, in
 Neovim's |diff-mode|. The focus starts in the panel. The files and their
 contents are read in the background, so a large diff does not block the
-editor. The panel is a quarter of the editor wide, 20 to 40 columns, and the
-two sides of the diff share the rest equally. When the editor is resized, the
-review's tab is laid out that way again (a tab that is not current, once you
-enter it), so a width you set by hand lasts until then.
+editor. A git call that has not answered after 60 seconds is stopped, and the
+review shows the error. The panel is a quarter of the editor wide, 20 to 40
+columns, and the two sides of the diff share the rest equally. When the
+editor is resized, the review's tab is laid out that way again (a tab that is
+not current, once you enter it), so a width you set by hand lasts until then.
 
 The file panel ~
 The panel (`duet://review/files`, filetype `duet_review_files`) shows the

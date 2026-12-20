@@ -1109,6 +1109,226 @@ T["errors"]["the current directory is read when resolve() is called"] = function
   eq(result, { root, nil })
 end
 
+T["deadline"] = MiniTest.new_set()
+
+---Run `fn(slow)` with a git on PATH that never answers `subcommand` (`h.slow_git`); PATH is put
+---back after, and what is left of the hung calls killed.
+local function with_slow_git(subcommand, fn)
+  local slow = h.slow_git(h.tmp_dir(), subcommand)
+  local path = vim.env.PATH
+  vim.env.PATH = slow.bin .. ":" .. path
+  local ok, err = pcall(fn, slow)
+  vim.env.PATH = path
+  slow:kill()
+  if not ok then
+    error(err, 0)
+  end
+end
+
+---`start(cb)`'s calls of `cb` so far, each with its arguments.
+local function calls_of(start)
+  local calls = {}
+  start(function(...)
+    calls[#calls + 1] = { ... }
+  end)
+  return calls
+end
+
+T["deadline"]["a git that does not answer"] = MiniTest.new_set({ parametrize = { { "rev-parse" }, { "diff" } } })
+
+T["deadline"]["a git that does not answer"]["%s: one error, git and its child gone"] = function(subcommand)
+  local root = new_repo({ ["f.txt"] = "a\n" }, "initial")
+  h.write_file(root, "f.txt", "b\n")
+  local src = must_resolve({ cwd = root })
+  with_slow_git(subcommand, function(slow)
+    local ms = h.timeout(300)
+    source().GIT_TIMEOUT_MS = ms
+    local calls = calls_of(function(cb)
+      if subcommand == "diff" then
+        src:files(cb)
+      else
+        source().resolve({ cwd = root }, cb)
+      end
+    end)
+    h.wait(function()
+      return #calls > 0
+    end, 10000)
+    eq(calls, { { nil, ("source: git %s: timed out after %d ms"):format(subcommand, ms) } })
+    eq(slow:hung(), true)
+    eq(
+      h.wait(function()
+        return slow:gone()
+      end),
+      true
+    )
+    -- The exit of the killed git does not call back again.
+    h.settle(100)
+    eq(#calls, 1)
+  end)
+end
+
+T["deadline"]["a git that answered while the editor was blocked past the deadline is not timed out"] = function()
+  local root = new_repo({ ["f.txt"] = "a\n" }, "initial")
+  local ms = 100
+  source().GIT_TIMEOUT_MS = ms
+  local blocked = 0
+  local calls = with_stub(vim, "system", function(real, ...)
+    local proc = real(...)
+    if blocked == 0 then
+      -- Only this call, the first, has the short deadline: the ones after it must not run out.
+      source().GIT_TIMEOUT_MS = 60000
+      vim.uv.sleep(ms + h.timeout(500)) -- wait-ok: the event loop must not run while git answers
+    end
+    blocked = blocked + 1
+    return proc
+  end, function()
+    local got = calls_of(function(cb)
+      source().resolve({ cwd = root }, cb)
+    end)
+    h.wait(function()
+      return #got > 0
+    end, 10000)
+    return got
+  end)
+  eq({ blocked > 0, #calls }, { true, 1 })
+  eq({ calls[1][1] and calls[1][1].root, calls[1][2] }, { root, nil })
+end
+
+T["deadline"]["a git that exited while its child holds the output open is timed out"] = function()
+  local root = new_repo({ ["f.txt"] = "a\n" }, "initial")
+  local dir = h.tmp_dir()
+  -- A git whose rev-parse exits at once and leaves a child with its stdout and stderr.
+  h.write_file(dir, "git", {
+    "#!/bin/sh",
+    'case " $* " in',
+    '*" rev-parse "*)',
+    "  sleep 60 &",
+    ('  echo $! > "%s/pid.tmp" && mv "%s/pid.tmp" "%s/pid"'):format(dir, dir, dir),
+    "  exit 0",
+    "  ;;",
+    "esac",
+    ("exec '%s' \"$@\""):format(vim.fn.exepath("git")),
+  })
+  assert(vim.uv.fs_chmod(dir .. "/git", tonumber("755", 8)))
+  -- Its first run may take long (see h.slow_git).
+  h.run({ dir .. "/git", "--version" })
+  local ms = h.timeout(300)
+  source().GIT_TIMEOUT_MS = ms
+  local path = vim.env.PATH
+  vim.env.PATH = dir .. ":" .. path
+  local ok, calls = pcall(function()
+    local got = calls_of(function(cb)
+      source().resolve({ cwd = root }, cb)
+    end)
+    h.wait(function()
+      return #got > 0
+    end, 10000)
+    return got
+  end)
+  vim.env.PATH = path
+  local child = assert(tonumber(vim.fn.readfile(dir .. "/pid")[1]))
+  vim.uv.kill(child, "sigkill")
+  eq({ ok, calls }, { true, { { nil, ("source: git rev-parse: timed out after %d ms"):format(ms) } } })
+  -- The output closes with the child, and git's exit does not call back again.
+  h.settle(100)
+  eq(#calls, 1)
+end
+
+T["deadline"]["the temporary index of the untracked files does not stay"] = MiniTest.new_set({
+  parametrize = { { "add" }, { "diff" } },
+})
+
+T["deadline"]["the temporary index of the untracked files does not stay"]["%s"] = function(subcommand)
+  local root = new_repo({ ["f.txt"] = "a\n" }, "initial")
+  h.write_file(root, "new.txt", "new\n")
+  local src = must_resolve({ cwd = root, untracked = true })
+  with_slow_git(subcommand, function(slow)
+    source().GIT_TIMEOUT_MS = h.timeout(1000)
+    local index
+    local calls = with_stub(vim.fn, "tempname", function(real)
+      index = real()
+      return index
+    end, function()
+      local got = calls_of(function(cb)
+        src:files(cb)
+      end)
+      h.wait(function()
+        return slow:hung()
+      end, 10000)
+      -- The index is there while git works on it.
+      eq({ slow:hung(), vim.uv.fs_stat(index) ~= nil }, { true, true })
+      if subcommand == "add" then
+        -- What a real `git add` holds when it is killed: the lock of the index it writes.
+        h.write_file(vim.fs.dirname(index), vim.fs.basename(index) .. ".lock", "")
+      end
+      h.wait(function()
+        return #got > 0
+      end, 10000)
+      return got
+    end)
+    eq(#calls, 1)
+    eq(calls[1][2]:match("^source: git %S+: timed out after %d+ ms$") ~= nil, true)
+    eq({ vim.uv.fs_stat(index) == nil, vim.uv.fs_stat(index .. ".lock") == nil }, { true, true })
+    eq(slow:gone() or h.wait(function()
+      return slow:gone()
+    end), true)
+  end)
+end
+
+T["deadline"]["the editor's exit kills the git calls still running"] = function()
+  local root = new_repo({ ["f.txt"] = "a\n" }, "initial")
+  h.write_file(root, "f.txt", "b\n")
+  local src = must_resolve({ cwd = root })
+  with_slow_git("diff", function(slow)
+    local calls = calls_of(function(cb)
+      src:files(cb)
+    end)
+    -- Both diffs of the listing.
+    eq(
+      h.wait(function()
+        return slow:hung(2)
+      end, 10000),
+      true
+    )
+    eq({ source().GIT_TIMEOUT_MS, #calls, slow:gone() }, { 60000, 0, false })
+    vim.api.nvim_exec_autocmds("VimLeavePre", { group = "duet.review.source.git" })
+    eq(
+      h.wait(function()
+        return slow:gone()
+      end),
+      true
+    )
+    h.wait(function()
+      return #calls > 0
+    end)
+    eq(calls, { { nil, "source: git diff: killed by signal 9" } })
+  end)
+end
+
+T["deadline"]["once the editor's exit began, no git is started"] = function()
+  local root = new_repo({ ["f.txt"] = "a\n" }, "initial")
+  h.write_file(root, "f.txt", "b\n")
+  -- The first git call sets the exit's hook.
+  local src = must_resolve({ cwd = root })
+  vim.api.nvim_exec_autocmds("VimLeavePre", { group = "duet.review.source.git" })
+  local spawned = 0
+  with_stub(vim, "system", function(real, ...)
+    spawned = spawned + 1
+    return real(...)
+  end, function()
+    local calls = calls_of(function(cb)
+      src:files(cb)
+    end)
+    eq(#calls, 0)
+    h.wait(function()
+      return #calls > 0
+    end)
+    eq(#calls, 1)
+    eq(calls[1][2]:match("^source: git %S+: the editor is exiting$") ~= nil, true)
+    eq(spawned, 0)
+  end)
+end
+
 T["default base"] = MiniTest.new_set()
 
 T["default base"]["origin/HEAD, then main, then master; an error without them"] = function()

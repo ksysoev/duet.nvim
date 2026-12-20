@@ -640,6 +640,16 @@ main["an explanation that does not fit the diff fails, naming each step, and ope
   eq(answer(3), { APPROVED, false })
 end
 
+main["a git that does not answer: an error answer after the deadline, nothing opens"] = function()
+  connect()
+  e.slow_git(child, "diff", h.timeout(1000))
+  call(1)
+  local got = answer(1)
+  local prefix = "explain: source: git diff: timed out after"
+  eq({ got[1]:sub(1, #prefix), got[2] }, { prefix, true })
+  eq(#child.api.nvim_list_tabpages(), 1)
+end
+
 -- Criterion 5 --------------------------------------------------------------------------------
 
 main["a second explanation or request_review while the agent waits is an error"] = function()

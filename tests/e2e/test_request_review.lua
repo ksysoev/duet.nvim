@@ -211,6 +211,23 @@ main["q answers the waiting call with the annotations in revdiff format"] = func
   eq(e.prompts(child), {})
 end
 
+-- A git call that does not answer --------------------------------------------------------------
+
+main["a git that does not answer: the review shows the error after the deadline, q answers the agent"] = function()
+  connect()
+  e.slow_git(child, "diff", h.timeout(1000))
+  request(1)
+  local want = ("error: source: git diff: timed out after %d ms"):format(h.timeout(1000))
+  local shown = h.wait(function()
+    return where() ~= nil and vim.tbl_contains(panel(), want)
+  end, e.TIMEOUT)
+  eq({ shown, shown or (where() and panel()) }, { true, true })
+  eq(bridge:response(1), nil)
+  e.type(child, "q")
+  eq(answer(1)[2], false)
+  wait_closed()
+end
+
 -- Issue #622 ---------------------------------------------------------------------------------
 
 main["a tracked file replaced by a FIFO: the review opens, the FIFO listed with its status"] = function()
