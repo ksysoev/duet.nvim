@@ -155,6 +155,9 @@ local function git_env(extra)
   return vim.tbl_extend("force", env, extra)
 end
 
+-- How long a git that has exited at its deadline has for the rest of its output to be read.
+local EXIT_GRACE_MS = 1000
+
 -- The git calls still running, so the editor's exit can kill them.
 local running = {} ---@type table<vim.SystemObj, true>
 local leave_set = false
@@ -164,9 +167,14 @@ local leave_set = false
 ---it, which would also hold its output open and the call's exit with it. The cost of its own
 ---session: no SIGHUP reaches it when the terminal goes, so an editor that dies without
 ---VimLeavePre (a crash, SIGKILL) leaves a git that never answers running.
+---
+---A git that has exited is not signalled: its pid, and the group of that number, may be
+---another's by now. vim.system closes the process handle when git exits, before the call's
+---exit callback, which waits for the output pipes that a child of git may hold open; so
+---`is_closing()` says it. The children of an exited git are then left alone.
 ---@param proc vim.SystemObj
 local function kill_git(proc)
-  if not proc.pid then
+  if not proc.pid or (proc.is_closing and proc:is_closing()) then
     return
   end
   if not vim.uv.kill(-proc.pid, "sigkill") then
@@ -195,7 +203,8 @@ end
 ---git's exit code (nil when git did not run, or was stopped): 1 is "not found" for `rev-parse
 -----verify --quiet` and `merge-base`, anything else a failure. A git that has not exited after
 ---`M.GIT_TIMEOUT_MS` is killed with its process group (kill_git()), and the error is
----`source: git <cmd>: timed out after <N> ms`.
+---`source: git <cmd>: timed out after <N> ms`. A git that has exited by then, with its output
+---not read to the end, has `EXIT_GRACE_MS` more before that error.
 ---@param root string
 ---@param args string[]
 ---@param opts? { stdin?: string, index?: string }
@@ -253,16 +262,36 @@ local function git(root, args, opts, cb)
   end
   -- Not vim.system's own timeout: it sends SIGTERM to git alone, and calls back only once the
   -- output pipes close, which a child of git may keep open.
-  deadline = require("duet.util").poll(timeout_ms, function()
+  local poll = require("duet.util").poll
+  local function is_ended()
     return ended
-  end, function(_, timed_out)
-    if timed_out and not ended then
-      if not exited then
-        running[proc] = nil
-        kill_git(proc)
-      end
-      finish(nil, ("source: git %s: timed out after %d ms"):format(args[1], timeout_ms))
+  end
+  local function time_out()
+    if ended or exited then
+      return
     end
+    running[proc] = nil
+    kill_git(proc)
+    finish(nil, ("source: git %s: timed out after %d ms"):format(args[1], timeout_ms))
+  end
+  deadline = poll(timeout_ms, is_ended, function(_, timed_out)
+    if not timed_out or ended or exited then
+      -- `exited`: git answered in time and its result is on its way (scheduled above). A main
+      -- loop that was blocked past the deadline is not git's timeout.
+      return
+    end
+    if proc.is_closing and proc:is_closing() then
+      -- Git exited in time, but its output is not read to the end yet: after a blocked main
+      -- loop that takes a few more turns. Only a child of git that holds the output open
+      -- keeps the result away for longer.
+      deadline = poll(EXIT_GRACE_MS, is_ended, function(_, late)
+        if late then
+          time_out()
+        end
+      end, { later = true, name = "source" })
+      return
+    end
+    time_out()
   end, { later = true, name = "source" })
 end
 

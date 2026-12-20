@@ -1167,6 +1167,73 @@ T["deadline"]["a git that does not answer"]["%s: one error, git and its child go
   end)
 end
 
+T["deadline"]["a git that answered while the editor was blocked past the deadline is not timed out"] = function()
+  local root = new_repo({ ["f.txt"] = "a\n" }, "initial")
+  local ms = 100
+  source().GIT_TIMEOUT_MS = ms
+  local blocked = 0
+  local calls = with_stub(vim, "system", function(real, ...)
+    local proc = real(...)
+    if blocked == 0 then
+      -- Only this call, the first, has the short deadline: the ones after it must not run out.
+      source().GIT_TIMEOUT_MS = 60000
+      vim.uv.sleep(ms + h.timeout(500)) -- wait-ok: the event loop must not run while git answers
+    end
+    blocked = blocked + 1
+    return proc
+  end, function()
+    local got = calls_of(function(cb)
+      source().resolve({ cwd = root }, cb)
+    end)
+    h.wait(function()
+      return #got > 0
+    end, 10000)
+    return got
+  end)
+  eq({ blocked > 0, #calls }, { true, 1 })
+  eq({ calls[1][1] and calls[1][1].root, calls[1][2] }, { root, nil })
+end
+
+T["deadline"]["a git that exited while its child holds the output open is timed out"] = function()
+  local root = new_repo({ ["f.txt"] = "a\n" }, "initial")
+  local dir = h.tmp_dir()
+  -- A git whose rev-parse exits at once and leaves a child with its stdout and stderr.
+  h.write_file(dir, "git", {
+    "#!/bin/sh",
+    'case " $* " in',
+    '*" rev-parse "*)',
+    "  sleep 60 &",
+    ('  echo $! > "%s/pid.tmp" && mv "%s/pid.tmp" "%s/pid"'):format(dir, dir, dir),
+    "  exit 0",
+    "  ;;",
+    "esac",
+    ("exec '%s' \"$@\""):format(vim.fn.exepath("git")),
+  })
+  assert(vim.uv.fs_chmod(dir .. "/git", tonumber("755", 8)))
+  -- Its first run may take long (see h.slow_git).
+  h.run({ dir .. "/git", "--version" })
+  local ms = h.timeout(300)
+  source().GIT_TIMEOUT_MS = ms
+  local path = vim.env.PATH
+  vim.env.PATH = dir .. ":" .. path
+  local ok, calls = pcall(function()
+    local got = calls_of(function(cb)
+      source().resolve({ cwd = root }, cb)
+    end)
+    h.wait(function()
+      return #got > 0
+    end, 10000)
+    return got
+  end)
+  vim.env.PATH = path
+  local child = assert(tonumber(vim.fn.readfile(dir .. "/pid")[1]))
+  vim.uv.kill(child, "sigkill")
+  eq({ ok, calls }, { true, { { nil, ("source: git rev-parse: timed out after %d ms"):format(ms) } } })
+  -- The output closes with the child, and git's exit does not call back again.
+  h.settle(100)
+  eq(#calls, 1)
+end
+
 T["deadline"]["the temporary index of the untracked files does not stay"] = MiniTest.new_set({
   parametrize = { { "add" }, { "diff" } },
 })
