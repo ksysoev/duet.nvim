@@ -252,6 +252,14 @@ return {
     diagnostics_all = { case = "tests/e2e/test_context.lua: render in a sent prompt" },
     quickfix = { case = "tests/e2e/test_context.lua: render in a sent prompt" },
     buffers = { case = "tests/e2e/test_context.lua: render in a sent prompt" },
+    ["function"] = {
+      case = "tests/e2e/test_context_code.lua: sends a reference to the lines of the function at the cursor",
+    },
+    class = { case = "tests/e2e/test_context_code.lua: sends a reference to the lines of the struct at the cursor" },
+    diff = { case = "tests/e2e/test_context_code.lua: of a modified tracked file is its git diff hunk" },
+    visible = {
+      case = "tests/e2e/test_context_code.lua: sends the window's visible lines as {selection} sends a range",
+    },
   },
 
   -- require("duet.config").defaults.prompts
@@ -290,5 +298,8 @@ return {
     ["<Plug>(duet-annotate)"] = { case = "tests/e2e/test_plug.lua: runs its command" },
     ["<Plug>(duet-explain)"] = { case = "tests/e2e/test_plug.lua: runs its command" },
     ["<Plug>(duet-history)"] = { case = "tests/e2e/test_plug.lua: runs its command" },
+    ["<Plug>(duet-send-op)"] = {
+      case = "tests/e2e/test_context_code.lua: over ip asks with {selection} of the paragraph, and . repeats it on the next one",
+    },
   },
 }

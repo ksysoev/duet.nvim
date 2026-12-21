@@ -42,3 +42,9 @@ for _, plug in ipairs(plugs) do
   local name, modes, command, desc = plug[1], plug[2], plug[3], plug[4]
   vim.keymap.set(modes, ("<Plug>(duet-%s)"):format(name), ("<Cmd>%s<CR>"):format(command), { desc = "duet: " .. desc })
 end
+
+-- An operator: the expr mapping sets 'operatorfunc' and returns g@, so `.` repeats it.
+vim.keymap.set("n", "<Plug>(duet-send-op)", function()
+  vim.o.operatorfunc = "v:lua.require'duet.send'.operator"
+  return "g@"
+end, { expr = true, desc = "duet: send a prompt about the text of a motion" })

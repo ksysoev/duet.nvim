@@ -31,12 +31,15 @@ M.MAX_ITEMS = 200
 ---@field data table JSON-encodable structured form
 ---@field block? boolean multi-line text that goes on lines of its own
 
----@alias duet.ContextProvider fun(ctx: duet.Context): duet.ContextResult|nil
+---A provider returns nil when it has nothing to add, and may say why as a second value
+---(e.g. "no function at the cursor"): duet shows it when nothing is sent.
+---@alias duet.ContextProvider fun(ctx: duet.Context): duet.ContextResult|nil, string|nil
 
 ---@class duet.RenderInfo
 ---@field used string[] registered placeholders in the template, in order of first use
 ---@field empty string[] those of them that rendered empty (failed ones included)
 ---@field errors table<string, string> why a provider failed, by name, e.g. "{mine} failed: …"
+---@field why table<string, string> why a provider had nothing to add, by name, when it said
 
 ---@class duet.EditorState
 ---@field buf integer buffer the context is about
@@ -64,6 +67,10 @@ local builtin = {
   file = "duet.context.providers.file",
   this = "duet.context.providers.file",
   selection = "duet.context.providers.selection",
+  ["function"] = "duet.context.providers.treesitter",
+  class = "duet.context.providers.treesitter",
+  diff = "duet.context.providers.diff",
+  visible = "duet.context.providers.visible",
   diagnostics = "duet.context.providers.diagnostics",
   diagnostics_all = "duet.context.providers.diagnostics",
   quickfix = "duet.context.providers.quickfix",
@@ -86,7 +93,7 @@ end
 ---Register a provider for `{name}`, replacing any provider with that name (built-ins
 ---included). Throws on a bad name or a non-function: that is a programmer error.
 ---@param name string letters, digits and `_`
----@param fn duet.ContextProvider returns nil when it has nothing to add
+---@param fn duet.ContextProvider returns nil when it has nothing to add, and may say why
 function M.register(name, fn)
   vim.validate("name", name, valid_name, "name of letters, digits and _")
   vim.validate("fn", fn, "function")
@@ -258,6 +265,32 @@ function M.last_selection(buf)
   return region(a, b, mode)
 end
 
+-- The kinds of text an operator is given (the argument of 'operatorfunc', |g@|).
+local MOTION_MODES = { line = "line", char = "char", block = "block" }
+
+---The text an operator was just given (|g@|): the `'[` and `']` marks of `buf`, as a range
+---of `kind`, the argument 'operatorfunc' gets. nil for another kind, or when the marks are
+---not set. A character-wise range keeps the columns of its ends, moved onto their lines.
+---@param buf integer
+---@param kind string "line", "char" or "block"
+---@return duet.Range|nil
+function M.motion_range(buf, kind)
+  local mode = MOTION_MODES[kind]
+  if not mode or not vim.api.nvim_buf_is_valid(buf) then
+    return nil
+  end
+  local first = vim.api.nvim_buf_get_mark(buf, "[")
+  local last = vim.api.nvim_buf_get_mark(buf, "]")
+  local count = vim.api.nvim_buf_line_count(buf)
+  if first[1] == 0 or last[1] == 0 or math.min(first[1], last[1]) > count then
+    return nil
+  end
+  -- Mark columns are 0-based.
+  local a = on_line(buf, { 0, math.min(first[1], count), first[2] + 1 })
+  local b = on_line(buf, { 0, math.min(last[1], count), last[2] + 1 })
+  return region(a, b, mode)
+end
+
 ---The root of the session the text will go to, as send() picks it, or the root a session
 ---started for the send would get; and that session.
 ---@param name? string agent name (default: the current session's agent)
@@ -421,19 +454,20 @@ end
 ---@param ctx duet.Context
 ---@return duet.ContextResult|nil result nil when the provider has nothing to add
 ---@return string|nil err why there is no result, when it is not just empty
+---@return string|nil why why the provider had nothing to add, when it said
 function M.get(name, ctx)
   local fn, load_err = provider(name)
   if not fn then
     return nil, load_err or ("context: unknown provider '%s'"):format(name)
   end
-  local ok, result = pcall(fn, ctx)
+  local ok, result, why = pcall(fn, ctx)
   if not ok then
     local err = ("context: {%s} failed: %s"):format(name, result)
     require("duet.log").error("%s", err)
     return nil, err
   end
   if result == nil then
-    return nil
+    return nil, nil, type(why) == "string" and why ~= "" and why or nil
   end
   if type(result) ~= "table" or type(result.text) ~= "string" then
     local err = ("context: {%s} returned %s, expected { text, data } or nil"):format(name, vim.inspect(result))
@@ -458,7 +492,7 @@ end
 ---@return string text
 ---@return duet.RenderInfo info
 function M.render(template, ctx)
-  local info = { used = {}, empty = {}, errors = {} }
+  local info = { used = {}, empty = {}, errors = {}, why = {} }
   ---@type table<string, duet.ContextResult|false>
   local cache = {}
   local function resolve(name)
@@ -469,9 +503,9 @@ function M.render(template, ctx)
       if not fn and not load_err then
         return nil
       end
-      local result, err
+      local result, err, why
       if fn then
-        result, err = M.get(name, ctx)
+        result, err, why = M.get(name, ctx)
       else
         err = load_err
         require("duet.log").error("%s", err)
@@ -480,6 +514,7 @@ function M.render(template, ctx)
       if err then
         info.errors[name] = (err:gsub("^context: ", ""))
       end
+      info.why[name] = why
       info.used[#info.used + 1] = name
       if not cache[name] then
         info.empty[#info.empty + 1] = name
@@ -556,11 +591,13 @@ end
 ---Render text that is about to be sent. Fails when the text uses placeholders and all of
 ---them rendered empty: the text would lack what it was about (e.g. "Refactor {selection}"
 ---with no selection). Providers that failed are named first, with their error. When some
----placeholders did render, the text is returned, and the failures as a warning.
+---placeholders did render, the text is returned, and the failures as a warning. An empty
+---placeholder whose provider said why is named with the reason in parentheses.
 ---@param text string
 ---@param ctx duet.Context
 ---@return string|nil text
----@return string|nil err e.g. "nothing to send: {selection} is empty"
+---@return string|nil err e.g. "nothing to send: {selection} is empty", or "nothing to send:
+---{function} is empty (no function at the cursor)"
 ---@return string|nil warning e.g. "{mine} failed: …", when the text is returned anyway
 function M.expand(text, ctx)
   local out, info = M.render(text, ctx)
@@ -569,7 +606,7 @@ function M.expand(text, ctx)
     if info.errors[name] then
       failures[#failures + 1] = info.errors[name]
     else
-      empty[#empty + 1] = "{" .. name .. "}"
+      empty[#empty + 1] = name
     end
   end
   if #info.used == 0 or #info.empty < #info.used then
@@ -577,12 +614,23 @@ function M.expand(text, ctx)
   end
   local reasons = vim.deepcopy(failures)
   if #empty > 0 then
-    local verb = #empty == 1 and "is" or "are"
     local hint = ""
-    if vim.tbl_contains(info.empty, "selection") and not info.errors.selection and not ctx.range then
+    if vim.tbl_contains(empty, "selection") and not ctx.range then
       hint = " (no range or selection given: use :'<,'> or a visual-mode mapping)"
     end
-    reasons[#reasons + 1] = ("%s %s empty%s"):format(table.concat(empty, ", "), verb, hint)
+    ---" (why)" when the provider of `name` said why it is empty, else "".
+    local function why(name)
+      return info.why[name] and (" (%s)"):format(info.why[name]) or ""
+    end
+    if #empty == 1 then
+      reasons[#reasons + 1] = ("{%s} is empty%s%s"):format(empty[1], why(empty[1]), hint)
+    else
+      -- Each name with its reason: "{function} (no function at the cursor), {diff} are empty".
+      local names = vim.tbl_map(function(name)
+        return ("{%s}%s"):format(name, why(name))
+      end, empty)
+      reasons[#reasons + 1] = ("%s are empty%s"):format(table.concat(names, ", "), hint)
+    end
   end
   return nil, "nothing to send: " .. table.concat(reasons, "; ")
 end

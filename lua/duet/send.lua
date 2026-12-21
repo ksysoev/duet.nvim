@@ -328,4 +328,19 @@ function M.cmd_send(args, opts)
   return expand_and_send(text, ctx, not opts.bang)
 end
 
+---The operator of `<Plug>(duet-send-op)`, run as 'operatorfunc' (|g@|): ask for a prompt
+---prefilled with `{selection}`, which is the text of the motion, as `:Duet send -i
+---{selection}` does for a selection. `.` repeats it on the text the motion gives there.
+---@param kind string the kind of motion: "line", "char" or "block"
+function M.operator(kind)
+  local context = require("duet.context")
+  -- No agent is named, so capture() can't fail.
+  local ctx = assert(context.capture({}))
+  -- From a code window only, as for a selection.
+  if ctx.win == vim.api.nvim_get_current_win() and require("duet.util").is_code_window(ctx.win) then
+    ctx.range = context.motion_range(ctx.buf, kind)
+  end
+  ask_and_send("{selection}", ctx, true)
+end
+
 return M
