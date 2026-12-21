@@ -376,14 +376,16 @@ T["launch()"]["gets what duet.launch offers an opencode session"] = function()
   require("duet.config").setup({ agents = { opencode = { cmd = { cli } } } })
   local launch = require("duet.launch")
   local s = launch.spec(opencode(), assert(launch.options(opencode(), "s1", h.tmp_dir())))
-  -- The hook `status` on each event, which the plugin of v1 or v2 sends.
+  -- The hook `status` on each event, which the plugin of v1 or v2 sends, then (v2) the prompt hook.
+  local want = vim.tbl_map(function(ev)
+    return "status " .. ev.event
+  end, opencode().hook_events.status)
+  want[#want + 1] = "prompt_context prompt"
   eq(
     vim.tbl_map(function(hook)
       return hook.name .. " " .. hook.event
     end, s.hooks),
-    vim.tbl_map(function(ev)
-      return "status " .. ev.event
-    end, opencode().hook_events.status)
+    want
   )
   eq(s.version, "opencode v2.5.1")
   local skills = assert(s.skills, "duet.launch offers no skills")

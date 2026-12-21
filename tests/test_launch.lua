@@ -265,6 +265,25 @@ T["spec()"]["hooks: left out where the adapter's hook_off gives a reason"] = fun
   eq(asked, { "plan_review", "status" })
 end
 
+T["spec()"]["hooks: hook_off gets the agent's version"] = function()
+  local a = agent({ mcp = false, plan_hook = false, system_prompt = false, prompt_hook = true })
+  a.version_args = { "--version" }
+  a.hook_events = { prompt_context = { { event = "Submit" } } }
+  local asked = {}
+  a.hook_off = function(_, name, version)
+    asked[#asked + 1] = { name, version }
+    return version ~= "2.0.0" and "no prompt hook before 2" or nil
+  end
+  local offer = { name = "prompt_context", command = { "nvim", "-l", "hook.lua", "prompt_context" }, timeout_s = 5 }
+  local function hooks(version)
+    return launch().spec(a, { cwd = "/w", session_id = "s1", hooks = { offer }, version = version }).hooks
+  end
+  eq(hooks("2.0.0"), { vim.tbl_extend("force", offer, { event = "Submit" }) })
+  eq(hooks("1.0.0"), nil)
+  eq(hooks(nil), nil)
+  eq(asked, { { "prompt_context", "2.0.0" }, { "prompt_context", "1.0.0" }, { "prompt_context", nil } })
+end
+
 T["spec()"]["hooks: copies the offer's command"] = function()
   local offer = vim.deepcopy(OFFER)
   local spec = launch().spec(agent(PLAN), { cwd = "/w", session_id = "s1", hooks = { offer } })
@@ -1199,6 +1218,33 @@ T["options()"]["the placeholders part: there when an agent with the prompt hook 
   local a = prompt_hook_agent()
   a.hook_events = {}
   eq(placeholders_part(a) ~= nil, true)
+end
+
+T["options()"]["the placeholders part follows the agent's version, as the spec's hooks do"] = function()
+  ---The options and spec of an agent with the prompt hook from version 2, whose CLI prints
+  ---`version`, and whether its system prompt has the placeholders part.
+  local function start(version)
+    local a = prompt_hook_agent()
+    a.cmd = { "sh", "-c", "echo " .. version, "sh" }
+    a.version_args = { "--version" }
+    a.hook_off = function(_, _, v)
+      return not (v and vim.startswith(v, "2.")) and "no prompt hook before 2" or nil
+    end
+    -- A root that exists: the CLI runs there.
+    local opts = assert(launch().options(a, "s1", vim.fn.getcwd()), "no options")
+    local part = (opts.system_prompt or ""):find("call `get_context` with `include`", 1, true) ~= nil
+    return opts, launch().spec(a, opts), part
+  end
+  local opts, spec, part = start("2.0.0")
+  eq({ opts.version, part }, { "2.0.0", false })
+  eq(
+    vim.tbl_map(function(hook)
+      return hook.name
+    end, spec.hooks or {}),
+    { "prompt_context" }
+  )
+  opts, spec, part = start("1.0.0")
+  eq({ opts.version, part, spec.hooks }, { "1.0.0", true, nil })
 end
 
 T["options()"]["a function part gets the session's agent and the duet hooks it runs"] = function()

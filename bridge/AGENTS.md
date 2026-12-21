@@ -77,7 +77,7 @@ Details: `rpc.lua`, `call.lua`.
   payload; that is the process's start, not the event's, and two events a few ms apart can boot their processes in
   the other order. So pi's extension sets `DUET_HOOK_TIME` in each hook process's environment only: the event's time
   on `vim.uv.hrtime()`'s clock (Node's `process.hrtime.bigint()`), taken when the event fires. Any other spawner duet
-  writes whose hook processes can run at once should do the same (opencode's plugin runs them one at a time). The
+  writes whose hook processes can run at once should do the same (opencode's plugin runs its status hooks one at a time). The
   bridge uses it when it is valid and not later than its own start, else its start (`hook_time.lua`). Hooks the agent runs itself (Claude, Codex, Copilot, Kiro) have none.
 
 Details: `boot.lua`, `mcp.lua`, `hook.lua`, `hook_time.lua`.

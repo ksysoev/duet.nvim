@@ -13,6 +13,11 @@
 -- `get_context`, which takes every registered name, a user provider's too. The real `kiro-cli`
 -- calling `get_context` for `{this}` needs the real CLI: see "Manual E2E" in the PR.
 --
+-- Issue #803: opencode v2 (the opencode-like fake, printing a v2 version) runs the hook through
+-- duet's plugin, which registers opencode's session hook `prompt`; v1 gets the get_context line.
+-- The real `opencode` answering about the line without a get_context call needs the real CLI:
+-- see "Manual E2E" in the PR.
+--
 -- Issue #800: the placeholders typed in a duet agent terminal are highlighted with
 -- `DuetPlaceholder` on the lines its window shows (the generic fake: `fake> ` and the input).
 
@@ -282,6 +287,163 @@ copilot["get_context with include holding a user provider returns its section"] 
   local result = bridge:wait_response(1).result
   eq(result.isError, false)
   eq(result.content[1].text, "ticket: T-42")
+end
+
+-- opencode (#803) -------------------------------------------------------------------------
+-- opencode v2 runs the hook through duet's plugin (`plugins/duet-nvim-status/index.js` in the run
+-- dir), which registers opencode's session hook `prompt` and appends the hook's answer to the
+-- prompt's text; v1, or a version duet cannot read, gets the get_context line instead. The fake
+-- prints the version for `--version` (FAKE_AGENT_VERSION_LINE).
+
+local opencode, opencode_child = e.new_set()
+T["opencode"] = opencode
+
+local V2 = "opencode v2.6.7"
+local GET_CONTEXT_LINE = "call `get_context` with `include`"
+
+---Set duet up with opencode as the agent, its `cmd` the fake agent's in its opencode-like mode
+---printing `version`, and `config` over that; start `:Duet` and give the session and the info the
+---agent wrote.
+---@param version string
+---@param config? table
+---@return duet.e2e.Session session
+---@return table info
+local function open_opencode(version, config)
+  local env = {
+    FAKE_AGENT_MODE = "opencode",
+    FAKE_AGENT_RECORD = e.record_path(opencode_child),
+    FAKE_AGENT_EVENTS = e.events_path(opencode_child),
+    FAKE_AGENT_INFO = e.info_path(opencode_child),
+    FAKE_AGENT_VERSION_LINE = version,
+  }
+  opencode_child.lua(
+    [[
+    local env, config = ...
+    local cmd = require("duet.agents").get("fake").cmd
+    require("duet").setup(vim.tbl_deep_extend("force", {
+      agent = "opencode",
+      agents = { opencode = { cmd = cmd, env = env } },
+    }, config))
+  ]],
+    { env, config or vim.empty_dict() }
+  )
+  e.cmd(opencode_child, "Duet")
+  local session = assert(e.session(opencode_child))
+  eq(session.agent, "opencode")
+  return session, e.wait_for_info(opencode_child)
+end
+
+---The source of v2's plugin in the session's run dir.
+---@param session duet.e2e.Session
+---@return string
+local function v2_plugin(session)
+  return table.concat(vim.fn.readfile(session.run_dir .. "/plugins/duet-nvim-status/index.js"), "\n")
+end
+
+---The system prompt duet gave the opencode session: its file in the run dir.
+---@param session duet.e2e.Session
+---@return string
+local function opencode_prompt(session)
+  return table.concat(vim.fn.readfile(session.run_dir .. "/system-prompt.md"), "\n")
+end
+
+local REGISTER = 'ctx.session.hook("prompt", onPrompt)'
+
+-- #803, criterion 1
+opencode["opencode v2's plugin registers the prompt hook"] = function()
+  local session = open_opencode(V2)
+  local source = v2_plugin(session)
+  eq(source:find(REGISTER, 1, true) ~= nil, true)
+  local command = vim.json.decode((assert(source:match("\nconst promptCommand = (%b[]);\n"), "no prompt command")))
+  eq({ command[2], command[#command] }, { "-l", "prompt_context" })
+end
+
+-- #803, criterion 1
+opencode["placeholders.enabled = false: opencode v2's plugin registers no prompt hook"] = function()
+  local session = open_opencode(V2, { placeholders = { enabled = false } })
+  local source = v2_plugin(session)
+  -- The plugin still reports the status.
+  eq(source:find("ctx.event.subscribe", 1, true) ~= nil, true)
+  eq(source:find("ctx.session.hook", 1, true), nil)
+  eq(source:find("promptCommand", 1, true), nil)
+end
+
+---What `get_context` gives for `names` now in the opencode child, through the tool's renderer.
+---@param names string[]
+---@return string
+local function opencode_get_context(names)
+  return opencode_child.lua("return require('duet.tools.get_context').render(..., vim.fn.getcwd())", { names })
+end
+
+-- #803, criterion 2
+opencode["opencode v2's prompt hook answers {this} as get_context gives it, which the plugin appends"] = function()
+  e.edit(opencode_child, "src/main.lua", e.numbered(20))
+  e.type(opencode_child, "12G")
+  local session, info = open_opencode(V2)
+  local source = v2_plugin(session)
+  local command = vim.json.decode((assert(source:match("\nconst promptCommand = (%b[]);\n"), "no prompt command")))
+  local env = { NVIM = info.env.NVIM, DUET_SESSION = info.env.DUET_SESSION, DUET_LUA_DIR = info.env.DUET_LUA_DIR }
+  ---Run the hook as the plugin does: its command, the agent's env, the plugin's payload.
+  local function run(text)
+    local payload = { sessionID = "ses_1", messageID = "msg_1", prompt = { text = text } }
+    local hook = e.start_hook(opencode_child, nil, vim.json.encode(payload), { command = command, env = env })
+    local code = hook:wait_exit()
+    return { code = code, stdout = hook.stdout, stderr = hook.stderr }
+  end
+  local context = HEADING .. "\n\nthis: src/main.lua:L12"
+  eq(context, HEADING .. "\n\n" .. opencode_get_context({ "this" }))
+  eq(run("what does {this} do?"), { code = 0, stdout = context, stderr = "" })
+  -- No placeholder: nothing.
+  eq(run("what does this do?"), NONE)
+
+  -- The plugin itself, under node, with opencode's `ctx` faked: the text it leaves in the prompt.
+  if vim.fn.executable("node") == 0 then
+    return
+  end
+  local dir = h.tmp_dir()
+  local driver = dir .. "/drive.mjs"
+  vim.fn.writefile({
+    "const { default: plugin } = await import(" .. vim.json.encode(
+      vim.uri_from_fname(session.run_dir .. "/plugins/duet-nvim-status/index.js")
+    ) .. ");",
+    "let onPrompt;",
+    "const subscribe = ({ signal }) => ({ [Symbol.asyncIterator]: () => ({",
+    '  next: () => new Promise((r) => signal.addEventListener("abort", () => r({ done: true }))) }) });',
+    "const hook = async (name, cb) => ((onPrompt = cb), { dispose() {} });",
+    "const get = async () => ({});",
+    "const cleanup = await plugin.setup({ event: { subscribe }, session: { hook, get } });",
+    'const event = { sessionID: "ses_1", messageID: "msg_1", prompt: { text: "what does {this} do?" } };',
+    "await onPrompt(event);",
+    "cleanup();",
+    "process.stdout.write(event.prompt.text);",
+  }, driver)
+  local result = vim
+    .system({ "node", driver }, { text = true, env = vim.tbl_extend("force", h.isolated_env(dir), env) })
+    :wait(h.timeout(15000))
+  eq({ result.code, result.stdout, result.stderr }, { 0, "what does {this} do?\n\n" .. context, "" })
+end
+
+-- #803, criterion 3
+opencode["opencode v1 gets the get_context line in its system prompt, and no prompt hook"] = function()
+  local session = open_opencode("1.19.6")
+  local prompt = opencode_prompt(session)
+  eq(prompt:find("open_file", 1, true) ~= nil, true)
+  eq(prompt:find(GET_CONTEXT_LINE, 1, true) ~= nil, true)
+  local source = table.concat(vim.fn.readfile(session.run_dir .. "/plugin/duet-nvim-status.js"), "\n")
+  eq(source:find("prompt_context", 1, true), nil)
+end
+
+-- #803, criterion 3
+opencode["opencode v2's system prompt has no line on fetching placeholders"] = function()
+  local prompt = opencode_prompt(open_opencode(V2))
+  eq(prompt:find("open_file", 1, true) ~= nil, true)
+  eq(prompt:find("placeholders", 1, true), nil)
+end
+
+-- #803, criterion 3
+opencode["an opencode whose version duet cannot read gets the get_context line"] = function()
+  local session = open_opencode("garbage")
+  eq(opencode_prompt(session):find(GET_CONTEXT_LINE, 1, true) ~= nil, true)
 end
 
 -- Highlighting (#800) ---------------------------------------------------------------------

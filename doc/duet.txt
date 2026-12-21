@@ -1133,7 +1133,7 @@ placeholders ~
     enabled ~
         `boolean` (default: `true`)
         Give the agent duet's prompt hook (an agent with the `prompt_hook`
-        capability: Claude Code), which adds the context of the `{name}`
+        capability: Claude Code, opencode 2.x), which adds the context of the `{name}`
         placeholders you type in its prompt; another agent gets a line of
         the system prompt that asks it to fetch them with
         |duet-tools-get_context| (|duet-context-typed|). `false`: neither,
@@ -2393,7 +2393,10 @@ configuration files, and writes nothing outside the session's run dir:
 - `plugins`: with opencode 2.x, the path of the session's
   `plugins/duet-nvim-status` directory in its run dir, which holds the
   same plugin for 2.x (`index.js`). It goes after the plugins of your
-  configurations.
+  configurations. With |duet-config-placeholders-enabled|, it also adds
+  the context of the placeholders you type in opencode's prompt
+  (|duet-context-typed|), through opencode's session hook `prompt`,
+  which opencode 1.x does not have.
 The rest of your opencode configuration stays as it is and applies, but
 for one thing: opencode 1.x merges configurations by replacing lists, so
 duet's `skills.paths` replaces one in your `opencode.json` (global or the
@@ -2877,7 +2880,8 @@ Fields:
                   `prompt_context` then resolves the placeholders typed in
                   the prompt (|duet-context-typed|). It needs `read_prompt`,
                   `prompt_context` and `hook_events.prompt_context`. Claude
-                  Code's adapter has it.
+                  Code's and opencode's adapters have it (opencode's runs
+                  it with 2.x only: its `hook_off`).
 - `hook_events`   (required with `plan_hook`, `question_hook`, `status` or
                   `prompt_hook`)
                   `table<string, event[]>`:
@@ -2890,7 +2894,8 @@ Fields:
                   `ExitPlanMode`, `ask_user` on `PreToolUse` with the
                   matcher `AskUserQuestion` (only from Claude Code 2.1.85
                   on, the same way as `StopFailure` below),
-                  `prompt_context` on `UserPromptSubmit`, and `status`
+                  `prompt_context` on `UserPromptSubmit` (opencode's: on
+                  2.x's session hook `prompt`), and `status`
                   on `UserPromptSubmit`,
                   `Stop`, `StopFailure` (only from Claude Code 2.1.78 on:
                   its `launch` leaves it out for an older or unknown
@@ -3070,11 +3075,16 @@ Fields:
                   come yet with the `status_trust` capability, is `busy`
                   from a send through duet, while its hook `status` is
                   given.
-- `hook_off`      (optional) `fun(self, name): string|false|nil`: why
-                  this instance (`self.cmd`, `self.args` and `self.env` as
-                  the user set them) cannot run duet's hook `name`, or
-                  `nil` (or `false`) when it can. duet then does not give
-                  the agent that hook. Must be pure. Codex's adapter says
+- `hook_off`      (optional) `fun(self, name, version): string|false|nil`:
+                  why this instance (`self.cmd`, `self.args` and `self.env`
+                  as the user set them, and `version`, what `cmd` printed
+                  for `version_args`, `nil` when unknown) cannot run duet's
+                  hook `name`, or `nil` (or `false`) when it can. duet then
+                  does not give the agent that hook, and an agent that does
+                  not run `prompt_context` gets the system prompt's line on
+                  placeholders (|duet-context-typed|). Must be pure.
+                  opencode's adapter says so for `prompt_context` but with
+                  opencode 2.x. Codex's adapter says
                   so for `status` when the user's `cmd` or `args` set
                   `notify` and duet's hooks are left out (their `cmd` or
                   `args`, or Windows);
@@ -3212,7 +3222,8 @@ capabilities allow it:
   while |duet-config-placeholders-enabled|: the hook bridge's command of
   `prompt_context`, which the agent waits for, with a timeout of 5 s. For
   Claude Code, a UserPromptSubmit hook of the session's `settings.json`,
-  after the status one. A hook the adapter's
+  after the status one. For opencode 2.x, the session hook `prompt` that
+  duet's plugin registers (|duet-agents-opencode|). A hook the adapter's
   `hook_off` says the agent cannot run, as configured, is not given.
 - `system_prompt`: |duet-config-system_prompt|, by default duet's built-in
   prompt. For opencode, it is written to the session's `system-prompt.md`,
@@ -5039,7 +5050,8 @@ the prompt, duet adds the context of each placeholder in it, as
 |duet-tools-get_context| gives it: from the code window you were in last
 and its last selection, so `{this}` is the cursor line there and
 `{selection}` the last selection made in that file. The prompt itself stays
-as you typed it; the context comes with it, under the line "Editor context
+as you typed it (opencode 2.x adds the context after it); the context comes
+with it, under the line "Editor context
 for the placeholders in the user's prompt (from duet):", one section per
 placeholder, in the order of the prompt, each once. Only the names of
 |duet-context-providers| and those you add (|duet.context.register()|)
@@ -5052,8 +5064,13 @@ also sees the text duet sends (|:Duet-send|, templates), so a placeholder
 name in sent text, e.g. `{this}` in code, adds its section too.
 
 The agent must run a hook when you submit a prompt whose answer adds to it
-(the `prompt_hook` capability): Claude Code does (a UserPromptSubmit hook).
-The other agents (Codex, Copilot CLI, opencode, pi, Kiro CLI), and a Claude
+(the `prompt_hook` capability): Claude Code does (a UserPromptSubmit hook),
+and so does opencode 2.x, through duet's plugin (|duet-agents-opencode|):
+it adds the context to the prompt's text, after a blank line, so opencode
+shows it in the prompt; a context that does not come within 5 s, or a
+hook that fails, leaves the prompt as you typed it.
+The other agents (Codex, Copilot CLI, opencode 1.x, pi, Kiro CLI), an
+opencode whose version duet cannot read, and a Claude
 Code that cannot run duet's hooks (|duet-config-agents-args| pass
 `--settings`), get the placeholders as typed, and a line of the built-in system prompt
 (|duet-config-system_prompt|) that names duet's placeholders and asks them
