@@ -3825,7 +3825,10 @@ The tools ~
                "The user dismissed the question." (not an error).
                The popup opens at the next idle moment: once no key has
                been typed for half a second since the call, and not
-               while the command line is in use. It leaves Terminal,
+               while the command line, a prompt (hit-enter, more, a
+               confirm), an operator, Visual or Select mode, a
+               <C-o> from Insert mode, the command-line window or
+               another question popup waits for you. It leaves Terminal,
                Insert and Replace mode; when it took the focus while you
                were typing, the keys you type in it are ignored for
                |duet-config-review-key_guard_ms|, with one message.
@@ -3848,7 +3851,8 @@ The question popup ~
 A float with a rounded border over the bottom rows of the asking agent's
 terminal window, as wide as it, when the terminal is shown in the current
 tab; else in the middle of the editor (at most 80 columns). It moves when the
-layout changes (a resize, the terminal shown or hidden). Its title is the
+layout changes (a resize, the terminal shown or hidden), and into the tab
+you enter (a typed answer not yet given is dropped). Its title is the
 question's header, with the progress (`2/3`) when there are several. It
 shows the question, the options with their descriptions, a last choice
 "Type your own answer…", and the keys:

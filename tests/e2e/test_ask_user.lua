@@ -284,6 +284,32 @@ main["over the terminal's bottom rows while it is shown, centred once hidden; a 
   eq(bridge:response(1), nil)
 end
 
+main["entering another tab moves the popup into it; it still answers"] = function()
+  connect(true)
+  request(1, { question() })
+  wait_popup()
+  e.cmd(child, "tabnew")
+  -- In the new tab (no terminal there: centred), focused, and gone from the first tab.
+  local p = wait_popup()
+  eq(p.relative, "editor")
+  eq(
+    child.lua([[
+      local wins = 0
+      for _, win in ipairs(vim.api.nvim_list_wins()) do
+        if vim.bo[vim.api.nvim_win_get_buf(win)].filetype == "duet_ask" then
+          wins = wins + 1
+        end
+      end
+      return wins
+    ]]),
+    1
+  )
+  eq(bridge:response(1), nil)
+  e.type(child, "j<CR>")
+  eq(answer(1), { "Which database? → SQLite", false })
+  wait_gone()
+end
+
 -- Criterion 7 --------------------------------------------------------------------------------
 
 main["a second call while one waits is refused; cancelling the call closes the popup"] = function()

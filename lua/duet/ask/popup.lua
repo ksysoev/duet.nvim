@@ -3,7 +3,8 @@
 --- It shows the current question's header and progress in its title (` Header  2/3 `), the
 --- question, the options with their descriptions, a row to type an answer of one's own, and the
 --- keys. Placed by duet.ask.place over the anchor its owner gives (the agent's terminal window,
---- or the editor), and placed again whenever the window layout changes. Typing opens a one-line
+--- or the editor), and placed again whenever the window layout changes; entering another tab
+--- moves it into that tab (Popup:follow_tab()). Typing opens a one-line
 --- input float over the free-text row. A key guard (`guard_ms`) ignores typed keys for a moment
 --- after the popup opens while the user was typing. See |duet-ask-popup|.
 
@@ -174,8 +175,49 @@ function Popup:render(closing)
   self:move_to(self.cursor)
 end
 
+---The nvim_open_win() config of the popup's window over `anchor`, for its content now.
+---@param anchor duet.ask.Anchor
+---@return vim.api.keyset.win_config
+function Popup:open_config(anchor)
+  local config = place.config(anchor, self.height or 1)
+  config.title, config.title_pos, config.zindex = self:title(), "center", 60
+  return config
+end
+
+---Open the popup's window on its buffer in the current tab, focused.
+---@param anchor duet.ask.Anchor
+function Popup:open_win(anchor)
+  self.win = vim.api.nvim_open_win(self.buf, true, self:open_config(anchor))
+  vim.wo[self.win].cursorline = true
+  vim.wo[self.win].wrap = false
+end
+
+---Move the popup into the current tab when it is in another one: a new window on its buffer
+---there, focused, on the same question and choice (an open input closes: back to the options),
+---then the old window closes without dismissing. The focus goes back to the window it was in
+---here when the popup closes.
+function Popup:follow_tab()
+  if self.closed or not vim.api.nvim_win_is_valid(self.win) then
+    return
+  end
+  if vim.api.nvim_win_get_tabpage(self.win) == vim.api.nvim_get_current_tabpage() then
+    return
+  end
+  self:close_input()
+  local old = self.win
+  self.prev_win = vim.api.nvim_get_current_win()
+  local ok, err = pcall(self.open_win, self, self:current_anchor())
+  if not ok then
+    require("duet.log").warn("ask: cannot move the question popup to this tab: %s", err)
+    return
+  end
+  -- self.win is the new window now: the old one's WinClosed does not dismiss.
+  pcall(vim.api.nvim_win_close, old, true)
+  self:render()
+end
+
 ---Place the popup (and the input float) for the anchor and the content now. Skipped while the
----popup is in another tab than the current one.
+---popup is in another tab than the current one (entering a tab moves it: follow_tab()).
 ---@param closing? integer a window that is closing: not an anchor any more
 function Popup:place(closing)
   if self.closed or not vim.api.nvim_win_is_valid(self.win) then
@@ -190,8 +232,7 @@ function Popup:place(closing)
     self:render(closing)
     return
   end
-  local config = place.config(anchor, self.height or 1)
-  config.title, config.title_pos = self:title(), "center"
+  local config = self:open_config(anchor)
   local ok, err = pcall(vim.api.nvim_win_set_config, self.win, config)
   if not ok then
     require("duet.log").warn("ask: cannot place the question popup: %s", err)
@@ -461,11 +502,21 @@ function Popup:autocmds()
       end
     end,
   })
-  vim.api.nvim_create_autocmd({ "WinResized", "VimResized", "WinNew", "BufWinEnter", "BufWinLeave", "TabEnter" }, {
+  vim.api.nvim_create_autocmd({ "WinResized", "VimResized", "WinNew", "BufWinEnter", "BufWinLeave" }, {
     group = group,
     desc = "duet: the question popup follows the layout",
     callback = function()
       vim.schedule(function()
+        self:place()
+      end)
+    end,
+  })
+  vim.api.nvim_create_autocmd("TabEnter", {
+    group = group,
+    desc = "duet: the question popup follows the current tab",
+    callback = function()
+      vim.schedule(function()
+        self:follow_tab()
         self:place()
       end)
     end,
@@ -635,12 +686,7 @@ function Popup.new(opts)
       filetype = "duet_ask",
     })
     self.augroup = vim.api.nvim_create_augroup(("duet.ask.%d"):format(count), { clear = true })
-    local anchor = self.anchor()
-    local config = place.config(anchor, 1)
-    config.title, config.title_pos, config.zindex = self:title(), "center", 60
-    self.win = vim.api.nvim_open_win(self.buf, true, config)
-    vim.wo[self.win].cursorline = true
-    vim.wo[self.win].wrap = false
+    self:open_win(self.anchor())
     self:map_keys()
     self:render()
     self:autocmds()

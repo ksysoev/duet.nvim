@@ -2,8 +2,8 @@
 --- from its review). M.ask() holds the session's slot and its status (`needs_you`, a mask over
 --- the agent's own reports: duet.status.ask()) for the whole wait, then opens the question popup
 --- (duet.ask.popup) at the next idle moment: once no key has been typed for IDLE_MS (since the
---- call or the last key) and the command line is not in use. Opening leaves Terminal, Insert and
---- Replace mode; when it left one, or a key came within `review.key_guard_ms` before, the popup's
+--- call or the last key) and the editor waits for a command (M.can_open()). Opening leaves
+--- Terminal, Insert and Replace mode; when it left one, or a key came within `review.key_guard_ms` before, the popup's
 --- key guard ignores typed keys for `review.key_guard_ms`. The popup lies over the bottom rows of
 --- the asking session's terminal window in the current tab, else in the middle of the editor.
 --- The MCP tool `ask_user` (duet.tools.ask_user) calls this; so may a hook. See |duet-ask-popup|.
@@ -77,6 +77,47 @@ function Handle:cancel()
     self.popup:close()
   end
   release(self)
+end
+
+---The editor's state the idle check looks at.
+---@class duet.ask.EditorState
+---@field mode string nvim_get_mode().mode
+---@field blocking boolean nvim_get_mode().blocking: a prompt waits for a key (getchar(), confirm())
+---@field cmdwin boolean the command-line window is open
+---@field filetype string the filetype of the current window's buffer
+
+---Whether the popup may open in `state` (pure): in Normal mode (also from a terminal), or in
+---Insert, Replace or Terminal mode, which it leaves; not while a key is pending (an operator,
+---`<C-o>` from Insert mode), in Visual or Select mode, at the command line or a prompt
+---(hit-enter, more, getchar(), confirm()), in the command-line window, or while another question
+---popup has the focus.
+---@param state duet.ask.EditorState
+---@return boolean
+function M.can_open(state)
+  if state.blocking or state.cmdwin then
+    return false
+  end
+  if state.filetype == "duet_ask" or state.filetype == "duet_ask_input" then
+    return false
+  end
+  local mode = state.mode
+  if mode == "n" or mode == "nt" or mode == "t" then
+    return true
+  end
+  local first = mode:sub(1, 1)
+  return first == "i" or first == "R"
+end
+
+---The editor's state now, for M.can_open().
+---@return duet.ask.EditorState
+local function editor_state()
+  local mode = vim.api.nvim_get_mode()
+  return {
+    mode = mode.mode,
+    blocking = mode.blocking,
+    cmdwin = vim.fn.getcmdwintype() ~= "",
+    filetype = vim.bo[vim.api.nvim_get_current_buf()].filetype,
+  }
 end
 
 ---Leave Terminal, Insert and Replace mode, so the popup opens in Normal mode.
@@ -162,7 +203,7 @@ function M.ask(opts)
     if (vim.uv.hrtime() - quiet_since) / 1e6 < M.IDLE_MS then
       return false
     end
-    return vim.api.nvim_get_mode().mode:sub(1, 1) ~= "c"
+    return M.can_open(editor_state())
   end, function(poll_err)
     self.idle = nil
     if self.done then
