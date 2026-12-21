@@ -1697,7 +1697,7 @@ C["duet.render() expands without sending"] = function()
   code()
   eq(
     child.lua_get("{ require('duet').render('{file} {foo}') }"),
-    { "a.lua {foo}", { used = { "file" }, empty = {}, errors = vim.empty_dict() } }
+    { "a.lua {foo}", { used = { "file" }, empty = {}, errors = vim.empty_dict(), why = vim.empty_dict() } }
   )
   eq(child.lua_get("#require('duet.terminal').list()"), 0)
 end

@@ -1522,12 +1522,15 @@ in a mode it is defined in: n is Normal mode, x Visual mode, t
   n     *<Plug>(duet-annotate)*        `:Duet annotate`
   n     *<Plug>(duet-explain)*         `:Duet explain`
   n     *<Plug>(duet-history)*         `:Duet history`
-Each runs its command with <Cmd>, so in Visual mode the command sees the
-exact selection (|duet-context|), not whole lines. They are defined when
-Neovim sources duet's plugin file at startup, and load no module until you
-use one. A plugin manager that loads duet later (lazy.nvim with `cmd` or
-`keys`) defines them only then: list your keys in its spec (lazy.nvim's
-`keys`), which loads duet first, or map them to the |:Duet| commands.
+  n     *<Plug>(duet-send-op)*         an operator: `:Duet send -i {selection}`
+                                       over the text of a motion
+The others run their command with <Cmd>, so in Visual mode the command
+sees the exact selection (|duet-context|), not whole lines. All are
+defined when Neovim sources duet's plugin file at startup, and load no
+module until you use one. A plugin manager that loads duet later
+(lazy.nvim with `cmd` or `keys`) defines them only then: list your keys in
+its spec (lazy.nvim's `keys`), which loads duet first, or map them to the
+|:Duet| commands.
 
 In the agent's terminal, toggle and close both hide it; in another terminal
 (a shell) they do what they do in Normal mode. So one key can toggle the
@@ -1540,6 +1543,13 @@ Note: a global `t` mapping catches its key in every terminal, so that key
 never reaches the agent, nor a shell. To map a key in the agent's terminal
 only, give it the `"hide"` action of |duet-config-terminal-keys|: >lua
     require("duet").setup({ terminal = { keys = { ["<M-a>"] = "hide" } } })
+<
+<Plug>(duet-send-op) is an operator (|g@|): follow its key with a motion or
+a text object, and the input opens with `{selection}` of that text, as
+<Plug>(duet-send-selection) does for a selection; `.` repeats it on the
+text the motion gives where you are then. To ask about a paragraph with
+`<leader>asip`, then about the next one with `.`: >lua
+    vim.keymap.set("n", "<leader>as", "<Plug>(duet-send-op)")
 <
 
 Agent terminal ~
@@ -1804,8 +1814,9 @@ require("duet").render({template})                             *duet.render()*
     Replace the placeholders in {template} with the current context, as
     |:Duet-send| does, without sending anything. Returns the text and a
     table with `used` (the placeholders found), `empty` (those that had
-    nothing to add, failed ones included) and `errors` (why a placeholder
-    failed, by name).
+    nothing to add, failed ones included), `errors` (why a placeholder
+    failed, by name) and `why` (why one had nothing to add, by name, when
+    its provider said).
 
 require("duet").status([{opts}])                              *duet.status()*
     The status of the current session (the one in the current buffer, else
@@ -1881,7 +1892,9 @@ require("duet.context").register({name}, {fn})     *duet.context.register()*
     Add a placeholder `{name}` (letters, digits and `_`), or replace one,
     built-ins included. {fn} gets the context (see |duet-context-ctx|) and
     returns `{ text = string, data = table, block? = boolean }`, or `nil`
-    when it has nothing to add. `text` is what the agent reads; `data` is
+    when it has nothing to add, optionally with a second value that says
+    why (a string: when nothing is sent, duet shows "{name} is empty
+    (why)"). `text` is what the agent reads; `data` is
     the same information as plain values, for tools; `block = true` puts
     multi-line text on lines of its own. >lua
         require("duet.context").register("branch", function(ctx)
@@ -1948,7 +1961,8 @@ require("duet.context").get({name}, {ctx})            *duet.context.get()*
     Run the provider of `{name}` with context {ctx}. Returns its result
     (`{ text, data, block? }`), or `nil` when it has nothing to add, and
     as a second value an error message when it failed or {name} is not a
-    placeholder.
+    placeholder. A third value is why the provider had nothing to add,
+    when it said.
 
 require("duet.context").expand({text}, {ctx})      *duet.context.expand()*
     Replace the placeholders in {text} with context {ctx}, as
@@ -4725,6 +4739,14 @@ Placeholder       Replaced with ~
 `{diagnostics_all}` The diagnostics of every buffer.
 `{quickfix}`      The quickfix list, one `path:line:col: text` line each.
 `{buffers}`       A reference to each listed file buffer, one per line.
+`{function}`      A reference to the lines of the function or method at the
+                  cursor, e.g. `@src/main.lua (lines 10-20)`.
+`{class}`         A reference to the lines of the class (struct, enum,
+                  interface, …) at the cursor.
+`{diff}`          The current file's changes since HEAD (`git diff HEAD`),
+                  as a fenced `diff` block.
+`{visible}`       The lines the window shows, as `{selection}` renders a
+                  range of lines.
 
 References are written the way the agent understands them (see
 `format_ref` in |duet-agents-adapter|); the examples are Claude Code's.
@@ -4732,6 +4754,17 @@ Paths are relative to the project root (|duet-terminal|), or absolute for
 files outside it. Diagnostics are sorted with errors first; the quickfix
 list and buffers keep their order. Lists hold at most 200 items, followed by
 "… and N more".
+
+`{function}` and `{class}` use Treesitter: the innermost node at the cursor
+whose type is one of a built-in list of common function and class node
+types (`function_declaration`, `method_definition`, `class_definition`,
+`struct_specifier`, …). Without a Treesitter parser for the buffer's
+language they are empty. `{diff}` holds staged and unstaged changes alike,
+of the file on disk: changes you have not written are not in it. It waits for
+git, 1 s at most, and is empty when the file has no changes, is not
+tracked, or is not in a git repository. When nothing is sent because a
+placeholder is empty, duet says why, e.g. "nothing to send: {function} is
+empty (no function at the cursor)".
 
 A range given to the command (`:'<,'>`, `:3,5`) is whole lines, as for any
 Ex command: Vim can't tell a range made by a selection from one you typed.

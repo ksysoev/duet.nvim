@@ -31,6 +31,12 @@ local PLUGS = {
   { "history", "n", "history" },
 }
 
+-- The operators (g@, not a :Duet command): name and mode. Their cases are in
+-- tests/e2e/test_context_code.lua.
+local OPERATORS = {
+  { "send-op", "n" },
+}
+
 ---Names of the duet modules loaded in the child, sorted.
 ---@param child table
 ---@return string[]
@@ -74,13 +80,14 @@ bare[":map <Plug>(duet- lists the mappings and no duet module is loaded"] = func
   h.wait(function()
     return bare_child.lua_get("_G.ticked") == true
   end)
+  local all = vim.list_extend(vim.deepcopy(PLUGS), OPERATORS)
   local want = vim.tbl_map(function(plug)
     return plug[2] .. " <Plug>(duet-" .. plug[1] .. ")"
-  end, PLUGS)
+  end, all)
   table.sort(want)
   eq(plug_maps(bare_child), want)
   local listed = bare_child.cmd_capture("map <Plug>(duet-")
-  for _, plug in ipairs(PLUGS) do
+  for _, plug in ipairs(all) do
     eq(listed:find("<Plug>(duet-" .. plug[1] .. ")", 1, true) ~= nil, true)
   end
   -- The walkthrough's mapping is gone: <Plug>(duet-explain) replaces it.

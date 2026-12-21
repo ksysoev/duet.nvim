@@ -21,7 +21,8 @@ local function no_ctx()
 end
 
 ---Register fake providers: `word` (inline), `code` (block), `none` (nil), `blank`
----(whitespace), `boom` (throws), `bad` (wrong type), `braces` (text with placeholders).
+---(whitespace), `boom` (throws), `bad` (wrong type), `braces` (text with placeholders),
+---`why` (nil, and why), `oddwhy` (nil, and a reason that is not a string).
 local function fakes()
   local context = require("duet.context")
   context.register("word", function()
@@ -48,6 +49,13 @@ local function fakes()
   end)
   context.register("braces", function()
     return { text = "{word} {file}", data = {} }
+  end)
+  context.register("why", function()
+    return nil, "no function at the cursor"
+  end)
+  context.register("oddwhy", function()
+    ---@diagnostic disable-next-line: return-type-mismatch -- a reason of the wrong type, on purpose
+    return nil, 42
   end)
   return context
 end
@@ -120,6 +128,19 @@ T["render()"]["records why providers failed"] = function()
   eq(info.empty, { "boom", "bad", "none" })
 end
 
+T["render()"]["records why providers had nothing to add"] = function()
+  local _, info = fakes().render("{why} {oddwhy} {none} {word}", no_ctx())
+  eq(info.why, { why = "no function at the cursor" })
+  eq(info.empty, { "why", "oddwhy", "none" })
+end
+
+T["get()"] = function()
+  local context = fakes()
+  eq({ context.get("why", no_ctx()) }, { nil, nil, "no function at the cursor" })
+  eq({ context.get("oddwhy", no_ctx()) }, {})
+  eq({ context.get("word", no_ctx()) }, { { text = "WORD", data = {} } })
+end
+
 T["render()"]["calls each provider once"] = function()
   local context = require("duet.context")
   local calls = 0
@@ -163,6 +184,14 @@ T["expand()"]["cases"] = MiniTest.new_set({
     { "some empty", "{word} {none}", { text = "WORD" } },
     { "all empty", "Refactor {none}", { err = "nothing to send: {none} is empty" } },
     { "several empty", "{none} {blank}", { err = "nothing to send: {none}, {blank} are empty" } },
+    { "empty, with why", "Fix {why}", { err = "nothing to send: {why} is empty (no function at the cursor)" } },
+    {
+      "several empty, one with why",
+      "{why} {none}",
+      { err = "nothing to send: {why} (no function at the cursor), {none} are empty" },
+    },
+    { "a reason that is not a string is left out", "{oddwhy}", { err = "nothing to send: {oddwhy} is empty" } },
+    { "empty with why next to content", "{word} {why}", { text = "WORD" } },
     { "unknown only", "{foo}", { text = "{foo}" } },
     {
       "only a failed provider",
@@ -222,7 +251,7 @@ T["register()"]["unregister brings a replaced built-in back, then hides it"] = f
   eq(vim.tbl_contains(context.names(), "file"), true)
   -- The built-in runs again: nothing for a buffer without a file.
   local ctx = { buf = vim.api.nvim_create_buf(false, true), cwd = "/" }
-  eq({ context.render("{file}", ctx) }, { "", { used = { "file" }, empty = { "file" }, errors = {} } })
+  eq({ context.render("{file}", ctx) }, { "", { used = { "file" }, empty = { "file" }, errors = {}, why = {} } })
   context.unregister("file")
   eq(vim.tbl_contains(context.names(), "file"), false)
   eq(context.render("{file}", no_ctx()), "{file}")
@@ -241,7 +270,20 @@ end
 T["names()"] = function()
   local context = require("duet.context")
   context.register("zz", function() end)
-  eq(context.names(), { "buffers", "diagnostics", "diagnostics_all", "file", "quickfix", "selection", "this", "zz" })
+  eq(context.names(), {
+    "buffers",
+    "class",
+    "diagnostics",
+    "diagnostics_all",
+    "diff",
+    "file",
+    "function",
+    "quickfix",
+    "selection",
+    "this",
+    "visible",
+    "zz",
+  })
 end
 
 T["location()"] = MiniTest.new_set({
@@ -606,9 +648,13 @@ P["data encodes as JSON"] = function()
   vim.diagnostic.set(ns, buf, { diag(0, vim.diagnostic.severity.ERROR, "x") })
   vim.fn.setqflist({ { bufnr = buf, lnum = 1, text = "t" } }, "r")
   local ctx = ctx_for(buf, { range = lines_range(1, 1) })
+  -- {function}, {class} and {diff} need code and a repository: test_context_code.lua.
+  local elsewhere = { ["function"] = true, class = true, diff = true }
   for _, name in ipairs(require("duet.context").names()) do
-    local result = assert(get(name, ctx))
-    eq({ name, pcall(vim.json.encode, result.data) }, { name, true, vim.json.encode(result.data) })
+    if not elsewhere[name] then
+      local result = assert(get(name, ctx))
+      eq({ name, pcall(vim.json.encode, result.data) }, { name, true, vim.json.encode(result.data) })
+    end
   end
 end
 
