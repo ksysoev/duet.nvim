@@ -67,6 +67,13 @@ T["get_context returns the selection made before :Duet focused the terminal"] = 
   end
   eq(tools.open_file.inputSchema.required, { "path" })
   eq(tools.get_context.inputSchema.properties.include.type, "array")
+  -- The description names every built-in provider (no user one is registered here), so the
+  -- agent knows what it can ask for.
+  local description = tools.get_context.inputSchema.properties.include.description
+  local unnamed = vim.tbl_filter(function(name)
+    return not description:find("%f[%w_]" .. name .. "%f[^%w_]")
+  end, child.lua_get('require("duet.context").names()'))
+  eq(unnamed, {})
 
   eq(call(bridge, "get_context"), {
     table.concat({
