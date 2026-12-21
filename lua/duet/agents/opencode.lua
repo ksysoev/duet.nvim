@@ -116,7 +116,11 @@
 ---   before it takes the prompt (packages/core/src/session/prompt.ts `prepare`), with no timeout of
 ---   its own, and a hook may not fail (plugin/hooks.ts): the callback never throws, and gives up
 ---   after the hook's `timeout_s`. It runs the hook's command for a text with a `{word}` and
----   appends what it prints to `prompt.text` after a blank line; the `mention` offsets of the
+---   appends what it prints to `prompt.text` after a blank line. A subagent's prompt (the
+---   `subagent` tool's `sessions.prompt` runs the hook too, core/src/tool/plugin/subagent.ts at
+---   v2.6.7) is left alone: its session is told apart as for the turn events. The hook runs once
+---   per `messageID`, and a text that ends with its answer already (a second instance's
+---   registration saw the same prompt) gets it no second time; the `mention` offsets of the
 ---   prompt's files and skills point into the user's text before it, so they still match
 ---   (https://opencode.ai/docs/build/plugins/server). v1 (1.19.6) has no prompt hook (its
 ---   `chat.message` is not one): a v1, or a version duet cannot read, does not run the hook
@@ -559,9 +563,12 @@ end
 ---With a hook `prompt_context` in the spec, v2's `setup` also registers opencode's session hook
 ---`prompt` (`ctx.session.hook`, disposed by the cleanup; none when `ctx.session.hook` is missing
 ---or fails), which opencode awaits before it takes the prompt: for a prompt whose text has a
----`{word}` (else nothing runs), it runs that hook's command (not detached: opencode waits for it)
----with `{ sessionID, messageID, prompt = { text } }` on stdin, and appends what it prints, trimmed,
----to the prompt's text after a blank line. An error, an exit code other than 0, no output, or the
+---`{word}` (else nothing runs) and whose session is not a subagent's (as for the turn events; a
+---subagent's prompt is left alone), it runs that hook's command (not detached: opencode waits for
+---it) with `{ sessionID, messageID, prompt = { text } }` on stdin, once per `messageID` (the
+---module's, the last 1000), and appends what it prints, trimmed, to the prompt's text after a
+---blank line, unless the text ends with it already (two registrations, from two `setup` calls,
+---that see one prompt add it once). An error, an exit code other than 0, no output, or the
 ---hook's `timeout_s` passing (M.DEFAULT_HOOK_TIMEOUT_S without one; the hook is killed) leave the
 ---prompt as it was; the callback never throws. v1's plugin has no prompt hook.
 ---Pure. Throws for a spec without status hooks (nor, for v2, a prompt hook), and for a value that
@@ -689,16 +696,37 @@ function M.plugin_source(spec, major)
       '      settle("");',
       "    }",
       "  });",
+      "// The hook's answer of each message lately, by messageID, oldest first (at most 1000): two",
+      "// registrations (two setup calls) that see one prompt, or two events of one message, run the",
+      "// hook once.",
+      "const answers = new Map();",
+      "const answerOf = (payload) => {",
+      "  const id = payload.messageID;",
+      "  if (!id) return runPromptHook(payload);",
+      "  let answer = answers.get(id);",
+      "  if (!answer) {",
+      "    answer = runPromptHook(payload);",
+      "    answers.set(id, answer);",
+      "    if (answers.size > 1000) answers.delete(answers.keys().next().value);",
+      "  }",
+      "  return answer;",
+      "};",
       "// The session hook `prompt`: a prompt with no {word} runs nothing (the editor decides which",
-      "// names are placeholders).",
-      "const onPrompt = async (event) => {",
+      "// names are placeholders), nor does a subagent's (its prompt is the agent's, not the user's).",
+      "// The context goes once: a prompt that ends with it already (another registration added it)",
+      "// is left as it is.",
+      "const onPrompt = async (ctx, event) => {",
       "  try {",
       "    const prompt = event && event.prompt;",
       "    const text = prompt && prompt.text;",
       '    if (typeof text !== "string" || !/\\{[A-Za-z0-9_]+\\}/.test(text)) return;',
+      "    if (await isChild(ctx, event.sessionID)) return;",
       "    const payload = { sessionID: event.sessionID, messageID: event.messageID, prompt: { text } };",
-      '    const output = (await runPromptHook(payload)).replace(/\\s+$/, "");',
-      '    if (output !== "") prompt.text = text + "\\n\\n" + output;',
+      '    const output = (await answerOf(payload)).replace(/\\s+$/, "");',
+      '    if (output === "") return;',
+      '    const block = "\\n\\n" + output;',
+      "    const current = prompt.text;",
+      '    if (typeof current === "string" && !current.endsWith(block)) prompt.text = current + block;',
       "  } catch {}",
       "};",
       "",
@@ -707,7 +735,7 @@ function M.plugin_source(spec, major)
       "    let registration;",
       '    if (ctx.session && typeof ctx.session.hook === "function") {',
       "      try {",
-      '        registration = await ctx.session.hook("prompt", onPrompt);',
+      '        registration = await ctx.session.hook("prompt", (event) => onPrompt(ctx, event));',
       "      } catch {}",
       "    }",
     }

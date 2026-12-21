@@ -347,7 +347,7 @@ local function opencode_prompt(session)
   return table.concat(vim.fn.readfile(session.run_dir .. "/system-prompt.md"), "\n")
 end
 
-local REGISTER = 'ctx.session.hook("prompt", onPrompt)'
+local REGISTER = 'ctx.session.hook("prompt", (event) => onPrompt(ctx, event))'
 
 -- #803, criterion 1
 opencode["opencode v2's plugin registers the prompt hook"] = function()

@@ -14,7 +14,7 @@ local T = MiniTest.new_set({
 local RUN = "/run/duet/s1"
 local STATUS_CMD = { "/bin/nvim", "-l", "/p/bridge/hook.lua", "status" }
 local PROMPT_CMD = { "/bin/nvim", "-l", "/p/bridge/hook.lua", "prompt_context" }
-local REGISTER = 'registration = await ctx.session.hook("prompt", onPrompt);'
+local REGISTER = 'registration = await ctx.session.hook("prompt", (event) => onPrompt(ctx, event));'
 
 local function opencode()
   return assert(require("duet.agents").get("opencode"))
@@ -175,19 +175,13 @@ end
 -- Under node: the generated v2 plugin with a sh stub as the prompt hook's command, a fake `ctx`
 -- whose `session.hook` keeps the callback, and opencode-like prompt events.
 
----Run v2's plugin under node: `setup` with a fake ctx (no `session` with `opts.no_session`, a
----`session.hook` that rejects with `opts.hook_rejects`), then the prompt hook's callback with each
----text of `texts` (as opencode's event: `{ sessionID, messageID, prompt = { text, files } }`),
----then the cleanup. The hook's command is a sh stub that appends `run` to a log and, by the
----payload: `{fail}` prints and exits 1, `{slow}` sleeps 5 s, `{empty}` prints blanks, else
----prints `got <payload>` and a blank line.
----@param texts string[]
----@param opts? { timeout_s?: number, no_session?: boolean, hook_rejects?: boolean }
----@return { names: string[], disposed: boolean[], results: { text: string, files: any[], returned: any }[] } out
----@return integer runs the stub's runs
-local function run_under_node(texts, opts)
-  opts = opts or {}
-  local dir = h.tmp_dir()
+---Write v2's plugin to `dir`/duet.mjs with a sh stub as the prompt hook's command: it appends
+---`run` to `dir`/log and, by the payload: `{fail}` prints and exits 1, `{slow}` sleeps 5 s,
+---`{empty}` prints blanks, else prints `got <payload>` and a blank line.
+---@param dir string
+---@param timeout_s? number
+---@return string log
+local function write_stub_plugin(dir, timeout_s)
   local log = dir .. "/log"
   local stub = table.concat({
     'payload=$(cat); printf "run\\n" >> "$1"',
@@ -198,9 +192,32 @@ local function run_under_node(texts, opts)
     '  *) printf "got %s\\n\\n" "$payload" ;;',
     "esac",
   }, "\n")
-  local s = spec(nil, { command = { "/bin/sh", "-c", stub, "sh", log }, timeout_s = opts.timeout_s })
+  local s = spec(nil, { command = { "/bin/sh", "-c", stub, "sh", log }, timeout_s = timeout_s })
   s.hooks = { s.hooks[2] }
   vim.fn.writefile(vim.split(require("duet.agents.opencode").plugin_source(s, 2), "\n"), dir .. "/duet.mjs")
+  return log
+end
+
+---The number of the stub's runs logged in `log`.
+---@param log string
+---@return integer
+local function runs_of(log)
+  return vim.uv.fs_stat(log) and #vim.fn.readfile(log) or 0
+end
+
+---Run v2's plugin under node: `setup` with a fake ctx (no `session` with `opts.no_session`, a
+---`session.hook` that rejects with `opts.hook_rejects`), then the prompt hook's callback with each
+---text of `texts` (as opencode's event: `{ sessionID, messageID, prompt = { text, files } }`, the
+---n-th text's messageID `msg_<n>`),
+---then the cleanup, with write_stub_plugin's stub as the hook's command.
+---@param texts string[]
+---@param opts? { timeout_s?: number, no_session?: boolean, hook_rejects?: boolean }
+---@return { names: string[], disposed: boolean[], results: { text: string, files: any[], returned: any }[] } out
+---@return integer runs the stub's runs
+local function run_under_node(texts, opts)
+  opts = opts or {}
+  local dir = h.tmp_dir()
+  local log = write_stub_plugin(dir, opts.timeout_s)
   local session = "session: { hook }"
   if opts.no_session then
     session = ""
@@ -222,8 +239,9 @@ local function run_under_node(texts, opts)
     "const ctx = { event: { subscribe }, " .. session .. " };",
     "const cleanup = await plugin.setup(ctx);",
     "const results = [];",
-    "for (const text of " .. vim.json.encode(texts) .. ") {",
-    '  const event = { sessionID: "ses_1", messageID: "msg_1", prompt: { text, files: [] }, delivery: "immediate" };',
+    "for (const [i, text] of " .. vim.json.encode(texts) .. ".entries()) {",
+    "  const messageID = `msg_${i + 1}`;",
+    '  const event = { sessionID: "ses_1", messageID, prompt: { text, files: [] }, delivery: "immediate" };',
     "  const returned = registrations.length ? await registrations[0].cb(event) : null;",
     "  results.push({ text: event.prompt.text, files: event.prompt.files, returned: returned ?? null });",
     "}",
@@ -237,16 +255,77 @@ local function run_under_node(texts, opts)
   vim.fn.writefile(driver, dir .. "/drive.mjs")
   local result = vim.system({ "node", dir .. "/drive.mjs" }, { text = true }):wait(h.timeout(15000))
   eq({ result.code, result.stderr }, { 0, "" })
-  local runs = vim.uv.fs_stat(log) and #vim.fn.readfile(log) or 0
-  return vim.json.decode(result.stdout), runs
+  return vim.json.decode(result.stdout), runs_of(log)
 end
 
 ---The stub's answer for `text`: what the plugin appends.
 ---@param text string
+---@param session? string the event's sessionID (default ses_1)
+---@param message? string the event's messageID (default msg_1)
 ---@return string
-local function got(text)
+local function got(text, session, message)
   -- In the plugin's key order.
-  return ('got {"sessionID":"ses_1","messageID":"msg_1","prompt":{"text":%s}}'):format(vim.json.encode(text))
+  return ('got {"sessionID":"%s","messageID":"%s","prompt":{"text":%s}}'):format(
+    session or "ses_1",
+    message or "msg_1",
+    vim.json.encode(text)
+  )
+end
+
+---Run v2's plugin under node (write_stub_plugin's stub as the hook's command) with the JS of
+---`body`, which sets `out`. It has `makeCtx(get?)`, a fake ctx whose `session.hook` adds the
+---callback to `registrations` and whose `session.get` is `get` (default: no parent);
+---`emit(event)`, an event to every subscription; `drain()`, until the plugin has routed it; and
+---`prompt(sessionID, messageID, text)`, an opencode-like prompt event.
+---@param body string[]
+---@return any out
+---@return integer runs the stub's runs
+local function drive_under_node(body)
+  local dir = h.tmp_dir()
+  local log = write_stub_plugin(dir)
+  local driver = {
+    'import plugin from "./duet.mjs";',
+    "const registrations = [];",
+    "const feeds = [];",
+    "const makeCtx = (get) => ({",
+    "  event: {",
+    "    subscribe: ({ signal }) => {",
+    "      const queue = [];",
+    "      let wake = () => {};",
+    "      feeds.push((event) => {",
+    "        queue.push(event);",
+    "        wake();",
+    "      });",
+    '      signal.addEventListener("abort", () => wake());',
+    "      return {",
+    "        [Symbol.asyncIterator]: () => ({",
+    "          next: async () => {",
+    "            while (queue.length === 0 && !signal.aborted) await new Promise((r) => (wake = r));",
+    "            return queue.length ? { done: false, value: queue.shift() } : { done: true };",
+    "          },",
+    "        }),",
+    "      };",
+    "    },",
+    "  },",
+    "  session: {",
+    "    hook: async (_, cb) => {",
+    "      registrations.push(cb);",
+    "      return { dispose() {} };",
+    "    },",
+    "    get: get || (async ({ sessionID }) => ({ id: sessionID })),",
+    "  },",
+    "});",
+    "const emit = (event) => feeds.forEach((feed) => feed(event));",
+    "const drain = () => new Promise((r) => setImmediate(r));",
+    'const prompt = (sessionID, messageID, text) => ({ sessionID, messageID, prompt: { text }, delivery: "immediate" });',
+    "let out;",
+  }
+  vim.list_extend(driver, body)
+  driver[#driver + 1] = "process.stdout.write(JSON.stringify(out));"
+  vim.fn.writefile(driver, dir .. "/drive.mjs")
+  local result = vim.system({ "node", dir .. "/drive.mjs" }, { text = true }):wait(h.timeout(15000))
+  eq({ result.code, result.stderr }, { 0, "" })
+  return vim.json.decode(result.stdout), runs_of(log)
 end
 
 T["under node"] = MiniTest.new_set({
@@ -317,6 +396,62 @@ T["under node"]["a hook command that cannot start leaves the prompt as it was"] 
   }, dir .. "/drive.mjs")
   local result = vim.system({ "node", dir .. "/drive.mjs" }, { text = true }):wait(h.timeout(15000))
   eq({ result.code, result.stdout, result.stderr }, { 0, "{this}", "" })
+end
+
+T["under node"]["two registrations of one prompt add the context once and run the hook once"] = function()
+  local text = "what does {this} do?"
+  local out, runs = drive_under_node({
+    "const cleanups = [await plugin.setup(makeCtx()), await plugin.setup(makeCtx())];",
+    -- One after the other, then at once, as opencode may call two registrations.
+    'const one = prompt("ses_1", "msg_1", ' .. vim.json.encode(text) .. ");",
+    "for (const cb of registrations) await cb(one);",
+    'const both = prompt("ses_1", "msg_2", ' .. vim.json.encode(text) .. ");",
+    "await Promise.all(registrations.map((cb) => cb(both)));",
+    "cleanups.forEach((cleanup) => cleanup());",
+    "out = { count: registrations.length, texts: [one.prompt.text, both.prompt.text] };",
+  })
+  eq(out, {
+    count = 2,
+    texts = { text .. "\n\n" .. got(text, "ses_1", "msg_1"), text .. "\n\n" .. got(text, "ses_1", "msg_2") },
+  })
+  eq(runs, 2)
+end
+
+T["under node"]["two events of one message each get the context, from one run of the hook"] = function()
+  local text = "what does {this} do?"
+  local out, runs = drive_under_node({
+    "const cleanup = await plugin.setup(makeCtx());",
+    'const first = prompt("ses_1", "msg_1", ' .. vim.json.encode(text) .. ");",
+    'const second = prompt("ses_1", "msg_1", ' .. vim.json.encode(text) .. ");",
+    "await registrations[0](first);",
+    "await registrations[0](second);",
+    "cleanup();",
+    "out = [first.prompt.text, second.prompt.text];",
+  })
+  local want = text .. "\n\n" .. got(text)
+  eq(out, { want, want })
+  eq(runs, 1)
+end
+
+T["under node"]["a subagent's prompt is left alone; the main session's gets the context"] = function()
+  local text = "what does {this} do?"
+  local out, runs = drive_under_node({
+    -- ses_old: a subagent's session from an earlier process, known only by its info.
+    'const get = async ({ sessionID }) => (sessionID === "ses_old" ? { parentID: "ses_1" } : { id: sessionID });',
+    "const cleanup = await plugin.setup(makeCtx(get));",
+    'emit({ id: "evt_1", type: "session.created", data: { sessionID: "ses_child", parentID: "ses_1" } });',
+    "await drain();",
+    "const events = [",
+    '  prompt("ses_child", "msg_1", ' .. vim.json.encode(text) .. "),",
+    '  prompt("ses_old", "msg_2", ' .. vim.json.encode(text) .. "),",
+    '  prompt("ses_1", "msg_3", ' .. vim.json.encode(text) .. "),",
+    "];",
+    "for (const event of events) await registrations[0](event);",
+    "cleanup();",
+    "out = events.map((event) => event.prompt.text);",
+  })
+  eq(out, { text, text, text .. "\n\n" .. got(text, "ses_1", "msg_3") })
+  eq(runs, 1)
 end
 
 return T

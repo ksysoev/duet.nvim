@@ -5068,7 +5068,8 @@ The agent must run a hook when you submit a prompt whose answer adds to it
 and so does opencode 2.x, through duet's plugin (|duet-agents-opencode|):
 it adds the context to the prompt's text, after a blank line, so opencode
 shows it in the prompt; a context that does not come within 5 s, or a
-hook that fails, leaves the prompt as you typed it.
+hook that fails, leaves the prompt as you typed it. A subagent's prompt
+(opencode's task tool) gets no context.
 The other agents (Codex, Copilot CLI, opencode 1.x, pi, Kiro CLI), an
 opencode whose version duet cannot read, and a Claude
 Code that cannot run duet's hooks (|duet-config-agents-args| pass
