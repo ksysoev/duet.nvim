@@ -1,8 +1,8 @@
 ---@brief Placeholders typed in the agent's own prompt: the hook `prompt_context`'s handler.
 --- An agent with `capabilities.prompt_hook` runs duet's hook `prompt_context` (`bridge/hook.lua`)
---- when the user submits a prompt; Claude Code runs it as a synchronous UserPromptSubmit hook. The
---- adapter knows the agent's formats: `read_prompt` finds the prompt in the payload,
---- `prompt_context` words the answer. Each registered `{name}` typed in the prompt (built-in and
+--- when the user submits a prompt; Claude Code runs it as a synchronous UserPromptSubmit hook, pi
+--- from duet's extension on `before_agent_start`. The adapter knows the agent's formats:
+--- `read_prompt` finds the prompt in the payload, `prompt_context` words the answer. Each registered `{name}` typed in the prompt (built-in and
 --- user providers, |duet.context.names()|) gets one section, in prompt order and once, as
 --- `get_context` renders it (duet.tools.get_context.render()), under M.HEADING; the prompt itself
 --- is not changed. A prompt with none, and anything that goes wrong, adds nothing: the agent goes
