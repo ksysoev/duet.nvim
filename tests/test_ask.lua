@@ -15,7 +15,11 @@ local cases = {
   { name = "Normal mode from a terminal", mode = "nt", want = true },
   { name = "Terminal mode", mode = "t", want = true },
   { name = "Insert mode", mode = "i", want = true },
-  { name = "Insert completion", mode = "ic", want = true },
+  { name = "Insert completion", mode = "ic", want = false },
+  { name = "Insert <C-x> completion", mode = "ix", want = false },
+  { name = "Replace completion", mode = "Rc", want = false },
+  { name = "Virtual Replace <C-x> completion", mode = "Rvx", want = false },
+  { name = "the completion menu shown", mode = "i", pum = true, want = false },
   { name = "Replace mode", mode = "R", want = true },
   { name = "Virtual Replace mode", mode = "Rv", want = true },
   { name = "the command line", mode = "c", want = false },
@@ -49,6 +53,7 @@ for _, case in ipairs(cases) do
       cmdwin = case.cmdwin == true,
       filetype = case.filetype or "lua",
       popup_open = case.popup_open == true,
+      pum = case.pum == true,
     })
     eq(got, case.want)
   end

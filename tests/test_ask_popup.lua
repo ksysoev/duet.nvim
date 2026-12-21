@@ -163,6 +163,20 @@ T["close() closes without an answer, and goes back to the window it came from"] 
   eq(child.lua_get("vim.api.nvim_win_is_valid(_G.popup.win)"), false)
 end
 
+T["no other buffer goes into the popup; close() closes its window whatever it shows"] = function()
+  open({ QUESTIONS[1] })
+  local buf = child.lua_get("_G.popup.buf")
+  child.lua("pcall(vim.cmd.enew)")
+  eq(child.lua_get("vim.api.nvim_win_get_buf(_G.popup.win)"), buf)
+  -- Forced past winfixbuf (as a plugin could): close() still closes the window.
+  child.lua([[
+    vim.wo[_G.popup.win].winfixbuf = false
+    vim.api.nvim_win_set_buf(_G.popup.win, vim.api.nvim_create_buf(false, true))
+    _G.popup:close()
+  ]])
+  eq(child.lua_get("vim.api.nvim_win_is_valid(_G.popup.win)"), false)
+end
+
 T["a resize places the popup again, its text wrapped to the new width"] = function()
   open({ QUESTIONS[1] })
   local before = #shown().lines

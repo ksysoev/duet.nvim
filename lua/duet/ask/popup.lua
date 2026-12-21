@@ -191,6 +191,8 @@ function Popup:open_win(anchor)
   self.win = vim.api.nvim_open_win(self.buf, true, self:open_config(anchor))
   vim.wo[self.win].cursorline = true
   vim.wo[self.win].wrap = false
+  -- <C-o>, :edit or :buffer in the popup would put another buffer in it and wipe the question.
+  vim.wo[self.win].winfixbuf = true
 end
 
 ---Move the popup into the current tab when it is in another one: a new window on its buffer
@@ -431,6 +433,7 @@ function Popup:type_answer()
   self.input_win = win
   vim.wo[win].winhighlight = "Normal:DuetAskInput"
   vim.wo[win].wrap = false
+  vim.wo[win].winfixbuf = true
   local function submit()
     local text = vim.trim(table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false), "\n"))
     self:close_input()
@@ -677,8 +680,13 @@ function Popup:close()
   if focused and vim.api.nvim_get_mode().mode:sub(1, 1) == "i" then
     vim.cmd.stopinsert()
   end
-  for _, win in ipairs({ self.input_win, self.win }) do
-    if win and vim.api.nvim_win_is_valid(win) then
+  -- Not ipairs(): the input window is mostly nil, which would end the loop before the popup's.
+  for _, win in
+    ipairs(vim.tbl_filter(function(w)
+      return w ~= nil
+    end, { self.input_win, self.win }))
+  do
+    if vim.api.nvim_win_is_valid(win) then
       pcall(vim.api.nvim_win_close, win, true)
     end
   end

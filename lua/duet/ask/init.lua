@@ -87,16 +87,18 @@ end
 ---@field cmdwin boolean the command-line window is open
 ---@field filetype string the filetype of the current window's buffer
 ---@field popup_open? boolean another question's popup is open (focused or not)
+---@field pum? boolean the completion menu is shown
 
 ---Whether the popup may open in `state` (pure): in Normal mode (also from a terminal), or in
 ---Insert, Replace or Terminal mode, which it leaves; not while a key is pending (an operator,
----`<C-o>` from Insert mode), in Visual or Select mode, at the command line or a prompt
+---`<C-o>` from Insert mode), while Insert mode completes (its menu shown, or the `ic`, `ix` sub-modes:
+---:stopinsert does not end it), in Visual or Select mode, at the command line or a prompt
 ---(hit-enter, more, getchar(), confirm()), in the command-line window, or while another question
 ---popup is open (one popup on screen at a time) or has the focus.
 ---@param state duet.ask.EditorState
 ---@return boolean
 function M.can_open(state)
-  if state.blocking or state.cmdwin or state.popup_open then
+  if state.blocking or state.cmdwin or state.popup_open or state.pum then
     return false
   end
   if state.filetype == "duet_ask" or state.filetype == "duet_ask_input" then
@@ -106,8 +108,9 @@ function M.can_open(state)
   if mode == "n" or mode == "nt" or mode == "t" then
     return true
   end
-  local first = mode:sub(1, 1)
-  return first == "i" or first == "R"
+  local first, last = mode:sub(1, 1), mode:sub(-1)
+  -- `ic`, `ix`, `Rc`, `Rvx`, …: completion, which :stopinsert does not end.
+  return (first == "i" or first == "R") and last ~= "c" and last ~= "x"
 end
 
 ---Whether the popup of a question other than `self` is open.
@@ -133,6 +136,7 @@ local function editor_state(self)
     cmdwin = vim.fn.getcmdwintype() ~= "",
     filetype = vim.bo[vim.api.nvim_get_current_buf()].filetype,
     popup_open = other_popup_open(self),
+    pum = vim.fn.pumvisible() == 1,
   }
 end
 
