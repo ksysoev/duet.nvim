@@ -49,6 +49,7 @@ T["get()"]["returns the default agent"] = function()
     fork = true,
     resume = true,
     read_only = true,
+    prompt_hook = true,
   })
 end
 
@@ -672,6 +673,144 @@ T["plan_decision()"]["gives the payload to the adapter"] = function()
   })
   agents().plan_decision(agent, "allow", "ok", { tool_input = 1 })
   eq(seen, { "allow", "ok", { tool_input = 1 } })
+end
+
+-- #798: capabilities.prompt_hook, which needs read_prompt, prompt_context and their events.
+local PROMPT_EVENTS = { prompt_context = { { event = "P" } } }
+local prompt_hook_errors = {
+  { name = "not a boolean", caps = { prompt_hook = 1 }, err = "adapter.capabilities.prompt_hook:" },
+  { name = "without read_prompt", without = "read_prompt", err = "adapter.read_prompt:" },
+  { name = "without prompt_context", without = "prompt_context", err = "adapter.prompt_context:" },
+  { name = "without hook_events", events = false, err = "adapter.hook_events.prompt_context:" },
+  {
+    name = "with no event for prompt_context",
+    events = { status = { { event = "S" } } },
+    err = "adapter.hook_events.prompt_context:",
+  },
+  { name = "with an empty list", events = { prompt_context = {} }, err = "adapter.hook_events.prompt_context:" },
+  { name = "read_prompt not a function", read_prompt = 1, caps = {}, err = "adapter.read_prompt:" },
+}
+
+---A fake adapter with the prompt hook (`caps` over it), its functions but `without`, and `events`
+---(false: none) as its hook_events.
+local function prompt_adapter(case)
+  local adapter = fake("x", {
+    capabilities = vim.tbl_extend("force", CAPS, { prompt_hook = true }, case.caps or {}),
+    read_prompt = case.read_prompt or function() end,
+    prompt_context = function() end,
+    hook_events = case.events == nil and PROMPT_EVENTS or case.events or nil,
+  })
+  if case.without then
+    adapter[case.without] = nil
+  end
+  return adapter
+end
+
+for _, case in ipairs(prompt_hook_errors) do
+  T["register()"]["rejects capabilities.prompt_hook " .. case.name] = function()
+    local ok, err = pcall(agents().register, prompt_adapter(case))
+    eq({ ok, tostring(err):find(case.err, 1, true) ~= nil }, { false, true })
+  end
+end
+
+T["register()"]["takes prompt_hook with read_prompt, prompt_context and their events"] = function()
+  agents().register(prompt_adapter({}))
+  eq(agents().list(), { "claude", "codex", "copilot", "kiro", "opencode", "pi", "x" })
+end
+
+---A fake adapter whose read_prompt returns `...`.
+local function prompt_reader(...)
+  local values, n = { ... }, select("#", ...)
+  return fake("x", {
+    read_prompt = function()
+      return unpack(values, 1, n)
+    end,
+  })
+end
+
+local read_prompt_cases = {
+  { name = "a text", agent = prompt_reader("what does {this} do?"), want = { "what does {this} do?" } },
+  { name = "an empty text", agent = prompt_reader(""), want = { "" } },
+  { name = "the adapter's error", agent = prompt_reader(nil, "prompt: none"), want = { nil, "prompt: none" } },
+  {
+    name = "nil without an error",
+    agent = prompt_reader(nil),
+    want = { nil, "prompt: x found no prompt in the payload" },
+  },
+  {
+    name = "not a string",
+    agent = prompt_reader({ "p" }),
+    want = { nil, "prompt: x read_prompt returned table, not a string" },
+  },
+  { name = "no read_prompt", agent = fake("x"), want = { nil, "prompt: x has no read_prompt" } },
+}
+
+T["read_prompt()"] = MiniTest.new_set()
+for _, case in ipairs(read_prompt_cases) do
+  T["read_prompt()"][case.name] = function()
+    eq({ agents().read_prompt(case.agent, { any = "payload" }) }, case.want)
+  end
+end
+
+T["read_prompt()"]["an adapter that throws"] = function()
+  local agent = fake("x", {
+    read_prompt = function()
+      error("boom", 0)
+    end,
+  })
+  eq({ agents().read_prompt(agent, {}) }, { nil, "prompt: x read_prompt failed: boom" })
+end
+
+---A fake adapter whose prompt_context returns `result` (a function: called with the text).
+local function contexter(result)
+  return fake("x", {
+    prompt_context = function(_, text)
+      if type(result) == "function" then
+        return result(text)
+      end
+      return result
+    end,
+  })
+end
+
+local prompt_context_cases = {
+  {
+    name = "the adapter's result",
+    agent = contexter(function(text)
+      return { exit_code = 0, stdout = "ctx: " .. text }
+    end),
+    want = { exit_code = 0, stdout = "ctx: this: a.lua:L1" },
+  },
+  { name = "no prompt_context", agent = fake("x"), want = NONE },
+  { name = "not a table", agent = contexter("ctx"), want = NONE },
+  { name = "an exit code out of range", agent = contexter({ exit_code = -1 }), want = NONE },
+  { name = "stdout not a string", agent = contexter({ exit_code = 0, stdout = {} }), want = NONE },
+  {
+    name = "an adapter that throws",
+    agent = contexter(function()
+      error("boom")
+    end),
+    want = NONE,
+  },
+}
+
+T["prompt_context()"] = MiniTest.new_set()
+for _, case in ipairs(prompt_context_cases) do
+  T["prompt_context()"][case.name] = function()
+    eq(agents().prompt_context(case.agent, "this: a.lua:L1"), case.want)
+  end
+end
+
+T["prompt_context()"]["gives the text and the payload to the adapter"] = function()
+  local seen
+  local agent = fake("x", {
+    prompt_context = function(_, text, payload)
+      seen = { text, payload }
+      return { exit_code = 0 }
+    end,
+  })
+  agents().prompt_context(agent, "t", { prompt = "p" })
+  eq(seen, { "t", { prompt = "p" } })
 end
 
 for _, field in ipairs({ "is_ready", "read_input" }) do

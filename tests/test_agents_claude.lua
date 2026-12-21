@@ -1006,6 +1006,55 @@ T["plan_decision()"]["repairs a reason that is not UTF-8"] = function()
   eq(vim.json.decode(got.stdout).hookSpecificOutput.permissionDecisionReason, "bad \239\191\189 byte")
 end
 
+-- read_prompt(), prompt_context(): the synchronous UserPromptSubmit hook (#798) ----------------
+
+T["read_prompt()"] = MiniTest.new_set()
+
+local read_prompt_cases = {
+  { name = "the prompt", payload = { prompt = "what does {this} do?" }, want = "what does {this} do?" },
+  { name = "an empty prompt", payload = { prompt = "" }, want = "" },
+  { name = "no prompt", payload = { hook_event_name = "UserPromptSubmit" }, err = "prompt: no prompt in the payload" },
+  { name = "a prompt null", payload = { prompt = vim.NIL }, err = "prompt: no prompt in the payload" },
+  { name = "a number prompt", payload = { prompt = 5 }, err = "prompt: no prompt in the payload" },
+  { name = "no payload", payload = vim.NIL, err = "prompt: no prompt in the payload" },
+}
+
+for _, case in ipairs(read_prompt_cases) do
+  T["read_prompt()"][case.name] = function()
+    eq({ claude():read_prompt(case.payload) }, case.err and { nil, case.err } or { case.want })
+  end
+end
+
+T["prompt_context()"] = MiniTest.new_set()
+
+T["prompt_context()"]["adds the text as additionalContext, on one line of JSON"] = function()
+  local got = claude():prompt_context("ctx:\n\nthis: a.lua:L1")
+  eq(got.exit_code, 0)
+  eq(got.stdout:find("\n", 1, true), nil)
+  eq(vim.json.decode(got.stdout), {
+    hookSpecificOutput = { hookEventName = "UserPromptSubmit", additionalContext = "ctx:\n\nthis: a.lua:L1" },
+  })
+end
+
+T["prompt_context()"]["repairs a text that is not UTF-8"] = function()
+  local got = claude():prompt_context("bad \255 byte")
+  eq(vim.json.decode(got.stdout).hookSpecificOutput.additionalContext, "bad \239\191\189 byte")
+end
+
+T["launch()"]["hooks: the prompt hook, synchronous, on UserPromptSubmit after the status hook"] = function()
+  local offers = {
+    { name = "status", command = PROMPT_HOOK.command, timeout_s = 30, async = true },
+    { name = "prompt_context", command = { "/bin/nvim", "-l", "/p/bridge/hook.lua", "prompt_context" }, timeout_s = 5 },
+  }
+  local spec_ = require("duet.launch").spec(claude(), { cwd = "/w", session_id = "s1", hooks = offers })
+  local plan = claude():launch(spec({ hooks = spec_.hooks }))
+  local prompt = { type = "command", command = "/bin/nvim -l /p/bridge/hook.lua prompt_context", timeout = 5 }
+  eq(decoded_files(plan)[SETTINGS_PATH].hooks.UserPromptSubmit, {
+    { hooks = { { type = "command", command = STATUS_CMD, timeout = 30, async = true } } },
+    { hooks = { prompt } },
+  })
+end
+
 T["plan_hook_conflicts()"] = MiniTest.new_set()
 
 ---A settings table with one PreToolUse entry of `matcher` running `command`.

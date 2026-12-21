@@ -49,26 +49,19 @@ local function section(name, result, err)
   return ("%s: %s"):format(name, result.text)
 end
 
----Run `get_context`: one section per name in `include`, separated by blank lines. The
+---The sections of `names`, separated by blank lines: what `get_context` gives for them. The
 ---code window is the one |duet.context.editor()| takes. `selection` is the live selection
 ---when the code window is in visual mode, else the last one made in its buffer
 ---(|duet.context.last_selection()|); the other providers see the live selection only, so
 ---`this` is the cursor line once visual mode has ended. References are in duet's own
----`path:L10-L20` format, relative to the session's root. Without a code window in the tab,
+---`path:L10-L20` format, relative to `root`. Without a code window in the tab,
 ---file, this, selection and diagnostics say "(no file is open in the editor)" and the
 ---others run as usual; when only those were asked for, the result is that message alone.
----@param args table `{ include? }`
----@param req duet.broker.Request
----@return string|nil text
----@return string|nil err
-function M.call(args, req)
-  local common = require("duet.tools.common")
-  local names, err = names_of((common.arg(args) or {}).include)
-  if not names then
-    return nil, err
-  end
+---@param names string[] known provider names (duet.context.names())
+---@param root string the session's root, for references
+---@return string
+function M.render(names, root)
   local context = require("duet.context")
-  local root = common.session(req, "fallback", "get_context")
   local state = context.editor()
   local has_file = require("duet.util").is_code_window(state.win)
   if not has_file then
@@ -91,6 +84,22 @@ function M.call(args, req)
     end
   end
   return table.concat(sections, "\n\n")
+end
+
+---Run `get_context`: one section per name in `include`, as M.render() gives them, references
+---relative to the session's root.
+---@param args table `{ include? }`
+---@param req duet.broker.Request
+---@return string|nil text
+---@return string|nil err
+function M.call(args, req)
+  local common = require("duet.tools.common")
+  local names, err = names_of((common.arg(args) or {}).include)
+  if not names then
+    return nil, err
+  end
+  local root = common.session(req, "fallback", "get_context")
+  return M.render(names, root)
 end
 
 return M

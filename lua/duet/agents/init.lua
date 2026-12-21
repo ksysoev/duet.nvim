@@ -118,6 +118,9 @@ local M = {}
 ---  which gives duet the id. Missing: a restart keeps the user's `args` as they are
 ---@field read_only? boolean the agent can start with its own tools barred from changing files
 ---  (`spec.read_only`); its shell may still do so. Missing: only its instructions say not to
+---@field prompt_hook? boolean the agent can run a synchronous hook when the user submits a prompt, whose
+---  answer adds context to it (|duet-context-typed|). Requires read_prompt, prompt_context and
+---  `hook_events.prompt_context`
 
 ---A status event an agent reports (its adapter's read_status): it took a prompt (`busy`), ended its
 ---turn (`done`), asks the user something (`needs_you`) or waits for a prompt (`idle`).
@@ -134,7 +137,7 @@ local M = {}
 ---  and gives the output as `spec.version`
 ---@field hook_events? table<string, duet.HookEvent[]> for each duet hook the agent can run, the agent's
 ---  events that run it. `plan_review` is required with `capabilities.plan_hook`, `status` with
----  `capabilities.status`
+---  `capabilities.status`, `prompt_context` with `capabilities.prompt_hook`
 ---@field launch fun(self: duet.Agent, spec: duet.LaunchSpec): duet.LaunchPlan pure: no I/O
 ---@field read_config? fun(self: duet.Agent, cwd: string): any, string[]|nil reads what `launch` needs
 ---  from the user's own files (only files: no processes; quick, synchronous), once per session start,
@@ -152,6 +155,12 @@ local M = {}
 ---@field plan_decision? fun(self: duet.Agent, decision?: "allow"|"deny", reason?: string, payload?: any): duet.broker.HookResult
 ---  pure: the hook `plan_review`'s result for the agent: allow or deny with `reason`, or no decision for nil;
 ---  `payload` is the hook's input (as read_plan got it). Required with `capabilities.plan_hook`
+---@field read_prompt? fun(self: duet.Agent, payload: any): string|nil, string|nil pure: the prompt as the
+---  user typed it in a payload of the hook `prompt_context`, or nil and why ("prompt: …"). Required with
+---  `capabilities.prompt_hook`
+---@field prompt_context? fun(self: duet.Agent, text: string, payload?: any): duet.broker.HookResult pure: the
+---  hook `prompt_context`'s result for the agent, adding `text` as context to the prompt; `payload` is the
+---  hook's input (as read_prompt got it). Required with `capabilities.prompt_hook`
 ---@field read_status? fun(self: duet.Agent, payload: any): duet.StatusEvent|nil, string|nil pure: the
 ---  status event in a payload of the hook `status`, or nil and why ("status: …"). Required with
 ---  `capabilities.status`
@@ -262,6 +271,8 @@ end
 ---Throws on a malformed adapter: that is a programmer error. An adapter with `is_ready` or
 ---`read_input` (removed: `read_screen` reads both) is one, and so is one with `capabilities.plan_hook`
 ---but without `read_plan`, `plan_decision` and the events that run the hook (`hook_events.plan_review`),
+---one whose `capabilities.prompt_hook` is not a boolean, or is true without `read_prompt`,
+---`prompt_context` and the events that run the hook (`hook_events.prompt_context`),
 ---one whose `capabilities.status` is not a non-empty list of status events, one with it but
 ---without `read_status` and the events that run the hook `status` (`hook_events.status`), and one
 ---whose `capabilities.screen_busy` is not a boolean, or is true without `read_screen`, and one whose
@@ -296,6 +307,16 @@ function M.register(adapter)
   if plan_hook then
     local events = (adapter.hook_events or {}).plan_review
     vim.validate("adapter.hook_events.plan_review", events, function(v)
+      return type(v) == "table" and #v > 0
+    end, "non-empty list of events")
+  end
+  -- An agent that runs the prompt hook must read its payload and answer it.
+  local prompt_hook = adapter.capabilities.prompt_hook
+  vim.validate("adapter.capabilities.prompt_hook", prompt_hook, "boolean", true)
+  vim.validate("adapter.read_prompt", adapter.read_prompt, "function", not prompt_hook)
+  vim.validate("adapter.prompt_context", adapter.prompt_context, "function", not prompt_hook)
+  if prompt_hook then
+    vim.validate("adapter.hook_events.prompt_context", (adapter.hook_events or {}).prompt_context, function(v)
       return type(v) == "table" and #v > 0
     end, "non-empty list of events")
   end
@@ -499,6 +520,36 @@ function M.read_plan(agent, payload)
   return nil, ("plan: %s read_plan returned neither a text nor a path"):format(agent.name)
 end
 
+---A hook's answer from the adapter's function `fn`, called with `...`, checked: exit 0 and no output
+---(the error is logged) for an adapter without it, one that fails or returns no hook result.
+---@param agent duet.Agent
+---@param fn "plan_decision"|"prompt_context"
+---@param ... any the function's arguments after the agent
+---@return duet.broker.HookResult
+local function hook_answer(agent, fn, ...)
+  local none = { exit_code = 0 }
+  if not agent[fn] then
+    require("duet.log").error("agents: %s has no %s", agent.name, fn)
+    return none
+  end
+  local ok, result = pcall(agent[fn], agent, ...)
+  if not ok then
+    require("duet.log").error("agents: %s %s failed: %s", agent.name, fn, result)
+    return none
+  end
+  local code = type(result) == "table" and result.exit_code or nil
+  if type(code) ~= "number" or code ~= math.floor(code) or code < 0 or code > 255 then
+    require("duet.log").error("agents: %s %s returned no hook result", agent.name, fn)
+    return none
+  end
+  local stdout = result.stdout ~= vim.NIL and result.stdout or nil
+  if stdout ~= nil and type(stdout) ~= "string" then
+    require("duet.log").error("agents: %s %s returned a stdout that is not a string", agent.name, fn)
+    return none
+  end
+  return { exit_code = code, stdout = stdout }
+end
+
 ---The result of the hook `plan_review` for the agent: the adapter's `plan_decision`. An adapter
 ---without it, one that fails or returns no hook result gives no decision: exit 0 and no output (the
 ---error is logged), as the hook fails open.
@@ -508,27 +559,39 @@ end
 ---@param payload? any the hook's input, for an adapter whose answer echoes it
 ---@return duet.broker.HookResult
 function M.plan_decision(agent, decision, reason, payload)
-  local none = { exit_code = 0 }
-  if not agent.plan_decision then
-    require("duet.log").error("agents: %s has no plan_decision", agent.name)
-    return none
+  return hook_answer(agent, "plan_decision", decision, reason, payload)
+end
+
+---The prompt in a payload of the hook `prompt_context`: the adapter's `read_prompt`. Fails for an
+---adapter without it, one that fails or returns no string.
+---@param agent duet.Agent
+---@param payload any the hook's payload (decoded JSON; `vim.NIL` for null)
+---@return string|nil text the prompt as the user typed it (may be empty)
+---@return string|nil err "prompt: …"
+function M.read_prompt(agent, payload)
+  if not agent.read_prompt then
+    return nil, ("prompt: %s has no read_prompt"):format(agent.name)
   end
-  local ok, result = pcall(agent.plan_decision, agent, decision, reason, payload)
+  local ok, result, err = pcall(agent.read_prompt, agent, payload)
   if not ok then
-    require("duet.log").error("agents: %s plan_decision failed: %s", agent.name, result)
-    return none
+    return nil, ("prompt: %s read_prompt failed: %s"):format(agent.name, result)
+  elseif result == nil then
+    return nil, type(err) == "string" and err or ("prompt: %s found no prompt in the payload"):format(agent.name)
+  elseif type(result) ~= "string" then
+    return nil, ("prompt: %s read_prompt returned %s, not a string"):format(agent.name, type(result))
   end
-  local code = type(result) == "table" and result.exit_code or nil
-  if type(code) ~= "number" or code ~= math.floor(code) or code < 0 or code > 255 then
-    require("duet.log").error("agents: %s plan_decision returned no hook result", agent.name)
-    return none
-  end
-  local stdout = result.stdout ~= vim.NIL and result.stdout or nil
-  if stdout ~= nil and type(stdout) ~= "string" then
-    require("duet.log").error("agents: %s plan_decision returned a stdout that is not a string", agent.name)
-    return none
-  end
-  return { exit_code = code, stdout = stdout }
+  return result
+end
+
+---The result of the hook `prompt_context` for the agent: the adapter's `prompt_context`, adding `text`
+---as context to the prompt. An adapter without it, one that fails or returns no hook result adds
+---nothing: exit 0 and no output (the error is logged), as the hook fails open.
+---@param agent duet.Agent
+---@param text string the context to add
+---@param payload? any the hook's input, for an adapter whose answer echoes it
+---@return duet.broker.HookResult
+function M.prompt_context(agent, text, payload)
+  return hook_answer(agent, "prompt_context", text, payload)
 end
 
 ---Whether the agent reports the status event `event` (its `capabilities.status` lists it).
@@ -844,6 +907,7 @@ local FEATURES = {
   { key = "system_prompt", desc = "system prompt" },
   { key = "skills", desc = "skills" },
   { key = "status", desc = "agent status" },
+  { key = "prompt_hook", desc = "typed placeholders (prompt hook)" },
 }
 
 -- How long the health check waits for `cmd` plus `version_args`, in milliseconds.

@@ -149,6 +149,8 @@ end
 
 local PLAN = { mcp = false, plan_hook = true, system_prompt = false }
 local STATUS_OFFER = { name = "status", command = { "nvim", "-l", "hook.lua", "status" }, timeout_s = 30, async = true }
+local PROMPT_OFFER =
+  { name = "prompt_context", command = { "nvim", "-l", "hook.lua", "prompt_context" }, timeout_s = 5 }
 
 -- spec.hooks of an agent with `caps` and `hook_events`, offered `offers`.
 local hook_cases = {
@@ -201,6 +203,20 @@ local hook_cases = {
     caps = PLAN,
     events = vim.tbl_extend("force", EVENTS, { status = { { event = "Stop" } } }),
     offers = { OFFER, STATUS_OFFER },
+    want = { HOOK },
+  },
+  {
+    name = "prompt_context: kept with capabilities.prompt_hook",
+    caps = { mcp = false, plan_hook = false, system_prompt = false, prompt_hook = true },
+    events = { prompt_context = { { event = "Submit" } } },
+    offers = { OFFER, PROMPT_OFFER },
+    want = { vim.tbl_extend("force", PROMPT_OFFER, { event = "Submit" }) },
+  },
+  {
+    name = "prompt_context: left out without capabilities.prompt_hook",
+    caps = PLAN,
+    events = vim.tbl_extend("force", EVENTS, { prompt_context = { { event = "Submit" } } }),
+    offers = { OFFER, PROMPT_OFFER },
     want = { HOOK },
   },
   {
@@ -1068,9 +1084,10 @@ T["options()"]["leaves out the hooks that are off"] = function()
       return hook.name
     end, opts.hooks)
   end
-  eq(names(), { "plan_review", "status" })
-  eq(names({ "plan_review" }), { "status" })
-  eq(names({ "status", "plan_review", "unknown" }), {})
+  eq(names(), { "plan_review", "status", "prompt_context" })
+  eq(names({ "plan_review" }), { "status", "prompt_context" })
+  eq(names({ "status", "plan_review", "unknown" }), { "prompt_context" })
+  eq(names({ "status", "plan_review", "prompt_context", "unknown" }), {})
 end
 
 T["options()"]["adds registered parts to the built-in prompt, in order, a replaced one in its place"] = function()
@@ -1280,18 +1297,31 @@ local plan_cases = {
 for _, case in ipairs(plan_cases) do
   T["options()"][case.name] = function()
     local opts = options(case.config)
-    -- The status hook is always offered, after the plan hook: in the background, 30 s.
+    -- The status hook is always offered, after the plan hook: in the background, 30 s; then the
+    -- prompt hook (placeholders.enabled by default), synchronous, 5 s.
     local status = { name = "status", command = launch().hook_command("status"), timeout_s = 30, async = true }
+    local prompt = { name = "prompt_context", command = launch().hook_command("prompt_context"), timeout_s = 5 }
     if case.timeout_s then
       eq(opts.hooks, {
         { name = "plan_review", command = launch().hook_command("plan_review"), timeout_s = case.timeout_s },
         status,
+        prompt,
       })
       eq(opts.hooks[1].command[4], "plan_review")
     else
-      eq(opts.hooks, { status })
+      eq(opts.hooks, { status, prompt })
     end
   end
+end
+
+T["options()"]["placeholders.enabled = false: no prompt hook"] = function()
+  local opts = options({ placeholders = { enabled = false } })
+  eq(
+    vim.tbl_map(function(hook)
+      return hook.name
+    end, opts.hooks),
+    { "plan_review", "status" }
+  )
 end
 
 T["options()"]["give an agent without the capabilities none of them"] = function()

@@ -30,11 +30,16 @@ local SPEC_GATES = {
 local HOOK_GATES = {
   plan_review = "plan_hook",
   status = "status",
+  prompt_context = "prompt_hook",
 }
 
 -- How long the agent lets the hook `status` run, in seconds. It is async: an agent with background
 -- hooks does not wait for it (Copilot runs it in the foreground, at most this long).
 local STATUS_HOOK_TIMEOUT_S = 30
+
+-- How long the agent lets the hook `prompt_context` run, in seconds. It is synchronous: the agent
+-- waits for it before it takes the prompt.
+local PROMPT_HOOK_TIMEOUT_S = 5
 
 ---Directory that holds every session's run dir.
 ---@return string
@@ -523,7 +528,8 @@ end
 ---review hook (an entry of `hooks` named `plan_review`: the hook bridge's command and
 ---`plan.timeout`, while `plan.enabled`), the status hook (`status`, async: an agent with background
 ---hooks does not wait for it, Copilot runs it in the foreground, at most its timeout; see
----|duet-status|), the system prompt, the skills, the tool timeout and the agent's version
+---|duet-status|), the prompt hook (`prompt_context`, synchronous, after `status`, while
+---`placeholders.enabled`; see |duet-context-typed|), the system prompt, the skills, the tool timeout and the agent's version
 ---(M.agent_version(); none without a bridge: no hooks need it), and what the adapter's
 ---`read_config` reads from the user's files (`config`; its warnings notified, one each, with or
 ---without a bridge). M.spec() keeps the parts
@@ -578,6 +584,13 @@ function M.options(agent, session_id, cwd, hooks_off)
     timeout_s = STATUS_HOOK_TIMEOUT_S,
     async = true,
   }
+  if config.placeholders.enabled then
+    hooks[#hooks + 1] = {
+      name = "prompt_context",
+      command = { vim.v.progpath, "-l", hook_script, "prompt_context" },
+      timeout_s = PROMPT_HOOK_TIMEOUT_S,
+    }
+  end
   hooks = vim.tbl_filter(function(hook)
     return not vim.list_contains(hooks_off or {}, hook.name)
   end, hooks)
@@ -726,7 +739,7 @@ end
 
 ---Build the launch spec for `agent`. Pure. Optional parts in `opts` are kept only when the
 ---adapter's capabilities allow them: `mcp` and `tool_timeout_ms` need `mcp`, the hook
----`plan_review` needs `plan_hook`, the hook `status` needs `status`, `system_prompt` needs `system_prompt`, `skills` needs
+---`plan_review` needs `plan_hook`, the hook `status` needs `status`, the hook `prompt_context` needs `prompt_hook`, `system_prompt` needs `system_prompt`, `skills` needs
 ---`skills`, `fork` needs `fork`, `resume` needs `resume`, `read_only` needs `read_only`, `side` nothing (it is information, not a demand), `version` an adapter with `version_args`, `config` one with `read_config`. Each offered hook the agent may run becomes one entry of `spec.hooks` per event of
 ---the adapter's `hook_events[name]` (none: no entry), in the order of the offers, then of the
 ---events; `spec.hooks` is nil when it has none. A hook the adapter's `hook_off` says this agent

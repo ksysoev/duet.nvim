@@ -14,6 +14,12 @@
 ---   (or a file in `tool_input.planFilePath`), and it answers with one line of JSON on stdout,
 ---   `hookSpecificOutput` with `hookEventName = "PreToolUse"`, `permissionDecision` ("allow" or
 ---   "deny") and `permissionDecisionReason`; exit 0 with no output is no decision.
+--- - Prompt hook (|duet-context-typed|): a synchronous UserPromptSubmit hook, next to the async
+---   status one on the same event. Its input carries the prompt as the user typed it in `prompt`,
+---   and it answers with one line of JSON on stdout, `hookSpecificOutput` with `hookEventName =
+---   "UserPromptSubmit"` and `additionalContext`, which Claude Code adds to the prompt; exit 0 with
+---   no output adds nothing (Claude Code 2.1.348, https://code.claude.com/docs/en/hooks,
+---   UserPromptSubmit).
 --- - Status hook (|duet-status|): async hooks, which the agent does not wait for, on
 ---   UserPromptSubmit (busy), Stop (done), StopFailure (done: it runs instead of Stop when an API
 ---   error ends the turn; Claude Code 2.1.78 added it, and before 2.1.101 a settings file that
@@ -98,12 +104,14 @@ M.capabilities = {
   fork = true,
   resume = true,
   read_only = true,
+  prompt_hook = true,
 }
 
 -- The Claude Code events that run each duet hook.
 ---@type table<string, duet.HookEvent[]>
 M.hook_events = {
   plan_review = { { event = "PreToolUse", matcher = "ExitPlanMode" } },
+  prompt_context = { { event = "UserPromptSubmit" } },
   status = {
     { event = "UserPromptSubmit" },
     { event = "Stop" },
@@ -463,6 +471,28 @@ function M:plan_decision(decision, reason, payload)
   if decision == "allow" and type(input) == "table" then
     output.hookSpecificOutput.updatedInput = input
   end
+  return { exit_code = 0, stdout = utf8.encode(output) }
+end
+
+---The prompt in the UserPromptSubmit input: its `prompt`, as the user typed it (may be empty).
+---@param payload any the hook's input
+---@return string|nil text
+---@return string|nil err "prompt: …"
+function M:read_prompt(payload)
+  payload = util.arg(payload)
+  local prompt = type(payload) == "table" and util.arg(payload.prompt) or nil
+  if type(prompt) ~= "string" then
+    return nil, "prompt: no prompt in the payload"
+  end
+  return prompt
+end
+
+---The UserPromptSubmit hook's result adding `text` to the prompt: one line of JSON on stdout,
+---`hookSpecificOutput.additionalContext`.
+---@param text string
+---@return duet.broker.HookResult
+function M:prompt_context(text)
+  local output = { hookSpecificOutput = { hookEventName = "UserPromptSubmit", additionalContext = text } }
   return { exit_code = 0, stdout = utf8.encode(output) }
 end
 

@@ -122,6 +122,19 @@ T["fails open: a payload argument that is not a JSON object"] = function()
   eq(child.lua_get("_G.reqs.argv_bad"), vim.NIL)
 end
 
+-- #798: the hook prompt_context runs on every prompt, and the agent waits for it.
+T["prompt_context with no {word} in the payload exits 0 at once, without asking the editor"] = function()
+  register_hook("prompt_context", "return { stdout = 'added', exit_code = 0 }")
+  for _, payload in ipairs({ '{"prompt":"what does this do?"}', '{"prompt":"a { b } {}"}', "" }) do
+    eq({ payload, outcome(e.start_hook(child, "prompt_context", payload)) }, { payload, FAIL_OPEN })
+  end
+  eq(child.lua_get("_G.reqs.prompt_context"), vim.NIL)
+  -- With one, the editor's handler answers.
+  local hook = e.start_hook(child, "prompt_context", '{"prompt":"what does {this} do?"}')
+  eq(outcome(hook), { code = 0, stdout = "added", stderr = "" })
+  eq(child.lua_get("_G.payloads.prompt_context"), { prompt = "what does {this} do?" })
+end
+
 T["an MCP tools/call of a hook's key is an unknown tool: the hook does not run"] = function()
   register_hook("probe", "return { stdout = 'ran', exit_code = 0 }")
   local bridge = e.start_bridge(child)
