@@ -1129,49 +1129,79 @@ T["options()"]["the ask part prefers the agent's own question tool, and is left 
   eq(#vim.split(off, "\n\n", { plain = true }), 4)
 end
 
----The system prompt's part on typed placeholders, for an agent with `caps`, after
----setup(`config`): nil when it has none.
----@param caps table
+---The system prompt's part on typed placeholders for `a`, after setup(`config`), with the hooks
+---`hooks_off` off: nil when it has none.
+---@param a duet.Agent
 ---@param config? table
+---@param hooks_off? string[]
 ---@return string|nil
-local function placeholders_part(caps, config)
+local function placeholders_part(a, config, hooks_off)
   require("duet.config").setup(config or {})
-  local opts = assert(launch().options(agent(caps), "s1", "/w"), "no options")
+  local opts = assert(launch().options(a, "s1", "/w", hooks_off), "no options")
   return vim.iter(vim.split(opts.system_prompt or "", "\n\n", { plain = true })):find(function(part)
     return part:find("placeholders", 1, true) ~= nil
   end)
 end
 
+---An agent with every capability and the prompt hook, which runs on one event; `hook_off`
+---gives the reason it cannot run it, if any.
+---@param why? string
+---@return duet.Agent
+local function prompt_hook_agent(why)
+  local a = agent(vim.tbl_extend("force", EVERY, { prompt_hook = true }))
+  a.hook_events = { prompt_context = { { event = "Submit" } } }
+  a.hook_off = function()
+    return why
+  end
+  return a
+end
+
 T["options()"]["the placeholders part names every registered placeholder, for an agent without the prompt hook"] = function()
   require("duet.context").register("ticket", function()
-    return { text = "T-1" }
+    return { text = "T-1", data = {} }
   end)
-  local part = assert(placeholders_part(EVERY), "no placeholders part")
+  local part = assert(placeholders_part(agent(EVERY)), "no placeholders part")
+  require("duet.context").unregister("ticket")
   eq(part:find("call `get_context` with `include`", 1, true) ~= nil, true)
   for _, name in ipairs(require("duet.context").names()) do
     eq({ name, part:find("`{" .. name .. "}`", 1, true) ~= nil }, { name, true })
   end
   eq(part:find("`{ticket}`", 1, true) ~= nil, true)
-  require("duet.context").unregister("ticket")
 end
 
-T["options()"]["no placeholders part with the prompt hook, or with placeholders.enabled = false"] = function()
-  eq(placeholders_part(vim.tbl_extend("force", EVERY, { prompt_hook = true })), nil)
-  eq(placeholders_part(EVERY, { placeholders = { enabled = false } }), nil)
+T["options()"]["the placeholders part: none when the agent runs the prompt hook, or placeholders.enabled is false"] = function()
+  eq(placeholders_part(prompt_hook_agent()), nil)
+  eq(placeholders_part(agent(EVERY), { placeholders = { enabled = false } }), nil)
+  eq(placeholders_part(prompt_hook_agent(), { placeholders = { enabled = false } }), nil)
 end
 
-T["options()"]["a function part gets the session's agent"] = function()
+T["options()"]["the placeholders part: there when an agent with the prompt hook does not run it"] = function()
+  -- Its hook_off gives a reason (Claude Code: the user's args pass --settings).
+  eq(placeholders_part(prompt_hook_agent("the user's --settings")) ~= nil, true)
+  -- A side session without it.
+  eq(placeholders_part(prompt_hook_agent(), nil, { "prompt_context" }) ~= nil, true)
+  -- No event to run it on.
+  local a = prompt_hook_agent()
+  a.hook_events = {}
+  eq(placeholders_part(a) ~= nil, true)
+end
+
+T["options()"]["a function part gets the session's agent and the duet hooks it runs"] = function()
   local L = launch()
   local got
-  L.register_system_prompt("agent", function(a)
-    got = a
+  L.register_system_prompt("agent", function(a, hooks)
+    got = { a, hooks }
     return nil
   end)
   local a = agent(EVERY)
   assert(L.options(a, "s1", "/w"), "no options")
-  eq(got, a)
+  -- The fake runs plan_review alone: no status or prompt_hook capability.
+  eq(got, { a, { "plan_review" } })
+  local p = prompt_hook_agent()
+  assert(L.options(p, "s1", "/w"), "no options")
+  eq(got[2], { "prompt_context" })
   L.system_prompt()
-  eq(got, nil)
+  eq(got, {})
 end
 
 T["options()"]["the explain part asks for the tour and the notes the protocol asks for"] = function()

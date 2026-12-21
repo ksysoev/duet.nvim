@@ -166,6 +166,19 @@ claude["Claude Code's system prompt has no line on fetching placeholders"] = fun
   eq(args[at + 2]:find("placeholders", 1, true), nil)
 end
 
+-- #799: a Claude Code that cannot run duet's hooks (the user's args pass --settings) gets the line.
+claude["Claude Code with the user's --settings gets the line instead of the prompt hook"] = function()
+  child.lua([[
+    local opts = vim.deepcopy(require("duet.config").user_opts() or {})
+    require("duet").setup(vim.tbl_deep_extend("force", opts, { agents = { claude = { args = { "--settings", "mine.json" } } } }))
+  ]])
+  e.open_claude(child)
+  local args = e.wait_for_info(child).args
+  local at = vim.fn.index(args, "--append-system-prompt")
+  assert(at >= 0, "no --append-system-prompt")
+  eq(args[at + 2]:find("call `get_context` with `include`", 1, true) ~= nil, true)
+end
+
 -- The prompt hook comes after the status one under UserPromptSubmit, and Claude waits for it.
 claude["the prompt hook is a synchronous UserPromptSubmit hook after the status one"] = function()
   e.open_claude(child)
