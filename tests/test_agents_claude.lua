@@ -561,6 +561,38 @@ for _, case in ipairs(post_tool_use_failure_cases) do
   end
 end
 
+-- A PreToolUse hook answers AskUserQuestion with `updatedInput` from Claude Code 2.1.85 on: before
+-- it, or with no known version, duet leaves the question hook out (the user would answer twice),
+-- and the plan hook, on the same event, stays.
+local question_hook_cases = {
+  { name = "the first release with it", version = "2.1.85 (Claude Code)", want = true },
+  { name = "a later release", version = "2.1.337 (Claude Code)", want = true },
+  { name = "the release before", version = "2.1.84 (Claude Code)", want = false },
+  { name = "an unknown version", version = nil, want = false },
+  { name = "an output with no version", version = "Claude Code", want = false },
+}
+
+for _, case in ipairs(question_hook_cases) do
+  T["launch()"]["hooks: AskUserQuestion with " .. case.name] = function()
+    local offers = {
+      { name = "plan_review", command = HOOK.command, timeout_s = 90 },
+      { name = "ask_user", command = { "/bin/nvim", "-l", "/p/bridge/hook.lua", "ask_user" }, timeout_s = 300 },
+    }
+    local opts = { cwd = "/w", session_id = "s1", hooks = offers, version = case.version }
+    local spec_ = require("duet.launch").spec(claude(), opts)
+    local plan = claude():launch(spec({ hooks = spec_.hooks, version = spec_.version }))
+    local pre = decoded_files(plan)[SETTINGS_PATH].hooks.PreToolUse
+    local want = {
+      { matcher = "ExitPlanMode", hooks = { { type = "command", command = HOOK_CMD, timeout = 90 } } },
+    }
+    if case.want then
+      local command = "/bin/nvim -l /p/bridge/hook.lua ask_user"
+      want[2] = { matcher = "AskUserQuestion", hooks = { { type = "command", command = command, timeout = 300 } } }
+    end
+    eq(pre, want)
+  end
+end
+
 -- A notice a wrapper prints before Claude's version (an older and a newer number) changes no plan.
 for _, notice in ipairs({ "Update available: node 0.5.1\n", "Now using node v22.1.0\n" }) do
   T["launch()"]["hooks: a notice before the version: " .. vim.trim(notice)] = function()
@@ -1004,6 +1036,111 @@ end
 T["plan_decision()"]["repairs a reason that is not UTF-8"] = function()
   local got = claude():plan_decision("deny", "bad \255 byte")
   eq(vim.json.decode(got.stdout).hookSpecificOutput.permissionDecisionReason, "bad \239\191\189 byte")
+end
+
+-- read_questions(), question_answer(): the PreToolUse hook of AskUserQuestion -----------------
+
+T["launch()"]["hooks: the question hook runs on PreToolUse of AskUserQuestion"] = function()
+  eq(claude().capabilities.question_hook, true)
+  eq(claude().hook_events.ask_user, { { event = "PreToolUse", matcher = "AskUserQuestion" } })
+end
+
+-- AskUserQuestion's input, as Claude Code 2.1.348 gives it.
+local QUESTIONS = {
+  {
+    question = "Which database?",
+    header = "Database",
+    options = { { label = "Postgres", description = "the server one" }, { label = "SQLite" } },
+    multiSelect = false,
+  },
+  { question = "Which caches?", header = "Cache", options = { { label = "A" }, { label = "B" } }, multiSelect = true },
+}
+
+T["read_questions()"] = MiniTest.new_set()
+
+local read_questions_cases = {
+  {
+    name = "tool_input.questions in duet's shape, multiSelect as multi_select",
+    payload = { tool_input = { questions = QUESTIONS } },
+    want = {
+      questions = {
+        {
+          question = "Which database?",
+          header = "Database",
+          options = QUESTIONS[1].options,
+          multi_select = false,
+        },
+        { question = "Which caches?", header = "Cache", options = QUESTIONS[2].options, multi_select = true },
+      },
+    },
+  },
+  {
+    name = "an item that is not an object stays as it is",
+    payload = { tool_input = { questions = { "q" } } },
+    want = { questions = { "q" } },
+  },
+  { name = "no questions", payload = { tool_input = {} }, err = "ask: no questions in the payload" },
+  {
+    name = "questions null",
+    payload = { tool_input = { questions = vim.NIL } },
+    err = "ask: no questions in the payload",
+  },
+  { name = "no tool_input", payload = { tool_name = "AskUserQuestion" }, err = "ask: no tool_input in the payload" },
+  { name = "no payload", payload = vim.NIL, err = "ask: no tool_input in the payload" },
+}
+
+for _, case in ipairs(read_questions_cases) do
+  T["read_questions()"][case.name] = function()
+    eq({ claude():read_questions(case.payload) }, case.err and { nil, case.err } or { case.want })
+  end
+end
+
+T["read_questions()"]["what duet.agents checks: a malformed question fails"] = function()
+  local payload = { tool_input = { questions = { { question = "Q", header = "H", options = { { label = "A" } } } } } }
+  eq({ require("duet.agents").read_questions(claude(), payload) }, {
+    nil,
+    "ask: questions[1].options must be a list of 2 to 4 options (got 1)",
+  })
+end
+
+T["question_answer()"] = MiniTest.new_set()
+
+T["question_answer()"]["answers: an allow with tool_input and the answers as updatedInput"] = function()
+  local payload = { tool_name = "AskUserQuestion", tool_input = { questions = QUESTIONS } }
+  local answers = { ["Which database?"] = "SQLite", ["Which caches?"] = "A, B" }
+  local got = claude():question_answer(answers, nil, payload)
+  eq(got.exit_code, 0)
+  eq(got.stdout:find("\n", 1, true), nil)
+  eq(vim.json.decode(got.stdout), {
+    hookSpecificOutput = {
+      hookEventName = "PreToolUse",
+      permissionDecision = "allow",
+      updatedInput = { questions = QUESTIONS, answers = answers },
+    },
+  })
+  -- The payload is not changed.
+  eq(payload.tool_input.answers, nil)
+end
+
+T["question_answer()"]["answers without a payload: updatedInput has only the answers"] = function()
+  local got = claude():question_answer({ Q = "a" }, nil, vim.NIL)
+  eq(vim.json.decode(got.stdout).hookSpecificOutput.updatedInput, { answers = { Q = "a" } })
+end
+
+T["question_answer()"]["an empty object in tool_input stays an object"] = function()
+  local payload = vim.json.decode('{"tool_input":{"questions":[],"extra":{}}}')
+  local got = claude():question_answer({ Q = "a" }, nil, payload)
+  eq(got.stdout:find('"extra":{}', 1, true) ~= nil, true)
+end
+
+T["question_answer()"]["no answers, a reason: a deny with it"] = function()
+  local got =
+    claude():question_answer(nil, "The user dismissed the question.", { tool_input = { questions = QUESTIONS } })
+  eq(vim.json.decode(got.stdout), decision("deny", "The user dismissed the question."))
+end
+
+T["question_answer()"]["neither: no decision"] = function()
+  eq(claude():question_answer(nil, nil, { tool_input = { questions = QUESTIONS } }), { exit_code = 0 })
 end
 
 -- read_prompt(), prompt_context(): the synchronous UserPromptSubmit hook (#798) ----------------
@@ -1783,6 +1920,24 @@ T["has_post_tool_use_failure()"]["%s"] = function(_, output, want)
   eq(got == nil and vim.NIL or got, want)
 end
 
+-- A PreToolUse hook answers AskUserQuestion with `updatedInput` from Claude Code 2.1.85 on.
+T["has_question_hook()"] = MiniTest.new_set({
+  parametrize = {
+    { "the first release with it", "2.1.85 (Claude Code)\n", true },
+    { "the release before", "2.1.84 (Claude Code)\n", false },
+    { "a later patch", "2.1.337 (Claude Code)", true },
+    { "a later minor", "2.2.0 (Claude Code)", true },
+    { "an earlier minor, higher patch", "2.0.200 (Claude Code)", false },
+    { "no version", "Claude Code", vim.NIL },
+    { "nothing", "", vim.NIL },
+  },
+})
+
+T["has_question_hook()"]["%s"] = function(_, output, want)
+  local got = require("duet.agents.claude").has_question_hook(output)
+  eq(got == nil and vim.NIL or got, want)
+end
+
 -- A notice a wrapper prints before Claude's version, with an older or a newer number, changes no
 -- answer.
 T["version past a notice"] = MiniTest.new_set({
@@ -1793,6 +1948,8 @@ T["version past a notice"] = MiniTest.new_set({
     { "has_stop_failure", "2.1.77 (Claude Code)\n", false },
     { "has_post_tool_use_failure", "2.1.200 (Claude Code)\n", true },
     { "has_post_tool_use_failure", "2.1.118 (Claude Code)\n", false },
+    { "has_question_hook", "2.1.200 (Claude Code)\n", true },
+    { "has_question_hook", "2.1.84 (Claude Code)\n", false },
   },
 })
 

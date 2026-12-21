@@ -21,7 +21,7 @@ local M = {}
 ---@field review table review options
 ---@field plan table plan review options
 ---@field placeholders table placeholders typed in the agent's prompt
----@field ask table the agent's questions (the tool ask_user)
+---@field ask table the agent's questions (the tool ask_user, the hook ask_user)
 ---@field history table review history options
 ---@field status table agent status options
 ---@field title table the terminal title: the agent status and task
@@ -110,6 +110,8 @@ M.defaults = {
   },
   ask = {
     enabled = true,
+    -- In seconds: how long the agent waits for an answer of its own question tool (its hook timeout).
+    timeout = 3600,
   },
   history = {
     enabled = true,
@@ -357,6 +359,13 @@ M.schema = {
   ["placeholders.enabled"] = { type = "boolean" },
   ask = { type = "table" },
   ["ask.enabled"] = { type = "boolean" },
+  ["ask.timeout"] = {
+    -- Seconds, written to the agent's settings as its hook timeout.
+    type = function(v)
+      return validate_count(v) and v > 0
+    end,
+    desc = "positive integer (seconds)",
+  },
   history = { type = "table" },
   ["history.enabled"] = { type = "boolean" },
   ["history.keep_days"] = { type = validate_count, desc = "non-negative integer (days; 0: never prune)" },

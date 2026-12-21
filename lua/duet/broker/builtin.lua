@@ -530,6 +530,18 @@ M.hooks = {
     end,
   },
   {
+    name = "ask_user",
+    title = "Agent's question",
+    description = "The agent's own question tool asks the user in duet's question popup; the answers "
+      .. "answer the tool call (the agent's question hook: capabilities.question_hook).",
+    -- No timeout of its own: the agent's hook timeout (ask.timeout, set in the session's
+    -- settings when it starts) kills the hook process, the broker cancels the request ("bridge
+    -- gone"), and the popup closes.
+    handler = function(payload, req)
+      return require("duet.ask.hook").call(payload, req)
+    end,
+  },
+  {
     name = "status",
     title = "Agent status",
     description = "The agent reports what it does (it took a prompt, ended its turn, asks the user "

@@ -187,6 +187,8 @@ main["one question with three options shows them; picking the second returns its
     eq({ label, text:find(label, 1, true) ~= nil }, { label, true })
   end
   eq(text:find("<Esc> dismiss", 1, true) ~= nil, true)
+  -- No hand-back key for the tool: only a question of the agent's own tool has a dialog.
+  eq(text:gsub("%s+", " "):find("agent's dialog", 1, true), nil)
   e.type(child, "j<CR>")
   eq(answer(1), { "Which database? → SQLite", false })
   wait_gone()

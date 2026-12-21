@@ -100,6 +100,9 @@ local M = {}
 ---@class duet.Capabilities
 ---@field mcp boolean the agent can attach duet's MCP server
 ---@field plan_hook boolean the agent can run a hook before it leaves plan mode
+---@field question_hook? boolean the agent can run a hook before its own question tool asks the user, and take
+---  the answers from it (the hook `ask_user`, answered in duet's question popup). Requires read_questions and
+---  question_answer. Missing: the agent asks with the MCP tool ask_user, or its own dialog
 ---@field system_prompt boolean the agent accepts extra system prompt text
 ---@field skills? boolean the agent loads skills given for one session (`spec.skills`)
 ---@field status? duet.StatusEvent[] the status events the agent reports through the duet hook `status`
@@ -136,8 +139,9 @@ local M = {}
 ---  runs it in the session's root before the first session there, once per editor for a command, env and root,
 ---  and gives the output as `spec.version`
 ---@field hook_events? table<string, duet.HookEvent[]> for each duet hook the agent can run, the agent's
----  events that run it. `plan_review` is required with `capabilities.plan_hook`, `status` with
----  `capabilities.status`, `prompt_context` with `capabilities.prompt_hook`
+---  events that run it. `plan_review` is required with `capabilities.plan_hook`, `ask_user` with
+---  `capabilities.question_hook`, `status` with `capabilities.status`, `prompt_context` with
+---  `capabilities.prompt_hook`
 ---@field launch fun(self: duet.Agent, spec: duet.LaunchSpec): duet.LaunchPlan pure: no I/O
 ---@field read_config? fun(self: duet.Agent, cwd: string): any, string[]|nil reads what `launch` needs
 ---  from the user's own files (only files: no processes; quick, synchronous), once per session start,
@@ -155,6 +159,15 @@ local M = {}
 ---@field plan_decision? fun(self: duet.Agent, decision?: "allow"|"deny", reason?: string, payload?: any): duet.broker.HookResult
 ---  pure: the hook `plan_review`'s result for the agent: allow or deny with `reason`, or no decision for nil;
 ---  `payload` is the hook's input (as read_plan got it). Required with `capabilities.plan_hook`
+---@field read_questions? fun(self: duet.Agent, payload: any): table|nil, string|nil pure: the questions in the
+---  payload of the hook `ask_user`, in the MCP tool ask_user's input shape (`{ questions = { { question, header,
+---  options = { { label, description? } }, multi_select? } } }`, which duet.ask.model.parse() checks), or nil
+---  and why ("ask: …"). Required with `capabilities.question_hook`
+---@field question_answer? fun(self: duet.Agent, answers?: table<string, string>, reason?: string, payload?: any): duet.broker.HookResult
+---  pure: the hook `ask_user`'s result for the agent: `answers` (each question's text, as read_questions gave
+---  it, to its answer's text) answer the question; without them, `reason` refuses it (the user dismissed it);
+---  neither is no decision (the agent asks in its own dialog). `payload` is the hook's input. Required with
+---  `capabilities.question_hook`
 ---@field read_prompt? fun(self: duet.Agent, payload: any): string|nil, string|nil pure: the prompt as the
 ---  user typed it in a payload of the hook `prompt_context`, or nil and why ("prompt: …"). Required with
 ---  `capabilities.prompt_hook`
@@ -271,6 +284,8 @@ end
 ---Throws on a malformed adapter: that is a programmer error. An adapter with `is_ready` or
 ---`read_input` (removed: `read_screen` reads both) is one, and so is one with `capabilities.plan_hook`
 ---but without `read_plan`, `plan_decision` and the events that run the hook (`hook_events.plan_review`),
+---one with `capabilities.question_hook` but without `read_questions`, `question_answer` and the events
+---that run the hook `ask_user` (`hook_events.ask_user`),
 ---one whose `capabilities.prompt_hook` is not a boolean, or is true without `read_prompt`,
 ---`prompt_context` and the events that run the hook (`hook_events.prompt_context`),
 ---one whose `capabilities.status` is not a non-empty list of status events, one with it but
@@ -307,6 +322,15 @@ function M.register(adapter)
   if plan_hook then
     local events = (adapter.hook_events or {}).plan_review
     vim.validate("adapter.hook_events.plan_review", events, function(v)
+      return type(v) == "table" and #v > 0
+    end, "non-empty list of events")
+  end
+  -- So must an agent that runs the question hook.
+  local question_hook = not not adapter.capabilities.question_hook
+  vim.validate("adapter.read_questions", adapter.read_questions, "function", not question_hook)
+  vim.validate("adapter.question_answer", adapter.question_answer, "function", not question_hook)
+  if question_hook then
+    vim.validate("adapter.hook_events.ask_user", (adapter.hook_events or {}).ask_user, function(v)
       return type(v) == "table" and #v > 0
     end, "non-empty list of events")
   end
@@ -523,7 +547,7 @@ end
 ---A hook's answer from the adapter's function `fn`, called with `...`, checked: exit 0 and no output
 ---(the error is logged) for an adapter without it, one that fails or returns no hook result.
 ---@param agent duet.Agent
----@param fn "plan_decision"|"prompt_context"
+---@param fn "plan_decision"|"question_answer"|"prompt_context"
 ---@param ... any the function's arguments after the agent
 ---@return duet.broker.HookResult
 local function hook_answer(agent, fn, ...)
@@ -560,6 +584,50 @@ end
 ---@return duet.broker.HookResult
 function M.plan_decision(agent, decision, reason, payload)
   return hook_answer(agent, "plan_decision", decision, reason, payload)
+end
+
+---The questions in a payload of the hook `ask_user`: the adapter's `read_questions`, checked as
+---the MCP tool ask_user's input is (duet.ask.model.parse()). Fails for an adapter without it, one
+---that fails, finds none or returns questions duet cannot ask. With the questions, their texts as
+---the adapter gave them (duet.ask.model.parse() normalises line ends), to key the answers by.
+---@param agent duet.Agent
+---@param payload any the hook's payload (decoded JSON; `vim.NIL` for null)
+---@return duet.ask.Question[]|nil questions
+---@return string|nil err "ask: …"
+---@return string[]|nil texts each question's text, as the adapter gave it
+function M.read_questions(agent, payload)
+  if not agent.read_questions then
+    return nil, ("ask: %s has no read_questions"):format(agent.name)
+  end
+  local ok, result, err = pcall(agent.read_questions, agent, payload)
+  if not ok then
+    return nil, ("ask: %s read_questions failed: %s"):format(agent.name, result)
+  elseif result == nil then
+    return nil, type(err) == "string" and err or ("ask: %s found no questions in the payload"):format(agent.name)
+  elseif type(result) ~= "table" then
+    return nil, ("ask: %s read_questions returned %s, not a table"):format(agent.name, type(result))
+  end
+  local questions, parse_err = require("duet.ask.model").parse("ask", result)
+  if not questions then
+    return nil, parse_err
+  end
+  local texts = {}
+  for i, item in ipairs(result.questions) do
+    texts[i] = item.question
+  end
+  return questions, nil, texts
+end
+
+---The result of the hook `ask_user` for the agent: the adapter's `question_answer`. An adapter
+---without it, one that fails or returns no hook result gives no decision: exit 0 and no output (the
+---error is logged), as the hook fails open.
+---@param agent duet.Agent
+---@param answers? table<string, string> each question's text to its answer's text; nil: not answered
+---@param reason? string why it was not answered (dismissed); nil with no answers: no decision
+---@param payload? any the hook's input, for an adapter whose answer echoes it
+---@return duet.broker.HookResult
+function M.question_answer(agent, answers, reason, payload)
+  return hook_answer(agent, "question_answer", answers, reason, payload)
 end
 
 ---The prompt in a payload of the hook `prompt_context`: the adapter's `read_prompt`. Fails for an

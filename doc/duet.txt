@@ -473,7 +473,7 @@ Defaults: >lua
       },
       plan = { enabled = true, approve = "prompt", timeout = 3600 },
       placeholders = { enabled = true },
-      ask = { enabled = true },
+      ask = { enabled = true, timeout = 3600 },
       history = { enabled = true, keep_days = 30 },
       status = { screen_check_ms = 2000 },
       title = {
@@ -1141,14 +1141,28 @@ placeholders ~
                                                              *duet-config-ask*
 ask ~
     `table`
-    The agent's questions: the tool `ask_user` and its popup (|duet-ask-popup|).
+    The agent's questions: the tool `ask_user`, the hook `ask_user` and
+    their popup (|duet-ask-popup|).
                                                      *duet-config-ask-enabled*
     enabled ~
         `boolean` (default: `true`)
         `false`: `ask_user` is an error that tells the agent to ask in its
         reply, and the system prompt does not mention it. The tool stays
         listed. Read each time the agent calls it; the system prompt's line
-        when a session starts (|:Duet-restart|).
+        when a session starts (|:Duet-restart|). It also leaves out the
+        question hook (an agent with the `question_hook` capability:
+        Claude Code), so the agent asks in its own dialog; read when a
+        session starts, and again each time the hook runs: a session
+        started before gets no decision from it.
+                                                     *duet-config-ask-timeout*
+    timeout ~
+        `integer` (default: `3600`)
+        How long the agent waits for an answer of its own question tool in
+        the popup, in seconds (Claude Code's hook `timeout`, its own
+        default 600). Past it the agent ends the hook, the popup closes,
+        and the agent asks in its own dialog. duet sets no timeout of its
+        own. Read when a session starts: sessions already running keep
+        theirs.
 
                                                          *duet-config-history*
 history ~
@@ -2071,6 +2085,8 @@ require("duet.agents").register({adapter})          *duet.agents.register()*
     `is_ready` or `read_input`: these methods are gone, define
     `read_screen` instead, on one with the `plan_hook` capability but
     without `read_plan`, `plan_decision` and `hook_events.plan_review`, on
+    one with the `question_hook` capability but without `read_questions`,
+    `question_answer` and `hook_events.ask_user`, and
     one whose `prompt_hook` capability is not a boolean, or is `true`
     without `read_prompt`, `prompt_context` and
     `hook_events.prompt_context`, and
@@ -2811,8 +2827,8 @@ Fields:
 - `name`          `string`
 - `cmd`           `string[]`: the command line before any added arguments.
 - `capabilities`  `{ mcp, plan_hook, system_prompt, skills?, status?,`
-                  `screen_busy?, status_trust?, fork?, resume?, read_only?,`
-                  `prompt_hook? }`, all
+                  `question_hook?, screen_busy?, status_trust?, fork?,`
+                  `resume?, read_only?, prompt_hook? }`, all
                   `boolean` but `status`. duet turns off features whose
                   capability is `false` (or missing, for those with a
                   `?`). `status` lists
@@ -2845,6 +2861,11 @@ Fields:
                   continues the most recent one: the new session then gets
                   the old one's id (with a turn) as `spec.resume`. It needs
                   `read_conversation`. All six built-in adapters have it.
+                  `question_hook` says that the agent runs a hook before
+                  its own question tool asks the user, and takes the
+                  answers from it: duet asks in its popup
+                  (|duet-tools-ask_user|). It needs `read_questions` and
+                  `question_answer`. Claude Code's adapter has it.
                   `prompt_hook` says that the agent runs a hook, and waits
                   for it, when the user submits a prompt, and adds the
                   hook's answer to it as context: duet's hook
@@ -2852,7 +2873,8 @@ Fields:
                   the prompt (|duet-context-typed|). It needs `read_prompt`,
                   `prompt_context` and `hook_events.prompt_context`. Claude
                   Code's adapter has it.
-- `hook_events`   (required with `plan_hook`, `status` or `prompt_hook`)
+- `hook_events`   (required with `plan_hook`, `question_hook`, `status` or
+                  `prompt_hook`)
                   `table<string, event[]>`:
                   for each duet hook the agent can run, the agent's events
                   that run it, each `{ event = string, matcher = string? }`
@@ -2860,8 +2882,11 @@ Fields:
                   adapter one entry of `spec.hooks` per event. A hook with
                   no event here is not given. Claude Code's adapter runs
                   `plan_review` on the event `PreToolUse` with the matcher
-                  `ExitPlanMode`, `prompt_context` on `UserPromptSubmit`,
-                  and `status` on `UserPromptSubmit`,
+                  `ExitPlanMode`, `ask_user` on `PreToolUse` with the
+                  matcher `AskUserQuestion` (only from Claude Code 2.1.85
+                  on, the same way as `StopFailure` below),
+                  `prompt_context` on `UserPromptSubmit`, and `status`
+                  on `UserPromptSubmit`,
                   `Stop`, `StopFailure` (only from Claude Code 2.1.78 on:
                   its `launch` leaves it out for an older or unknown
                   `spec.version`), `Notification`, `SessionStart`,
@@ -2981,6 +3006,29 @@ Fields:
                   writes its PreToolUse decision as one line of JSON; an allow
                   echoes `tool_input` as `updatedInput`. Copilot CLI's writes
                   flat `permissionDecision` and `permissionDecisionReason`.
+- `read_questions` (required with `question_hook`)
+                  `fun(self, payload): input|nil, err`: the questions in the
+                  input of the agent's hook `ask_user` (|duet-tools-ask_user|),
+                  decoded from JSON, as the MCP tool `ask_user`'s arguments:
+                  `{ questions = { { question, header, options, multi_select? } } }`,
+                  each option `{ label, description? }`. duet checks them as
+                  it checks the tool's; return `nil` and a message
+                  (`"ask: …"`) when the input has none: the hook then gives
+                  no decision and no popup opens. Must be pure. Claude Code's
+                  adapter reads `tool_input.questions` (`multiSelect` as
+                  `multi_select`).
+- `question_answer` (required with `question_hook`)
+                  `fun(self, answers?, reason?, payload?): result`: the
+                  hook's answer in the agent's format. `answers` maps each
+                  question's text, as `read_questions` gave it, to its
+                  answer: the labels picked, joined with `, `, or the text
+                  typed. Without `answers`, `reason` (the user dismissed
+                  the question) refuses the tool call; with neither, no
+                  decision: the agent asks in its own dialog. `payload` is
+                  the hook's input. `result` is as `plan_decision`'s, and
+                  so is a failure. Claude Code's adapter writes an allow
+                  whose `updatedInput` is `tool_input` with `answers`, or a
+                  deny with the reason.
 - `read_prompt`   (required with `prompt_hook`)
                   `fun(self, payload): text|nil, err`: the prompt as the
                   user typed it, in the input of the agent's hook
@@ -3138,9 +3186,12 @@ capabilities allow it:
   give it. `plan_review` (`plan_hook`) is the plan hook of |duet-plan|,
   while |duet-config-plan-enabled|: the hook bridge's command
   (|duet.launch.hook_command()| of `plan_review`) and
-  |duet-config-plan-timeout|. For Claude Code, the hooks are written to the
-  session's `settings.json` (the plan hook as a PreToolUse hook of
-  `ExitPlanMode`) and passed with `--settings`, unless
+  |duet-config-plan-timeout|. `ask_user` (`question_hook`) is the question
+  hook of |duet-tools-ask_user|, while |duet-config-ask-enabled|: the hook
+  bridge's command of `ask_user` and |duet-config-ask-timeout|. For Claude
+  Code, the hooks are written to the session's `settings.json` (the plan
+  hook as a PreToolUse hook of `ExitPlanMode`, the question hook of
+  `AskUserQuestion`) and passed with `--settings`, unless
   |duet-config-agents-args| pass one (|duet-plan|); for Copilot, to the
   `hooks.json` of the session's plugin (a PreToolUse hook of
   `exit_plan_mode`, |duet-agents-copilot|). `status` (an adapter
@@ -3179,7 +3230,8 @@ capabilities allow it:
   seconds (stopped then), until Neovim restarts; `:checkhealth duet`
   warns about it (|duet-health|). None without a bridge either. The
   Claude adapter gives the `StopFailure` hook
-  (|duet-status|) only from version 2.1.78 on, and the `PostToolUseFailure`
+  (|duet-status|) only from version 2.1.78 on, the `AskUserQuestion` hook
+  (|duet-tools-ask_user|) only from 2.1.85 on, and the `PostToolUseFailure`
   hook only from 2.1.119 on.
 - `config`: for an adapter with `read_config`, what it read from your
   files when the session started (Kiro: your agent, |duet-agents-kiro|),
@@ -3901,6 +3953,27 @@ The tools ~
                off, a session duet does not know. The system prompt asks
                the agent to use a question tool of its own when it has
                one (Claude Code's), and `ask_user` otherwise.
+               The hook route: an agent with the `question_hook`
+               capability (Claude Code 2.1.85 or later; an older or
+               unknown version is not given the hook and asks in its
+               own dialog) runs duet's hook `ask_user`
+               (|duet-hook-bridge|) before its own question tool
+               (Claude Code's `AskUserQuestion`, as a PreToolUse hook),
+               and its questions open in the same popup, under the same
+               rules. Your answers answer the agent's tool call, as if
+               you had answered in its own dialog: each question's
+               label, labels joined with ", ", or the text typed.
+               <Esc> refuses the call with "The user dismissed the
+               question.". The popup's `t` hands the question back: it
+               closes, and the agent shows its own dialog in its
+               terminal. Past |duet-config-ask-timeout| the agent ends
+               the hook, the popup closes, and the agent shows its own
+               dialog. A question it asks while another one waits in the
+               session, an input duet cannot read, or anything else that
+               goes wrong gives no decision: the agent shows its own
+               dialog. With |duet-config-ask-enabled| off, the agent is
+               not given the hook. Other agents (Codex CLI, Copilot CLI,
+               opencode, pi, Kiro CLI) ask with the tool.
 
                                                               *duet-ask-popup*
 The question popup ~
@@ -3928,6 +4001,9 @@ shows the question, the options with their descriptions, a last choice
                Insert mode; <CR> answers with the text (empty: back to the
                options), <Esc> goes back to the options
   <BS>         back to the previous question, its answer forgotten
+  `t`          hand the question back to the agent's own dialog (only
+               for a question of the agent's own tool, through the hook:
+               |duet-tools-ask_user|)
   <Esc> `q`      dismiss: the whole call is answered as dismissed (so is
                closing the popup's window from inside it, `:q`)
 The popup's buffer has the filetype `duet_ask`, the input's `duet_ask_input`.
@@ -4238,9 +4314,9 @@ require("duet.terminal").start_side({opts})
                    not call: they stay listed, and a call fails with
                    "<tool>: turned off in this side session, which belongs
                    to <owner>".
-    - `hooks_off`  `string[]`: duet's hooks (`"plan_review"`, `"status"`)
-                   its agent is not given; one it runs all the same gives no
-                   decision.
+    - `hooks_off`  `string[]`: duet's hooks (`"plan_review"`, `"ask_user"`,
+                   `"status"`) its agent is not given; one it runs all the
+                   same gives no decision.
     - `fork`       a session: start with a copy of its conversation, which
                    goes on undisturbed. The new session's `forked_from` is
                    that conversation's id, or `nil` when it started fresh:
@@ -5499,7 +5575,8 @@ require("duet.broker").register_hook({spec})
           end,
         })
 <
-    The built-in hook is `plan_review` (|duet-plan|).
+    The built-in hooks are `plan_review` (|duet-plan|), `ask_user`
+    (|duet-tools-ask_user|) and `status` (|duet-status|).
 
                                                *duet.broker.unregister_hook()*
 require("duet.broker").unregister_hook({name})

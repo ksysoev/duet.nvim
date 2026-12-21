@@ -115,6 +115,8 @@ end
 ---  `status` on an event "status" with `capabilities.status`
 ---@field read_plan? fun(self: duet.Agent, payload: any): duet.HookPlan|nil, string|nil
 ---@field plan_decision? fun(self: duet.Agent, decision?: string, reason?: string, payload?: any): duet.broker.HookResult
+---@field read_questions? fun(self: duet.Agent, payload: any): table|nil, string|nil
+---@field question_answer? fun(self: duet.Agent, answers?: table<string, string>, reason?: string, payload?: any): duet.broker.HookResult
 ---@field read_status? fun(self: duet.Agent, payload: any): duet.StatusEvent|nil, string|nil default with
 ---  `capabilities.status`: the payload's `status`
 ---@field read_conversation? fun(self: duet.Agent, payload: any): string|nil, boolean|nil default with
@@ -182,6 +184,8 @@ function H.fake_agent(spec)
     read_screen = spec.read_screen,
     read_plan = spec.read_plan,
     plan_decision = spec.plan_decision,
+    read_questions = spec.read_questions,
+    question_answer = spec.question_answer,
     read_status = read_status,
     read_conversation = read_conversation,
     read_turn = read_turn,
