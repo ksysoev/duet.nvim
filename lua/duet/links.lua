@@ -15,6 +15,7 @@ local mouse = require("duet.links.mouse") -- mouse.lua does not require duet.lin
 local osc8_links = require("duet.links.osc8")
 local parse = require("duet.links.parse")
 local resolving = require("duet.links.resolve")
+local visible_rows = require("duet.terminal.passes").visible_rows
 
 local is_file = find.is_file
 local osc8_at = osc8_links.link_at
@@ -169,17 +170,6 @@ function M.at_mouse()
     return nil, nil
   end
   return (M.at(win, pos.line, pos.column)), win
-end
-
----The first and last buffer rows shown in `win`.
----@param win integer
----@return integer first
----@return integer last
-local function visible_rows(win)
-  local rows = vim.api.nvim_win_call(win, function()
-    return { vim.fn.line("w0"), vim.fn.line("w$") }
-  end)
-  return rows[1], rows[2]
 end
 
 ---Links in the lines `win` shows that resolve, in order.
@@ -459,65 +449,12 @@ function M.highlight(buf, opts)
   done()
 end
 
--- The buffers attach_highlighter() keeps underlined, until they are unloaded.
----@type table<integer, true>
-local highlighted = {}
-
 ---Keep the links in `buf` underlined while its output changes or it scrolls, at most once
----per `links.debounce_ms`. Stops when the buffer is unloaded. A buffer already attached
----is left as it is.
+---per `links.debounce_ms` (duet.terminal.passes). Stops when the buffer is unloaded. A
+---buffer already attached is left as it is.
 ---@param buf integer
 function M.attach_highlighter(buf)
-  if highlighted[buf] then
-    return
-  end
-  highlighted[buf] = true
-  local timer = assert(vim.uv.new_timer())
-  local group = vim.api.nvim_create_augroup("duet.links.buf" .. buf, { clear = true })
-  local function schedule()
-    -- Throttle rather than debounce: output that never stops (a spinner) still gets its
-    -- links underlined, at most once per debounce_ms.
-    if timer:is_active() then
-      return
-    end
-    local delay = require("duet.config").get().links.debounce_ms
-    timer:start(delay, 0, function()
-      vim.schedule(function()
-        M.highlight(buf)
-      end)
-    end)
-  end
-  vim.api.nvim_create_autocmd({ "TextChanged", "TextChangedT", "BufWinEnter" }, {
-    group = group,
-    buffer = buf,
-    desc = "duet: highlight links",
-    callback = schedule,
-  })
-  vim.api.nvim_create_autocmd("WinScrolled", {
-    group = group,
-    desc = "duet: highlight links",
-    callback = function()
-      for key in pairs(vim.v.event) do
-        local win = tonumber(key)
-        if win and vim.api.nvim_win_is_valid(win) and vim.api.nvim_win_get_buf(win) == buf then
-          schedule()
-          return
-        end
-      end
-    end,
-  })
-  vim.api.nvim_create_autocmd("BufUnload", {
-    group = group,
-    buffer = buf,
-    desc = "duet: stop highlighting links",
-    callback = function()
-      highlighted[buf] = nil
-      timer:stop()
-      timer:close()
-      pcall(vim.api.nvim_del_augroup_by_id, group)
-    end,
-  })
-  schedule()
+  require("duet.terminal.passes").attach(buf, "links", "highlight links", M.highlight)
 end
 
 return M

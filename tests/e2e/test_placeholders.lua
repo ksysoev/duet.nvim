@@ -12,10 +12,15 @@
 -- gets a line of the system prompt that names the registered placeholders and asks it to call
 -- `get_context`, which takes every registered name, a user provider's too. The real `kiro-cli`
 -- calling `get_context` for `{this}` needs the real CLI: see "Manual E2E" in the PR.
+--
+-- Issue #800: the placeholders typed in a duet agent terminal are highlighted with
+-- `DuetPlaceholder` on the lines its window shows (the generic fake: `fake> ` and the input).
 
 local MiniTest = require("mini.test")
 local e = dofile("tests/e2e/helpers.lua")
 local eq = MiniTest.expect.equality
+
+local h = dofile("tests/helpers.lua")
 
 local T = MiniTest.new_set()
 
@@ -407,6 +412,169 @@ copilot["get_context with include holding a user provider returns its section"] 
   local result = bridge:wait_response(1).result
   eq(result.isError, false)
   eq(result.content[1].text, "ticket: T-42")
+end
+
+-- Highlighting (#800) ---------------------------------------------------------------------
+
+local highlight, highlight_child = e.new_set()
+T["highlight"] = highlight
+
+---The `DuetPlaceholder` marks in `buf` (default: the session's terminal), as
+---`{ row, start col, end col }` (0-based, end exclusive), sorted.
+---@param buf? integer
+---@return integer[][]
+local function marks(buf)
+  return highlight_child.lua_get(
+    [[(function(buf)
+      local out = {}
+      for _, m in ipairs(vim.api.nvim_buf_get_extmarks(buf, vim.api.nvim_create_namespace("duet.placeholders"), 0, -1, { details = true })) do
+        assert(m[4].hl_group == "DuetPlaceholder", m[4].hl_group)
+        out[#out + 1] = { m[2], m[3], m[4].end_col }
+      end
+      table.sort(out, function(a, b) return a[1] < b[1] or (a[1] == b[1] and a[2] < b[2]) end)
+      return out
+    end)(...)]],
+    { buf or e.session(highlight_child).buf }
+  )
+end
+
+---The 0-based row of the terminal's last line that starts with `prefix`.
+---@param prefix string
+---@return integer
+local function row_of(prefix)
+  local lines = e.terminal_lines(highlight_child)
+  for i = #lines, 1, -1 do
+    if vim.startswith(lines[i], prefix) then
+      return i - 1
+    end
+  end
+  error(("no row starts with '%s' in:\n%s"):format(prefix, table.concat(lines, "\n")))
+end
+
+---Wait until the marks are `want` (a function of nothing, read after the wait); fails with
+---the marks seen.
+---@param want fun(): integer[][]
+local function wait_marks(want)
+  local seen
+  h.wait(function()
+    seen = marks()
+    return vim.deep_equal(seen, want())
+  end)
+  eq(seen, want())
+end
+
+-- #800, criterion 1
+highlight["fix {this} typed at the prompt: {this} gets DuetPlaceholder"] = function()
+  e.open_agent(highlight_child, "hello")
+  e.type(highlight_child, "fix {this}")
+  e.wait_for_terminal(highlight_child, "fake> fix {this}")
+  local s = #"fake> fix "
+  wait_marks(function()
+    return { { row_of("fake> fix"), s, s + #"{this}" } }
+  end)
+  eq(highlight_child.lua_get("vim.api.nvim_get_hl(0, { name = 'DuetPlaceholder' }).link"), "Special")
+end
+
+-- #800, criterion 2
+highlight["an unregistered {foo} is highlighted once it is registered"] = function()
+  e.open_agent(highlight_child, "hello")
+  e.type(highlight_child, "fix {foo} and {file}")
+  e.wait_for_terminal(highlight_child, "fake> fix {foo} and {file}")
+  local file = #"fake> fix {foo} and "
+  wait_marks(function()
+    return { { row_of("fake> fix"), file, file + #"{file}" } }
+  end)
+  highlight_child.lua("require('duet.context').register('foo', function() return 'FOO' end)")
+  -- The next pass: a key typed in the terminal.
+  e.type(highlight_child, " ")
+  e.wait_for_terminal(highlight_child, "fake> fix {foo} and {file} ")
+  local foo = #"fake> fix "
+  wait_marks(function()
+    local row = row_of("fake> fix")
+    return { { row, foo, foo + #"{foo}" }, { row, file, file + #"{file}" } }
+  end)
+end
+
+-- #800, criterion 3
+highlight["scrolled back, the placeholders in the history are highlighted"] = function()
+  local lines = {}
+  for i = 1, 100 do
+    lines[i] = ("line %d: {file}"):format(i)
+  end
+  e.open_agent(highlight_child, table.concat(lines, "\n"))
+  e.wait_for_terminal(highlight_child, "line 100: {file}")
+  local s = #"line 1: "
+  -- The window shows the end of the output: the last line is highlighted, line 1 is not (a
+  -- pass that ran while the output was printed may have marked it, until the next pass).
+  local top, bottom = row_of("line 1:"), row_of("line 100:")
+  local function marked(row)
+    return vim.tbl_contains(marks(), function(m)
+      return m[1] == row
+    end, { predicate = true })
+  end
+  h.wait(function()
+    return marked(bottom) and not marked(top)
+  end)
+  eq({ marked(bottom), marked(top) }, { true, false })
+  e.normal_mode(highlight_child)
+  e.type(highlight_child, "gg")
+  local want = { top, s, s + #"{file}" }
+  h.wait(function()
+    return vim.deep_equal(marks()[1], want)
+  end)
+  eq(marks()[1], want)
+  -- The window's lines only: the last line printed is no longer shown.
+  eq(marked(bottom), false)
+end
+
+-- #800, criterion 4
+highlight["placeholders.enabled = false by setup() clears the highlights"] = function()
+  e.open_agent(highlight_child, "hello")
+  e.type(highlight_child, "fix {this}")
+  e.wait_for_terminal(highlight_child, "fake> fix {this}")
+  h.wait(function()
+    return #marks() > 0
+  end)
+  eq(#marks(), 1)
+  e.setup(highlight_child, { placeholders = { enabled = false } })
+  e.type(highlight_child, " {file}")
+  e.wait_for_terminal(highlight_child, "fake> fix {this} {file}")
+  wait_marks(function()
+    return {}
+  end)
+  -- And none come back: a pass would have run within a few `links.debounce_ms` (100 ms).
+  e.type(highlight_child, " {selection}")
+  e.wait_for_terminal(highlight_child, "{selection}")
+  eq(
+    h.wait(function()
+      return #marks() > 0
+    end, 500),
+    false
+  )
+end
+
+-- #800, criterion 5
+highlight["a terminal that is not duet's gets no highlights"] = function()
+  e.open_agent(highlight_child, "hello {this}")
+  h.wait(function()
+    return #marks() > 0
+  end)
+  eq(#marks(), 1)
+  local buf = highlight_child.lua_get([[(function()
+    vim.cmd("tabnew")
+    vim.fn.jobstart({ "sh", "-c", "echo 'fix {this}'; sleep 30" }, { term = true })
+    return vim.api.nvim_get_current_buf()
+  end)()]])
+  h.wait(function()
+    return vim.tbl_contains(highlight_child.api.nvim_buf_get_lines(buf, 0, -1, false), "fix {this}")
+  end)
+  eq(highlight_child.api.nvim_buf_get_lines(buf, 0, 1, false), { "fix {this}" })
+  eq(
+    h.wait(function()
+      return #marks(buf) > 0
+    end, 500),
+    false
+  )
 end
 
 return T

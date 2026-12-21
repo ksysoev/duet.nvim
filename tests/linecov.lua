@@ -120,6 +120,27 @@ function M.start()
   return true
 end
 
+---Call `fn` with this thread's line hook (luacov's, when collecting) off, and set it back after,
+---also when `fn` throws (the error goes on). For a test that scans the repo's files in the
+---runner and runs none of the counted ones: under the hook, with the JIT off, a scan of every
+---line takes minutes on CI, and it counts no line. Without a hook it only calls `fn`.
+---@generic T
+---@param fn fun(): T
+---@return T
+function M.paused(fn)
+  local hook, mask, count = debug.gethook()
+  if not hook then
+    return fn()
+  end
+  debug.sethook(nil, "")
+  local ok, result = pcall(fn)
+  debug.sethook(hook, mask, count)
+  if not ok then
+    error(result, 0)
+  end
+  return result
+end
+
 ---Parse a luacov stats file: for each file, a line `<max>:<name>` and a line of `<max>` hit
 ---counts, each followed by a space. A file cut short (a process killed while writing) keeps what
 ---was read.

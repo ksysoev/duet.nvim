@@ -288,7 +288,8 @@ local function set_keymaps(self)
 end
 
 ---Follow file links in the terminal: OSC 8 hyperlinks always, and underlining with
----`links.highlight`. Read when the terminal starts.
+---`links.highlight`, read when the terminal starts. Highlight the placeholders typed in it
+---(`placeholders.enabled` is read at each pass).
 ---@param self duet.Session
 local function attach_links(self)
   local links = require("duet.links")
@@ -296,6 +297,7 @@ local function attach_links(self)
   if require("duet.config").get().links.highlight then
     links.attach_highlighter(self.buf)
   end
+  require("duet.context.highlight").attach(self.buf)
 end
 
 ---@param self duet.Session
