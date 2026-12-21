@@ -2523,7 +2523,13 @@ nothing to `~/.pi` or the project:
   duet's own (the event, pi's session id, whether pi is idle; never your
   prompt) as its last argument, and the event's time in its environment,
   so two events close together end in the later one's status even when
-  their hooks reach Neovim in the other order.
+  their hooks reach Neovim in the other order. For placeholders typed in
+  the prompt (|duet-context-typed|), it also handles `before_agent_start`:
+  when a prompt you submit has a `{name}` in it, it runs duet's hook
+  `prompt_context` with the prompt on its stdin, waits for it (at most
+  5 s), and adds its answer to the run as a message of its own (type
+  `duet`, not shown in pi's transcript). A hook that fails, times out or
+  adds nothing adds no message.
 - `--append-system-prompt <run dir>/system-prompt.md`: the system prompt
   (|duet-config-system_prompt|), which pi adds to its own and to your
   `AGENTS.md`.
@@ -2894,8 +2900,9 @@ Fields:
                   `ExitPlanMode`, `ask_user` on `PreToolUse` with the
                   matcher `AskUserQuestion` (only from Claude Code 2.1.85
                   on, the same way as `StopFailure` below),
-                  `prompt_context` on `UserPromptSubmit` (opencode's: on
-                  2.x's session hook `prompt`), and `status`
+                  `prompt_context` on `UserPromptSubmit` (pi's on
+                  `before_agent_start`, opencode's on 2.x's session hook
+                  `prompt`), and `status`
                   on `UserPromptSubmit`,
                   `Stop`, `StopFailure` (only from Claude Code 2.1.78 on:
                   its `launch` leaves it out for an older or unknown
@@ -3222,8 +3229,10 @@ capabilities allow it:
   while |duet-config-placeholders-enabled|: the hook bridge's command of
   `prompt_context`, which the agent waits for, with a timeout of 5 s. For
   Claude Code, a UserPromptSubmit hook of the session's `settings.json`,
-  after the status one. For opencode 2.x, the session hook `prompt` that
-  duet's plugin registers (|duet-agents-opencode|). A hook the adapter's
+  after the status one. For pi, the extension runs it on
+  `before_agent_start` (|duet-agents-pi|). For opencode 2.x, the session
+  hook `prompt` that duet's plugin registers (|duet-agents-opencode|). A
+  hook the adapter's
   `hook_off` says the agent cannot run, as configured, is not given.
 - `system_prompt`: |duet-config-system_prompt|, by default duet's built-in
   prompt. For opencode, it is written to the session's `system-prompt.md`,
@@ -5065,13 +5074,14 @@ name in sent text, e.g. `{this}` in code, adds its section too.
 
 The agent must run a hook when you submit a prompt whose answer adds to it
 (the `prompt_hook` capability): Claude Code does (a UserPromptSubmit hook),
+and pi (duet's extension, on `before_agent_start`: |duet-agents-pi|),
 and so does opencode 2.x, through duet's plugin (|duet-agents-opencode|):
 it adds the context to the prompt's text, after a blank line, so opencode
 shows it in the prompt; a context that does not come within 5 s, or a
 hook that fails, leaves the prompt as you typed it. A subagent's prompt
 (opencode's task tool) gets no context, unless opencode cannot say in time
 whose session it is.
-The other agents (Codex, Copilot CLI, opencode 1.x, pi, Kiro CLI), an
+The other agents (Codex, Copilot CLI, opencode 1.x, Kiro CLI), an
 opencode whose version duet cannot read, and a Claude
 Code that cannot run duet's hooks (|duet-config-agents-args| pass
 `--settings`), get the placeholders as typed, and a line of the built-in system prompt

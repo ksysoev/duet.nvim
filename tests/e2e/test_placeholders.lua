@@ -13,6 +13,10 @@
 -- `get_context`, which takes every registered name, a user provider's too. The real `kiro-cli`
 -- calling `get_context` for `{this}` needs the real CLI: see "Manual E2E" in the PR.
 --
+-- Issue #802: pi (the pi-like fake) runs the prompt hook from duet's extension, on
+-- `before_agent_start`, with duet's payload on stdin; its answer is the message the extension
+-- injects. The real `pi` answering about the line without a get_context call: "Manual E2E" in the PR.
+--
 -- Issue #803: opencode v2 (the opencode-like fake, printing a v2 version) runs the hook through
 -- duet's plugin, which registers opencode's session hook `prompt`; v1 gets the get_context line.
 -- The real `opencode` answering about the line without a get_context call needs the real CLI:
@@ -287,6 +291,132 @@ copilot["get_context with include holding a user provider returns its section"] 
   local result = bridge:wait_response(1).result
   eq(result.isError, false)
   eq(result.content[1].text, "ticket: T-42")
+end
+
+-- pi (#802) ---------------------------------------------------------------------------------
+
+local pi, pi_child = e.new_set()
+T["pi"] = pi
+
+---Set duet up with pi as the agent, its `cmd` the fake agent's in its pi-like mode, and `config`
+---over that; start `:Duet` and give the session, the extension's source and the info the agent wrote.
+---@param config? table
+---@return duet.e2e.Session session
+---@return string source
+---@return table info
+local function open_pi(config)
+  local env = {
+    FAKE_AGENT_MODE = "pi",
+    FAKE_AGENT_RECORD = e.record_path(pi_child),
+    FAKE_AGENT_EVENTS = e.events_path(pi_child),
+    FAKE_AGENT_INFO = e.info_path(pi_child),
+    FAKE_AGENT_PROMPTS = e.prompts_path(pi_child),
+  }
+  pi_child.lua(
+    [[
+    local env, config = ...
+    local cmd = require("duet.agents").get("fake").cmd
+    require("duet").setup(vim.tbl_deep_extend("force", {
+      agent = "pi",
+      agents = { pi = { cmd = cmd, env = env } },
+    }, config))
+  ]],
+    { env, config or vim.empty_dict() }
+  )
+  e.cmd(pi_child, "Duet")
+  local session = assert(e.session(pi_child))
+  eq(session.agent, "pi")
+  local info = e.wait_for_info(pi_child)
+  local source = table.concat(vim.fn.readfile(session.run_dir .. "/pi/duet.ts"), "\n")
+  return session, source, info
+end
+
+---The prompt hooks of the extension (its `const prompt_hooks = <json>;` line), nil without one.
+---@param source string
+---@return table|nil
+local function prompt_hooks(source)
+  local value = source:match("\nconst prompt_hooks = ([^\n]*);\n")
+  return value and vim.json.decode(value)
+end
+
+---The agent's environment the extension's hook commands inherit.
+---@param info table
+---@return table<string, string>
+local function pi_env(info)
+  return { NVIM = info.env.NVIM, DUET_SESSION = info.env.DUET_SESSION, DUET_LUA_DIR = info.env.DUET_LUA_DIR }
+end
+
+-- Criterion 1
+pi["with placeholders.enabled the extension runs the prompt hook on before_agent_start"] = function()
+  local _, source = open_pi()
+  local hooks = assert(prompt_hooks(source), "no prompt hooks")
+  eq(#hooks, 1)
+  eq({ hooks[1].event, vim.endswith(hooks[1].command[#hooks[1].command], "prompt_context") }, {
+    "before_agent_start",
+    true,
+  })
+  eq(hooks[1].timeout_ms, 5000)
+  eq(source:find("pi.on(hook.event, prompt_handler(hook));", 1, true) ~= nil, true)
+end
+
+-- Criterion 1
+pi["placeholders.enabled = false: the extension has no prompt hook; the status hooks stay"] = function()
+  local _, source = open_pi({ placeholders = { enabled = false } })
+  eq(prompt_hooks(source), nil)
+  eq(source:find("prompt_handler", 1, true), nil)
+  eq(source:find("\nconst hooks = ", 1, true) ~= nil, true)
+end
+
+-- Criterion 2: the hook command, run as the extension runs it (duet's payload on stdin).
+pi["the prompt hook answers the {this} section as the message the extension injects"] = function()
+  e.edit(pi_child, "src/main.lua", e.numbered(20))
+  e.type(pi_child, "12G")
+  local _, source, info = open_pi()
+  local hook = assert(prompt_hooks(source))[1]
+  local payload = { hook_event_name = "before_agent_start", session_id = "pi-1", prompt = "what does {this} do?" }
+  local run = e.start_hook(pi_child, nil, vim.json.encode(payload), { command = hook.command, env = pi_env(info) })
+  eq(run:wait_exit(), 0)
+  eq(run.stderr, "")
+  local message = vim.json.decode(run.stdout).message
+  local context = pi_child.lua("return require('duet.tools.get_context').render(..., vim.fn.getcwd())", { { "this" } })
+  eq(message, { customType = "duet", content = HEADING .. "\n\n" .. context, display = false })
+  eq(context, "this: src/main.lua:L12")
+end
+
+-- Criterion 2, through the extension itself (Node): its handler returns that message.
+pi["the extension's before_agent_start handler returns the hook's message (node)"] = function()
+  if vim.fn.executable("node") ~= 1 then
+    MiniTest.skip("node is not executable")
+  end
+  e.edit(pi_child, "src/main.lua", e.numbered(20))
+  e.type(pi_child, "5G")
+  local session, _, info = open_pi()
+  local dir = h.tmp_dir()
+  local runner = dir .. "/runner.mjs"
+  vim.fn.writefile({
+    "const mod = await import(process.argv[2]);",
+    "const handlers = {};",
+    "mod.default({ on: (name, fn) => (handlers[name] ??= []).push(fn), registerMcpServer: () => {} });",
+    "const ctx = { sessionManager: { getSessionId: () => 'pi-1' } };",
+    "const event = { type: 'before_agent_start', messageType: 'user', prompt: 'what does {this} do?' };",
+    "console.log(JSON.stringify(await handlers.before_agent_start[0](event, ctx)));",
+  }, runner)
+  -- Node loads the extension as an ES module: give it a .mjs name.
+  local ext = dir .. "/duet.mjs"
+  vim.fn.writefile(vim.fn.readfile(session.run_dir .. "/pi/duet.ts"), ext)
+  local result = vim.system({ "node", runner, ext }, { text = true, env = pi_env(info) }):wait(h.timeout(20000))
+  eq({ result.code, result.stderr }, { 0, "" })
+  eq(vim.json.decode(result.stdout), {
+    message = { customType = "duet", content = HEADING .. "\n\nthis: src/main.lua:L5", display = false },
+  })
+end
+
+-- Criterion 4
+pi["pi's system prompt has no line on fetching placeholders"] = function()
+  local session = open_pi()
+  local prompt = table.concat(vim.fn.readfile(session.run_dir .. "/system-prompt.md"), "\n")
+  eq(prompt:find("open_file", 1, true) ~= nil, true)
+  eq(prompt:find("placeholders", 1, true), nil)
 end
 
 -- opencode (#803) -------------------------------------------------------------------------

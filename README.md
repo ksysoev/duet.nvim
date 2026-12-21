@@ -77,7 +77,7 @@ Annotate its lines, and `q` sends your notes back as its feedback: the agent sta
 
 - **Send context.** The agent CLI runs in a Neovim terminal (`:Duet` toggles it). `:Duet send` and `:Duet ask` send
   it text with placeholders such as `{file}`, `{selection}` and `{diagnostics}`, filled in from the editor. Typed in
-  the agent's own prompt (`what does {this} do?`), they reach Claude Code and opencode 2.x through their prompt hooks
+  the agent's own prompt (`what does {this} do?`), they reach Claude Code, pi and opencode 2.x through a prompt hook
   when you submit.
   [Sending](https://ksysoev.github.io/duet.nvim/send.html#duet-send)
 - **The agent drives your editor.** duet gives the agent an MCP server with tools for the editor: `open_file` shows a

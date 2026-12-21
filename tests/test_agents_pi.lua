@@ -72,6 +72,15 @@ local EXTENSION_HOOKS = vim.tbl_map(function(hook)
   return { event = hook.event, command = HOOK }
 end, HOOKS)
 
+---The prompt hooks in an extension's source (its `const prompt_hooks = <json>;` line), decoded.
+---@param source string
+---@return table
+local function prompt_hooks_of(source)
+  local value = source:match("\nconst prompt_hooks = ([^\n]*);\n")
+  assert(value, "no `const prompt_hooks = …;` line in the extension")
+  return vim.json.decode(value)
+end
+
 ---The hooks in an extension's source (its `const hooks = <json>;` line), decoded.
 ---@param source string
 ---@return table
@@ -452,6 +461,7 @@ T["launch()"]["gets what duet.launch offers a pi session"] = function()
       { "status", "ui_prompt_start" },
       { "status", "ui_prompt_end" },
       { "status", "session_start" },
+      { "prompt_context", "before_agent_start" },
     }
   )
   local names = vim.tbl_map(function(skill)
@@ -468,12 +478,30 @@ T["launch()"]["gets what duet.launch offers a pi session"] = function()
   eq(config.exposure, "direct")
   eq(by_path[vim.fs.joinpath(s.run_dir, "system-prompt.md")], s.system_prompt)
   eq(by_path[vim.fs.joinpath(s.run_dir, "skills/explain/SKILL.md")] ~= nil, true)
+  local source = by_path[vim.fs.joinpath(s.run_dir, "pi/duet.ts")]
+  local by_name = vim.defaulttable()
+  for _, hook in ipairs(s.hooks) do
+    table.insert(by_name[hook.name], hook)
+  end
   eq(
-    hooks_of(by_path[vim.fs.joinpath(s.run_dir, "pi/duet.ts")]),
+    hooks_of(source),
     vim.tbl_map(function(hook)
       return { event = hook.event, command = hook.command }
-    end, s.hooks)
+    end, by_name.status)
   )
+  eq(prompt_hooks_of(source), {
+    { event = "before_agent_start", command = by_name.prompt_context[1].command, timeout_ms = 5000 },
+  })
+end
+
+T["launch()"]["gets no prompt hook from duet.launch with placeholders.enabled off"] = function()
+  require("duet.config").setup({ placeholders = { enabled = false } })
+  local launch = require("duet.launch")
+  local s = launch.spec(pi(), assert(launch.options(pi(), "s1", "/work")))
+  local source = assert(files(pi():launch(s))[vim.fs.joinpath(s.run_dir, "pi/duet.ts")], "no extension")
+  eq(source:find("prompt_hooks", 1, true), nil)
+  eq(source:find("prompt_handler", 1, true), nil)
+  eq(#hooks_of(source), 5)
 end
 
 T["launch()"]["status hooks"] = MiniTest.new_set()
@@ -725,12 +753,183 @@ T["launch()"]["status hooks"]["session_start says whether the session has a mess
   eq(got, { startup = true, new = true, resume = false, fork = false, reload = true, other = "none" })
 end
 
+T["launch()"]["prompt hook"] = MiniTest.new_set()
+
+---The hook `prompt_context` as duet.launch offers it, with `command`.
+---@param command string[]
+---@param timeout_s? integer
+---@return duet.HookSpec
+local function prompt_hook(command, timeout_s)
+  return { name = "prompt_context", event = "before_agent_start", command = command, timeout_s = timeout_s or 5 }
+end
+
+T["launch()"]["prompt hook"]["only with the hook in the spec, whatever the version"] = function()
+  local cases = {
+    { spec = {}, argv = { "pi" } },
+    { spec = { hooks = HOOKS }, argv = { "pi", "-e", EXTENSION } },
+    { spec = { hooks = { prompt_hook(HOOK) } }, argv = { "pi", "-e", EXTENSION } },
+    { spec = { hooks = { prompt_hook(HOOK) }, version = "0.84.3" }, argv = { "pi", "-e", EXTENSION } },
+  }
+  for i, case in ipairs(cases) do
+    local plan = pi():launch(spec(case.spec))
+    eq({ i, plan.argv }, { i, case.argv })
+    local source = files(plan)[EXTENSION]
+    local has_prompt = case.spec.hooks ~= nil and case.spec.hooks[1].name == "prompt_context"
+    eq(
+      { i, source ~= nil and source:find("pi.on(hook.event, prompt_handler(hook));", 1, true) ~= nil },
+      { i, has_prompt }
+    )
+    if has_prompt then
+      ---@cast source string
+      eq(prompt_hooks_of(source), { { event = "before_agent_start", command = HOOK, timeout_ms = 5000 } })
+      eq(source:find("\nconst hooks = ", 1, true), nil)
+      eq(source:find("node:child_process", 1, true) ~= nil, true)
+    end
+  end
+end
+
+T["launch()"]["prompt hook"]["with the status hooks: both"] = function()
+  local hooks = vim.list_extend(vim.deepcopy(HOOKS), { prompt_hook(HOOK, 7) })
+  local source = assert(files(pi():launch(spec({ hooks = hooks, mcp = MCP })))[EXTENSION], "no extension")
+  eq(hooks_of(source), EXTENSION_HOOKS)
+  eq(prompt_hooks_of(source), { { event = "before_agent_start", command = HOOK, timeout_ms = 7000 } })
+  eq(select(2, source:gsub('import { spawn } from "node:child_process";', "")), 1)
+  eq(source:find("pi.registerMcpServer(name, server);", 1, true) ~= nil, true)
+end
+
+---Run the extension `source` of a prompt hook with Node: the runner calls its default export with
+---a fake `pi`, then awaits the `before_agent_start` handler with each of `events` (a ctx whose
+---`getSessionId()` gives `pi-1`). Gives the events subscribed to and what each call returned
+---(`vim.NIL` for undefined).
+---@param source string
+---@param events table[]
+---@return { events: string[], results: any[] }
+local function run_prompt_extension(source, events)
+  local dir = h.tmp_dir()
+  local ext = dir .. "/duet.mjs"
+  local runner = dir .. "/runner.mjs"
+  vim.fn.writefile(vim.split(source, "\n"), ext)
+  vim.fn.writefile({
+    "const mod = await import(process.argv[2]);",
+    "const handlers = {};",
+    "mod.default({ on: (name, fn) => (handlers[name] ??= []).push(fn) });",
+    "const ctx = { sessionManager: { getSessionId: () => 'pi-1' } };",
+    "const results = [];",
+    "for (const event of JSON.parse(process.argv[3])) {",
+    "  const value = await handlers.before_agent_start[0](event, ctx);",
+    "  results.push(value === undefined ? null : value);",
+    "}",
+    "console.log(JSON.stringify({ events: Object.keys(handlers), results }));",
+  }, runner)
+  local result = vim.system({ "node", runner, ext, vim.json.encode(events) }, { text = true }):wait(h.timeout(20000))
+  eq({ result.code, result.stderr }, { 0, "" })
+  return vim.json.decode(result.stdout)
+end
+
+-- A hook command, `sh -c <script> <stdin file>`: the script appends its stdin and a line end to
+-- the file ($0), then runs `script`.
+---@param script string after saving stdin
+---@return string[] command
+---@return string stdin the file
+local function sh_hook(script)
+  local file = h.tmp_dir() .. "/stdin"
+  return { "sh", "-c", '{ cat; echo; } >> "$0"; ' .. script, file }, file
+end
+
+local ANSWER = vim.json.encode({ message = { customType = "duet", content = "ctx", display = false } })
+
+T["launch()"]["prompt hook"]["a user prompt with a placeholder: the hook's message, its payload on stdin (node)"] = function()
+  if vim.fn.executable("node") ~= 1 then
+    MiniTest.skip("node is not executable")
+  end
+  local command, stdin = sh_hook("printf '%s' '" .. ANSWER .. "'")
+  local ran =
+    run_prompt_extension(require("duet.agents.pi").extension_source(spec({ hooks = { prompt_hook(command) } })), {
+      { type = "before_agent_start", messageType = "user", prompt = "what does {this} do?", images = {} },
+      -- An earlier pi has no messageType: its event is a user prompt's.
+      { type = "before_agent_start", prompt = "fix {selection}" },
+    })
+  local message = { customType = "duet", content = "ctx", display = false }
+  eq(ran, { events = { "before_agent_start" }, results = { { message = message }, { message = message } } })
+  eq(vim.tbl_map(vim.json.decode, vim.fn.readfile(stdin)), {
+    { hook_event_name = "before_agent_start", session_id = "pi-1", prompt = "what does {this} do?" },
+    { hook_event_name = "before_agent_start", session_id = "pi-1", prompt = "fix {selection}" },
+  })
+end
+
+T["launch()"]["prompt hook"]["nothing when the hook fails, says nothing or answers no message (node)"] = function()
+  if vim.fn.executable("node") ~= 1 then
+    MiniTest.skip("node is not executable")
+  end
+  local cases = {
+    { "exit 1", sh_hook("printf '%s' '" .. ANSWER .. "'; exit 1") },
+    { "no output", sh_hook("true") },
+    { "not JSON", sh_hook("printf 'context'") },
+    { "no message", sh_hook([[printf '{"other": 1}']]) },
+    { "cannot start", { h.tmp_dir() .. "/no-such-command" } },
+    { "too slow", sh_hook("sleep 5; printf '%s' '" .. ANSWER .. "'") },
+  }
+  for _, case in ipairs(cases) do
+    local hook = prompt_hook(case[2], 1)
+    local ran = run_prompt_extension(
+      require("duet.agents.pi").extension_source(spec({ hooks = { hook } })),
+      { { type = "before_agent_start", messageType = "user", prompt = "what does {this} do?" } }
+    )
+    eq({ case[1], ran.results }, { case[1], { vim.NIL } })
+  end
+end
+
+T["launch()"]["prompt hook"]["runs no hook for a custom message's run or a prompt without a placeholder (node)"] = function()
+  if vim.fn.executable("node") ~= 1 then
+    MiniTest.skip("node is not executable")
+  end
+  local command, stdin = sh_hook("printf '%s' '" .. ANSWER .. "'")
+  local ran =
+    run_prompt_extension(require("duet.agents.pi").extension_source(spec({ hooks = { prompt_hook(command) } })), {
+      { type = "before_agent_start", messageType = "custom", message = { content = "{this}" } },
+      { type = "before_agent_start", messageType = "user", prompt = "no placeholder here, only { braces }" },
+      { type = "before_agent_start", messageType = "user" },
+    })
+  eq(ran.results, { vim.NIL, vim.NIL, vim.NIL })
+  eq(vim.fn.filereadable(stdin), 0)
+end
+
+T["read_prompt()"] = MiniTest.new_set({
+  parametrize = {
+    { { prompt = "what does {this} do?" }, { "what does {this} do?" } },
+    { { prompt = "" }, { "" } },
+    { { hook_event_name = "before_agent_start" }, { nil, "prompt: no prompt in the payload" } },
+    { { prompt = 1 }, { nil, "prompt: no prompt in the payload" } },
+    { "text", { nil, "prompt: no prompt in the payload" } },
+  },
+})
+
+T["read_prompt()"]["works"] = function(payload, want)
+  eq({ pi():read_prompt(payload) }, want)
+end
+
+T["read_prompt()"]["goes through duet.agents.read_prompt"] = function()
+  eq({ require("duet.agents").read_prompt(pi(), { prompt = "{this}" }) }, { "{this}" })
+end
+
+T["prompt_context()"] = function()
+  local result = pi():prompt_context("Editor context:\n\nthis: a.lua:1")
+  eq(result.exit_code, 0)
+  eq(vim.json.decode(result.stdout), {
+    message = { customType = "duet", content = "Editor context:\n\nthis: a.lua:1", display = false },
+  })
+  eq(vim.endswith(result.stdout, "\n"), false)
+  -- Not valid UTF-8 in: repaired, not refused.
+  eq(vim.json.decode(pi():prompt_context("a\255b").stdout).message.content, "a\239\191\189b")
+end
+
 T["capabilities"] = function()
   local agent = pi()
   eq(agent.capabilities.status, { "busy", "done", "needs_you", "idle" })
   eq(agent.capabilities.screen_busy, true)
   eq(require("duet.agents").reads_busy(agent), true)
   eq(agent.version_args, { "--version" })
+  eq(agent.capabilities.prompt_hook, true)
   eq(agent.hook_events, {
     status = {
       { event = "input" },
@@ -739,6 +938,7 @@ T["capabilities"] = function()
       { event = "ui_prompt_end" },
       { event = "session_start" },
     },
+    prompt_context = { { event = "before_agent_start" } },
   })
 end
 
