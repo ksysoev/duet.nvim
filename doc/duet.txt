@@ -1132,9 +1132,11 @@ placeholders ~
         `boolean` (default: `true`)
         Give the agent duet's prompt hook (an agent with the `prompt_hook`
         capability: Claude Code), which adds the context of the `{name}`
-        placeholders you type in its prompt. `false`: none, and they reach
-        the agent as typed. Read when a session starts: sessions already
-        running keep theirs (|:Duet-restart|).
+        placeholders you type in its prompt; another agent gets a line of
+        the system prompt that asks it to fetch them with
+        |duet-tools-get_context| (|duet-context-typed|). `false`: neither,
+        and they reach the agent as typed. Read when a session starts:
+        sessions already running keep theirs (|:Duet-restart|).
 
                                                              *duet-config-ask*
 ask ~
@@ -4067,8 +4069,9 @@ So does text of a skill (|duet-skills|) that is not valid UTF-8.
 require("duet.launch").register_system_prompt({name}, {text})
     Add a part to the built-in system prompt, or replace the part named
     {name}, which keeps its place. {text} is a string, or a function called
-    when a session starts that returns one (nil, an empty string or an
-    error leaves the part out). The parts are joined with a blank line, in
+    when a session starts, with the session's adapter (|duet-agents-adapter|),
+    that returns one (nil, an empty string or an error leaves the part
+    out). The parts are joined with a blank line, in
     the order they were first registered, after duet's own. Not used when
     |duet-config-system_prompt| is set.
 
@@ -4967,8 +4970,14 @@ also sees the text duet sends (|:Duet-send|, templates), so a placeholder
 name in sent text, e.g. `{this}` in code, adds its section too.
 
 The agent must run a hook when you submit a prompt whose answer adds to it
-(the `prompt_hook` capability): Claude Code does (a UserPromptSubmit hook);
-other agents get the placeholders as typed. Turn it off with
+(the `prompt_hook` capability): Claude Code does (a UserPromptSubmit hook).
+The other agents (Codex, Copilot CLI, opencode, pi, Kiro CLI) get the
+placeholders as typed, and a line of the built-in system prompt
+(|duet-config-system_prompt|) that names duet's placeholders and asks them
+to call
+|duet-tools-get_context| with `include` set to those typed. The context is
+then read when the agent calls the tool, not when you submit the prompt: a
+cursor moved in between gives the new line. Turn both off with
 |duet-config-placeholders-enabled|.
 
                                                        *duet-context-ctx*

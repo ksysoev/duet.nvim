@@ -1104,13 +1104,15 @@ T["options()"]["adds registered parts to the built-in prompt, in order, a replac
   end)
   L.register_system_prompt("one", "first part, replaced")
   local parts = vim.split(options().system_prompt, "\n\n", { plain = true })
-  -- The built-in parts (duet's, the review loop's, explain's, ask's), then the registered ones.
-  eq(#parts, 6)
+  -- The built-in parts (duet's, the review loop's, explain's, ask's, the typed placeholders'),
+  -- then the registered ones.
+  eq(#parts, 7)
   eq(parts[1]:find("duet_ping", 1, true) ~= nil, true)
   eq(parts[2]:find("request_review", 1, true) ~= nil, true)
   eq(parts[3]:find("`explain`", 1, true) ~= nil, true)
   eq(parts[4]:find("`ask_user`", 1, true) ~= nil, true)
-  eq({ parts[5], parts[6] }, { "first part, replaced", "second part" })
+  eq(parts[5]:find("`get_context`", 1, true) ~= nil, true)
+  eq({ parts[6], parts[7] }, { "first part, replaced", "second part" })
   -- No part on review-pr, which is gone.
   eq(options().system_prompt:find("review-pr", 1, true), nil)
   -- A string option replaces them all.
@@ -1124,7 +1126,52 @@ T["options()"]["the ask part prefers the agent's own question tool, and is left 
   eq(part:find("`ask_user`", 1, true) ~= nil, true)
   local off = assert(options({ ask = { enabled = false } }).system_prompt, "no system prompt")
   eq(off:find("ask_user", 1, true), nil)
-  eq(#vim.split(off, "\n\n", { plain = true }), 3)
+  eq(#vim.split(off, "\n\n", { plain = true }), 4)
+end
+
+---The system prompt's part on typed placeholders, for an agent with `caps`, after
+---setup(`config`): nil when it has none.
+---@param caps table
+---@param config? table
+---@return string|nil
+local function placeholders_part(caps, config)
+  require("duet.config").setup(config or {})
+  local opts = assert(launch().options(agent(caps), "s1", "/w"), "no options")
+  return vim.iter(vim.split(opts.system_prompt or "", "\n\n", { plain = true })):find(function(part)
+    return part:find("placeholders", 1, true) ~= nil
+  end)
+end
+
+T["options()"]["the placeholders part names every registered placeholder, for an agent without the prompt hook"] = function()
+  require("duet.context").register("ticket", function()
+    return { text = "T-1" }
+  end)
+  local part = assert(placeholders_part(EVERY), "no placeholders part")
+  eq(part:find("call `get_context` with `include`", 1, true) ~= nil, true)
+  for _, name in ipairs(require("duet.context").names()) do
+    eq({ name, part:find("`{" .. name .. "}`", 1, true) ~= nil }, { name, true })
+  end
+  eq(part:find("`{ticket}`", 1, true) ~= nil, true)
+  require("duet.context").unregister("ticket")
+end
+
+T["options()"]["no placeholders part with the prompt hook, or with placeholders.enabled = false"] = function()
+  eq(placeholders_part(vim.tbl_extend("force", EVERY, { prompt_hook = true })), nil)
+  eq(placeholders_part(EVERY, { placeholders = { enabled = false } }), nil)
+end
+
+T["options()"]["a function part gets the session's agent"] = function()
+  local L = launch()
+  local got
+  L.register_system_prompt("agent", function(a)
+    got = a
+    return nil
+  end)
+  local a = agent(EVERY)
+  assert(L.options(a, "s1", "/w"), "no options")
+  eq(got, a)
+  L.system_prompt()
+  eq(got, nil)
 end
 
 T["options()"]["the explain part asks for the tour and the notes the protocol asks for"] = function()
