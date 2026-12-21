@@ -95,8 +95,9 @@ pi/screen.lua              -- pi's screen: the input box between its rules, dial
   its `hook_events[name]` lists the events that run it. The spec has one `duet.HookSpec` per offered hook and event, its
   `command` the hook bridge (`launch.hook_command(name)`): the adapter writes them in the agent's format, so agent event
   names never leave it.
-- **`hook_off(name)`** says why this instance (the user's `cmd`, `args`, `env`) cannot run a duet hook, e.g. the user
-  passes their own `--settings` (Claude); `launch.spec()` then leaves the hook out, and the adapter's health says so.
+- **`hook_off(name, version?)`** says why this instance (the user's `cmd`, `args`, `env`; the CLI's version when
+  known) cannot run a duet hook, e.g. the user passes their own `--settings` (Claude); `launch.spec()` then leaves
+  the hook out, and the adapter's health says so.
 - **Plan review**: `read_plan(payload)` finds the plan and `plan_decision(decision?, reason?, payload?)` answers in
   the agent's format. Both pure: no I/O (reading the editor's environment, as Copilot's `COPILOT_HOME`, is fine).
 - **Questions**: `read_questions(payload)` gives the questions in the MCP tool ask_user's shape (the core

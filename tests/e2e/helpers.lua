@@ -1403,18 +1403,13 @@ function E.copilot_hook(child, event, fields)
   return { code = code, stdout = hook.stdout, stderr = hook.stderr }
 end
 
----Run the hook of `event` that duet gave Codex (the `-c hooks.<event>=[…]` in the Codex-like
----fake's arguments, see `E.agent_info`) as Codex runs it: its `command` with `sh -c` (Codex runs
----the user's shell with `-c`), Codex's input (codex-cli 0.178.0's shape) with `fields` on stdin,
----with the agent's `NVIM`, `DUET_SESSION` and `DUET_LUA_DIR`. Fails the case when the agent has no
----such hook or it is not async. Waits until it has exited and returns its exit code, stdout and
----stderr.
+---The handlers duet gave Codex for `event` (the `-c hooks.<event>=[…]` in the Codex-like fake's
+---arguments, see `E.agent_info`), one per matcher group, in order: each one's command (a shell
+---string) and whether it is async. Fails the case when the agent has no such `-c`.
 ---@param child table
 ---@param event string e.g. "UserPromptSubmit"
----@param fields? table over the payload's session_id, transcript_path, cwd, hook_event_name, model,
----  permission_mode and turn_id
----@return { code: integer, stdout: string, stderr: string }
-function E.codex_hook(child, event, fields)
+---@return { command: string, async: boolean, timeout: integer }[]
+function E.codex_hooks(child, event)
   local info = E.wait_for_info(child)
   local value
   for i = 1, #info.args - 1 do
@@ -1425,12 +1420,48 @@ function E.codex_hook(child, event, fields)
   if not value then
     error(("the agent has no -c hooks.%s: %s"):format(event, vim.inspect(info.args)), 2)
   end
-  if not value:find("async = true", 1, true) then
-    error(("the hook of %s is not async: %s"):format(event, value), 2)
+  local handlers = {}
+  for handler in value:gmatch("{ hooks = %[{ (.-) }%] }") do
+    -- duet's TOML strings use JSON's escapes: the command decodes as JSON.
+    local quoted = assert(handler:match('command = (".-"), timeout = '), handler)
+    handlers[#handlers + 1] = {
+      command = vim.json.decode(quoted),
+      async = handler:find("async = true", 1, true) ~= nil,
+      timeout = tonumber(handler:match("timeout = (%d+)")),
+    }
   end
-  -- duet's TOML strings use JSON's escapes: the command decodes as JSON.
-  local quoted = assert(value:match('command = (".-"), timeout = '), value)
-  local command = vim.json.decode(quoted)
+  return handlers
+end
+
+---Run the hook of `event` that duet gave Codex (see `E.codex_hooks`), duet's hook `opts.hook`
+---(default "status"), as Codex runs it: its `command` with `sh -c` (Codex runs the user's shell
+---with `-c`), Codex's input (codex-cli 0.178.0's shape) with `fields` on stdin, with the agent's
+---`NVIM`, `DUET_SESSION` and `DUET_LUA_DIR`. Fails the case when the agent has no such hook, or it
+---is not async (`status`) or is (another hook). Waits until it has exited and returns its exit
+---code, stdout and stderr.
+---@param child table
+---@param event string e.g. "UserPromptSubmit"
+---@param fields? table over the payload's session_id, transcript_path, cwd, hook_event_name, model,
+---  permission_mode and turn_id
+---@param opts? { hook?: string, input?: string } `input`: stdin as it is, instead of the payload
+---@return { code: integer, stdout: string, stderr: string }
+function E.codex_hook(child, event, fields, opts)
+  opts = opts or {}
+  local name = opts.hook or "status"
+  local info = E.wait_for_info(child)
+  local found
+  for _, handler in ipairs(E.codex_hooks(child, event)) do
+    if vim.endswith(handler.command, " " .. name) then
+      found = handler
+    end
+  end
+  if not found then
+    error(("the agent has no hook %s of %s: %s"):format(name, event, vim.inspect(info.args)), 2)
+  end
+  if found.async ~= (name == "status") then
+    error(("the hook %s of %s is %s"):format(name, event, found.async and "async" or "not async"), 2)
+  end
+  local command = found.command
   local payload = vim.tbl_extend("force", {
     session_id = "019b-thread",
     transcript_path = vim.NIL,
@@ -1441,7 +1472,7 @@ function E.codex_hook(child, event, fields)
     turn_id = "turn-1",
   }, fields or {})
   local env = info.env
-  local hook = E.start_hook(child, nil, vim.json.encode(payload), {
+  local hook = E.start_hook(child, nil, opts.input or vim.json.encode(payload), {
     command = { "sh", "-c", command },
     env = { NVIM = env.NVIM, DUET_SESSION = env.DUET_SESSION, DUET_LUA_DIR = env.DUET_LUA_DIR },
   })
