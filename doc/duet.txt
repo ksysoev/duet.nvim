@@ -3852,7 +3852,10 @@ A float with a rounded border over the bottom rows of the asking agent's
 terminal window, as wide as it, when the terminal is shown in the current
 tab; else in the middle of the editor (at most 80 columns). It moves when the
 layout changes (a resize, the terminal shown or hidden), and into the tab
-you enter (a typed answer not yet given is dropped). Its title is the
+you enter (a typed answer not yet given is dropped). Its window closed from
+another window (its tab closed, |:only|) opens again in the current tab, on
+the same question. One popup is shown at a time: another session's question
+opens once this one is done. Its title is the
 question's header, with the progress (`2/3`) when there are several. It
 shows the question, the options with their descriptions, a last choice
 "Type your own answer…", and the keys:
@@ -3870,7 +3873,7 @@ shows the question, the options with their descriptions, a last choice
                options), <Esc> goes back to the options
   <BS>         back to the previous question, its answer forgotten
   <Esc> `q`      dismiss: the whole call is answered as dismissed (so is
-               closing the popup's window)
+               closing the popup's window from inside it, `:q`)
 The popup's buffer has the filetype `duet_ask`, the input's `duet_ask_input`.
 Highlight groups, each linked by default:
                                                           *hl-DuetAskQuestion*

@@ -1,5 +1,5 @@
 -- Unit tests of duet.ask: when the popup may open (can_open()), and the idle wait in a child
--- Neovim (not in the command-line window, not over another session's popup). The question
+-- Neovim (not in the command-line window, not over another session's popup, focused or not). The question
 -- through the MCP tool: tests/e2e/test_ask_user.lua.
 
 local MiniTest = require("mini.test")
@@ -36,6 +36,7 @@ local cases = {
   { name = "the command-line window", mode = "n", cmdwin = true, want = false },
   { name = "another question popup", mode = "n", filetype = "duet_ask", want = false },
   { name = "another question's input", mode = "i", filetype = "duet_ask_input", want = false },
+  { name = "another question popup open, not focused", mode = "n", popup_open = true, want = false },
 }
 
 T["can_open()"] = MiniTest.new_set()
@@ -47,6 +48,7 @@ for _, case in ipairs(cases) do
       blocking = case.blocking == true,
       cmdwin = case.cmdwin == true,
       filetype = case.filetype or "lua",
+      popup_open = case.popup_open == true,
     })
     eq(got, case.want)
   end
@@ -142,6 +144,26 @@ T["the idle wait"]["a second session's popup waits while another popup has the f
     return child.lua_get("_G.answers.two") ~= vim.NIL
   end))
   eq(child.lua_get("_G.answers.two"), { { { labels = { "A" } } }, vim.NIL })
+end
+
+T["the idle wait"]["a second session's popup waits while another popup is open, not focused"] = function()
+  ask("one")
+  wait_popups({ " one " })
+  child.cmd("wincmd p")
+  eq(child.lua_get("vim.bo.filetype") ~= "duet_ask", true)
+  ask("two")
+  h.settle(300)
+  eq(popups(), { " one " })
+  child.lua([[
+    for _, win in ipairs(vim.api.nvim_list_wins()) do
+      if vim.bo[vim.api.nvim_win_get_buf(win)].filetype == "duet_ask" then
+        vim.api.nvim_set_current_win(win)
+      end
+    end
+  ]])
+  child.type_keys("2")
+  wait_popups({ " two " })
+  eq(child.lua_get("_G.answers.one"), { { { labels = { "B" } } }, vim.NIL })
 end
 
 return T

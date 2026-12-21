@@ -310,6 +310,37 @@ main["entering another tab moves the popup into it; it still answers"] = functio
   wait_gone()
 end
 
+main["the popup's tab closed from another window: the question still waits, reopened here"] = function()
+  connect(true)
+  request(1, { question() })
+  wait_popup()
+  e.cmd(child, "tabnew")
+  wait_popup()
+  -- Out of the popup, into the new tab's window, then close that tab (as a review does).
+  e.cmd(child, "wincmd p")
+  eq(child.lua_get("vim.bo.filetype"), "")
+  e.cmd(child, "tabclose")
+  local p = wait_popup()
+  eq({ p.anchored, child.lua_get("#vim.api.nvim_list_tabpages()") }, { true, 1 })
+  eq(bridge:response(1), nil)
+  e.type(child, "j<CR>")
+  eq(answer(1), { "Which database? → SQLite", false })
+  wait_gone()
+end
+
+main["`:only` in another window: the question still waits, reopened; `:q` in it dismisses"] = function()
+  connect(true)
+  request(1, { question() })
+  wait_popup()
+  e.cmd(child, "wincmd p")
+  e.cmd(child, "only")
+  wait_popup()
+  eq(bridge:response(1), nil)
+  e.cmd(child, "q")
+  eq(answer(1), { DISMISSED, false })
+  wait_gone()
+end
+
 -- Criterion 7 --------------------------------------------------------------------------------
 
 main["a second call while one waits is refused; cancelling the call closes the popup"] = function()

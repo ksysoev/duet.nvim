@@ -2,7 +2,8 @@
 --- from its review). M.ask() holds the session's slot and its status (`needs_you`, a mask over
 --- the agent's own reports: duet.status.ask()) for the whole wait, then opens the question popup
 --- (duet.ask.popup) at the next idle moment: once no key has been typed for IDLE_MS (since the
---- call or the last key) and the editor waits for a command (M.can_open()). Opening leaves
+--- call or the last key), the editor waits for a command and no other question's popup is open
+--- (M.can_open()). Opening leaves
 --- Terminal, Insert and Replace mode; when it left one, or a key came within `review.key_guard_ms` before, the popup's
 --- key guard ignores typed keys for `review.key_guard_ms`. The popup lies over the bottom rows of
 --- the asking session's terminal window in the current tab, else in the middle of the editor.
@@ -85,16 +86,17 @@ end
 ---@field blocking boolean nvim_get_mode().blocking: a prompt waits for a key (getchar(), confirm())
 ---@field cmdwin boolean the command-line window is open
 ---@field filetype string the filetype of the current window's buffer
+---@field popup_open? boolean another question's popup is open (focused or not)
 
 ---Whether the popup may open in `state` (pure): in Normal mode (also from a terminal), or in
 ---Insert, Replace or Terminal mode, which it leaves; not while a key is pending (an operator,
 ---`<C-o>` from Insert mode), in Visual or Select mode, at the command line or a prompt
 ---(hit-enter, more, getchar(), confirm()), in the command-line window, or while another question
----popup has the focus.
+---popup is open (one popup on screen at a time) or has the focus.
 ---@param state duet.ask.EditorState
 ---@return boolean
 function M.can_open(state)
-  if state.blocking or state.cmdwin then
+  if state.blocking or state.cmdwin or state.popup_open then
     return false
   end
   if state.filetype == "duet_ask" or state.filetype == "duet_ask_input" then
@@ -108,15 +110,29 @@ function M.can_open(state)
   return first == "i" or first == "R"
 end
 
----The editor's state now, for M.can_open().
+---Whether the popup of a question other than `self` is open.
+---@param self duet.ask.Handle
+---@return boolean
+local function other_popup_open(self)
+  for _, other in pairs(waiting) do
+    if other ~= self and other.popup and not other.popup.closed then
+      return true
+    end
+  end
+  return false
+end
+
+---The editor's state now, for M.can_open() of `self`.
+---@param self duet.ask.Handle
 ---@return duet.ask.EditorState
-local function editor_state()
+local function editor_state(self)
   local mode = vim.api.nvim_get_mode()
   return {
     mode = mode.mode,
     blocking = mode.blocking,
     cmdwin = vim.fn.getcmdwintype() ~= "",
     filetype = vim.bo[vim.api.nvim_get_current_buf()].filetype,
+    popup_open = other_popup_open(self),
   }
 end
 
@@ -203,7 +219,7 @@ function M.ask(opts)
     if (vim.uv.hrtime() - quiet_since) / 1e6 < M.IDLE_MS then
       return false
     end
-    return M.can_open(editor_state())
+    return M.can_open(editor_state(self))
   end, function(poll_err)
     self.idle = nil
     if self.done then

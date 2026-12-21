@@ -4,7 +4,8 @@
 --- question, the options with their descriptions, a row to type an answer of one's own, and the
 --- keys. Placed by duet.ask.place over the anchor its owner gives (the agent's terminal window,
 --- or the editor), and placed again whenever the window layout changes; entering another tab
---- moves it into that tab (Popup:follow_tab()). Typing opens a one-line
+--- moves it into that tab (Popup:follow_tab()), and its window closed from elsewhere opens it
+--- again in the current tab (Popup:reopen()). Typing opens a one-line
 --- input float over the free-text row. A key guard (`guard_ms`) ignores typed keys for a moment
 --- after the popup opens while the user was typing. See |duet-ask-popup|.
 
@@ -213,6 +214,33 @@ function Popup:follow_tab()
   end
   -- self.win is the new window now: the old one's WinClosed does not dismiss.
   pcall(vim.api.nvim_win_close, old, true)
+  self:render()
+end
+
+---Open the popup again in the current tab after its window was closed from elsewhere (its tab
+---closed, `:only` in another window): focused, in Normal mode, on the same question and choice
+---(an open input is gone: back to the options). Dismissed when it cannot.
+function Popup:reopen()
+  if self.closed or vim.api.nvim_win_is_valid(self.win) then
+    return
+  end
+  if not vim.api.nvim_buf_is_valid(self.buf) then
+    self:finish(nil)
+    return
+  end
+  self.input_win = nil
+  local first = vim.api.nvim_get_mode().mode:sub(1, 1)
+  if first == "t" or first == "i" or first == "R" then
+    vim.cmd.stopinsert()
+  end
+  self.prev_win = vim.api.nvim_get_current_win()
+  local ok, err = pcall(self.open_win, self, self:current_anchor())
+  vim.bo[self.buf].bufhidden = "wipe"
+  if not ok then
+    require("duet.log").warn("ask: cannot open the question popup again: %s", err)
+    self:finish(nil)
+    return
+  end
   self:render()
 end
 
@@ -484,7 +512,7 @@ function Popup:map_keys()
 end
 
 ---The autocmds: the cursor stays on a choice; a layout change places the popup again; the
----popup's window closed by the user dismisses it.
+---popup's window closed from inside it dismisses it, closed from elsewhere opens it again.
 function Popup:autocmds()
   local group = self.augroup
   vim.api.nvim_create_autocmd("CursorMoved", {
@@ -530,9 +558,21 @@ function Popup:autocmds()
       end
       local win = tonumber(args.match)
       if win == self.win then
-        -- Closed by the user (`:q`): dismissed.
+        local current = vim.api.nvim_get_current_win()
+        if current == self.win or current == self.input_win then
+          -- Closed by the user from inside it (`:q`): dismissed.
+          vim.schedule(function()
+            self:finish(nil)
+          end)
+          return
+        end
+        -- Closed from elsewhere (its tab closed, `:only`): the buffer stays, and the popup
+        -- opens again in the current tab.
+        if vim.api.nvim_buf_is_valid(self.buf) then
+          vim.bo[self.buf].bufhidden = "hide"
+        end
         vim.schedule(function()
-          self:finish(nil)
+          self:reopen()
         end)
         return
       end
