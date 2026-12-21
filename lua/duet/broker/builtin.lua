@@ -71,8 +71,10 @@ M.tools = {
           type = "array",
           items = { type = "string" },
           description = 'What to read (default ["this", "selection", "diagnostics"]): this (file '
-            .. "and cursor line), file, selection, diagnostics (the file's), diagnostics_all (every "
-            .. "buffer's), quickfix, buffers (the open files).",
+            .. "and cursor line), file, selection, function (the function or method at the cursor), "
+            .. "class (the class at the cursor), visible (the lines the window shows), diagnostics "
+            .. "(the file's), diagnostics_all (every buffer's), diff (the file's changes since the "
+            .. "last commit), quickfix, buffers (the open files), or a name the user registered.",
         },
       },
     },
