@@ -112,7 +112,17 @@ T["initialize, list the tools and call one: every response on stdout, JSON-RPC o
     vim.tbl_map(function(tool)
       return tool.name
     end, tools),
-    { "duet_ping", "echo", "explain", "get_context", "open_file", "request_review", "review_document", "show" }
+    {
+      "ask_user",
+      "duet_ping",
+      "echo",
+      "explain",
+      "get_context",
+      "open_file",
+      "request_review",
+      "review_document",
+      "show",
+    }
   )
   -- The tool is explain only: no walkthrough (#682).
   for _, tool in ipairs(tools) do
@@ -120,7 +130,7 @@ T["initialize, list the tools and call one: every response on stdout, JSON-RPC o
   end
   -- open_file and get_context: tests/e2e/test_tools.lua; show: tests/e2e/test_show.lua;
   -- request_review: tests/e2e/test_request_review.lua.
-  eq({ tools[1], tools[2] }, {
+  eq({ tools[2], tools[3] }, {
     -- duet's own, built in.
     {
       name = "duet_ping",

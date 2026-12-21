@@ -1087,16 +1087,27 @@ T["options()"]["adds registered parts to the built-in prompt, in order, a replac
   end)
   L.register_system_prompt("one", "first part, replaced")
   local parts = vim.split(options().system_prompt, "\n\n", { plain = true })
-  -- The built-in parts (duet's, the review loop's, explain's), then the registered ones.
-  eq(#parts, 5)
+  -- The built-in parts (duet's, the review loop's, explain's, ask's), then the registered ones.
+  eq(#parts, 6)
   eq(parts[1]:find("duet_ping", 1, true) ~= nil, true)
   eq(parts[2]:find("request_review", 1, true) ~= nil, true)
   eq(parts[3]:find("`explain`", 1, true) ~= nil, true)
-  eq({ parts[4], parts[5] }, { "first part, replaced", "second part" })
+  eq(parts[4]:find("`ask_user`", 1, true) ~= nil, true)
+  eq({ parts[5], parts[6] }, { "first part, replaced", "second part" })
   -- No part on review-pr, which is gone.
   eq(options().system_prompt:find("review-pr", 1, true), nil)
   -- A string option replaces them all.
   eq(options({ system_prompt = "only this" }).system_prompt, "only this")
+end
+
+T["options()"]["the ask part prefers the agent's own question tool, and is left out with ask.enabled = false"] = function()
+  local prompt = assert(options().system_prompt, "no system prompt")
+  local part = vim.split(prompt, "\n\n", { plain = true })[4]
+  eq(part:find("your own tool for questions", 1, true) ~= nil, true)
+  eq(part:find("`ask_user`", 1, true) ~= nil, true)
+  local off = assert(options({ ask = { enabled = false } }).system_prompt, "no system prompt")
+  eq(off:find("ask_user", 1, true), nil)
+  eq(#vim.split(off, "\n\n", { plain = true }), 3)
 end
 
 T["options()"]["the explain part asks for the tour and the notes the protocol asks for"] = function()

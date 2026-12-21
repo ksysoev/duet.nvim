@@ -1047,4 +1047,78 @@ T["send"]["a status that disagrees with the screen is logged at debug level; the
   eq(#got, 1)
 end
 
+-- ask() ---------------------------------------------------------------------------------------
+
+T["ask()"] = MiniTest.new_set({ hooks = { post_case = child.stop } })
+
+T["ask()"]["needs you while held, whatever the agent reports; back to the agent's status after"] = function()
+  start()
+  local got = child.lua([[
+    local st = require("duet.status")
+    local out = { _G.step("busy", false) }
+    local release = st.ask(_G.s)
+    out[#out + 1] = st.get(_G.s)
+    -- The agent's reports go on underneath: its done and its idle do not end the mask.
+    out[#out + 1] = _G.step("done", false)
+    out[#out + 1] = _G.step("busy", false)
+    release()
+    out[#out + 1] = st.get(_G.s)
+    -- Once only.
+    release()
+    out[#out + 1] = st.get(_G.s)
+    return { out, _G.events, #_G.notes }
+  ]])
+  eq(got, {
+    { "busy", "needs_you", "needs_you", "needs_you", "busy", "busy" },
+    {
+      { "turn_started", "busy", "agent" },
+      { "changed", "busy" },
+      { "changed", "needs_you" },
+      { "turn_ended", "needs_you" },
+      { "turn_started", "needs_you", "agent" },
+      { "changed", "busy" },
+    },
+    0,
+  })
+end
+
+T["ask()"]["notifies when the terminal is not in view; two holds end with the last"] = function()
+  start()
+  local got = child.lua([[
+    local st = require("duet.status")
+    _G.s:hide()
+    local one = st.ask(_G.s)
+    local two = st.ask(_G.s)
+    local held = st.get(_G.s)
+    one()
+    local after_one = st.get(_G.s)
+    two()
+    return {
+      held,
+      after_one,
+      st.get(_G.s),
+      vim.tbl_map(function(note)
+        return note.msg
+      end, _G.notes),
+    }
+  ]])
+  eq(got, { "needs_you", "needs_you", "running", { "[duet] fake: needs your input" } })
+end
+
+T["ask()"]["an agent without the status capability needs you too"] = function()
+  start()
+  local got = child.lua([[
+    local st = require("duet.status")
+    local plain = assert(require("duet.terminal").open("plain"))
+    assert(_G.wait(function()
+      return st.get(plain) == "running"
+    end))
+    local release = st.ask(plain)
+    local held = st.get(plain)
+    release()
+    return { held, st.get(plain) }
+  ]])
+  eq(got, { "needs_you", "running" })
+end
+
 return T

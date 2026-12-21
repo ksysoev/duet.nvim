@@ -472,6 +472,7 @@ Defaults: >lua
         },
       },
       plan = { enabled = true, approve = "prompt", timeout = 3600 },
+      ask = { enabled = true },
       history = { enabled = true, keep_days = 30 },
       status = { screen_check_ms = 2000 },
       title = {
@@ -1120,6 +1121,18 @@ plan ~
         review stays open: `q` then sends the annotations as a prompt.
         duet sets no timeout of its own. Read when a session starts:
         sessions already running keep theirs.
+
+                                                             *duet-config-ask*
+ask ~
+    `table`
+    The agent's questions: the tool `ask_user` and its popup (|duet-ask-popup|).
+                                                     *duet-config-ask-enabled*
+    enabled ~
+        `boolean` (default: `true`)
+        `false`: `ask_user` is an error that tells the agent to ask in its
+        reply, and the system prompt does not mention it. The tool stays
+        listed. Read each time the agent calls it; the system prompt's line
+        when a session starts (|:Duet-restart|).
 
                                                          *duet-config-history*
 history ~
@@ -3795,6 +3808,87 @@ The tools ~
                `:Duet history resend` sends them with this prompt
                (|duet-review-history|).
 
+                                                      *duet-tools-ask_user*
+  `ask_user`   Ask you to choose or decide something, and wait for your
+               answer, in duet's question popup (|duet-ask-popup|). Arguments:
+               - `questions`: 1 to 4, asked one at a time, each with
+                 `question` (the text; unique in the call), `header` (a
+                 short label, the popup's title), `options` (2 to 4, each
+                 a `label`, unique in the question, and an optional
+                 `description`) and `multi_select` (`true`: several
+                 options may be picked; default `false`).
+               You may always type an answer of your own instead of an
+               option. The result has one line per question,
+               `<question> → <answer>`: the label picked, the labels
+               picked joined with ", ", or the text typed (a line break
+               in it as a space). Dismissing the popup (<Esc>) returns
+               "The user dismissed the question." (not an error).
+               The popup opens at the next idle moment: once no key has
+               been typed for half a second since the call, and not
+               while the command line, a prompt (hit-enter, more, a
+               confirm), an operator, Visual or Select mode, a
+               <C-o> from Insert mode, the command-line window or
+               another question popup waits for you. It leaves Terminal,
+               Insert and Replace mode; when it took the focus while you
+               were typing, the keys you type in it are ignored for
+               |duet-config-review-key_guard_ms|, with one message.
+               While it waits, the session's status is `needs you`
+               (|duet-status|), whatever the agent reports; a message
+               says so when the agent's terminal is not in view.
+               One question per agent session at a time (a review may
+               wait beside it): a second call while the agent waits for
+               one is an error. When the agent stops waiting (it cancels
+               the call, or |duet-config-tool_timeout_ms| passes), the
+               popup closes. Errors: bad arguments (they name the
+               problem, e.g. "ask_user: questions[1].options must be a
+               list of 2 to 4 options (got 1)"), |duet-config-ask-enabled|
+               off, a session duet does not know. The system prompt asks
+               the agent to use a question tool of its own when it has
+               one (Claude Code's), and `ask_user` otherwise.
+
+                                                              *duet-ask-popup*
+The question popup ~
+A float with a rounded border over the bottom rows of the asking agent's
+terminal window, as wide as it, when the terminal is shown in the current
+tab; else in the middle of the editor (at most 80 columns). It moves when the
+layout changes (a resize, the terminal shown or hidden), and into the tab
+you enter (a typed answer not yet given is dropped). Its window closed from
+another window (its tab closed, |:only|) opens again in the current tab, on
+the same question. One popup is shown at a time: another session's question
+opens once this one is done. Its title is the
+question's header, with the progress (`2/3`) when there are several. It
+shows the question, the options with their descriptions, a last choice
+"Type your own answer…", and the keys:
+  `j` `k`        the next or previous choice (also <Down> <Up> <Tab>
+               <S-Tab>)
+  <CR>         pick the choice under the cursor; on a multi-select
+               question, answer with the options toggled (none toggled:
+               the one under the cursor)
+  <Space>      toggle the option under the cursor (a multi-select
+               question; else as <CR>)
+  `1`-`5`        pick (or toggle) the option of that number; the last number
+               types an answer
+  `i` `a`        type an answer: a one-line input over the last choice, in
+               Insert mode; <CR> answers with the text (empty: back to the
+               options), <Esc> goes back to the options
+  <BS>         back to the previous question, its answer forgotten
+  <Esc> `q`      dismiss: the whole call is answered as dismissed (so is
+               closing the popup's window from inside it, `:q`)
+The popup's buffer has the filetype `duet_ask`, the input's `duet_ask_input`.
+Highlight groups, each linked by default:
+                                                          *hl-DuetAskQuestion*
+DuetAskQuestion   The question. Linked to |hl-Title|.
+                                                            *hl-DuetAskOption*
+DuetAskOption     An option, and the last choice. Linked to |hl-Normal|.
+                                                            *hl-DuetAskPicked*
+DuetAskPicked     An option toggled. Linked to `Special`.
+                                                       *hl-DuetAskDescription*
+DuetAskDescription  An option's description. Linked to `Comment`.
+                                                              *hl-DuetAskKeys*
+DuetAskKeys       The keys. Linked to |hl-NonText|.
+                                                             *hl-DuetAskInput*
+DuetAskInput      The input of a typed answer. Linked to |hl-CursorLine|.
+
                                                                 *duet-prompts*
 The prompts ~
 Which agents list which: an agent given duet's skills (|duet-skills|:
@@ -4200,6 +4294,7 @@ notifications:
              status always shows this while it runs)
   `busy`       it works on a prompt
   `needs you`  it asks you something: a permission, a question
+             (also while duet's own question waits for you: |duet-ask-popup|)
   `done`       it ended its turn, and you have not looked at it yet
   `idle`       it waits for a prompt
   `exited`     it no longer runs
