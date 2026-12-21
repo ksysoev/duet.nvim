@@ -561,6 +561,38 @@ for _, case in ipairs(post_tool_use_failure_cases) do
   end
 end
 
+-- A PreToolUse hook answers AskUserQuestion with `updatedInput` from Claude Code 2.1.85 on: before
+-- it, or with no known version, duet leaves the question hook out (the user would answer twice),
+-- and the plan hook, on the same event, stays.
+local question_hook_cases = {
+  { name = "the first release with it", version = "2.1.85 (Claude Code)", want = true },
+  { name = "a later release", version = "2.1.337 (Claude Code)", want = true },
+  { name = "the release before", version = "2.1.84 (Claude Code)", want = false },
+  { name = "an unknown version", version = nil, want = false },
+  { name = "an output with no version", version = "Claude Code", want = false },
+}
+
+for _, case in ipairs(question_hook_cases) do
+  T["launch()"]["hooks: AskUserQuestion with " .. case.name] = function()
+    local offers = {
+      { name = "plan_review", command = HOOK.command, timeout_s = 90 },
+      { name = "ask_user", command = { "/bin/nvim", "-l", "/p/bridge/hook.lua", "ask_user" }, timeout_s = 300 },
+    }
+    local opts = { cwd = "/w", session_id = "s1", hooks = offers, version = case.version }
+    local spec_ = require("duet.launch").spec(claude(), opts)
+    local plan = claude():launch(spec({ hooks = spec_.hooks, version = spec_.version }))
+    local pre = decoded_files(plan)[SETTINGS_PATH].hooks.PreToolUse
+    local want = {
+      { matcher = "ExitPlanMode", hooks = { { type = "command", command = HOOK_CMD, timeout = 90 } } },
+    }
+    if case.want then
+      local command = "/bin/nvim -l /p/bridge/hook.lua ask_user"
+      want[2] = { matcher = "AskUserQuestion", hooks = { { type = "command", command = command, timeout = 300 } } }
+    end
+    eq(pre, want)
+  end
+end
+
 -- A notice a wrapper prints before Claude's version (an older and a newer number) changes no plan.
 for _, notice in ipairs({ "Update available: node 0.5.1\n", "Now using node v22.1.0\n" }) do
   T["launch()"]["hooks: a notice before the version: " .. vim.trim(notice)] = function()
@@ -1794,6 +1826,24 @@ T["has_post_tool_use_failure()"]["%s"] = function(_, output, want)
   eq(got == nil and vim.NIL or got, want)
 end
 
+-- A PreToolUse hook answers AskUserQuestion with `updatedInput` from Claude Code 2.1.85 on.
+T["has_question_hook()"] = MiniTest.new_set({
+  parametrize = {
+    { "the first release with it", "2.1.85 (Claude Code)\n", true },
+    { "the release before", "2.1.84 (Claude Code)\n", false },
+    { "a later patch", "2.1.337 (Claude Code)", true },
+    { "a later minor", "2.2.0 (Claude Code)", true },
+    { "an earlier minor, higher patch", "2.0.200 (Claude Code)", false },
+    { "no version", "Claude Code", vim.NIL },
+    { "nothing", "", vim.NIL },
+  },
+})
+
+T["has_question_hook()"]["%s"] = function(_, output, want)
+  local got = require("duet.agents.claude").has_question_hook(output)
+  eq(got == nil and vim.NIL or got, want)
+end
+
 -- A notice a wrapper prints before Claude's version, with an older or a newer number, changes no
 -- answer.
 T["version past a notice"] = MiniTest.new_set({
@@ -1804,6 +1854,8 @@ T["version past a notice"] = MiniTest.new_set({
     { "has_stop_failure", "2.1.77 (Claude Code)\n", false },
     { "has_post_tool_use_failure", "2.1.200 (Claude Code)\n", true },
     { "has_post_tool_use_failure", "2.1.118 (Claude Code)\n", false },
+    { "has_question_hook", "2.1.200 (Claude Code)\n", true },
+    { "has_question_hook", "2.1.84 (Claude Code)\n", false },
   },
 })
 

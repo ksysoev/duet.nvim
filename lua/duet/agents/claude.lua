@@ -15,7 +15,8 @@
 ---   `hookSpecificOutput` with `hookEventName = "PreToolUse"`, `permissionDecision` ("allow" or
 ---   "deny") and `permissionDecisionReason`; exit 0 with no output is no decision.
 --- - Question hook (2.1.348, probed in tmux; …/hooks, "Tools that require user interaction"): a
----   PreToolUse hook of AskUserQuestion. Its input has `tool_input.questions`, each with
+---   PreToolUse hook of AskUserQuestion, only when `spec.version` says 2.1.85 or later (its
+---   changelog: the first that takes `updatedInput` for it), see M.QUESTION_HOOK_SINCE. Its input has `tool_input.questions`, each with
 ---   `question`, `header`, `options` (`label`, `description`) and `multiSelect`. An allow with
 ---   `updatedInput` = `{ questions, answers }` (question text → the label, labels joined with
 ---   ", ", or free text) answers it without Claude's dialog; a deny's reason reaches Claude as a
@@ -111,6 +112,7 @@ M.capabilities = {
 ---@type table<string, duet.HookEvent[]>
 M.hook_events = {
   plan_review = { { event = "PreToolUse", matcher = "ExitPlanMode" } },
+  -- Only with M.QUESTION_HOOK_SINCE or later: launch() leaves it out otherwise.
   ask_user = { { event = "PreToolUse", matcher = "AskUserQuestion" } },
   status = {
     { event = "UserPromptSubmit" },
@@ -273,14 +275,26 @@ local GATED_EVENTS = {
   PostToolUseFailure = "has_post_tool_use_failure",
 }
 
----Whether launch() may name hook event `event` for the Claude Code of `--version`'s output
----`version`: an event of GATED_EVENTS only when the version is known and has it. Pure.
----@param event string
+-- The hook matchers that only some versions answer, each with the check of `--version`'s output
+-- (spec.version): before it, a PreToolUse hook cannot answer the tool, and the user would answer
+-- twice.
+local GATED_MATCHERS = {
+  AskUserQuestion = "has_question_hook",
+}
+
+---Whether launch() may name hook entry `hook` for the Claude Code of `--version`'s output
+---`version`: an event of GATED_EVENTS, or a matcher of GATED_MATCHERS, only when the version is
+---known and has it. Pure.
+---@param hook duet.HookEvent
 ---@param version string|nil
 ---@return boolean
-local function gated_event_ok(event, version)
-  local has = GATED_EVENTS[event]
-  return not has or M[has](version) == true
+local function gated_hook_ok(hook, version)
+  local event_has = GATED_EVENTS[hook.event]
+  if event_has and M[event_has](version) ~= true then
+    return false
+  end
+  local matcher_has = hook.matcher and GATED_MATCHERS[hook.matcher]
+  return not matcher_has or M[matcher_has](version) == true
 end
 
 ---Build the command line, environment and files for a session. Pure: no I/O.
@@ -325,7 +339,7 @@ function M:launch(spec)
   -- Claude Code takes only the last `--settings`: the user's own file in `cmd` or `args` wins,
   -- and duet's hooks are off (health() says so).
   local hooks = vim.tbl_filter(function(hook)
-    return gated_event_ok(hook.event, spec.version)
+    return gated_hook_ok(hook, spec.version)
   end, spec.hooks or {})
   if #hooks > 0 and not passes_settings(self) then
     vim.list_extend(argv, { "--settings", add_file("settings.json", settings_json(hooks)) })
@@ -834,6 +848,10 @@ M.STOP_FAILURE_SINCE = { 2, 1, 78 }
 -- The first Claude Code release whose changelog names the hook event PostToolUseFailure.
 M.POST_TOOL_USE_FAILURE_SINCE = { 2, 1, 119 }
 
+-- The first Claude Code release whose PreToolUse hook answers AskUserQuestion with
+-- `updatedInput` (changelog 2.1.85).
+M.QUESTION_HOOK_SINCE = { 2, 1, 85 }
+
 -- What `claude --version` prints after its version (`2.1.78 (Claude Code)`).
 local VERSION_LINE = { suffix = " (Claude Code)" }
 
@@ -873,6 +891,14 @@ end
 ---@return boolean|nil has true or false, nil when the output has no version
 function M.has_post_tool_use_failure(output)
   return version_at_least(output, M.POST_TOOL_USE_FAILURE_SINCE)
+end
+
+---Whether the Claude Code of `--version`'s output lets a PreToolUse hook answer AskUserQuestion
+---(M.QUESTION_HOOK_SINCE or later), from its version. Pure.
+---@param output string|nil what `claude --version` printed (`spec.version`)
+---@return boolean|nil has true or false, nil when the output has no version
+function M.has_question_hook(output)
+  return version_at_least(output, M.QUESTION_HOOK_SINCE)
 end
 
 ---Whether `claude --help` lists `--plugin-dir` (a line that starts with it, after spaces), which

@@ -2851,7 +2851,9 @@ Fields:
                   no event here is not given. Claude Code's adapter runs
                   `plan_review` on the event `PreToolUse` with the matcher
                   `ExitPlanMode`, `ask_user` on `PreToolUse` with the
-                  matcher `AskUserQuestion`, and `status` on `UserPromptSubmit`,
+                  matcher `AskUserQuestion` (only from Claude Code 2.1.85
+                  on, the same way as `StopFailure` below), and `status`
+                  on `UserPromptSubmit`,
                   `Stop`, `StopFailure` (only from Claude Code 2.1.78 on:
                   its `launch` leaves it out for an older or unknown
                   `spec.version`), `Notification`, `SessionStart`,
@@ -3172,7 +3174,8 @@ capabilities allow it:
   seconds (stopped then), until Neovim restarts; `:checkhealth duet`
   warns about it (|duet-health|). None without a bridge either. The
   Claude adapter gives the `StopFailure` hook
-  (|duet-status|) only from version 2.1.78 on, and the `PostToolUseFailure`
+  (|duet-status|) only from version 2.1.78 on, the `AskUserQuestion` hook
+  (|duet-tools-ask_user|) only from 2.1.85 on, and the `PostToolUseFailure`
   hook only from 2.1.119 on.
 - `config`: for an adapter with `read_config`, what it read from your
   files when the session started (Kiro: your agent, |duet-agents-kiro|),
@@ -3895,7 +3898,9 @@ The tools ~
                the agent to use a question tool of its own when it has
                one (Claude Code's), and `ask_user` otherwise.
                The hook route: an agent with the `question_hook`
-               capability (Claude Code) runs duet's hook `ask_user`
+               capability (Claude Code 2.1.85 or later; an older or
+               unknown version is not given the hook and asks in its
+               own dialog) runs duet's hook `ask_user`
                (|duet-hook-bridge|) before its own question tool
                (Claude Code's `AskUserQuestion`, as a PreToolUse hook),
                and its questions open in the same popup, under the same
