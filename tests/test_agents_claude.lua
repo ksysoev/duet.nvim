@@ -1006,6 +1006,111 @@ T["plan_decision()"]["repairs a reason that is not UTF-8"] = function()
   eq(vim.json.decode(got.stdout).hookSpecificOutput.permissionDecisionReason, "bad \239\191\189 byte")
 end
 
+-- read_questions(), question_answer(): the PreToolUse hook of AskUserQuestion -----------------
+
+T["launch()"]["hooks: the question hook runs on PreToolUse of AskUserQuestion"] = function()
+  eq(claude().capabilities.question_hook, true)
+  eq(claude().hook_events.ask_user, { { event = "PreToolUse", matcher = "AskUserQuestion" } })
+end
+
+-- AskUserQuestion's input, as Claude Code 2.1.348 gives it.
+local QUESTIONS = {
+  {
+    question = "Which database?",
+    header = "Database",
+    options = { { label = "Postgres", description = "the server one" }, { label = "SQLite" } },
+    multiSelect = false,
+  },
+  { question = "Which caches?", header = "Cache", options = { { label = "A" }, { label = "B" } }, multiSelect = true },
+}
+
+T["read_questions()"] = MiniTest.new_set()
+
+local read_questions_cases = {
+  {
+    name = "tool_input.questions in duet's shape, multiSelect as multi_select",
+    payload = { tool_input = { questions = QUESTIONS } },
+    want = {
+      questions = {
+        {
+          question = "Which database?",
+          header = "Database",
+          options = QUESTIONS[1].options,
+          multi_select = false,
+        },
+        { question = "Which caches?", header = "Cache", options = QUESTIONS[2].options, multi_select = true },
+      },
+    },
+  },
+  {
+    name = "an item that is not an object stays as it is",
+    payload = { tool_input = { questions = { "q" } } },
+    want = { questions = { "q" } },
+  },
+  { name = "no questions", payload = { tool_input = {} }, err = "ask: no questions in the payload" },
+  {
+    name = "questions null",
+    payload = { tool_input = { questions = vim.NIL } },
+    err = "ask: no questions in the payload",
+  },
+  { name = "no tool_input", payload = { tool_name = "AskUserQuestion" }, err = "ask: no tool_input in the payload" },
+  { name = "no payload", payload = vim.NIL, err = "ask: no tool_input in the payload" },
+}
+
+for _, case in ipairs(read_questions_cases) do
+  T["read_questions()"][case.name] = function()
+    eq({ claude():read_questions(case.payload) }, case.err and { nil, case.err } or { case.want })
+  end
+end
+
+T["read_questions()"]["what duet.agents checks: a malformed question fails"] = function()
+  local payload = { tool_input = { questions = { { question = "Q", header = "H", options = { { label = "A" } } } } } }
+  eq({ require("duet.agents").read_questions(claude(), payload) }, {
+    nil,
+    "ask: questions[1].options must be a list of 2 to 4 options (got 1)",
+  })
+end
+
+T["question_answer()"] = MiniTest.new_set()
+
+T["question_answer()"]["answers: an allow with tool_input and the answers as updatedInput"] = function()
+  local payload = { tool_name = "AskUserQuestion", tool_input = { questions = QUESTIONS } }
+  local answers = { ["Which database?"] = "SQLite", ["Which caches?"] = "A, B" }
+  local got = claude():question_answer(answers, nil, payload)
+  eq(got.exit_code, 0)
+  eq(got.stdout:find("\n", 1, true), nil)
+  eq(vim.json.decode(got.stdout), {
+    hookSpecificOutput = {
+      hookEventName = "PreToolUse",
+      permissionDecision = "allow",
+      updatedInput = { questions = QUESTIONS, answers = answers },
+    },
+  })
+  -- The payload is not changed.
+  eq(payload.tool_input.answers, nil)
+end
+
+T["question_answer()"]["answers without a payload: updatedInput has only the answers"] = function()
+  local got = claude():question_answer({ Q = "a" }, nil, vim.NIL)
+  eq(vim.json.decode(got.stdout).hookSpecificOutput.updatedInput, { answers = { Q = "a" } })
+end
+
+T["question_answer()"]["an empty object in tool_input stays an object"] = function()
+  local payload = vim.json.decode('{"tool_input":{"questions":[],"extra":{}}}')
+  local got = claude():question_answer({ Q = "a" }, nil, payload)
+  eq(got.stdout:find('"extra":{}', 1, true) ~= nil, true)
+end
+
+T["question_answer()"]["no answers, a reason: a deny with it"] = function()
+  local got =
+    claude():question_answer(nil, "The user dismissed the question.", { tool_input = { questions = QUESTIONS } })
+  eq(vim.json.decode(got.stdout), decision("deny", "The user dismissed the question."))
+end
+
+T["question_answer()"]["neither: no decision"] = function()
+  eq(claude():question_answer(nil, nil, { tool_input = { questions = QUESTIONS } }), { exit_code = 0 })
+end
+
 T["plan_hook_conflicts()"] = MiniTest.new_set()
 
 ---A settings table with one PreToolUse entry of `matcher` running `command`.

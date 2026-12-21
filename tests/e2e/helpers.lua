@@ -1287,22 +1287,41 @@ function E.start_hook(child, name, input, opts)
   return hook
 end
 
----Run the hook of `event` that `:Duet` gave Claude Code (the Claude-like fake) in its settings
----file (`--settings`), as Claude runs it: its command with `sh -c`, in the agent's environment
----(the editor's socket and the current session, or `session`), Claude's input with `fields` on
----stdin. Waits until it has exited and returns its exit code, stdout and stderr.
+---The entry of `event` (of `matcher`, else the first) in the settings file that `:Duet` gave
+---Claude Code (the Claude-like fake, `--settings`), and the agent's info.
 ---@param child table
----@param event string e.g. "UserPromptSubmit"
----@param fields? table over the payload's session_id, transcript_path, cwd and hook_event_name
----@param session? string the session id (`DUET_SESSION`)
----@return { code: integer, stdout: string, stderr: string }
-function E.claude_hook(child, event, fields, session)
+---@param event string
+---@param matcher? string
+---@return table entry
+---@return table info
+local function claude_hook_entry(child, event, matcher)
   local info = E.wait_for_info(child)
   local at = vim.fn.index(info.args, "--settings")
   assert(at >= 0, "no --settings")
   local hooks = vim.json.decode(table.concat(vim.fn.readfile(info.args[at + 2]), "\n")).hooks
-  local entry = assert(assert(hooks[event], "no hook of " .. event)[1], "no entry of " .. event)
-  assert(entry.hooks[1].async == true, "the hook of " .. event .. " is not async")
+  local entries = assert(hooks[event], "no hook of " .. event)
+  for _, entry in ipairs(entries) do
+    if matcher == nil or entry.matcher == matcher then
+      return entry, info
+    end
+  end
+  error(("no entry of %s with the matcher %s"):format(event, tostring(matcher)), 2)
+end
+
+---Start the hook of `event` that `:Duet` gave Claude Code (the Claude-like fake) in its settings
+---file (`--settings`), as Claude runs it: its command with `sh -c`, in the agent's environment
+---(the editor's socket and the current session, or `opts.session`), Claude's input with `fields`
+---on stdin. The entry is the one of `opts.matcher`, else the event's first. Does not wait: wait
+---for the bridge with `wait_exit()`.
+---@param child table
+---@param event string e.g. "PreToolUse"
+---@param fields? table over the payload's session_id, transcript_path, cwd and hook_event_name
+---@param opts? { matcher?: string, session?: string }
+---@return duet.e2e.Bridge
+---@return table entry the settings' entry it runs
+function E.start_claude_hook(child, event, fields, opts)
+  opts = opts or {}
+  local entry, info = claude_hook_entry(child, event, opts.matcher)
   local payload = vim.tbl_extend("force", {
     session_id = "abc123",
     transcript_path = "/tmp/transcript.jsonl",
@@ -1311,8 +1330,23 @@ function E.claude_hook(child, event, fields, session)
   }, fields or {})
   local hook = E.start_hook(child, nil, vim.json.encode(payload), {
     command = { "sh", "-c", entry.hooks[1].command },
-    env = { NVIM = info.env.NVIM, DUET_SESSION = session or info.env.DUET_SESSION },
+    env = { NVIM = info.env.NVIM, DUET_SESSION = opts.session or info.env.DUET_SESSION },
   })
+  return hook, entry
+end
+
+---Run the hook of `event` that `:Duet` gave Claude Code (the Claude-like fake) in its settings
+---file (`--settings`), as Claude runs it (E.start_claude_hook(), the event's first entry, which
+---must be async). Waits until it has exited and returns its exit code, stdout and stderr.
+---@param child table
+---@param event string e.g. "UserPromptSubmit"
+---@param fields? table over the payload's session_id, transcript_path, cwd and hook_event_name
+---@param session? string the session id (`DUET_SESSION`)
+---@return { code: integer, stdout: string, stderr: string }
+function E.claude_hook(child, event, fields, session)
+  local entry = claude_hook_entry(child, event)
+  assert(entry.hooks[1].async == true, "the hook of " .. event .. " is not async")
+  local hook = E.start_claude_hook(child, event, fields, { session = session })
   local code = hook:wait_exit()
   return { code = code, stdout = hook.stdout, stderr = hook.stderr }
 end

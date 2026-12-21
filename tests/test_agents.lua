@@ -42,6 +42,7 @@ T["get()"]["returns the default agent"] = function()
   eq(agent.capabilities, {
     mcp = true,
     plan_hook = true,
+    question_hook = true,
     system_prompt = true,
     skills = true,
     status = { "busy", "done", "needs_you", "idle" },
@@ -672,6 +673,158 @@ T["plan_decision()"]["gives the payload to the adapter"] = function()
   })
   agents().plan_decision(agent, "allow", "ok", { tool_input = 1 })
   eq(seen, { "allow", "ok", { tool_input = 1 } })
+end
+
+-- The question hook ------------------------------------------------------------------------
+
+---A fake adapter with the question hook, and `extra` over its functions and events.
+---@param extra? table
+---@return table
+local function question_adapter(extra)
+  return fake(
+    "x",
+    vim.tbl_extend("force", {
+      capabilities = { mcp = false, plan_hook = false, system_prompt = false, question_hook = true },
+      read_questions = function() end,
+      question_answer = function() end,
+      hook_events = { ask_user = { { event = "E", matcher = "M" } } },
+    }, extra or {})
+  )
+end
+
+local question_hook_errors = {
+  { name = "without read_questions", extra = { read_questions = false }, field = "adapter.read_questions" },
+  { name = "without question_answer", extra = { question_answer = false }, field = "adapter.question_answer" },
+  { name = "without hook_events", extra = { hook_events = false }, field = "adapter.hook_events.ask_user" },
+  {
+    name = "with no event for ask_user",
+    extra = { hook_events = { plan_review = { { event = "E" } } } },
+    field = "adapter.hook_events.ask_user",
+  },
+  { name = "with an empty list", extra = { hook_events = { ask_user = {} } }, field = "adapter.hook_events.ask_user" },
+}
+
+for _, case in ipairs(question_hook_errors) do
+  T["register()"]["rejects question_hook " .. case.name] = function()
+    local adapter = question_adapter()
+    for key, value in pairs(case.extra) do
+      adapter[key] = value or nil
+    end
+    local ok, err = pcall(agents().register, adapter)
+    eq(ok, false)
+    eq({ case.field, tostring(err):find(case.field .. ":", 1, true) ~= nil }, { case.field, true })
+  end
+end
+
+T["register()"]["takes question_hook with read_questions, question_answer and hook_events.ask_user"] = function()
+  agents().register(question_adapter())
+  eq(agents().list(), { "claude", "codex", "copilot", "kiro", "opencode", "pi", "x" })
+end
+
+---A fake adapter whose read_questions returns `...` (packed).
+local function question_reader(...)
+  local n, values = select("#", ...), { ... }
+  return fake("x", {
+    read_questions = function()
+      return unpack(values, 1, n)
+    end,
+  })
+end
+
+local QUESTION = { question = "Which?", header = "H", options = { { label = "A" }, { label = "B" } } }
+
+local read_questions_cases = {
+  {
+    name = "questions, parsed, with their texts as given",
+    agent = question_reader({
+      questions = { vim.tbl_extend("force", QUESTION, { question = "Which\r\none?", multi_select = true }) },
+    }),
+    want = {
+      {
+        {
+          question = "Which\none?",
+          header = "H",
+          options = { { label = "A" }, { label = "B" } },
+          multi_select = true,
+        },
+      },
+      nil,
+      { "Which\r\none?" },
+    },
+  },
+  { name = "the adapter's error", agent = question_reader(nil, "ask: none"), want = { nil, "ask: none" } },
+  {
+    name = "nil without an error",
+    agent = question_reader(nil),
+    want = { nil, "ask: x found no questions in the payload" },
+  },
+  {
+    name = "not a table",
+    agent = question_reader("q"),
+    want = { nil, "ask: x read_questions returned string, not a table" },
+  },
+  {
+    name = "questions duet cannot ask",
+    agent = question_reader({ questions = { vim.tbl_extend("force", QUESTION, { options = { { label = "A" } } }) } }),
+    want = { nil, "ask: questions[1].options must be a list of 2 to 4 options (got 1)" },
+  },
+  { name = "no read_questions", agent = fake("x"), want = { nil, "ask: x has no read_questions" } },
+  {
+    name = "an adapter that throws",
+    agent = fake("x", {
+      read_questions = function()
+        error("boom", 0)
+      end,
+    }),
+    want = { nil, "ask: x read_questions failed: boom" },
+  },
+}
+
+T["read_questions()"] = MiniTest.new_set()
+for _, case in ipairs(read_questions_cases) do
+  T["read_questions()"][case.name] = function()
+    eq({ agents().read_questions(case.agent, { any = "payload" }) }, case.want)
+  end
+end
+
+---A fake adapter whose question_answer returns `result` (a function: called with the arguments).
+local function answerer(result)
+  return fake("x", {
+    question_answer = function(_, answers, reason, payload)
+      if type(result) == "function" then
+        return result(answers, reason, payload)
+      end
+      return result
+    end,
+  })
+end
+
+local question_answer_cases = {
+  {
+    name = "the adapter's result, given the answers, the reason and the payload",
+    agent = answerer(function(answers, reason, payload)
+      return { exit_code = 0, stdout = vim.inspect({ answers, reason, payload }, { newline = "", indent = "" }) }
+    end),
+    want = { exit_code = 0, stdout = vim.inspect({ { q = "a" }, "why", { p = 1 } }, { newline = "", indent = "" }) },
+  },
+  { name = "no question_answer", agent = fake("x"), want = NONE },
+  { name = "not a table", agent = answerer("allow"), want = NONE },
+  { name = "an exit code out of range", agent = answerer({ exit_code = -1 }), want = NONE },
+  { name = "stdout not a string", agent = answerer({ exit_code = 0, stdout = {} }), want = NONE },
+  {
+    name = "an adapter that throws",
+    agent = answerer(function()
+      error("boom")
+    end),
+    want = NONE,
+  },
+}
+
+T["question_answer()"] = MiniTest.new_set()
+for _, case in ipairs(question_answer_cases) do
+  T["question_answer()"][case.name] = function()
+    eq(agents().question_answer(case.agent, { q = "a" }, "why", { p = 1 }), case.want)
+  end
 end
 
 for _, field in ipairs({ "is_ready", "read_input" }) do

@@ -66,12 +66,14 @@ local child = h.new_child()
 T["the idle wait"] = MiniTest.new_set({ hooks = { pre_case = child.setup, post_case = child.stop } })
 
 ---Ask in the child for session `id` (no terminal: the popup goes over the editor), with a short
----idle time and no key guard; the answers go to `_G.answers[id]`.
+---idle time and no key guard; the answers go to `_G.answers[id]`. With `hand_back`, a hand back
+---counts in `_G.handed[id]`.
 ---@param id string
-local function ask(id)
+---@param hand_back? boolean
+local function ask(id, hand_back)
   child.lua(
     [[
-    local id = ...
+    local id, hand_back = ...
     local ask = require("duet.ask")
     ask.IDLE_MS = 50
     require("duet").setup({ review = { key_guard_ms = 0 } })
@@ -84,9 +86,13 @@ local function ask(id)
       on_answer = function(answers, err)
         _G.answers[id] = { answers or vim.NIL, err or vim.NIL }
       end,
+      on_hand_back = hand_back and function()
+        _G.handed = _G.handed or {}
+        _G.handed[id] = (_G.handed[id] or 0) + 1
+      end or nil,
     }))
   ]],
-    { id }
+    { id, hand_back == true }
   )
 end
 
@@ -169,6 +175,17 @@ T["the idle wait"]["a second session's popup waits while another popup is open, 
   child.type_keys("2")
   wait_popups({ " two " })
   eq(child.lua_get("_G.answers.one"), { { { labels = { "B" } } }, vim.NIL })
+end
+
+T["the idle wait"]["a hand back releases the session's slot, without an answer"] = function()
+  ask("one", true)
+  wait_popups({ " one " })
+  eq(child.lua_get("require('duet.ask').busy('one')"), true)
+  child.type_keys("t")
+  wait_popups({})
+  eq(child.lua_get("_G.handed"), { one = 1 })
+  eq(child.lua_get("_G.answers.one"), vim.NIL)
+  eq(child.lua_get("require('duet.ask').busy('one')"), false)
 end
 
 return T

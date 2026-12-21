@@ -186,6 +186,9 @@ return {
     ["ask.enabled"] = {
       case = "tests/e2e/test_ask_user.lua: with ask.enabled = false the call is refused with a message",
     },
+    ["ask.timeout"] = {
+      case = "tests/e2e/test_ask_hook.lua: :Duet gives Claude the question hook: hook.lua ask_user, ask.timeout; none with ask.enabled = false",
+    },
     history = { reason = "a table of the history.* options, each listed here" },
     ["history.enabled"] = { case = "tests/e2e/test_history.lua: q sends the annotations and saves nothing" },
     ["history.keep_days"] = {

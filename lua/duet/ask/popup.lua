@@ -7,7 +7,9 @@
 --- moves it into that tab (Popup:follow_tab()), and its window closed from elsewhere opens it
 --- again in the current tab (Popup:reopen()). Typing opens a one-line
 --- input float over the free-text row. A key guard (`guard_ms`) ignores typed keys for a moment
---- after the popup opens while the user was typing. See |duet-ask-popup|.
+--- after the popup opens while the user was typing. With `on_hand_back` (a question the agent's
+--- own question tool asked, through a hook), `t` hands it back: the popup closes and the agent
+--- shows its own dialog. See |duet-ask-popup|.
 
 local place = require("duet.ask.place")
 
@@ -16,6 +18,8 @@ local place = require("duet.ask.place")
 ---@field guard_ms? integer ignore typed keys for this long after opening (0 or nil: none)
 ---@field anchor fun(): duet.ask.Anchor where the popup goes, asked again on each layout change
 ---@field on_done fun(answers: duet.ask.Answer[]|nil) the answers, or nil when dismissed; not called after close()
+---@field on_hand_back? fun() the user hands the question back to the agent's own dialog (`t`, shown in the
+---  key help only with it); not called after close(), and on_done is not called then
 
 ---@class duet.ask.Popup
 ---@field questions duet.ask.Question[]
@@ -32,6 +36,7 @@ local place = require("duet.ask.place")
 ---@field package augroup integer
 ---@field package anchor fun(): duet.ask.Anchor
 ---@field package on_done fun(answers: duet.ask.Answer[]|nil)
+---@field package on_hand_back? fun()
 ---@field package height integer the rows of text the buffer has
 ---@field package width? integer the width the text was wrapped to
 ---@field package guard_until? number typed keys are ignored until this hrtime
@@ -98,6 +103,9 @@ function Popup:keys_help()
   end
   if self.index > 1 then
     parts[#parts + 1] = "<BS> back"
+  end
+  if self.on_hand_back then
+    parts[#parts + 1] = "t agent's dialog"
   end
   parts[#parts + 1] = "<Esc> dismiss"
   return table.concat(parts, " · ")
@@ -512,6 +520,11 @@ function Popup:map_keys()
       self:finish(nil)
     end, "dismiss the question")
   end
+  if self.on_hand_back then
+    map("t", function()
+      self:hand_back()
+    end, "hand the question back to the agent's dialog")
+  end
 end
 
 ---The autocmds: the cursor stays on a choice; a layout change places the popup again; the
@@ -664,6 +677,17 @@ function Popup:finish(answers)
   on_done(answers)
 end
 
+---Hand the question back to the agent's own dialog: close, then on_hand_back (on_done is not
+---called). At most once, and only with on_hand_back.
+function Popup:hand_back()
+  local on_hand_back = self.on_hand_back
+  if self.closed or not on_hand_back then
+    return
+  end
+  self:close()
+  on_hand_back()
+end
+
 ---Close the popup and its input, without an answer (on_done is not called); the focus goes back
 ---to the window it came from, when that is in the current tab. Idempotent.
 function Popup:close()
@@ -725,6 +749,7 @@ function Popup.new(opts)
     prev_win = vim.api.nvim_get_current_win(),
     anchor = opts.anchor,
     on_done = opts.on_done,
+    on_hand_back = opts.on_hand_back,
     height = 1,
   }, Popup)
   local ok, err = pcall(function()

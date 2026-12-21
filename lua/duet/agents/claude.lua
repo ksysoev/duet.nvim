@@ -14,6 +14,12 @@
 ---   (or a file in `tool_input.planFilePath`), and it answers with one line of JSON on stdout,
 ---   `hookSpecificOutput` with `hookEventName = "PreToolUse"`, `permissionDecision` ("allow" or
 ---   "deny") and `permissionDecisionReason`; exit 0 with no output is no decision.
+--- - Question hook (2.1.348, probed in tmux; …/hooks, "Tools that require user interaction"): a
+---   PreToolUse hook of AskUserQuestion. Its input has `tool_input.questions`, each with
+---   `question`, `header`, `options` (`label`, `description`) and `multiSelect`. An allow with
+---   `updatedInput` = `{ questions, answers }` (question text → the label, labels joined with
+---   ", ", or free text) answers it without Claude's dialog; a deny's reason reaches Claude as a
+---   hook error; no decision, or a hook that timed out, shows Claude's own dialog.
 --- - Status hook (|duet-status|): async hooks, which the agent does not wait for, on
 ---   UserPromptSubmit (busy), Stop (done), StopFailure (done: it runs instead of Stop when an API
 ---   error ends the turn; Claude Code 2.1.78 added it, and before 2.1.101 a settings file that
@@ -91,6 +97,7 @@ M.version_args = { "--version" }
 M.capabilities = {
   mcp = true,
   plan_hook = true,
+  question_hook = true,
   system_prompt = true,
   skills = true,
   status = { "busy", "done", "needs_you", "idle" },
@@ -104,6 +111,7 @@ M.capabilities = {
 ---@type table<string, duet.HookEvent[]>
 M.hook_events = {
   plan_review = { { event = "PreToolUse", matcher = "ExitPlanMode" } },
+  ask_user = { { event = "PreToolUse", matcher = "AskUserQuestion" } },
   status = {
     { event = "UserPromptSubmit" },
     { event = "Stop" },
@@ -464,6 +472,78 @@ function M:plan_decision(decision, reason, payload)
     output.hookSpecificOutput.updatedInput = input
   end
   return { exit_code = 0, stdout = utf8.encode(output) }
+end
+
+---The questions in the PreToolUse input of AskUserQuestion (`tool_input.questions`), in duet's
+---shape (`multiSelect` as `multi_select`); duet.agents.read_questions() checks them.
+---@param payload any the hook's input
+---@return table|nil
+---@return string|nil err "ask: …"
+function M:read_questions(payload)
+  payload = util.arg(payload)
+  local input = type(payload) == "table" and util.arg(payload.tool_input) or nil
+  if type(input) ~= "table" then
+    return nil, "ask: no tool_input in the payload"
+  end
+  local list = util.arg(input.questions)
+  if type(list) ~= "table" then
+    return nil, "ask: no questions in the payload"
+  end
+  local questions = {}
+  for i, item in ipairs(list) do
+    item = util.arg(item)
+    if type(item) == "table" then
+      questions[i] = {
+        question = item.question,
+        header = item.header,
+        options = item.options,
+        multi_select = item.multiSelect,
+      }
+    else
+      -- As it is: duet.ask.model.parse() names the problem.
+      questions[i] = item
+    end
+  end
+  return { questions = questions }
+end
+
+---The PreToolUse hook's result for AskUserQuestion: an allow whose `updatedInput` is the
+---payload's `tool_input` (its questions unchanged) with `answers`; without answers, a deny with
+---`reason`; neither, no decision (exit 0, no output: Claude shows its own dialog).
+---@param answers? table<string, string> question text → answer text
+---@param reason? string
+---@param payload? any the hook's input
+---@return duet.broker.HookResult
+function M:question_answer(answers, reason, payload)
+  if answers then
+    payload = util.arg(payload)
+    local input = type(payload) == "table" and util.arg(payload.tool_input) or nil
+    local updated = type(input) == "table" and vim.deepcopy(input) or {}
+    updated.answers = answers
+    return {
+      exit_code = 0,
+      stdout = utf8.encode({
+        hookSpecificOutput = {
+          hookEventName = "PreToolUse",
+          permissionDecision = "allow",
+          updatedInput = updated,
+        },
+      }),
+    }
+  end
+  if reason then
+    return {
+      exit_code = 0,
+      stdout = utf8.encode({
+        hookSpecificOutput = {
+          hookEventName = "PreToolUse",
+          permissionDecision = "deny",
+          permissionDecisionReason = reason,
+        },
+      }),
+    }
+  end
+  return { exit_code = 0 }
 end
 
 -- The status event of each Notification type the hook `status` runs on.

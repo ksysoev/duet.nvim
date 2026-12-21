@@ -138,15 +138,22 @@ T[":Duet gives Claude the plan hook: hook.lua plan_review, plan.timeout; none wi
   reconfigure({ plan = { timeout = 120 } })
   e.open_claude(child)
   local pre = assert(agent_settings(), "no --settings")
-  eq(#pre, 1)
-  eq(pre[1].matcher, "ExitPlanMode")
+  -- The plan hook first, then the question hook (tests/e2e/test_ask_hook.lua).
+  eq(#pre, 2)
+  eq({ pre[1].matcher, pre[2].matcher }, { "ExitPlanMode", "AskUserQuestion" })
   eq({ pre[1].hooks[1].type, pre[1].hooks[1].timeout }, { "command", 120 })
   eq(vim.endswith(pre[1].hooks[1].command, "/bridge/hook.lua plan_review"), true)
 
   reconfigure({ plan = { enabled = false } })
   e.cmd(child, "Duet restart")
   e.wait_for_event(child, "ready", 2)
-  eq(agent_settings(), nil)
+  -- Only the question hook is left.
+  eq(
+    vim.tbl_map(function(entry)
+      return entry.matcher
+    end, agent_settings() or {}),
+    { "AskUserQuestion" }
+  )
 end
 
 -- Criteria 2, 3, 4, 5: the review through the hook -----------------------------------------

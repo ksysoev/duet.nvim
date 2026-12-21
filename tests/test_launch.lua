@@ -148,6 +148,7 @@ T["spec()"]["keeps side, without a capability"]["works"] = function(_, caps)
 end
 
 local PLAN = { mcp = false, plan_hook = true, system_prompt = false }
+local ASK_OFFER = { name = "ask_user", command = { "nvim", "-l", "hook.lua", "ask_user" }, timeout_s = 3600 }
 local STATUS_OFFER = { name = "status", command = { "nvim", "-l", "hook.lua", "status" }, timeout_s = 30, async = true }
 
 -- spec.hooks of an agent with `caps` and `hook_events`, offered `offers`.
@@ -201,6 +202,20 @@ local hook_cases = {
     caps = PLAN,
     events = vim.tbl_extend("force", EVENTS, { status = { { event = "Stop" } } }),
     offers = { OFFER, STATUS_OFFER },
+    want = { HOOK },
+  },
+  {
+    name = "ask_user: kept with capabilities.question_hook, on the adapter's event",
+    caps = { mcp = false, plan_hook = false, system_prompt = false, question_hook = true },
+    events = { ask_user = { { event = "BeforeAsk", matcher = "Ask" } } },
+    offers = { OFFER, ASK_OFFER },
+    want = { vim.tbl_extend("force", ASK_OFFER, { event = "BeforeAsk", matcher = "Ask" }) },
+  },
+  {
+    name = "ask_user: left out without capabilities.question_hook",
+    caps = PLAN,
+    events = vim.tbl_extend("force", EVENTS, { ask_user = { { event = "BeforeAsk" } } }),
+    offers = { OFFER, ASK_OFFER },
     want = { HOOK },
   },
   {
@@ -1068,9 +1083,9 @@ T["options()"]["leaves out the hooks that are off"] = function()
       return hook.name
     end, opts.hooks)
   end
-  eq(names(), { "plan_review", "status" })
-  eq(names({ "plan_review" }), { "status" })
-  eq(names({ "status", "plan_review", "unknown" }), {})
+  eq(names(), { "plan_review", "ask_user", "status" })
+  eq(names({ "plan_review" }), { "ask_user", "status" })
+  eq(names({ "status", "plan_review", "ask_user", "unknown" }), {})
 end
 
 T["options()"]["adds registered parts to the built-in prompt, in order, a replaced one in its place"] = function()
@@ -1291,16 +1306,41 @@ local plan_cases = {
 for _, case in ipairs(plan_cases) do
   T["options()"][case.name] = function()
     local opts = options(case.config)
-    -- The status hook is always offered, after the plan hook: in the background, 30 s.
+    -- The status hook is always offered, after the plan hook and the question hook: in the
+    -- background, 30 s.
+    local ask = { name = "ask_user", command = launch().hook_command("ask_user"), timeout_s = 3600 }
     local status = { name = "status", command = launch().hook_command("status"), timeout_s = 30, async = true }
     if case.timeout_s then
       eq(opts.hooks, {
         { name = "plan_review", command = launch().hook_command("plan_review"), timeout_s = case.timeout_s },
+        ask,
         status,
       })
       eq(opts.hooks[1].command[4], "plan_review")
     else
-      eq(opts.hooks, { status })
+      eq(opts.hooks, { ask, status })
+    end
+  end
+end
+
+local ask_cases = {
+  { name = "the question hook by default: the hook bridge's ask_user, an hour", timeout_s = 3600 },
+  { name = "ask.timeout is the question hook's timeout", config = { ask = { timeout = 120 } }, timeout_s = 120 },
+  { name = "ask.enabled = false: no question hook", config = { ask = { enabled = false } } },
+}
+
+for _, case in ipairs(ask_cases) do
+  T["options()"][case.name] = function()
+    local opts = options(case.config)
+    local names = vim.tbl_map(function(hook)
+      return hook.name
+    end, opts.hooks)
+    if case.timeout_s then
+      eq(names, { "plan_review", "ask_user", "status" })
+      eq(opts.hooks[2], { name = "ask_user", command = launch().hook_command("ask_user"), timeout_s = case.timeout_s })
+      eq(opts.hooks[2].command[4], "ask_user")
+    else
+      eq(names, { "plan_review", "status" })
     end
   end
 end

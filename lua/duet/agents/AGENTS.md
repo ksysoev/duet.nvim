@@ -41,7 +41,8 @@ pi/screen.lua              -- pi's screen: the input box between its rules, dial
   `agent.name ==`/`~=`, belongs only in that agent's adapter modules (`tests/test_conventions.lua`'s `agent-name`).
   A feature that only some agents support gets a capability (or an optional adapter function) and the core asks it.
 - **The core calls adapters through `init.lua`'s wrappers** where one exists: `agents.read_screen`,
-  `agents.submit_text`, `agents.read_plan`, `agents.plan_decision`, `agents.read_status`, `agents.reports`,
+  `agents.submit_text`, `agents.read_plan`, `agents.plan_decision`, `agents.read_questions`,
+  `agents.question_answer`, `agents.read_status`, `agents.reports`,
   `agents.reads_busy`, `agents.hook_off`, `agents.read_conversation`, `agents.read_turn`. Any other call of an adapter function
   (`launch` and `read_config` in `duet.launch`, `format_ref` in the context, `health` in `agents.health()`) is under pcall. The wrappers guard the call,
   check the result and give the core a value it can trust: an adapter that throws or returns nonsense is logged and fails open (no
@@ -88,7 +89,7 @@ pi/screen.lua              -- pi's screen: the input box between its rules, dial
 
 ### Hooks and status
 
-- **Hooks reach an adapter as data.** The session offers duet hooks (`duet.HookOffer`: `plan_review`, `status`); the
+- **Hooks reach an adapter as data.** The session offers duet hooks (`duet.HookOffer`: `plan_review`, `ask_user`, `status`); the
   agent gets one when it has the hook's capability (`HOOK_GATES` in `launch.lua`) and its `hook_events[name]` lists
   the events that run it. The spec has one `duet.HookSpec` per offered hook and event, its `command` the hook bridge
   (`launch.hook_command(name)`): the adapter writes them in the agent's format, so agent event names never leave it.
@@ -96,6 +97,8 @@ pi/screen.lua              -- pi's screen: the input box between its rules, dial
   passes their own `--settings` (Claude); `launch.spec()` then leaves the hook out, and the adapter's health says so.
 - **Plan review**: `read_plan(payload)` finds the plan and `plan_decision(decision?, reason?, payload?)` answers in
   the agent's format. Both pure: no I/O (reading the editor's environment, as Copilot's `COPILOT_HOME`, is fine).
+- **Questions**: `read_questions(payload)` gives the questions in the MCP tool ask_user's shape (the core
+  checks them) and `question_answer(answers?, reason?, payload?)` answers, refuses or gives no decision. Pure.
 - **Status**: `capabilities.status` lists the `duet.StatusEvent`s the agent reports through the hook `status`, read
   by `read_status`, `read_conversation` and `read_turn` (their annotations). An event the
   hook cannot see (an interrupt runs no hook) comes from the screen: with `capabilities.screen_busy`, `read_screen`
