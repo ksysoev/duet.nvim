@@ -662,14 +662,17 @@ T["launch()"]["hooks: the same command line in two sessions, the session's id in
   for _, word in ipairs(one) do
     eq(word:find("s1", 1, true), nil)
   end
-  -- The command is duet's hook bridge, as a shell string, async, with the status hook's timeout.
-  local command = require("duet.util").shell_join(launch.hook_command("status"))
+  -- The command is duet's hook bridge, as a shell string, async, with the status hook's timeout;
+  -- then the prompt hook's, synchronous, with its own.
+  local toml = require("duet.agents.codex").toml
+  local status = toml.string(require("duet.util").shell_join(launch.hook_command("status")))
+  local prompt = toml.string(require("duet.util").shell_join(launch.hook_command("prompt_context")))
   eq(
     one[2],
-    ("hooks.UserPromptSubmit=[{ hooks = [{ type = %s, command = %s, timeout = 30, async = true }] }]"):format(
+    ("hooks.UserPromptSubmit=[{ hooks = [{ type = %s, command = %s, timeout = 30, async = true }] }, "):format(
       '"command"',
-      require("duet.agents.codex").toml.string(command)
-    )
+      status
+    ) .. ("{ hooks = [{ type = %s, command = %s, timeout = 5 }] }]"):format('"command"', prompt)
   )
 end
 
@@ -688,6 +691,67 @@ T["launch()"]["hooks: none on Windows, notify only"] = function()
   vim.fn.has = has
   eq(ok, true)
   eq(overrides(plan.argv), { "notify" })
+end
+
+-- The prompt hook (#801): a synchronous UserPromptSubmit hook, in the status hook's `-c`, after it.
+
+local PROMPT_HOOK = {
+  name = "prompt_context",
+  event = "UserPromptSubmit",
+  command = { "/bin/nvim", "-l", "/p/bridge/hook.lua", "prompt_context" },
+  timeout_s = 5,
+}
+
+---The status hooks and the prompt hook, in the order duet.launch offers them.
+local function all_hooks()
+  local hooks = status_hooks()
+  hooks[#hooks + 1] = PROMPT_HOOK
+  return hooks
+end
+
+local PROMPT_GROUP = '{ hooks = [{ type = "command", command = "/bin/nvim -l /p/bridge/hook.lua prompt_context", '
+  .. "timeout = 5 }] }"
+
+T["launch()"]["hooks: the prompt hook, synchronous, in UserPromptSubmit's -c after the status hook"] = function()
+  local plan = codex():launch(spec({ version = "codex-cli 0.178.0", hooks = all_hooks() }))
+  local status = hook_override("UserPromptSubmit")
+  local want = status:sub(1, -2) .. ", " .. PROMPT_GROUP .. "]"
+  local got = vim.tbl_filter(function(word)
+    return vim.startswith(word, "hooks.UserPromptSubmit=")
+  end, plan.argv)
+  eq(got, { want })
+  -- The other events are as without it.
+  local others = vim.tbl_filter(function(name)
+    return name ~= want
+  end, overrides(plan.argv))
+  eq(
+    others,
+    vim.tbl_filter(function(name)
+      return name ~= "UserPromptSubmit"
+    end, ALL_HOOKS)
+  )
+end
+
+local prompt_hook_off_cases = {
+  { name = "0.149.0", version = "codex-cli 0.149.0" },
+  { name = "no version", version = nil },
+  { name = "the args turn the hooks off", version = "codex-cli 0.178.0", args = { "--disable", "hooks" } },
+  { name = "the user's -c hooks", version = "codex-cli 0.178.0", args = { "-c", "hooks.Stop=[]" } },
+}
+
+for _, case in ipairs(prompt_hook_off_cases) do
+  T["launch()"]["hooks: no prompt hook, " .. case.name] = function()
+    require("duet.config").setup({ agents = { codex = { args = case.args } } })
+    local plan = codex():launch(spec({ version = case.version, hooks = all_hooks() }))
+    for _, word in ipairs(plan.argv) do
+      eq(word:find("prompt_context", 1, true), nil)
+    end
+  end
+end
+
+T["launch()"]["hooks: the prompt hook alone"] = function()
+  local plan = codex():launch(spec({ version = "codex-cli 0.178.0", hooks = { PROMPT_HOOK } }))
+  eq(overrides(plan.argv), { "hooks.UserPromptSubmit=[" .. PROMPT_GROUP .. "]" })
 end
 
 T["has_hooks()"] = MiniTest.new_set()
@@ -804,9 +868,75 @@ for _, case in ipairs(hook_off_cases) do
   end
 end
 
+local prompt_off_cases = {
+  { name = "nothing in the args", args = {}, off = false },
+  { name = "the hooks off", args = { "--disable", "hooks" }, off = true },
+  { name = "the user's -c hooks", args = { "-c", "hooks.Stop=[]" }, off = true },
+  { name = "the user's -c notify alone", args = { "-c", 'notify=["x"]' }, off = false },
+}
+
+for _, case in ipairs(prompt_off_cases) do
+  T["hook_off()"]["prompt_context: " .. case.name] = function()
+    require("duet.config").setup({ agents = { codex = { args = case.args } } })
+    eq(codex():hook_off("prompt_context") ~= nil, case.off)
+  end
+end
+
 T["hook_off()"]["is nil for another hook"] = function()
   require("duet.config").setup({ agents = { codex = { args = { "-c", 'notify=["x"]' } } } })
   eq(codex():hook_off("plan_review"), nil)
+end
+
+T["read_prompt()"] = MiniTest.new_set()
+
+local read_prompt_cases = {
+  { name = "the prompt", payload = { prompt = "what does {this} do?" }, want = "what does {this} do?" },
+  { name = "an empty prompt", payload = { prompt = "" }, want = "" },
+  { name = "an empty agent_id", payload = { prompt = "{this}", agent_id = "" }, want = "{this}" },
+  { name = "no prompt", payload = {}, err = "prompt: no prompt in the payload" },
+  { name = "a prompt null", payload = { prompt = vim.NIL }, err = "prompt: no prompt in the payload" },
+  { name = "a number prompt", payload = { prompt = 5 }, err = "prompt: no prompt in the payload" },
+  { name = "a sub-agent's", payload = { prompt = "{this}", agent_id = "a1" }, err = "prompt: a sub-agent's prompt" },
+  { name = "no payload", payload = vim.NIL, raw = true, err = "prompt: the payload is not an object" },
+}
+
+for _, case in ipairs(read_prompt_cases) do
+  T["read_prompt()"][case.name] = function()
+    local payload = case.payload
+    if not case.raw then
+      payload = vim.tbl_extend("force", {
+        session_id = "019b0c4e-thread",
+        transcript_path = vim.NIL,
+        cwd = "/work",
+        hook_event_name = "UserPromptSubmit",
+        model = "gpt-5.5",
+        permission_mode = "default",
+        turn_id = "turn-1",
+      }, payload)
+    end
+    eq({ codex():read_prompt(payload) }, case.err and { nil, case.err } or { case.want })
+  end
+end
+
+T["prompt_context()"] = MiniTest.new_set()
+
+T["prompt_context()"]["adds the text as additionalContext, on one line of JSON"] = function()
+  local got = codex():prompt_context("ctx:\n\nthis: a.lua:L1")
+  eq(got.exit_code, 0)
+  eq(got.stdout:find("\n", 1, true), nil)
+  eq(vim.json.decode(got.stdout), {
+    hookSpecificOutput = { hookEventName = "UserPromptSubmit", additionalContext = "ctx:\n\nthis: a.lua:L1" },
+  })
+end
+
+T["prompt_context()"]["keeps a long text whole"] = function()
+  local text = ("a"):rep(50000)
+  eq(vim.json.decode(codex():prompt_context(text).stdout).hookSpecificOutput.additionalContext, text)
+end
+
+T["prompt_context()"]["repairs a text that is not UTF-8"] = function()
+  local got = codex():prompt_context("bad \255 byte")
+  eq(vim.json.decode(got.stdout).hookSpecificOutput.additionalContext, "bad \239\191\189 byte")
 end
 
 T["read_status()"] = MiniTest.new_set()
@@ -959,10 +1089,12 @@ end
 T["launch()"]["gets what duet.launch offers a Codex session"] = function()
   local launch = require("duet.launch")
   local s = launch.spec(codex(), assert(launch.options(codex(), "s1", "/work")))
-  eq(#assert(s.hooks, "no hooks"), 6)
+  eq(#assert(s.hooks, "no hooks"), 7)
   eq({ s.hooks[1].name, s.hooks[1].event }, { "status", "agent-turn-complete" })
   eq(s.hooks[1].command, launch.hook_command("status"))
   eq({ s.hooks[6].event, s.hooks[6].async }, { "Interrupt", true })
+  eq({ s.hooks[7].name, s.hooks[7].event, s.hooks[7].async }, { "prompt_context", "UserPromptSubmit", nil })
+  eq(s.hooks[7].command, launch.hook_command("prompt_context"))
   eq(s.mcp ~= nil, true)
   eq(type(s.tool_timeout_ms), "number")
   eq(type(s.system_prompt), "string")

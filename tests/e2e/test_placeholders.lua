@@ -190,6 +190,117 @@ claude["the prompt hook is a synchronous UserPromptSubmit hook after the status 
   eq({ vim.endswith(second.command, " prompt_context"), second.async, second.timeout }, { true, nil, 5 })
 end
 
+-- #801: Codex (the Codex-like fake) runs the prompt hook too: `-c hooks.UserPromptSubmit=[…]`
+-- holds the status hook's group, then the prompt hook's. The case runs its command as Codex runs
+-- it (`sh -c`, Codex's input on stdin) and reads Codex's answer,
+-- `hookSpecificOutput.additionalContext`. Criterion 4 (the real `codex` answers about the line
+-- without a get_context call) needs the real CLI: see "Manual E2E" in the PR.
+local codex, codex_child = e.new_set({ codex = true })
+T["Codex"] = codex
+
+---Run Codex's prompt hook (UserPromptSubmit) with `prompt` typed, as Codex does.
+---@param prompt any
+---@param fields? table more of the payload
+---@return { code: integer, stdout: string, stderr: string }
+local function codex_submit(prompt, fields)
+  return e.codex_hook(
+    codex_child,
+    "UserPromptSubmit",
+    vim.tbl_extend("force", { prompt = prompt }, fields or {}),
+    { hook = "prompt_context" }
+  )
+end
+
+-- #801, criterion 1
+codex["the prompt hook is a synchronous UserPromptSubmit hook after the status one"] = function()
+  e.open_codex(codex_child)
+  local handlers = e.codex_hooks(codex_child, "UserPromptSubmit")
+  eq(#handlers, 2)
+  eq({ vim.endswith(handlers[1].command, " status"), handlers[1].async }, { true, true })
+  eq(
+    { vim.endswith(handlers[2].command, " prompt_context"), handlers[2].async, handlers[2].timeout },
+    { true, false, 5 }
+  )
+end
+
+-- #801, criterion 1
+codex["placeholders.enabled = false gives no prompt hook; the status hook stays"] = function()
+  codex_child.lua([[
+    local opts = vim.deepcopy(require("duet.config").user_opts() or {})
+    require("duet").setup(vim.tbl_deep_extend("force", opts, { placeholders = { enabled = false } }))
+  ]])
+  e.open_codex(codex_child)
+  local handlers = e.codex_hooks(codex_child, "UserPromptSubmit")
+  eq(#handlers, 1)
+  eq({ vim.endswith(handlers[1].command, " status"), handlers[1].async }, { true, true })
+  for _, word in ipairs(e.wait_for_info(codex_child).args) do
+    eq(word:find("prompt_context", 1, true), nil)
+  end
+end
+
+-- #801, criterion 2
+codex["{this} adds the cursor line of the code window, in Codex's format"] = function()
+  e.edit(codex_child, "src/main.lua", e.numbered(20))
+  e.type(codex_child, "12G")
+  e.open_codex(codex_child)
+  local result = codex_submit("what does {this} do?")
+  eq({ result.code, result.stderr }, { 0, "" })
+  eq(vim.json.decode(result.stdout), {
+    hookSpecificOutput = {
+      hookEventName = "UserPromptSubmit",
+      additionalContext = HEADING .. "\n\nthis: src/main.lua:L12",
+    },
+  })
+end
+
+-- #801: a prompt with no registered placeholder, a sub-agent's prompt and a malformed payload add
+-- nothing.
+codex["no placeholder, a sub-agent's prompt or a malformed payload adds nothing"] = function()
+  e.edit(codex_child, "src/main.lua", e.numbered(3))
+  e.open_codex(codex_child)
+  eq(codex_submit("what does this do?"), NONE)
+  eq(codex_submit("a table { x = 1 } and {foo}"), NONE)
+  eq(codex_submit("what does {this} do?", { agent_id = "019b-sub" }), NONE)
+  eq(codex_submit(5, { note = "{this}" }), NONE)
+  local bad = e.codex_hook(codex_child, "UserPromptSubmit", nil, { hook = "prompt_context", input = "{this} {" })
+  eq(bad, NONE)
+end
+
+-- #801, criterion 3
+codex["a Codex session has no get_context line on placeholders"] = function()
+  e.open_codex(codex_child)
+  local args = e.wait_for_info(codex_child).args
+  local prompt
+  for i, word in ipairs(args) do
+    if args[i - 1] == "-c" and vim.startswith(word, "developer_instructions=") then
+      prompt = word
+    end
+  end
+  assert(prompt, "no developer_instructions")
+  eq(prompt:find("open_file", 1, true) ~= nil, true)
+  eq(prompt:find("call `get_context` with `include`", 1, true), nil)
+end
+
+-- #801: a Codex whose args turn its hooks off runs no prompt hook, and gets the line instead.
+codex["a Codex with its hooks off gets the line instead of the prompt hook"] = function()
+  codex_child.lua([[
+    local opts = vim.deepcopy(require("duet.config").user_opts() or {})
+    local args = { "--disable", "hooks" }
+    require("duet").setup(vim.tbl_deep_extend("force", opts, { agents = { codex = { args = args } } }))
+  ]])
+  e.open_codex(codex_child)
+  local args = e.wait_for_info(codex_child).args
+  local prompt
+  for i, word in ipairs(args) do
+    eq(word:find("prompt_context", 1, true), nil)
+    if args[i - 1] == "-c" and vim.startswith(word, "developer_instructions=") then
+      prompt = word
+    end
+  end
+  assert(prompt, "no developer_instructions")
+  eq(prompt:find("call `get_context` with `include`", 1, true) ~= nil, true)
+end
+
 local copilot, copilot_child = e.new_set()
 T["Copilot CLI"] = copilot
 
