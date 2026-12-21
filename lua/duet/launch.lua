@@ -29,6 +29,7 @@ local SPEC_GATES = {
 -- another hook is left out.
 local HOOK_GATES = {
   plan_review = "plan_hook",
+  ask_user = "question_hook",
   status = "status",
   prompt_context = "prompt_hook",
 }
@@ -543,7 +544,8 @@ end
 ---What a session offers its agent, read from the config now: duet's MCP server (the bridge,
 ---with the editor's socket, the session id and the editor's log level in its env), the plan
 ---review hook (an entry of `hooks` named `plan_review`: the hook bridge's command and
----`plan.timeout`, while `plan.enabled`), the status hook (`status`, async: an agent with background
+---`plan.timeout`, while `plan.enabled`), the question hook (`ask_user`: the hook bridge's command and
+---`ask.timeout`, while `ask.enabled`), the status hook (`status`, async: an agent with background
 ---hooks does not wait for it, Copilot runs it in the foreground, at most its timeout; see
 ---|duet-status|), the prompt hook (`prompt_context`, synchronous, after `status`, while
 ---`placeholders.enabled`; see |duet-context-typed|), the system prompt, the skills, the tool timeout and the agent's version
@@ -594,6 +596,10 @@ function M.options(agent, session_id, cwd, hooks_off)
   if config.plan.enabled then
     local hook = { vim.v.progpath, "-l", hook_script, "plan_review" }
     hooks[#hooks + 1] = { name = "plan_review", command = hook, timeout_s = config.plan.timeout }
+  end
+  if config.ask.enabled then
+    local hook = { vim.v.progpath, "-l", hook_script, "ask_user" }
+    hooks[#hooks + 1] = { name = "ask_user", command = hook, timeout_s = config.ask.timeout }
   end
   hooks[#hooks + 1] = {
     name = "status",
@@ -766,7 +772,7 @@ end
 
 ---Build the launch spec for `agent`. Pure. Optional parts in `opts` are kept only when the
 ---adapter's capabilities allow them: `mcp` and `tool_timeout_ms` need `mcp`, the hook
----`plan_review` needs `plan_hook`, the hook `status` needs `status`, the hook `prompt_context` needs `prompt_hook`, `system_prompt` needs `system_prompt`, `skills` needs
+---`plan_review` needs `plan_hook`, the hook `ask_user` needs `question_hook`, the hook `status` needs `status`, the hook `prompt_context` needs `prompt_hook`, `system_prompt` needs `system_prompt`, `skills` needs
 ---`skills`, `fork` needs `fork`, `resume` needs `resume`, `read_only` needs `read_only`, `side` nothing (it is information, not a demand), `version` an adapter with `version_args`, `config` one with `read_config`. Each offered hook the agent may run becomes one entry of `spec.hooks` per event of
 ---the adapter's `hook_events[name]` (none: no entry), in the order of the offers, then of the
 ---events; `spec.hooks` is nil when it has none. A hook the adapter's `hook_off` says this agent

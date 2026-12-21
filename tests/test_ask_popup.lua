@@ -26,14 +26,17 @@ local QUESTIONS = {
 }
 
 ---Open a popup in the child over the editor with `questions` (default QUESTIONS) and `guard_ms`;
----its answers go to `_G.done` (`{ answers }`, `answers` vim.NIL when dismissed).
+---its answers go to `_G.done` (`{ answers }`, `answers` vim.NIL when dismissed). With
+---`hand_back`, it has on_hand_back, which counts its calls in `_G.handed`.
 ---@param questions? table
 ---@param guard_ms? integer
-local function open(questions, guard_ms)
+---@param hand_back? boolean
+local function open(questions, guard_ms, hand_back)
   child.lua(
     [[
-    local questions, guard_ms = ...
+    local questions, guard_ms, hand_back = ...
     _G.done = nil
+    _G.handed = 0
     _G.popup = assert(require("duet.ask.popup").Popup.new({
       questions = questions,
       guard_ms = guard_ms,
@@ -43,9 +46,12 @@ local function open(questions, guard_ms)
       on_done = function(answers)
         _G.done = { answers or vim.NIL }
       end,
+      on_hand_back = hand_back and function()
+        _G.handed = _G.handed + 1
+      end or nil,
     }))
   ]],
-    { questions or QUESTIONS, guard_ms or 0 }
+    { questions or QUESTIONS, guard_ms or 0, hand_back == true }
   )
 end
 
@@ -152,6 +158,38 @@ T["<Esc>, q and :q dismiss"] = function()
     child.type_keys(unpack(keys))
     eq({ keys[1], wait_done() }, { keys[1], vim.NIL })
   end
+end
+
+T["with on_hand_back, t hands the question back: shown in the key help, closes, no answer"] = function()
+  open({ QUESTIONS[1] }, 0, true)
+  eq(shown().lines[#shown().lines], " j/k move · <CR> pick · 1-3 pick · i type · t agent's dialog · <Esc> dismiss")
+  child.type_keys("t")
+  h.settle(50)
+  eq({ child.lua_get("_G.handed"), child.lua_get("_G.done") }, { 1, vim.NIL })
+  eq(child.lua_get("vim.api.nvim_win_is_valid(_G.popup.win)"), false)
+  -- At most once, and not after close().
+  child.lua("_G.popup:hand_back()")
+  eq(child.lua_get("_G.handed"), 1)
+end
+
+T["without on_hand_back, t is not bound and not in the key help"] = function()
+  open({ QUESTIONS[1] })
+  eq(shown().lines[#shown().lines], " j/k move · <CR> pick · 1-3 pick · i type · <Esc> dismiss")
+  local mapped = [[
+    return #vim.tbl_filter(function(map)
+      return map.lhs == "t"
+    end, vim.api.nvim_buf_get_keymap(_G.popup.buf, "n"))
+  ]]
+  eq(child.lua(mapped), 0)
+  child.lua("_G.popup:hand_back()")
+  eq({ shown() ~= vim.NIL, child.lua_get("_G.done"), child.lua_get("_G.handed") }, { true, vim.NIL, 0 })
+end
+
+T["the key guard ignores t too"] = function()
+  open({ QUESTIONS[1] }, 60000, true)
+  child.type_keys("t")
+  h.settle(50)
+  eq({ shown() ~= vim.NIL, child.lua_get("_G.handed") }, { true, 0 })
 end
 
 T["close() closes without an answer, and goes back to the window it came from"] = function()

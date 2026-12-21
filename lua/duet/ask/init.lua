@@ -7,7 +7,9 @@
 --- Terminal, Insert and Replace mode; when it left one, or a key came within `review.key_guard_ms` before, the popup's
 --- key guard ignores typed keys for `review.key_guard_ms`. The popup lies over the bottom rows of
 --- the asking session's terminal window in the current tab, else in the middle of the editor.
---- The MCP tool `ask_user` (duet.tools.ask_user) calls this; so may a hook. See |duet-ask-popup|.
+--- The MCP tool `ask_user` (duet.tools.ask_user) calls this, and so does the hook `ask_user`
+--- (duet.ask.hook), whose question may also be handed back to the agent's own dialog
+--- (`on_hand_back`). See |duet-ask-popup|.
 
 local util = require("duet.util")
 
@@ -23,6 +25,8 @@ local IDLE_POLL_MS = 50
 ---@field session_id string the asking agent session
 ---@field questions duet.ask.Question[]
 ---@field on_answer fun(answers: duet.ask.Answer[]|nil, err: string|nil) the answers, nil when dismissed (or with `err` when the popup could not open); not called after Handle:cancel()
+---@field on_hand_back? fun() the user handed the question back to the agent's own dialog (the popup's `t`,
+---  bound only with it); on_answer is not called then, nor this after Handle:cancel()
 
 ---A question that waits: Handle:cancel() ends it without an answer.
 ---@class duet.ask.Handle
@@ -182,6 +186,10 @@ local function open(self, opts, last_key)
       release(self)
       opts.on_answer(answers)
     end,
+    on_hand_back = opts.on_hand_back and function()
+      release(self)
+      opts.on_hand_back()
+    end or nil,
   })
   if not popup then
     require("duet.log").error("%s", err)

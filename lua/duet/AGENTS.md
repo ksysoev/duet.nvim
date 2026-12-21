@@ -66,6 +66,7 @@ ask/init.lua               -- the agent's question that waits: one per session, 
 ask/model.lua              -- questions and answers: the tool's input, the result's text (pure)
 ask/place.lua              -- where the question popup goes (pure)
 ask/popup.lua              -- the question popup: its float, keys, input and key guard
+ask/hook.lua               -- the hook ask_user's handler: the agent's own question tool, in the popup
 show.lua                   -- documents shown to the user, and the recent ones
 status.lua                 -- agent status for a statusline and notifications
 diagrams.lua               -- Mermaid diagrams rendered as text by an external CLI
