@@ -1006,6 +1006,100 @@ T["plan_decision()"]["repairs a reason that is not UTF-8"] = function()
   eq(vim.json.decode(got.stdout).hookSpecificOutput.permissionDecisionReason, "bad \239\191\189 byte")
 end
 
+-- read_prompt(), prompt_context(): the synchronous UserPromptSubmit hook (#798) ----------------
+
+T["read_prompt()"] = MiniTest.new_set()
+
+local read_prompt_cases = {
+  { name = "the prompt", payload = { prompt = "what does {this} do?" }, want = "what does {this} do?" },
+  { name = "an empty prompt", payload = { prompt = "" }, want = "" },
+  { name = "no prompt", payload = { hook_event_name = "UserPromptSubmit" }, err = "prompt: no prompt in the payload" },
+  { name = "a prompt null", payload = { prompt = vim.NIL }, err = "prompt: no prompt in the payload" },
+  { name = "a number prompt", payload = { prompt = 5 }, err = "prompt: no prompt in the payload" },
+  { name = "no payload", payload = vim.NIL, err = "prompt: no prompt in the payload" },
+}
+
+for _, case in ipairs(read_prompt_cases) do
+  T["read_prompt()"][case.name] = function()
+    eq({ claude():read_prompt(case.payload) }, case.err and { nil, case.err } or { case.want })
+  end
+end
+
+T["prompt_context()"] = MiniTest.new_set()
+
+T["prompt_context()"]["adds the text as additionalContext, on one line of JSON"] = function()
+  local got = claude():prompt_context("ctx:\n\nthis: a.lua:L1")
+  eq(got.exit_code, 0)
+  eq(got.stdout:find("\n", 1, true), nil)
+  eq(vim.json.decode(got.stdout), {
+    hookSpecificOutput = { hookEventName = "UserPromptSubmit", additionalContext = "ctx:\n\nthis: a.lua:L1" },
+  })
+end
+
+T["prompt_context()"]["repairs a text that is not UTF-8"] = function()
+  local got = claude():prompt_context("bad \255 byte")
+  eq(vim.json.decode(got.stdout).hookSpecificOutput.additionalContext, "bad \239\191\189 byte")
+end
+
+---The number of characters Claude Code counts in `s` (UTF-16 code units).
+local function utf16_len(s)
+  local n = 0
+  for char in s:gmatch("[%z\1-\127\192-\255][\128-\191]*") do
+    n = n + (#char == 4 and 2 or 1)
+  end
+  return n
+end
+
+local function context_of(text)
+  return vim.json.decode(claude():prompt_context(text).stdout).hookSpecificOutput.additionalContext
+end
+
+local cap_cases = {
+  -- 5 lines of 2,999 ASCII characters and a line end: cut after the third line.
+  { name = "ASCII lines: at the last line end", line = ("a"):rep(2999) .. "\n", count = 5, keep = 3 },
+  -- 2-byte characters count once: 3 lines of 3,999 of them.
+  { name = "2-byte characters: by characters, not bytes", line = ("é"):rep(3999) .. "\n", count = 3, keep = 2 },
+  -- One long line of 4-byte characters (2 units each): cut inside it, between characters.
+  { name = "a long line of 4-byte characters: inside it", line = ("😀"):rep(6000), count = 1 },
+}
+
+for _, case in ipairs(cap_cases) do
+  T["prompt_context()"]["over the cap, " .. case.name] = function()
+    local m = require("duet.agents.claude")
+    local text = case.line:rep(case.count)
+    local got = context_of(text)
+    eq(utf16_len(got) <= m.MAX_CONTEXT, true)
+    eq(require("duet.utf8").is_valid(got), true)
+    eq(vim.endswith(got, "\n" .. m.CUT_NOTE), true)
+    local kept = got:sub(1, #got - #m.CUT_NOTE - 1)
+    if case.keep then
+      eq(kept, case.line:rep(case.keep):sub(1, -2))
+    else
+      eq(vim.startswith(text, kept), true)
+      eq(utf16_len(kept) > m.MAX_CONTEXT - #m.CUT_NOTE - 10, true)
+    end
+  end
+end
+
+T["prompt_context()"]["at the cap, unchanged"] = function()
+  local text = ("a"):rep(require("duet.agents.claude").MAX_CONTEXT - 2) .. "😀"
+  eq(context_of(text), text)
+end
+
+T["launch()"]["hooks: the prompt hook, synchronous, on UserPromptSubmit after the status hook"] = function()
+  local offers = {
+    { name = "status", command = PROMPT_HOOK.command, timeout_s = 30, async = true },
+    { name = "prompt_context", command = { "/bin/nvim", "-l", "/p/bridge/hook.lua", "prompt_context" }, timeout_s = 5 },
+  }
+  local spec_ = require("duet.launch").spec(claude(), { cwd = "/w", session_id = "s1", hooks = offers })
+  local plan = claude():launch(spec({ hooks = spec_.hooks }))
+  local prompt = { type = "command", command = "/bin/nvim -l /p/bridge/hook.lua prompt_context", timeout = 5 }
+  eq(decoded_files(plan)[SETTINGS_PATH].hooks.UserPromptSubmit, {
+    { hooks = { { type = "command", command = STATUS_CMD, timeout = 30, async = true } } },
+    { hooks = { prompt } },
+  })
+end
+
 T["plan_hook_conflicts()"] = MiniTest.new_set()
 
 ---A settings table with one PreToolUse entry of `matcher` running `command`.

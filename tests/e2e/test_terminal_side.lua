@@ -455,7 +455,7 @@ off["a hook is not given to the agent, and gives no decision when it runs"] = fu
   end, given)
   eq(#plan_hooks, 1)
   e.cmd(child, "wincmd p")
-  local side = start_side(2, { hooks_off = { "plan_review", "status" } })
+  local side = start_side(2, { hooks_off = { "plan_review", "status", "prompt_context" } })
   eq(hook_events(side.job), {})
   local plan = vim.json.encode({
     session_id = "abc123",

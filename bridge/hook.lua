@@ -26,6 +26,10 @@
 -- script's body runs under `xpcall` and the settle's work under `pcall`; every exit is a `cquit`.
 -- An empty payload is none; a JSON null in it is `vim.NIL`. stdout carries the handler's `stdout`
 -- only, written with `io.stdout` and flushed.
+--
+-- The hook `prompt_context` runs on every prompt the user submits, and the agent waits for it: a
+-- payload with no `{word}` in it at all exits 0 at once, before boot.lua starts or connects
+-- (duet.context.typed).
 
 -- When the process started, before anything else: the agent starts a hook's process when its event
 -- happens, so this is close to the event (bridge and editor share the machine's clock). The submit
@@ -59,6 +63,13 @@ local function main()
   else
     -- selene: allow(incorrect_standard_library_use)
     input, read_err = io.stdin:read("*a")
+  end
+
+  -- A prompt with no placeholder: nothing to add, so no editor is asked. The editor still decides
+  -- which of the names typed are registered.
+  if arg and arg[1] == "prompt_context" and type(input) == "string" and not input:find("{[%w_]+}") then
+    vim.cmd("cquit 0")
+    return
   end
 
   -- boot.lua next: it puts duet's Lua modules on package.path.

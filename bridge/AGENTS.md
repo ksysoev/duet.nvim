@@ -68,6 +68,8 @@ Details: `rpc.lua`, `call.lua`.
 - **The MCP bridge** exits 0 when stdin closes (the broker cancels the channel's requests) and 1 when the editor is
   gone, after answering each call in flight with an `isError` result. An editor that does not answer a call in time
   fails that call with `duet: the editor is not responding`; the bridge goes on.
+- **The hook `prompt_context` runs on every prompt, and the agent waits for it**: a payload with no `{word}` exits 0
+  before `boot.start`, so no editor is asked; the editor decides which names typed are placeholders.
 - **Tools only over MCP.** A tool name with the hook prefix `hook:` is refused before any submit, as an unknown tool:
   hooks run through `hook.lua` only.
 - **The hook's order**: `hook.lua` passes a time as `started`, so the editor can order the hooks of one agent when
