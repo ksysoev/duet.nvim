@@ -161,6 +161,24 @@ T["{class}"]["never the tree's root, which may share a class's type (Python's mo
   eq(get("class", ctx_for(buf, { cursor = { 3, 0 } }))[1].text, "a.c:L2-L4")
 end
 
+T["{class}"]["a use of a C struct is not the struct"] = function()
+  local buf = fixture(
+    "a.c",
+    { "struct point { int x; };", "struct point;", "int f(void) {", "  struct point *p = 0;", "  return 0;", "}" },
+    "c"
+  )
+  eq(get("class", ctx_for(buf, { cursor = { 4, 4 } })), { nil, nil, "no class at the cursor" })
+  eq(get("class", ctx_for(buf, { cursor = { 2, 0 } })), { nil, nil, "no class at the cursor" })
+  eq(get("class", ctx_for(buf, { cursor = { 1, 16 } }))[1].text, "a.c:L1")
+end
+
+T["{function} in code injected in another language (a Markdown code block)"] = function()
+  local buf =
+    fixture("a.md", { "# Title", "", "```lua", "local function foo()", "  return 1", "end", "```" }, "markdown")
+  local result = get("function", ctx_for(buf, { cursor = { 5, 2 } }))[1]
+  eq(result.text, "a.md:L4-L6")
+end
+
 T["{class}"]["is empty in Lua, and says why"] = function()
   local buf = fixture("a.lua", LUA, "lua")
   eq(get("class", ctx_for(buf, { cursor = { 4, 0 } })), { nil, nil, "no class at the cursor" })

@@ -47,6 +47,17 @@ M.CLASS_TYPES = {
   abstract_class_declaration = true,
 }
 
+-- C and C++ give a use of a type (`struct point *p;`, `struct point;`) the type of its
+-- definition: of these, only a node with a body defines one.
+local NEEDS_BODY = { struct_specifier = true, union_specifier = true, enum_specifier = true, class_specifier = true }
+
+---Whether `node`, of a type in a type list, is a definition rather than a use of one.
+---@param node TSNode
+---@return boolean
+local function defines(node)
+  return not NEEDS_BODY[node:type()] or node:field("body")[1] ~= nil
+end
+
 ---The innermost node at the cursor whose type is in `types`. The tree's root never counts:
 ---a parser's root may share a type with a class (Python's `module`).
 ---@param ctx duet.Context
@@ -60,10 +71,13 @@ local function enclosing(ctx, types)
     local filetype = vim.bo[buf].filetype
     return nil, ("no Treesitter parser for %s"):format(filetype ~= "" and filetype or "this buffer")
   end
-  -- get_node() reads the trees the parser has: parse the buffer as it is now.
-  parser:parse()
-  local node = vim.treesitter.get_node({ bufnr = buf, pos = { ctx.cursor[1] - 1, ctx.cursor[2] } })
-  while node and not types[node:type()] do
+  -- get_node() reads the trees the parser has: parse the cursor's line as it is now, code
+  -- injected there (a Markdown code block, a Vue script) included, and look in the innermost
+  -- language at the cursor.
+  local row = ctx.cursor[1] - 1
+  parser:parse({ row, row + 1 })
+  local node = vim.treesitter.get_node({ bufnr = buf, pos = { row, ctx.cursor[2] }, ignore_injections = false })
+  while node and not (types[node:type()] and defines(node)) do
     node = node:parent()
   end
   if node and not node:parent() then

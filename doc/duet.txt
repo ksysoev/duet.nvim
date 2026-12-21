@@ -4758,8 +4758,10 @@ list and buffers keep their order. Lists hold at most 200 items, followed by
 `{function}` and `{class}` use Treesitter: the innermost node at the cursor
 whose type is one of a built-in list of common function and class node
 types (`function_declaration`, `method_definition`, `class_definition`,
-`struct_specifier`, …). Without a Treesitter parser for the buffer's
-language they are empty. `{diff}` holds staged and unstaged changes alike,
+`struct_specifier`, …), in the language at the cursor (a code block in
+Markdown is its own language). A C or C++ struct, union, enum or class
+counts only where it is defined, not where it is used. Without a
+Treesitter parser for the buffer's language they are empty. `{diff}` holds staged and unstaged changes alike,
 of the file on disk: changes you have not written are not in it. It waits for
 git, 1 s at most, and is empty when the file has no changes, is not
 tracked, or is not in a git repository. When nothing is sent because a
