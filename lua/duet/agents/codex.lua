@@ -1206,6 +1206,14 @@ local function check_hooks(agent, version, features_off)
         .. "; turn the feature on (`[features] hooks = true`, or `--enable hooks` in agents.codex.args) "
         .. "for busy, needs you and idle"
     )
+    if has == true and require("duet.config").get().placeholders.enabled then
+      -- duet still gives the prompt hook (it cannot see the feature at launch), so no get_context line.
+      vim.health.warn(
+        "typed placeholders: Codex's hooks feature is off, so a {name} typed in Codex's prompt adds no "
+          .. "context, and duet's system prompt does not ask Codex to call get_context for it",
+        { "Turn the feature on (`[features] hooks = true`), or turn placeholders off (placeholders.enabled)" }
+      )
+    end
   elseif has == true then
     vim.health.ok(
       "agent status: busy, needs you, done and idle through duet's Codex hooks. Codex asks once to trust them "
@@ -1213,6 +1221,7 @@ local function check_hooks(agent, version, features_off)
         .. "(Neovim updated or installed elsewhere, duet moved, a Neovim whose path changes on every start such "
         .. 'as an AppImage); "Continue without trusting" leaves '
         .. (own_notify(agent) and "busy from duet's sends only" or "done only, through notify")
+        .. ", and typed placeholders add no context"
     )
   elseif has == false then
     vim.health.warn(

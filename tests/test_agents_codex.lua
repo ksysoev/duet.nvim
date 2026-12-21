@@ -1378,9 +1378,10 @@ T["health()"] = MiniTest.new_set()
 ---@param env? table<string, string>
 ---@param args? string[] the adapter's `args`
 ---@param files? { home?: string, system?: string, managed?: string, managed_dir?: boolean } `managed_dir`: a directory in the managed file's place
+---@param config? table more of duet's config, over the agent's
 ---@return string[] reports
 ---@return table<integer, any> advice the advice each report was given, by its index
-local function health_reports(lines, env, args, files)
+local function health_reports(lines, env, args, files, config)
   local dir = vim.fn.tempname()
   vim.fn.mkdir(dir .. "/home", "p")
   local script = dir .. "/codex"
@@ -1406,7 +1407,9 @@ local function health_reports(lines, env, args, files)
   require("duet.agents.codex").SYSTEM_CONFIG = dir .. "/system.toml"
   require("duet.agents.codex").MANAGED_CONFIG = dir .. "/managed.toml"
   env = vim.tbl_extend("keep", env or {}, { CODEX_HOME = dir .. "/home" })
-  require("duet.config").setup({ agents = { codex = { cmd = { script }, env = env, args = args } } })
+  require("duet.config").setup(
+    vim.tbl_extend("force", { agents = { codex = { cmd = { script }, env = env, args = args } } }, config or {})
+  )
   local reports, advice = {}, {}
   local saved = { ok = vim.health.ok, warn = vim.health.warn, info = vim.health.info }
   for kind in pairs(saved) do
@@ -1428,7 +1431,8 @@ end
 local HOOKS_ON = "ok: agent status: busy, needs you, done and idle through duet's Codex hooks. Codex asks once "
   .. 'to trust them ("Hooks need review": answer "Trust all and continue"), and again whenever the hook command '
   .. "changes (Neovim updated or installed elsewhere, duet moved, a Neovim whose path changes on every start such "
-  .. 'as an AppImage); "Continue without trusting" leaves done only, through notify'
+  .. 'as an AppImage); "Continue without trusting" leaves done only, through notify, and typed placeholders '
+  .. "add no context"
 
 T["health()"]["reports the version and the sign-in (duet.agents reports plan review)"] = function()
   local reports = health_reports({
@@ -1601,8 +1605,23 @@ local FEATURES_OFF = "info: agent status: done only, through notify: duet's Code
   .. "its hooks feature off (`codex features list`: hooks false); turn the "
   .. "feature on (`[features] hooks = true`, or `--enable hooks` in agents.codex.args) for busy, needs you and idle"
 
+-- #801: with the feature off, Codex runs no prompt hook, and duet gives no get_context line.
+local PLACEHOLDERS_OFF = "warn: typed placeholders: Codex's hooks feature is off, so a {name} typed in Codex's "
+  .. "prompt adds no context, and duet's system prompt does not ask Codex to call get_context for it"
+
 local features_health_cases = {
-  { name = "hooks false: done only", features = "apps  stable  true\\nhooks  stable  false", want = FEATURES_OFF },
+  {
+    name = "hooks false: done only, and placeholders add nothing",
+    features = "apps  stable  true\\nhooks  stable  false",
+    want = FEATURES_OFF,
+    placeholders = true,
+  },
+  {
+    name = "hooks false, placeholders off: done only",
+    features = "hooks  stable  false",
+    want = FEATURES_OFF,
+    config = { placeholders = { enabled = false } },
+  },
   { name = "hooks true: on", features = "hooks  stable  true", want = HOOKS_ON },
   {
     name = "features list fails: on, and says it could not ask",
@@ -1624,8 +1643,11 @@ for _, case in ipairs(features_health_cases) do
   T["health()"]["asks Codex whether its hooks feature is on: " .. case.name] = function()
     local calls = vim.fn.tempname()
     local script = features_script(calls, case.features, case.code)
-    local reports = health_reports(script)
+    local reports = health_reports(script, nil, nil, nil, case.config)
     vim.fn.delete(calls)
+    if case.placeholders then
+      eq(table.remove(reports), PLACEHOLDERS_OFF)
+    end
     eq(reports[#reports], case.want)
     local unknown = {}
     for _, line in ipairs(reports) do
@@ -1718,6 +1740,7 @@ T["health()"]["gives the managed notify's warning the verdict of features list"]
     end
   end
   eq(found, true)
+  eq(table.remove(reports), PLACEHOLDERS_OFF)
   eq(reports[#reports], FEATURES_OFF)
 end
 
@@ -1876,7 +1899,7 @@ end
 local OWN_NOTIFY = {
   "info: agents.codex.cmd or args set notify with -c: yours runs instead of duet's, so duet's Codex hooks "
     .. "alone report the agent status",
-  (HOOKS_ON:gsub("leaves done only, through notify$", "leaves busy from duet's sends only")),
+  (HOOKS_ON:gsub("leaves done only, through notify, ", "leaves busy from duet's sends only, ")),
 }
 
 T["health()"]["checks no config file when args set notify"] = function()
