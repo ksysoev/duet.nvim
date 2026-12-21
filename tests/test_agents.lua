@@ -784,6 +784,8 @@ local prompt_context_cases = {
   { name = "no prompt_context", agent = fake("x"), want = NONE },
   { name = "not a table", agent = contexter("ctx"), want = NONE },
   { name = "an exit code out of range", agent = contexter({ exit_code = -1 }), want = NONE },
+  -- Claude Code takes exit 2 of UserPromptSubmit as a refusal of the prompt.
+  { name = "an exit code other than 0", agent = contexter({ exit_code = 2, stdout = "no" }), want = NONE },
   { name = "stdout not a string", agent = contexter({ exit_code = 0, stdout = {} }), want = NONE },
   {
     name = "an adapter that throws",

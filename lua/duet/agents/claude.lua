@@ -497,8 +497,8 @@ M.MAX_CONTEXT = 10000
 M.CUT_NOTE = "(cut: the rest is too long for the prompt hook; call duet's get_context for it)"
 
 ---`text` (valid UTF-8) within M.MAX_CONTEXT characters: as it is when it fits, else cut at a
----character boundary, at the last line end before the cut when that keeps at least half of it
----(a long line is cut inside), and ended with a line of M.CUT_NOTE.
+---character boundary, at the last line end before the cut when that keeps at least half of the
+---bytes kept up to the cut (a long line is cut inside), and ended with a line of M.CUT_NOTE.
 ---@param text string
 ---@return string
 local function within_cap(text)

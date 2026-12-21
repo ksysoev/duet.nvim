@@ -585,13 +585,19 @@ end
 
 ---The result of the hook `prompt_context` for the agent: the adapter's `prompt_context`, adding `text`
 ---as context to the prompt. An adapter without it, one that fails or returns no hook result adds
----nothing: exit 0 and no output (the error is logged), as the hook fails open.
+---nothing: exit 0 and no output (the error is logged), as the hook fails open. So does a result
+---with another exit code than 0: the agent may take it as a refusal of the user's prompt.
 ---@param agent duet.Agent
 ---@param text string the context to add
 ---@param payload? any the hook's input, for an adapter whose answer echoes it
 ---@return duet.broker.HookResult
 function M.prompt_context(agent, text, payload)
-  return hook_answer(agent, "prompt_context", text, payload)
+  local result = hook_answer(agent, "prompt_context", text, payload)
+  if result.exit_code ~= 0 then
+    require("duet.log").error("agents: %s prompt_context returned exit code %d, not 0", agent.name, result.exit_code)
+    return { exit_code = 0 }
+  end
+  return result
 end
 
 ---Whether the agent reports the status event `event` (its `capabilities.status` lists it).

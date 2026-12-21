@@ -2979,8 +2979,9 @@ Fields:
                   the agent's format, adding `text` (the context of the
                   placeholders) to the prompt; `payload` is the hook's
                   input, as `read_prompt` got it. `result` is
-                  `{ exit_code, stdout? }`, as for `plan_decision`. Must be
-                  pure. If it fails, or returns something else, the hook adds
+                  `{ exit_code, stdout? }`, as for `plan_decision`, with
+                  `exit_code` 0. Must be pure. If it fails, or returns
+                  something else (another exit code included), the hook adds
                   nothing (exit 0, no output). Claude Code's adapter writes
                   `hookSpecificOutput.additionalContext` as one line of JSON.
 - `read_status`   (required with `status`)
