@@ -4989,8 +4989,8 @@ cursor moved in between gives the new line. Turn both off with
 
 In the agent's terminal, each placeholder of a registered name is
 highlighted with |hl-DuetPlaceholder| on the lines the window shows: in the
-input box as you type it, and in the history where the agent echoes your
-prompt. The highlights follow the output and the scrolling, at most once
+input box as you type it, in the history where the agent echoes your
+prompt, and in the agent's own output too (`"{file}"` in code it prints). The highlights follow the output and the scrolling, at most once
 per |duet-config-links-debounce_ms|, and a provider registered later is
 highlighted from then on. |duet-config-placeholders-enabled| off clears
 them at the next pass, in sessions already running too. A placeholder
