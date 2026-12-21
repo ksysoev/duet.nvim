@@ -118,8 +118,10 @@
 ---   after the hook's `timeout_s`. It runs the hook's command for a text with a `{word}` and
 ---   appends what it prints to `prompt.text` after a blank line. A subagent's prompt (the
 ---   `subagent` tool's `sessions.prompt` runs the hook too, core/src/tool/plugin/subagent.ts at
----   v2.6.7) is left alone: its session is told apart as for the turn events. The hook runs once
----   per `messageID`, and a text that ends with its answer already (a second instance's
+---   v2.6.7) is left alone: its session is told apart as for the turn events (one lookup of its
+---   parent, shared by every caller while it is out; a session opencode cannot say the parent of
+---   in time is the main one, so its prompt gets the context). The hook runs once per
+---   `messageID`, and a text that ends with its answer already (a second instance's
 ---   registration saw the same prompt) gets it no second time; the `mention` offsets of the
 ---   prompt's files and skills point into the user's text before it, so they still match
 ---   (https://opencode.ai/docs/build/plugins/server). v1 (1.19.6) has no prompt hook (its
@@ -767,16 +769,16 @@ function M.plugin_source(spec, major)
       "const roots = new Set();",
       "// The longest wait for a session's parent, in ms.",
       "const lookupMs = " .. json(M.PARENT_LOOKUP_MS, file) .. ";",
-      "// The sessions whose parent is being asked of opencode: a lookup still out, once timed out,",
-      "// is not asked again nor waited for.",
-      "const asking = new Set();",
+      "// The lookups of a session's parent still out, by session: a caller while one is out shares",
+      "// its answer (two prompt hooks of one new session wait for the same one); once it has timed out",
+      "// it is not asked again nor waited for.",
+      "const asking = new Map();",
       "// Whether session `id` has a parent, asked of opencode (`ctx.session.get`): true or false, or",
-      "// undefined when the lookup fails, outlasts lookupMs, or one is still out. An answer, even a",
-      "// late one, goes into `children` or `roots`. Never rejects.",
-      "const hasParent = (ctx, id) =>",
-      "  new Promise((resolve) => {",
-      "    if (asking.has(id)) return resolve(undefined);",
-      "    asking.add(id);",
+      "// undefined when the lookup fails or outlasts lookupMs. An answer, even a late one, goes into",
+      "// `children` or `roots`. Never rejects.",
+      "const hasParent = (ctx, id) => {",
+      "  if (asking.has(id)) return asking.get(id);",
+      "  const lookup = new Promise((resolve) => {",
       "    let timer;",
       "    const done = (answer) => {",
       "      clearTimeout(timer);",
@@ -801,6 +803,9 @@ function M.plugin_source(spec, major)
       "        done(answer);",
       "      });",
       "  });",
+      "  asking.set(id, lookup);",
+      "  return lookup;",
+      "};",
       "// Whether session `id` is a subagent's. One created in an earlier process (a continued one) had",
       "// no session.created in this one: its parent is looked up, until opencode answers. No parent",
       "// known is the main one.",

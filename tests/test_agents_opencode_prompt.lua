@@ -454,4 +454,24 @@ T["under node"]["a subagent's prompt is left alone; the main session's gets the 
   eq(runs, 1)
 end
 
+T["under node"]["two registrations of a subagent's new prompt share one lookup of its parent"] = function()
+  local text = "what does {this} do?"
+  local out, runs = drive_under_node({
+    -- ses_new: a subagent's session whose session.created has not come yet; opencode answers
+    -- its parent a little later, after both registrations asked.
+    "let asked = 0;",
+    "const get = ({ sessionID }) => {",
+    "  asked += 1;",
+    '  return new Promise((r) => setTimeout(() => r({ id: sessionID, parentID: "ses_1" }), 50));',
+    "};",
+    "const cleanups = [await plugin.setup(makeCtx(get)), await plugin.setup(makeCtx(get))];",
+    'const event = prompt("ses_new", "msg_1", ' .. vim.json.encode(text) .. ");",
+    "await Promise.all(registrations.map((register) => register(event)));",
+    "cleanups.forEach((cleanup) => cleanup());",
+    "out = [event.prompt.text, asked];",
+  })
+  eq(out, { text, 1 })
+  eq(runs, 0)
+end
+
 return T
