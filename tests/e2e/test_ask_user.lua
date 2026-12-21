@@ -368,7 +368,12 @@ end
 
 main["while the question waits the status is needs you; after the answer it no longer is"] = function()
   connect(true)
+  -- The session's own status once it is ready: "starting" until the first ready read.
+  h.wait(function()
+    return status() ~= "starting"
+  end)
   local before = status()
+  eq(before ~= "needs_you", true)
   request(1, { question() })
   wait_popup()
   eq(status(), "needs_you")
