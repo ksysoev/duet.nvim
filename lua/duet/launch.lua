@@ -395,15 +395,30 @@ function M.hook_command(name)
 end
 
 -- Parts of the built-in system prompt, in the order they were first registered.
----@type { name: string, text: string|fun(): string|nil }[]
+---@type { name: string, text: string|fun(agent?: duet.Agent, hooks?: string[]): string|nil }[]
 local prompt_parts = {}
+
+---Whether `agent` runs duet's hook `name` when offered: its capability allows it, the adapter
+---gives it an event, and its `hook_off` gives no reason against it.
+---@param agent duet.Agent
+---@param name string
+---@return boolean
+local function runs_hook(agent, name)
+  local cap = HOOK_GATES[name]
+  if not cap or not (agent.capabilities or {})[cap] then
+    return false
+  end
+  local events = (agent.hook_events or {})[name] or {}
+  return #events > 0 and not require("duet.agents").hook_off(agent, name)
+end
 
 ---Add a part to the built-in system prompt, or replace the part with the same name (it keeps
 ---its place). Parts are joined with a blank line, in the order they were first registered.
----A function is called when a session starts; a nil or empty result (or an error, logged)
----leaves its part out.
+---A function is called when a session starts, with the session's agent (the adapter) and the
+---names of duet's hooks it runs (both nil when M.system_prompt() is called without them); a nil
+---or empty result (or an error, logged) leaves its part out.
 ---@param name string
----@param text string|fun(): string|nil
+---@param text string|fun(agent?: duet.Agent, hooks?: string[]): string|nil
 function M.register_system_prompt(name, text)
   vim.validate("name", name, "string")
   vim.validate("text", text, { "string", "function" })
@@ -418,9 +433,11 @@ end
 
 ---The system prompt a session starts with: the `system_prompt` option when it is a string,
 ---none when it is `false` or "", else the registered parts joined with a blank line (nil if
----none).
+---none). A function part is called with `agent` and `hooks`.
+---@param agent? duet.Agent the session's agent
+---@param hooks? string[] the names of duet's hooks the session's agent runs
 ---@return string|nil
-function M.system_prompt()
+function M.system_prompt(agent, hooks)
   local option = require("duet.config").get().system_prompt
   if option == false or option == "" then
     return nil
@@ -431,7 +448,7 @@ function M.system_prompt()
   for _, part in ipairs(prompt_parts) do
     local text = part.text ---@type unknown a function part may give anything: checked below
     if type(text) == "function" then
-      local ok, result = pcall(text)
+      local ok, result = pcall(text, agent, hooks)
       if not ok then
         require("duet.log").error("launch: system prompt part %s failed: %s", part.name, result)
         result = nil
@@ -600,6 +617,16 @@ function M.options(agent, session_id, cwd, hooks_off)
   hooks = vim.tbl_filter(function(hook)
     return not vim.list_contains(hooks_off or {}, hook.name)
   end, hooks)
+  -- The hooks the agent will run, for the parts of the system prompt that depend on them.
+  local runs = vim
+    .iter(hooks)
+    :filter(function(hook)
+      return runs_hook(agent, hook.name)
+    end)
+    :map(function(hook)
+      return hook.name
+    end)
+    :totable()
   return {
     cwd = cwd,
     session_id = session_id,
@@ -609,7 +636,7 @@ function M.options(agent, session_id, cwd, hooks_off)
       env = { NVIM = address, DUET_SESSION = session_id, DUET_LOG_LEVEL = level, DUET_LUA_DIR = lua_dir },
     },
     hooks = hooks,
-    system_prompt = caps.system_prompt and M.system_prompt() or nil,
+    system_prompt = caps.system_prompt and M.system_prompt(agent, runs) or nil,
     -- duet's skills tell the agent to call duet's tools: none for an agent without them.
     skills = caps.skills and caps.mcp and M.skills() or nil,
     tool_timeout_ms = config.tool_timeout_ms,
@@ -778,8 +805,7 @@ function M.spec(agent, opts)
   local hooks = {}
   local events_of = agent.hook_events or {}
   for _, offer in ipairs(opts.hooks or {}) do
-    local cap = HOOK_GATES[offer.name]
-    if cap and caps[cap] and not require("duet.agents").hook_off(agent, offer.name) then
+    if runs_hook(agent, offer.name) then
       for _, ev in ipairs(events_of[offer.name] or {}) do
         hooks[#hooks + 1] = {
           name = offer.name,
@@ -1165,6 +1191,25 @@ M.register_system_prompt("ask", function()
   return "When you need the user to choose or decide something, ask with your own tool for questions if "
     .. "you have one; otherwise call `ask_user` (1 to 4 questions, 2 to 4 options each; the user may type "
     .. "an answer of their own) rather than asking in prose."
+end)
+
+-- Typed placeholders (|duet-context-typed|): an agent that runs the hook `prompt_context` gets
+-- their context when the user submits the prompt; one that does not (no `prompt_hook`, or its
+-- `hook_off` says why) is told to fetch it with `get_context`.
+M.register_system_prompt("placeholders", function(_, hooks)
+  if not require("duet.config").get().placeholders.enabled then
+    return nil
+  end
+  if vim.list_contains(hooks or {}, "prompt_context") then
+    return nil
+  end
+  local names = vim.tbl_map(function(name)
+    return "`{" .. name .. "}`"
+  end, require("duet.context").names())
+  return "When the user's message contains one of duet's placeholders, "
+    .. table.concat(names, ", ")
+    .. ", it stands for their editor context: call `get_context` with `include` set to the names "
+    .. 'in it (without braces, e.g. `["this"]`), each once, and answer with what it returns.'
 end)
 
 -- The built-in skills. A feature adds its skill here, with M.register_skill().

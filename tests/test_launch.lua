@@ -1119,13 +1119,15 @@ T["options()"]["adds registered parts to the built-in prompt, in order, a replac
   end)
   L.register_system_prompt("one", "first part, replaced")
   local parts = vim.split(options().system_prompt, "\n\n", { plain = true })
-  -- The built-in parts (duet's, the review loop's, explain's, ask's), then the registered ones.
-  eq(#parts, 6)
+  -- The built-in parts (duet's, the review loop's, explain's, ask's, the typed placeholders'),
+  -- then the registered ones.
+  eq(#parts, 7)
   eq(parts[1]:find("duet_ping", 1, true) ~= nil, true)
   eq(parts[2]:find("request_review", 1, true) ~= nil, true)
   eq(parts[3]:find("`explain`", 1, true) ~= nil, true)
   eq(parts[4]:find("`ask_user`", 1, true) ~= nil, true)
-  eq({ parts[5], parts[6] }, { "first part, replaced", "second part" })
+  eq(parts[5]:find("`get_context`", 1, true) ~= nil, true)
+  eq({ parts[6], parts[7] }, { "first part, replaced", "second part" })
   -- No part on review-pr, which is gone.
   eq(options().system_prompt:find("review-pr", 1, true), nil)
   -- A string option replaces them all.
@@ -1139,7 +1141,82 @@ T["options()"]["the ask part prefers the agent's own question tool, and is left 
   eq(part:find("`ask_user`", 1, true) ~= nil, true)
   local off = assert(options({ ask = { enabled = false } }).system_prompt, "no system prompt")
   eq(off:find("ask_user", 1, true), nil)
-  eq(#vim.split(off, "\n\n", { plain = true }), 3)
+  eq(#vim.split(off, "\n\n", { plain = true }), 4)
+end
+
+---The system prompt's part on typed placeholders for `a`, after setup(`config`), with the hooks
+---`hooks_off` off: nil when it has none.
+---@param a duet.Agent
+---@param config? table
+---@param hooks_off? string[]
+---@return string|nil
+local function placeholders_part(a, config, hooks_off)
+  require("duet.config").setup(config or {})
+  local opts = assert(launch().options(a, "s1", "/w", hooks_off), "no options")
+  return vim.iter(vim.split(opts.system_prompt or "", "\n\n", { plain = true })):find(function(part)
+    return part:find("placeholders", 1, true) ~= nil
+  end)
+end
+
+---An agent with every capability and the prompt hook, which runs on one event; `hook_off`
+---gives the reason it cannot run it, if any.
+---@param why? string
+---@return duet.Agent
+local function prompt_hook_agent(why)
+  local a = agent(vim.tbl_extend("force", EVERY, { prompt_hook = true }))
+  a.hook_events = { prompt_context = { { event = "Submit" } } }
+  a.hook_off = function()
+    return why
+  end
+  return a
+end
+
+T["options()"]["the placeholders part names every registered placeholder, for an agent without the prompt hook"] = function()
+  require("duet.context").register("ticket", function()
+    return { text = "T-1", data = {} }
+  end)
+  local part = assert(placeholders_part(agent(EVERY)), "no placeholders part")
+  require("duet.context").unregister("ticket")
+  eq(part:find("call `get_context` with `include`", 1, true) ~= nil, true)
+  for _, name in ipairs(require("duet.context").names()) do
+    eq({ name, part:find("`{" .. name .. "}`", 1, true) ~= nil }, { name, true })
+  end
+  eq(part:find("`{ticket}`", 1, true) ~= nil, true)
+end
+
+T["options()"]["the placeholders part: none when the agent runs the prompt hook, or placeholders.enabled is false"] = function()
+  eq(placeholders_part(prompt_hook_agent()), nil)
+  eq(placeholders_part(agent(EVERY), { placeholders = { enabled = false } }), nil)
+  eq(placeholders_part(prompt_hook_agent(), { placeholders = { enabled = false } }), nil)
+end
+
+T["options()"]["the placeholders part: there when an agent with the prompt hook does not run it"] = function()
+  -- Its hook_off gives a reason (Claude Code: the user's args pass --settings).
+  eq(placeholders_part(prompt_hook_agent("the user's --settings")) ~= nil, true)
+  -- A side session without it.
+  eq(placeholders_part(prompt_hook_agent(), nil, { "prompt_context" }) ~= nil, true)
+  -- No event to run it on.
+  local a = prompt_hook_agent()
+  a.hook_events = {}
+  eq(placeholders_part(a) ~= nil, true)
+end
+
+T["options()"]["a function part gets the session's agent and the duet hooks it runs"] = function()
+  local L = launch()
+  local got
+  L.register_system_prompt("agent", function(a, hooks)
+    got = { a, hooks }
+    return nil
+  end)
+  local a = agent(EVERY)
+  assert(L.options(a, "s1", "/w"), "no options")
+  -- The fake runs plan_review alone: no status or prompt_hook capability.
+  eq(got, { a, { "plan_review" } })
+  local p = prompt_hook_agent()
+  assert(L.options(p, "s1", "/w"), "no options")
+  eq(got[2], { "prompt_context" })
+  L.system_prompt()
+  eq(got, {})
 end
 
 T["options()"]["the explain part asks for the tour and the notes the protocol asks for"] = function()
