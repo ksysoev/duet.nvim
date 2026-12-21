@@ -740,7 +740,8 @@ links ~
         `integer` (default: `100`)
         With `highlight`, how often, at most, the links are underlined
         again while output changes or the window scrolls, in milliseconds.
-        They are also underlined once it stops.
+        They are also underlined once it stops. The placeholders typed in
+        the agent's terminal are highlighted as often (|hl-DuetPlaceholder|).
                                          *duet-config-links-replace_filetypes*
     replace_filetypes ~
         `string[]` (default: `{ "snacks_dashboard", "alpha", "dashboard",`
@@ -1136,7 +1137,10 @@ placeholders ~
         the system prompt that asks it to fetch them with
         |duet-tools-get_context| (|duet-context-typed|). `false`: neither,
         and they reach the agent as typed. Read when a session starts:
-        sessions already running keep theirs (|:Duet-restart|).
+        sessions already running keep theirs (|:Duet-restart|). It also
+        turns on the highlighting of the placeholders in the agent's
+        terminal (|hl-DuetPlaceholder|), which reads it at each pass: off,
+        the highlights go in running sessions too.
 
                                                              *duet-config-ask*
 ask ~
@@ -4981,6 +4985,18 @@ to call
 then read when the agent calls the tool, not when you submit the prompt: a
 cursor moved in between gives the new line. Turn both off with
 |duet-config-placeholders-enabled|.
+
+In the agent's terminal, each placeholder of a registered name is
+highlighted with |hl-DuetPlaceholder| on the lines the window shows: in the
+input box as you type it, and in the history where the agent echoes your
+prompt. The highlights follow the output and the scrolling, at most once
+per |duet-config-links-debounce_ms|, and a provider registered later is
+highlighted from then on. |duet-config-placeholders-enabled| off clears
+them at the next pass, in sessions already running too.
+
+                                                          *hl-DuetPlaceholder*
+DuetPlaceholder   A placeholder typed in the agent's terminal.
+                  Linked to `Special`.
 
                                                        *duet-context-ctx*
 A provider gets a context table: `buf`, `win`, `cursor` (`{ line, col }`,
