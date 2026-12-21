@@ -41,7 +41,10 @@
 --- or needs you. A hook that started before the first of the two reads that changed the status
 --- (to idle or to busy) and arrives after the change applies as usual if it is a done or an idle,
 --- and is dropped if it is a busy or a needs you (it would bring back what the screen ended, or a
---- needs you the user has answered). See |duet-status|.
+--- needs you the user has answered). While duet itself asks the user a question for the session
+--- (duet.ask, M.ask()), its status is needs you whatever the agent reports: a mask over the
+--- agent's own status, which the screen check and the reports go on reading underneath. See
+--- |duet-status|.
 
 local M = {}
 
@@ -85,6 +88,7 @@ local M = {}
 ---@field dialog_at? number when the last needs you applied (vim.uv.hrtime())
 ---@field done_turn? string the turn of the last done applied that gave one (its `turn`)
 ---@field busy_reported? boolean the agent has reported a busy (from its hook) that started a turn in this session
+---@field asking? integer the questions duet asks the user for the session now (M.ask()): its status is needs you
 ---@field stale_at? number when the first read of the run that last changed a status ran (vim.uv.hrtime(),
 ---  its quiet_at or working_at): a busy or needs you whose hook started before it is dropped
 
@@ -186,11 +190,12 @@ local function state_of(session)
   return state
 end
 
----The session's status: "exited" once the agent no longer runs (or the session was released), else
----what its agent reported last, else its lifecycle state ("starting" or "running").
+---The agent's own status of the session (without duet's question, M.ask()): "exited" once the
+---agent no longer runs (or the session was released), else what its agent reported last, else
+---its lifecycle state ("starting" or "running").
 ---@param session duet.Session
 ---@return duet.Status
-function M.get(session)
+local function own(session)
   local lifecycle = session:state()
   if lifecycle ~= "starting" and lifecycle ~= "running" then
     return "exited"
@@ -200,6 +205,20 @@ function M.get(session)
     return state.reported
   end
   return lifecycle == "starting" and "starting" or "running"
+end
+
+---The session's status: "exited" once the agent no longer runs (or the session was released),
+---else "needs_you" while duet asks the user a question for it (M.ask()), else what its agent
+---reported last, else its lifecycle state ("starting" or "running").
+---@param session duet.Session
+---@return duet.Status
+function M.get(session)
+  local status = own(session)
+  local state = states[session]
+  if status ~= "exited" and state and (state.asking or 0) > 0 then
+    return "needs_you"
+  end
+  return status
 end
 
 ---Run the listeners of `event` with the session's data, each under pcall (an error is logged).
@@ -258,7 +277,7 @@ end
 ---@param session duet.Session
 ---@return boolean
 local function checked(session)
-  local now = M.get(session)
+  local now = own(session)
   return now == "busy" or (now == "needs_you" and state_of(session).dialog ~= "none")
 end
 
@@ -268,7 +287,7 @@ end
 ---@return boolean
 local function fast_reads(session)
   local state = state_of(session)
-  return M.get(session) == "needs_you"
+  return own(session) == "needs_you"
     and state.dialog == "pending"
     and (vim.uv.hrtime() - (state.dialog_at or 0)) / 1e6 < DIALOG_WAIT_MS
 end
@@ -349,7 +368,7 @@ local function read_screen(session)
     require("duet.log").debug("status: session %s: screen check: %s", session.id, err)
     return session:ended() ~= nil or slow_down(session)
   end
-  if M.get(session) == "needs_you" and state.dialog == "pending" then
+  if own(session) == "needs_you" and state.dialog == "pending" then
     if not screen.ready then
       -- Its dialog: from now on at the usual interval (sync_check starts the check again). Any
       -- not-ready read counts: a picker or a focus change the user brings up before the agent draws
@@ -370,7 +389,7 @@ local function read_screen(session)
     require("duet.log").debug("status: session %s: needs you with no dialog: not checked", session.id)
     return true
   end
-  if M.get(session) == "needs_you" and screen.ready and screen.busy == true then
+  if own(session) == "needs_you" and screen.ready and screen.busy == true then
     -- Its dialog seen, and gone: the agent works.
     state.quiet = 0
     state.quiet_at = nil
@@ -609,7 +628,7 @@ function M.report(session, event, opts)
     emit(turn, session, turn == "turn_started" and "agent" or nil)
   end
   local is_changed = changed(session)
-  local now = M.get(session)
+  local now = own(session)
   -- A done not seen notifies once (focus lost, it is not seen though shown); each needs you not
   -- shown is a new question.
   local notice = NOTICES[now]
@@ -720,6 +739,35 @@ function M.sent(session)
   end
   state.turn = true
   emit("turn_started", session, "send")
+end
+
+---Duet asks the user a question for the session (duet.ask): until the returned function runs,
+---the session's status is needs you, whatever its agent reports (the agent's reports, and the
+---screen check on them, go on underneath). Runs "changed" when the status changes, and notifies
+---as a needs you does when the terminal is not in view. Questions held together count: the mask
+---ends with the last.
+---@param session duet.Session
+---@return fun() release ends this hold; once
+function M.ask(session)
+  local state = state_of(session)
+  state.asking = (state.asking or 0) + 1
+  ensure_autocmds()
+  require("duet.log").debug("status: session %s: needs you (duet asks a question)", session.id)
+  if changed(session) and M.get(session) == "needs_you" and not session:is_in_view() then
+    require("duet.util").notify(NOTICES.needs_you:format(session:label()))
+  end
+  local released = false
+  return function()
+    if released then
+      return
+    end
+    released = true
+    state.asking = math.max(0, (state.asking or 1) - 1)
+    if state.asking == 0 then
+      state.asking = nil
+    end
+    changed(session)
+  end
 end
 
 ---The session's lifecycle changed (duet.terminal tells): it was ready for the first time, it
