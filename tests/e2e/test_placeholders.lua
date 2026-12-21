@@ -374,27 +374,27 @@ highlight["scrolled back, the placeholders in the history are highlighted"] = fu
   e.open_agent(highlight_child, table.concat(lines, "\n"))
   e.wait_for_terminal(highlight_child, "line 100: {file}")
   local s = #"line 1: "
-  -- The window shows the end of the output: line 1 is not highlighted.
+  -- The window shows the end of the output: the last line is highlighted, line 1 is not (a
+  -- pass that ran while the output was printed may have marked it, until the next pass).
+  local top, bottom = row_of("line 1:"), row_of("line 100:")
+  local function marked(row)
+    return vim.tbl_contains(marks(), function(m)
+      return m[1] == row
+    end, { predicate = true })
+  end
   h.wait(function()
-    return #marks() > 0
+    return marked(bottom) and not marked(top)
   end)
-  local first = marks()[1]
-  eq(first[1] > row_of("line 1:"), true)
+  eq({ marked(bottom), marked(top) }, { true, false })
   e.normal_mode(highlight_child)
   e.type(highlight_child, "gg")
-  local want = { row_of("line 1:"), s, s + #"{file}" }
+  local want = { top, s, s + #"{file}" }
   h.wait(function()
     return vim.deep_equal(marks()[1], want)
   end)
   eq(marks()[1], want)
   -- The window's lines only: the last line printed is no longer shown.
-  local last = row_of("line 100:")
-  eq(
-    vim.tbl_contains(marks(), function(m)
-      return m[1] == last
-    end, { predicate = true }),
-    false
-  )
+  eq(marked(bottom), false)
 end
 
 -- #800, criterion 4
