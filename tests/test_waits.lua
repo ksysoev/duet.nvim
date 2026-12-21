@@ -19,6 +19,8 @@ local MAX_PLAIN_DEFAULT = 255
 local SELF = vim.fs.normalize(vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p"))
 local TESTS = vim.fs.dirname(SELF)
 
+local linecov = dofile(TESTS .. "/linecov.lua")
+
 local SLEEP = "a sleep: wait for a condition with h.wait, or h.settle(ms) for a check that nothing happens"
 local NO_CONDITION =
   "a wait with no condition: wait for one with h.wait, or h.settle(ms) for a check that nothing happens"
@@ -325,18 +327,21 @@ T["no test waits without a condition or with an unscaled timeout"] = function()
   local files = vim.fn.globpath(TESTS, "**/*.lua", true, true)
   local scanned = 0
   local found = {}
-  for _, file in ipairs(files) do
-    if vim.fs.normalize(file) ~= SELF then
-      scanned = scanned + 1
-      local lines = vim.fn.readfile(file)
-      for n, line in ipairs(lines) do
-        local why = offence(line, next_code_line(lines, n))
-        if why then
-          table.insert(found, ("%s:%d: %s (%s)"):format(file, n, vim.trim(line), why))
+  -- The scan runs no counted file: off the coverage line hook, it takes seconds, not minutes.
+  linecov.paused(function()
+    for _, file in ipairs(files) do
+      if vim.fs.normalize(file) ~= SELF then
+        scanned = scanned + 1
+        local lines = vim.fn.readfile(file)
+        for n, line in ipairs(lines) do
+          local why = offence(line, next_code_line(lines, n))
+          if why then
+            table.insert(found, ("%s:%d: %s (%s)"):format(file, n, vim.trim(line), why))
+          end
         end
       end
     end
-  end
+  end)
   eq(scanned > 0, true)
   eq(found, {})
 end

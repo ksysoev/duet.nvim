@@ -32,6 +32,8 @@ local T = MiniTest.new_set()
 local SELF = vim.fs.normalize(vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p"))
 local ROOT = vim.fs.dirname(vim.fs.dirname(SELF))
 
+local linecov = dofile(ROOT .. "/tests/linecov.lua")
+
 local MARKER = "^%-%-%s*convention%-ok:%s*([%w%-]+):%s*%S"
 
 -- The modules of lua/duet/agents/ that are not an adapter: the registry and the health probe.
@@ -700,10 +702,13 @@ end
 T["the plugin's sources follow the conventions"] = function()
   local files = vim.fn.globpath(ROOT, "{lua,bridge,plugin}/**/*.lua", true, true)
   local found = {}
-  for _, file in ipairs(files) do
-    local rel = vim.fs.normalize(file):sub(#ROOT + 2)
-    vim.list_extend(found, violations(rel, vim.fn.readfile(file)))
-  end
+  -- The scan runs no counted file: off the coverage line hook, it takes seconds, not minutes.
+  linecov.paused(function()
+    for _, file in ipairs(files) do
+      local rel = vim.fs.normalize(file):sub(#ROOT + 2)
+      vim.list_extend(found, violations(rel, vim.fn.readfile(file)))
+    end
+  end)
   eq(#files > 20, true)
   eq(found, {})
 end
