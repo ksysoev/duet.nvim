@@ -1287,48 +1287,60 @@ function E.start_hook(child, name, input, opts)
   return hook
 end
 
----The entry of `event` (of `matcher`, else the first) in the settings file that `:Duet` gave
----Claude Code (the Claude-like fake, `--settings`), and the agent's info.
+---The entry of `event` in the settings file that `:Duet` gave Claude Code (the Claude-like fake,
+---`--settings`), and the agent's info: the first whose matcher is `filter.matcher` (any when nil)
+---and whose command ends with duet's hook `filter.hook` (any when nil).
 ---@param child table
 ---@param event string
----@param matcher? string
+---@param filter? { matcher?: string, hook?: string }
 ---@return table entry
 ---@return table info
-local function claude_hook_entry(child, event, matcher)
+local function claude_hook_entry(child, event, filter)
+  filter = filter or {}
   local info = E.wait_for_info(child)
   local at = vim.fn.index(info.args, "--settings")
   assert(at >= 0, "no --settings")
   local hooks = vim.json.decode(table.concat(vim.fn.readfile(info.args[at + 2]), "\n")).hooks
   local entries = assert(hooks[event], "no hook of " .. event)
   for _, entry in ipairs(entries) do
-    if matcher == nil or entry.matcher == matcher then
+    if
+      (filter.matcher == nil or entry.matcher == filter.matcher)
+      and (filter.hook == nil or vim.endswith(entry.hooks[1].command, " " .. filter.hook))
+    then
       return entry, info
     end
   end
-  error(("no entry of %s with the matcher %s"):format(event, tostring(matcher)), 2)
+  error(
+    ("no entry of %s with the matcher %s for the hook %s"):format(
+      event,
+      tostring(filter.matcher),
+      tostring(filter.hook)
+    ),
+    2
+  )
 end
 
 ---Start the hook of `event` that `:Duet` gave Claude Code (the Claude-like fake) in its settings
 ---file (`--settings`), as Claude runs it: its command with `sh -c`, in the agent's environment
 ---(the editor's socket and the current session, or `opts.session`), Claude's input with `fields`
----on stdin. The entry is the one of `opts.matcher`, else the event's first. Does not wait: wait
----for the bridge with `wait_exit()`.
+---on stdin (or `opts.input` as is). The entry is the first of `opts.matcher` and duet's hook
+---`opts.hook` (claude_hook_entry()). Does not wait: wait for the bridge with `wait_exit()`.
 ---@param child table
 ---@param event string e.g. "PreToolUse"
 ---@param fields? table over the payload's session_id, transcript_path, cwd and hook_event_name
----@param opts? { matcher?: string, session?: string }
+---@param opts? { matcher?: string, hook?: string, session?: string, input?: string }
 ---@return duet.e2e.Bridge
 ---@return table entry the settings' entry it runs
 function E.start_claude_hook(child, event, fields, opts)
   opts = opts or {}
-  local entry, info = claude_hook_entry(child, event, opts.matcher)
+  local entry, info = claude_hook_entry(child, event, { matcher = opts.matcher, hook = opts.hook })
   local payload = vim.tbl_extend("force", {
     session_id = "abc123",
     transcript_path = "/tmp/transcript.jsonl",
     cwd = child.project,
     hook_event_name = event,
   }, fields or {})
-  local hook = E.start_hook(child, nil, vim.json.encode(payload), {
+  local hook = E.start_hook(child, nil, opts.input or vim.json.encode(payload), {
     command = { "sh", "-c", entry.hooks[1].command },
     env = { NVIM = info.env.NVIM, DUET_SESSION = opts.session or info.env.DUET_SESSION },
   })
@@ -1336,17 +1348,26 @@ function E.start_claude_hook(child, event, fields, opts)
 end
 
 ---Run the hook of `event` that `:Duet` gave Claude Code (the Claude-like fake) in its settings
----file (`--settings`), as Claude runs it (E.start_claude_hook(), the event's first entry, which
----must be async). Waits until it has exited and returns its exit code, stdout and stderr.
+---file (`--settings`), as Claude runs it (E.start_claude_hook()). The hook is duet's `opts.hook`
+---(default "status", which must be async; any other must not be): the entry under the event whose
+---command ends with that name. Waits until it has exited and returns its exit code, stdout and
+---stderr.
 ---@param child table
 ---@param event string e.g. "UserPromptSubmit"
 ---@param fields? table over the payload's session_id, transcript_path, cwd and hook_event_name
 ---@param session? string the session id (`DUET_SESSION`)
+---@param opts? { hook?: string, input?: string } `input`: stdin as is, in place of the payload
 ---@return { code: integer, stdout: string, stderr: string }
-function E.claude_hook(child, event, fields, session)
-  local entry = claude_hook_entry(child, event)
-  assert(entry.hooks[1].async == true, "the hook of " .. event .. " is not async")
-  local hook = E.start_claude_hook(child, event, fields, { session = session })
+function E.claude_hook(child, event, fields, session, opts)
+  opts = opts or {}
+  local name = opts.hook or "status"
+  local entry = claude_hook_entry(child, event, { hook = name })
+  if name == "status" then
+    assert(entry.hooks[1].async == true, "the hook of " .. event .. " is not async")
+  else
+    assert(entry.hooks[1].async == nil, ("the hook %s of %s is async"):format(name, event))
+  end
+  local hook = E.start_claude_hook(child, event, fields, { hook = name, session = session, input = opts.input })
   local code = hook:wait_exit()
   return { code = code, stdout = hook.stdout, stderr = hook.stderr }
 end

@@ -472,6 +472,7 @@ Defaults: >lua
         },
       },
       plan = { enabled = true, approve = "prompt", timeout = 3600 },
+      placeholders = { enabled = true },
       ask = { enabled = true, timeout = 3600 },
       history = { enabled = true, keep_days = 30 },
       status = { screen_check_ms = 2000 },
@@ -1121,6 +1122,19 @@ plan ~
         review stays open: `q` then sends the annotations as a prompt.
         duet sets no timeout of its own. Read when a session starts:
         sessions already running keep theirs.
+
+                                                    *duet-config-placeholders*
+placeholders ~
+    `table`
+    Placeholders typed in the agent's own prompt (|duet-context-typed|).
+                                            *duet-config-placeholders-enabled*
+    enabled ~
+        `boolean` (default: `true`)
+        Give the agent duet's prompt hook (an agent with the `prompt_hook`
+        capability: Claude Code), which adds the context of the `{name}`
+        placeholders you type in its prompt. `false`: none, and they reach
+        the agent as typed. Read when a session starts: sessions already
+        running keep theirs (|:Duet-restart|).
 
                                                              *duet-config-ask*
 ask ~
@@ -2071,6 +2085,9 @@ require("duet.agents").register({adapter})          *duet.agents.register()*
     without `read_plan`, `plan_decision` and `hook_events.plan_review`, on
     one with the `question_hook` capability but without `read_questions`,
     `question_answer` and `hook_events.ask_user`, and
+    one whose `prompt_hook` capability is not a boolean, or is `true`
+    without `read_prompt`, `prompt_context` and
+    `hook_events.prompt_context`, and
     on one with a `status` capability that is not a non-empty list of
     status events, or without `read_status` and `hook_events.status`, on
     one whose `hook_off` or `read_conversation` is not a function, on one
@@ -2098,8 +2115,9 @@ and how to give it duet's MCP server, hooks and system prompt. The rest of
 duet only talks to adapters. Built-in adapters:
 
   `claude`    Claude Code (https://code.claude.com). Supports the MCP server,
-              plan review, the system prompt and the agent status
-              (|duet-status|).
+              plan review, the system prompt, the agent status
+              (|duet-status|) and placeholders typed in its prompt
+              (|duet-context-typed|).
   `codex`     OpenAI Codex CLI (https://github.com/openai/codex). Supports
               the MCP server, the system prompt and the agent status
               (|duet-status|: through Codex's hooks from Codex 0.150.0
@@ -2796,6 +2814,10 @@ Then add what the agent supports, one field at a time (all below):
   (|duet-review-ask|) that knows what the main one does, and cannot edit.
 - `resume` (the capability): a restart that resumes the conversation by id
   in place of the user's flag that continues the most recent one.
+- `prompt_hook` (the capability) with `read_prompt`, `prompt_context` and
+  `hook_events.prompt_context`: placeholders typed in the agent's own
+  prompt (|duet-context-typed|), for a CLI that runs a command when the
+  user submits a prompt and adds its answer to it.
 - `read_screen`: readiness and the input box, from the agent's real
   screens (step 4 below).
 
@@ -2804,7 +2826,7 @@ Fields:
 - `cmd`           `string[]`: the command line before any added arguments.
 - `capabilities`  `{ mcp, plan_hook, system_prompt, skills?, status?,`
                   `question_hook?, screen_busy?, status_trust?, fork?,`
-                  `resume?, read_only? }`, all
+                  `resume?, read_only?, prompt_hook? }`, all
                   `boolean` but `status`. duet turns off features whose
                   capability is `false` (or missing, for those with a
                   `?`). `status` lists
@@ -2842,7 +2864,15 @@ Fields:
                   answers from it: duet asks in its popup
                   (|duet-tools-ask_user|). It needs `read_questions` and
                   `question_answer`. Claude Code's adapter has it.
-- `hook_events`   (required with `plan_hook`, `question_hook` or `status`)
+                  `prompt_hook` says that the agent runs a hook, and waits
+                  for it, when the user submits a prompt, and adds the
+                  hook's answer to it as context: duet's hook
+                  `prompt_context` then resolves the placeholders typed in
+                  the prompt (|duet-context-typed|). It needs `read_prompt`,
+                  `prompt_context` and `hook_events.prompt_context`. Claude
+                  Code's adapter has it.
+- `hook_events`   (required with `plan_hook`, `question_hook`, `status` or
+                  `prompt_hook`)
                   `table<string, event[]>`:
                   for each duet hook the agent can run, the agent's events
                   that run it, each `{ event = string, matcher = string? }`
@@ -2852,7 +2882,8 @@ Fields:
                   `plan_review` on the event `PreToolUse` with the matcher
                   `ExitPlanMode`, `ask_user` on `PreToolUse` with the
                   matcher `AskUserQuestion` (only from Claude Code 2.1.85
-                  on, the same way as `StopFailure` below), and `status`
+                  on, the same way as `StopFailure` below),
+                  `prompt_context` on `UserPromptSubmit`, and `status`
                   on `UserPromptSubmit`,
                   `Stop`, `StopFailure` (only from Claude Code 2.1.78 on:
                   its `launch` leaves it out for an older or unknown
@@ -2996,6 +3027,24 @@ Fields:
                   so is a failure. Claude Code's adapter writes an allow
                   whose `updatedInput` is `tool_input` with `answers`, or a
                   deny with the reason.
+- `read_prompt`   (required with `prompt_hook`)
+                  `fun(self, payload): text|nil, err`: the prompt as the
+                  user typed it, in the input of the agent's hook
+                  `prompt_context` (|duet-context-typed|), decoded from JSON
+                  (JSON null is `vim.NIL`). Return `nil` and a message
+                  (`"prompt: …"`) when the input has no prompt: the hook then
+                  adds nothing. Must be pure. Claude Code's adapter reads
+                  `prompt`.
+- `prompt_context` (required with `prompt_hook`)
+                  `fun(self, text, payload?): result`: the hook's answer in
+                  the agent's format, adding `text` (the context of the
+                  placeholders) to the prompt; `payload` is the hook's
+                  input, as `read_prompt` got it. `result` is
+                  `{ exit_code, stdout? }`, as for `plan_decision`, with
+                  `exit_code` 0. Must be pure. If it fails, or returns
+                  something else (another exit code included), the hook adds
+                  nothing (exit 0, no output). Claude Code's adapter writes
+                  `hookSpecificOutput.additionalContext` as one line of JSON.
 - `read_status`   (required with `status`)
                   `fun(self, payload): event|nil, err`: the status event in
                   the input of the agent's hook `status` (|duet-status|),
@@ -3151,7 +3200,12 @@ capabilities allow it:
   (|duet-agents-codex|). For Copilot, it is
   written to the `hooks.json` of the session's plugin, passed with
   `--plugin-dir`; Copilot waits for each but `Notification`
-  (|duet-agents-copilot|). A hook the adapter's
+  (|duet-agents-copilot|). `prompt_context` (`prompt_hook`) adds the
+  context of the placeholders typed in a prompt (|duet-context-typed|),
+  while |duet-config-placeholders-enabled|: the hook bridge's command of
+  `prompt_context`, which the agent waits for, with a timeout of 5 s. For
+  Claude Code, a UserPromptSubmit hook of the session's `settings.json`,
+  after the status one. A hook the adapter's
   `hook_off` says the agent cannot run, as configured, is not given.
 - `system_prompt`: |duet-config-system_prompt|, by default duet's built-in
   prompt. For opencode, it is written to the session's `system-prompt.md`,
@@ -4968,6 +5022,30 @@ How placeholders are replaced:
   put a placeholder that may be empty at the end of a sentence or on a
   line of its own: `{diagnostics_all}, then {file}` starts with a comma
   when there are no diagnostics.
+
+                                                         *duet-context-typed*
+Placeholders also work in the agent's own prompt: type
+`what does {this} do?` in its terminal and submit it. When the agent takes
+the prompt, duet adds the context of each placeholder in it, as
+|duet-tools-get_context| gives it: from the code window you were in last
+and its last selection, so `{this}` is the cursor line there and
+`{selection}` the last selection made in that file. The prompt itself stays
+as you typed it; the context comes with it, under the line "Editor context
+for the placeholders in the user's prompt (from duet):", one section per
+placeholder, in the order of the prompt, each once. Only the names of
+|duet-context-providers| and those you add (|duet.context.register()|)
+count: other braces add nothing. A placeholder with nothing to add gives
+`name: (none)`, e.g. `selection: (none)` when you have made no selection.
+A prompt with no placeholder gets nothing added. The context is cut to the
+agent's limit (10,000 characters for Claude Code), with a last line saying
+so; ask the agent to call |duet-tools-get_context| for the rest. The hook
+also sees the text duet sends (|:Duet-send|, templates), so a placeholder
+name in sent text, e.g. `{this}` in code, adds its section too.
+
+The agent must run a hook when you submit a prompt whose answer adds to it
+(the `prompt_hook` capability): Claude Code does (a UserPromptSubmit hook);
+other agents get the placeholders as typed. Turn it off with
+|duet-config-placeholders-enabled|.
 
                                                        *duet-context-ctx*
 A provider gets a context table: `buf`, `win`, `cursor` (`{ line, col }`,

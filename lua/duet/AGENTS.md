@@ -36,6 +36,7 @@ send/delivery.lua          -- one send as named steps, each checking the session
 context/init.lua           -- context providers and the {name} renderer
 context/providers/*.lua    -- the built-in providers ({file}, {this}, {selection}, …)
 context/prompts.lua        -- prompt templates and :Duet ask
+context/typed.lua          -- placeholders typed in the agent's prompt: the hook prompt_context's handler
 links.lua                  -- path:line links in terminal output
 links/parse.lua            -- references in text (pure)
 links/resolve.lua          -- a link's path against the root, then the git root

@@ -1,7 +1,7 @@
 ---@brief The built-in MCP tools, prompts and agent hooks, as specs that duet.broker registers the first time
 --- its registry is used. Each handler `require`s its feature module only when it runs
 --- (open_file #14, get_context #14, show #15, request_review #21, review_document #22, the hook
---- plan_review #24, explain #339, the prompt explain #343, the hook status #446, ask_user #454, …), so loading this module loads no feature. It registers nothing itself. See |duet-tools|.
+--- plan_review #24, explain #339, the prompt explain #343, the hook status #446, ask_user #454, the hook prompt_context #798, …), so loading this module loads no feature. It registers nothing itself. See |duet-tools|.
 
 local M = {}
 
@@ -549,6 +549,15 @@ M.hooks = {
       .. "wait for it.",
     handler = function(payload, req)
       return require("duet.status").hook(payload, req)
+    end,
+  },
+  {
+    name = "prompt_context",
+    title = "Typed placeholders",
+    description = "The user submitted a prompt: the context of the {name} placeholders typed in it, as "
+      .. "get_context gives it, added to the prompt (capabilities.prompt_hook).",
+    handler = function(payload, req)
+      return require("duet.context.typed").hook(payload, req)
     end,
   },
 }

@@ -20,6 +20,7 @@ local M = {}
 ---@field show table documents the agent shows
 ---@field review table review options
 ---@field plan table plan review options
+---@field placeholders table placeholders typed in the agent's prompt
 ---@field ask table the agent's questions (the tool ask_user, the hook ask_user)
 ---@field history table review history options
 ---@field status table agent status options
@@ -103,6 +104,9 @@ M.defaults = {
     approve = "prompt",
     -- In seconds: how long the agent waits for the plan review (its hook timeout).
     timeout = 3600,
+  },
+  placeholders = {
+    enabled = true,
   },
   ask = {
     enabled = true,
@@ -351,6 +355,8 @@ M.schema = {
     end,
     desc = "positive integer (seconds)",
   },
+  placeholders = { type = "table" },
+  ["placeholders.enabled"] = { type = "boolean" },
   ask = { type = "table" },
   ["ask.enabled"] = { type = "boolean" },
   ["ask.timeout"] = {
