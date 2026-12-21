@@ -79,8 +79,8 @@ Annotate its lines, and `q` sends your notes back as its feedback: the agent sta
   it text with placeholders such as `{file}`, `{selection}` and `{diagnostics}`, filled in from the editor.
   [Sending](https://ksysoev.github.io/duet.nvim/send.html#duet-send)
 - **The agent drives your editor.** duet gives the agent an MCP server with tools for the editor: `open_file` shows a
-  file at the lines it means, `show` puts a document or file in a buffer, and `get_context` reads what you are looking
-  at. [Tools](https://ksysoev.github.io/duet.nvim/agents.html#duet-tools)
+  file at the lines it means, `show` puts a document or file in a buffer, `get_context` reads what you are looking
+  at, and `ask_user` asks you a question in a popup and waits for your answer. [Tools](https://ksysoev.github.io/duet.nvim/agents.html#duet-tools)
 
 ## Requirements
 

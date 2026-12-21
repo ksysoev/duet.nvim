@@ -1,0 +1,193 @@
+---@brief The agent's question that waits for the user: one per agent session at a time (apart
+--- from its review). M.ask() holds the session's slot and its status (`needs_you`, a mask over
+--- the agent's own reports: duet.status.ask()) for the whole wait, then opens the question popup
+--- (duet.ask.popup) at the next idle moment: once no key has been typed for IDLE_MS (since the
+--- call or the last key) and the command line is not in use. Opening leaves Terminal, Insert and
+--- Replace mode; when it left one, or a key came within `review.key_guard_ms` before, the popup's
+--- key guard ignores typed keys for `review.key_guard_ms`. The popup lies over the bottom rows of
+--- the asking session's terminal window in the current tab, else in the middle of the editor.
+--- The MCP tool `ask_user` (duet.tools.ask_user) calls this; so may a hook. See |duet-ask-popup|.
+
+local util = require("duet.util")
+
+local M = {}
+
+-- How long no key must be typed before the popup opens, in ms.
+M.IDLE_MS = 500
+
+-- How often the idle wait looks, in ms.
+local IDLE_POLL_MS = 50
+
+---@class duet.ask.AskOpts
+---@field session_id string the asking agent session
+---@field questions duet.ask.Question[]
+---@field on_answer fun(answers: duet.ask.Answer[]|nil, err: string|nil) the answers, nil when dismissed (or with `err` when the popup could not open); not called after Handle:cancel()
+
+---A question that waits: Handle:cancel() ends it without an answer.
+---@class duet.ask.Handle
+---@field session_id string
+---@field done boolean answered or cancelled
+---@field popup? duet.ask.Popup once it opened
+---@field package idle? duet.Poll the idle wait, until the popup opens
+---@field package key_ns? integer the on_key namespace of the idle wait
+---@field package release_status? fun() lowers the status mask
+local Handle = {}
+Handle.__index = Handle
+
+-- The waiting question of each agent session, by session id.
+---@type table<string, duet.ask.Handle>
+local waiting = {}
+
+---Whether a question of agent session `session_id` waits for the user.
+---@param session_id string
+---@return boolean
+function M.busy(session_id)
+  return waiting[session_id] ~= nil
+end
+
+---End the wait: the idle poll and key watch stop, the slot and the status are released.
+---@param self duet.ask.Handle
+local function release(self)
+  self.done = true
+  if self.idle then
+    self.idle:cancel()
+    self.idle = nil
+  end
+  if self.key_ns then
+    vim.on_key(nil, self.key_ns)
+    self.key_ns = nil
+  end
+  if waiting[self.session_id] == self then
+    waiting[self.session_id] = nil
+  end
+  local lower = self.release_status
+  if lower then
+    self.release_status = nil
+    lower()
+  end
+end
+
+---The agent stopped waiting (it cancelled the call, or it timed out): the popup closes, or
+---never opens; no answer. Idempotent.
+function Handle:cancel()
+  if self.done then
+    return
+  end
+  if self.popup then
+    self.popup:close()
+  end
+  release(self)
+end
+
+---Leave Terminal, Insert and Replace mode, so the popup opens in Normal mode.
+---@return boolean left the user was in one of them
+local function stop_insert()
+  local first = vim.api.nvim_get_mode().mode:sub(1, 1)
+  if first == "t" or first == "i" or first == "R" then
+    vim.cmd.stopinsert()
+    return true
+  end
+  return false
+end
+
+---Where the popup of session `session_id` goes: its terminal window in the current tab, else
+---the editor.
+---@param session_id string
+---@return duet.ask.Anchor
+local function anchor_of(session_id)
+  local session = require("duet.terminal").get(session_id)
+  local win = session and session:window()
+  if win then
+    return { win = win, width = vim.api.nvim_win_get_width(win), height = vim.api.nvim_win_get_height(win) }
+  end
+  return { columns = vim.o.columns, lines = math.max(1, vim.o.lines - vim.o.cmdheight) }
+end
+
+---Open the popup of `self` now.
+---@param self duet.ask.Handle
+---@param opts duet.ask.AskOpts
+---@param last_key? number when the last key was typed (vim.uv.hrtime()), since the call
+local function open(self, opts, last_key)
+  local guard_ms = require("duet.config").get().review.key_guard_ms
+  local typing = stop_insert()
+  local recent = last_key ~= nil and (vim.uv.hrtime() - last_key) / 1e6 < guard_ms
+  local popup, err = require("duet.ask.popup").Popup.new({
+    questions = opts.questions,
+    guard_ms = (typing or recent) and guard_ms or 0,
+    anchor = function()
+      return anchor_of(self.session_id)
+    end,
+    on_done = function(answers)
+      release(self)
+      opts.on_answer(answers)
+    end,
+  })
+  if not popup then
+    require("duet.log").error("%s", err)
+    release(self)
+    opts.on_answer(nil, err)
+    return
+  end
+  self.popup = popup
+end
+
+---Ask the user `opts.questions` for agent session `opts.session_id`: the popup opens at the next
+---idle moment, and `opts.on_answer` gets the answers once the user is done (see the module's
+---description). Nil and an error when a question of the session already waits.
+---@param opts duet.ask.AskOpts
+---@return duet.ask.Handle|nil handle
+---@return string|nil err
+function M.ask(opts)
+  if M.busy(opts.session_id) then
+    return nil, "ask: a question already waits for the user in this session"
+  end
+  local self = setmetatable({ session_id = opts.session_id, done = false }, Handle) ---@type duet.ask.Handle
+  waiting[opts.session_id] = self
+  local session = require("duet.terminal").get(opts.session_id)
+  if session then
+    self.release_status = require("duet.status").ask(session)
+  end
+  local started = vim.uv.hrtime()
+  local last_key ---@type number|nil
+  self.key_ns = vim.on_key(function(_, typed)
+    if typed ~= nil and typed ~= "" then
+      last_key = vim.uv.hrtime()
+    end
+  end)
+  self.idle = util.poll(nil, function()
+    if self.done then
+      return true
+    end
+    local quiet_since = last_key or started
+    if (vim.uv.hrtime() - quiet_since) / 1e6 < M.IDLE_MS then
+      return false
+    end
+    return vim.api.nvim_get_mode().mode:sub(1, 1) ~= "c"
+  end, function(poll_err)
+    self.idle = nil
+    if self.done then
+      return
+    end
+    if self.key_ns then
+      vim.on_key(nil, self.key_ns)
+      self.key_ns = nil
+    end
+    if poll_err then
+      release(self)
+      opts.on_answer(nil, "ask: " .. poll_err)
+      return
+    end
+    local ok, err = pcall(open, self, opts, last_key)
+    if not ok and not self.done then
+      local line = util.error_line("ask: cannot open the question", err)
+      if self.popup then
+        self.popup:close()
+      end
+      release(self)
+      opts.on_answer(nil, line)
+    end
+  end, { later = true, interval_ms = IDLE_POLL_MS, name = "ask: idle" })
+  return self
+end
+
+return M

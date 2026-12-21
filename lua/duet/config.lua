@@ -20,6 +20,7 @@ local M = {}
 ---@field show table documents the agent shows
 ---@field review table review options
 ---@field plan table plan review options
+---@field ask table the agent's questions (the tool ask_user)
 ---@field history table review history options
 ---@field status table agent status options
 ---@field title table the terminal title: the agent status and task
@@ -102,6 +103,9 @@ M.defaults = {
     approve = "prompt",
     -- In seconds: how long the agent waits for the plan review (its hook timeout).
     timeout = 3600,
+  },
+  ask = {
+    enabled = true,
   },
   history = {
     enabled = true,
@@ -345,6 +349,8 @@ M.schema = {
     end,
     desc = "positive integer (seconds)",
   },
+  ask = { type = "table" },
+  ["ask.enabled"] = { type = "boolean" },
   history = { type = "table" },
   ["history.enabled"] = { type = "boolean" },
   ["history.keep_days"] = { type = validate_count, desc = "non-negative integer (days; 0: never prune)" },

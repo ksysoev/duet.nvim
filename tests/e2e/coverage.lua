@@ -182,6 +182,10 @@ return {
     ["plan.timeout"] = {
       case = "tests/e2e/test_plan.lua: :Duet gives Claude the plan hook: hook.lua plan_review, plan.timeout; none with plan.enabled = false",
     },
+    ask = { reason = "a table of the ask.* options, each listed here" },
+    ["ask.enabled"] = {
+      case = "tests/e2e/test_ask_user.lua: with ask.enabled = false the call is refused with a message",
+    },
     history = { reason = "a table of the history.* options, each listed here" },
     ["history.enabled"] = { case = "tests/e2e/test_history.lua: q sends the annotations and saves nothing" },
     ["history.keep_days"] = {

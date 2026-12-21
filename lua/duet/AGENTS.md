@@ -58,6 +58,11 @@ tools/show.lua             -- MCP tool show
 tools/request_review.lua   -- MCP tool request_review
 tools/review_document.lua  -- MCP tool review_document
 tools/explain.lua          -- MCP tool explain
+tools/ask_user.lua         -- MCP tool ask_user
+ask/init.lua               -- the agent's question that waits: one per session, the idle wait, the status
+ask/model.lua              -- questions and answers: the tool's input, the result's text (pure)
+ask/place.lua              -- where the question popup goes (pure)
+ask/popup.lua              -- the question popup: its float, keys, input and key guard
 show.lua                   -- documents shown to the user, and the recent ones
 status.lua                 -- agent status for a statusline and notifications
 diagrams.lua               -- Mermaid diagrams rendered as text by an external CLI
