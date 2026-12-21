@@ -141,6 +141,16 @@ claude["a malformed payload exits 0 with no output"] = function()
   eq(e.claude_hook(child, "UserPromptSubmit", nil, nil, { hook = "prompt_context", input = "{this} {" }), NONE)
 end
 
+-- Fail open: the hook of a session duet does not know adds nothing.
+claude["a session duet does not know adds nothing"] = function()
+  e.edit(child, "src/main.lua", e.numbered(3))
+  e.open_claude(child)
+  local result = e.claude_hook(child, "UserPromptSubmit", { prompt = "what does {this} do?" }, "no-such-session", {
+    hook = "prompt_context",
+  })
+  eq(result, NONE)
+end
+
 -- The prompt hook comes after the status one under UserPromptSubmit, and Claude waits for it.
 claude["the prompt hook is a synchronous UserPromptSubmit hook after the status one"] = function()
   e.open_claude(child)

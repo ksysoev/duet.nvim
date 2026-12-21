@@ -1041,6 +1041,51 @@ T["prompt_context()"]["repairs a text that is not UTF-8"] = function()
   eq(vim.json.decode(got.stdout).hookSpecificOutput.additionalContext, "bad \239\191\189 byte")
 end
 
+---The number of characters Claude Code counts in `s` (UTF-16 code units).
+local function utf16_len(s)
+  local n = 0
+  for char in s:gmatch("[%z\1-\127\192-\255][\128-\191]*") do
+    n = n + (#char == 4 and 2 or 1)
+  end
+  return n
+end
+
+local function context_of(text)
+  return vim.json.decode(claude():prompt_context(text).stdout).hookSpecificOutput.additionalContext
+end
+
+local cap_cases = {
+  -- 5 lines of 2,999 ASCII characters and a line end: cut after the third line.
+  { name = "ASCII lines: at the last line end", line = ("a"):rep(2999) .. "\n", count = 5, keep = 3 },
+  -- 2-byte characters count once: 3 lines of 3,999 of them.
+  { name = "2-byte characters: by characters, not bytes", line = ("é"):rep(3999) .. "\n", count = 3, keep = 2 },
+  -- One long line of 4-byte characters (2 units each): cut inside it, between characters.
+  { name = "a long line of 4-byte characters: inside it", line = ("😀"):rep(6000), count = 1 },
+}
+
+for _, case in ipairs(cap_cases) do
+  T["prompt_context()"]["over the cap, " .. case.name] = function()
+    local m = require("duet.agents.claude")
+    local text = case.line:rep(case.count)
+    local got = context_of(text)
+    eq(utf16_len(got) <= m.MAX_CONTEXT, true)
+    eq(require("duet.utf8").is_valid(got), true)
+    eq(vim.endswith(got, "\n" .. m.CUT_NOTE), true)
+    local kept = got:sub(1, #got - #m.CUT_NOTE - 1)
+    if case.keep then
+      eq(kept, case.line:rep(case.keep):sub(1, -2))
+    else
+      eq(vim.startswith(text, kept), true)
+      eq(utf16_len(kept) > m.MAX_CONTEXT - #m.CUT_NOTE - 10, true)
+    end
+  end
+end
+
+T["prompt_context()"]["at the cap, unchanged"] = function()
+  local text = ("a"):rep(require("duet.agents.claude").MAX_CONTEXT - 2) .. "😀"
+  eq(context_of(text), text)
+end
+
 T["launch()"]["hooks: the prompt hook, synchronous, on UserPromptSubmit after the status hook"] = function()
   local offers = {
     { name = "status", command = PROMPT_HOOK.command, timeout_s = 30, async = true },

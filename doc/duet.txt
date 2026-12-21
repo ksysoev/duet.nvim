@@ -4864,7 +4864,11 @@ placeholder, in the order of the prompt, each once. Only the names of
 |duet-context-providers| and those you add (|duet.context.register()|)
 count: other braces add nothing. A placeholder with nothing to add gives
 `name: (none)`, e.g. `selection: (none)` when you have made no selection.
-A prompt with no placeholder gets nothing added.
+A prompt with no placeholder gets nothing added. The context is cut to the
+agent's limit (10,000 characters for Claude Code), with a last line saying
+so; ask the agent to call |duet-tools-get_context| for the rest. The hook
+also sees the text duet sends (|:Duet-send|, templates), so a placeholder
+name in sent text, e.g. `{this}` in code, adds its section too.
 
 The agent must run a hook when you submit a prompt whose answer adds to it
 (the `prompt_hook` capability): Claude Code does (a UserPromptSubmit hook);

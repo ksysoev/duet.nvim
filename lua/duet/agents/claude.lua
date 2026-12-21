@@ -19,7 +19,8 @@
 ---   and it answers with one line of JSON on stdout, `hookSpecificOutput` with `hookEventName =
 ---   "UserPromptSubmit"` and `additionalContext`, which Claude Code adds to the prompt; exit 0 with
 ---   no output adds nothing (Claude Code 2.1.348, https://code.claude.com/docs/en/hooks,
----   UserPromptSubmit).
+---   UserPromptSubmit). `additionalContext` is capped at 10,000 characters (longer: saved to a
+---   file Claude is not asked to read), so duet cuts it to fit (M.MAX_CONTEXT).
 --- - Status hook (|duet-status|): async hooks, which the agent does not wait for, on
 ---   UserPromptSubmit (busy), Stop (done), StopFailure (done: it runs instead of Stop when an API
 ---   error ends the turn; Claude Code 2.1.78 added it, and before 2.1.101 a settings file that
@@ -487,12 +488,60 @@ function M:read_prompt(payload)
   return prompt
 end
 
+-- Claude Code's cap on a hook's `additionalContext`, in characters (UTF-16 code units: it runs on
+-- JavaScript). A longer one is saved to a file, with a 2,000-character preview in its place, and
+-- Claude is not asked to read the file (https://code.claude.com/docs/en/hooks).
+M.MAX_CONTEXT = 10000
+
+-- The line that ends a context cut to M.MAX_CONTEXT.
+M.CUT_NOTE = "(cut: the rest is too long for the prompt hook; call duet's get_context for it)"
+
+---`text` (valid UTF-8) within M.MAX_CONTEXT characters: as it is when it fits, else cut at a
+---character boundary, at the last line end before the cut when that keeps at least half of it
+---(a long line is cut inside), and ended with a line of M.CUT_NOTE.
+---@param text string
+---@return string
+local function within_cap(text)
+  local units = 0
+  local fits = true
+  for char in text:gmatch("[%z\1-\127\192-\255][\128-\191]*") do
+    units = units + (#char == 4 and 2 or 1)
+    if units > M.MAX_CONTEXT then
+      fits = false
+      break
+    end
+  end
+  if fits then
+    return text
+  end
+  local tail = "\n" .. M.CUT_NOTE
+  local budget = M.MAX_CONTEXT - #tail -- the note is ASCII: one unit a byte
+  units = 0
+  local stop = 0 -- the last byte kept
+  local line_end = nil -- the byte before the last line end within the budget
+  for start, char in text:gmatch("()([%z\1-\127\192-\255][\128-\191]*)") do
+    units = units + (#char == 4 and 2 or 1)
+    if units > budget then
+      break
+    end
+    if char == "\n" then
+      line_end = start - 1
+    end
+    stop = start + #char - 1
+  end
+  if line_end and line_end * 2 >= stop then
+    stop = line_end
+  end
+  return text:sub(1, stop) .. tail
+end
+
 ---The UserPromptSubmit hook's result adding `text` to the prompt: one line of JSON on stdout,
----`hookSpecificOutput.additionalContext`.
+---`hookSpecificOutput.additionalContext`, cut to Claude Code's cap (M.MAX_CONTEXT, M.CUT_NOTE).
 ---@param text string
 ---@return duet.broker.HookResult
 function M:prompt_context(text)
-  local output = { hookSpecificOutput = { hookEventName = "UserPromptSubmit", additionalContext = text } }
+  local context = within_cap(utf8.repair(text))
+  local output = { hookSpecificOutput = { hookEventName = "UserPromptSubmit", additionalContext = context } }
   return { exit_code = 0, stdout = utf8.encode(output) }
 end
 

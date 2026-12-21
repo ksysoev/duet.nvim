@@ -41,11 +41,12 @@ pi/screen.lua              -- pi's screen: the input box between its rules, dial
   `agent.name ==`/`~=`, belongs only in that agent's adapter modules (`tests/test_conventions.lua`'s `agent-name`).
   A feature that only some agents support gets a capability (or an optional adapter function) and the core asks it.
 - **The core calls adapters through `init.lua`'s wrappers** where one exists: `agents.read_screen`,
-  `agents.submit_text`, `agents.read_plan`, `agents.plan_decision`, `agents.read_prompt`, `agents.prompt_context`, `agents.read_status`, `agents.reports`,
-  `agents.reads_busy`, `agents.hook_off`, `agents.read_conversation`, `agents.read_turn`. Any other call of an adapter function
-  (`launch` and `read_config` in `duet.launch`, `format_ref` in the context, `health` in `agents.health()`) is under pcall. The wrappers guard the call,
-  check the result and give the core a value it can trust: an adapter that throws or returns nonsense is logged and fails open (no
-  decision, the text as it was, nil and why), never an error in the editor or a hung agent.
+  `agents.submit_text`, `agents.read_plan`, `agents.plan_decision`, `agents.read_prompt`, `agents.prompt_context`,
+  `agents.read_status`, `agents.reports`, `agents.reads_busy`, `agents.hook_off`, `agents.read_conversation`,
+  `agents.read_turn`. Any other call of an adapter function (`launch` and `read_config` in `duet.launch`, `format_ref`
+  in the context, `health` in `agents.health()`) is under pcall. The wrappers guard the call, check the result and give
+  the core a value it can trust: an adapter that throws or returns nonsense is logged and fails open (no decision, the
+  text as it was, nil and why), never an error in the editor or a hung agent.
 - **Agent formats stay in the adapter.** Hook payloads and answers, event names, file formats and screen layouts are
   the adapter's; the core sees only duet's types (`duet.HookPlan`,
   `duet.StatusEvent`, `duet.ScreenState`, `duet.broker.HookResult`).
@@ -88,10 +89,11 @@ pi/screen.lua              -- pi's screen: the input box between its rules, dial
 
 ### Hooks and status
 
-- **Hooks reach an adapter as data.** The session offers duet hooks (`duet.HookOffer`: `plan_review`, `status`, `prompt_context`); the
-  agent gets one when it has the hook's capability (`HOOK_GATES` in `launch.lua`) and its `hook_events[name]` lists
-  the events that run it. The spec has one `duet.HookSpec` per offered hook and event, its `command` the hook bridge
-  (`launch.hook_command(name)`): the adapter writes them in the agent's format, so agent event names never leave it.
+- **Hooks reach an adapter as data.** The session offers duet hooks (`duet.HookOffer`: `plan_review`, `status`,
+  `prompt_context`); the agent gets one when it has the hook's capability (`HOOK_GATES` in `launch.lua`) and its
+  `hook_events[name]` lists the events that run it. The spec has one `duet.HookSpec` per offered hook and event, its
+  `command` the hook bridge (`launch.hook_command(name)`): the adapter writes them in the agent's format, so agent event
+  names never leave it.
 - **`hook_off(name)`** says why this instance (the user's `cmd`, `args`, `env`) cannot run a duet hook, e.g. the user
   passes their own `--settings` (Claude); `launch.spec()` then leaves the hook out, and the adapter's health says so.
 - **Plan review**: `read_plan(payload)` finds the plan and `plan_decision(decision?, reason?, payload?)` answers in
