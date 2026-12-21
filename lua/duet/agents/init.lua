@@ -177,9 +177,10 @@ local M = {}
 ---@field read_status? fun(self: duet.Agent, payload: any): duet.StatusEvent|nil, string|nil pure: the
 ---  status event in a payload of the hook `status`, or nil and why ("status: …"). Required with
 ---  `capabilities.status`
----@field hook_off? fun(self: duet.Agent, name: string): string|false|nil pure: why this instance (its
----  `cmd`, `args` and `env` as the user set them) cannot run the duet hook `name`, nil or false when it
----  can. duet then does not offer that hook (duet.launch.spec())
+---@field hook_off? fun(self: duet.Agent, name: string, version?: string): string|false|nil pure: why this
+---  instance (its `cmd`, `args` and `env` as the user set them, and `version`, what its CLI printed for
+---  `version_args` when duet knows it) cannot run the duet hook `name`, nil or false when it can. duet then
+---  does not offer that hook (duet.launch.spec())
 ---@field read_conversation? fun(self: duet.Agent, payload: any): string|nil, boolean|nil pure: the agent's
 ---  conversation id in a payload of the hook `status`, nil when it has none; and true when the payload says
 ---  that the conversation has had no turn yet, so there is nothing to fork, false when it says it has had
@@ -702,12 +703,13 @@ end
 ---value than a string, nil or false is logged, and nil.
 ---@param agent duet.Agent
 ---@param name string the duet hook
+---@param version? string what the agent's CLI printed for `version_args` (`spec.version`), when known
 ---@return string|nil reason
-function M.hook_off(agent, name)
+function M.hook_off(agent, name, version)
   if not agent.hook_off then
     return nil
   end
-  local ok, result = pcall(agent.hook_off, agent, name)
+  local ok, result = pcall(agent.hook_off, agent, name, version)
   if not ok then
     require("duet.log").error("agents: %s hook_off failed: %s", agent.name, result)
     return nil

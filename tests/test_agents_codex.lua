@@ -873,12 +873,18 @@ local prompt_off_cases = {
   { name = "the hooks off", args = { "--disable", "hooks" }, off = true },
   { name = "the user's -c hooks", args = { "-c", "hooks.Stop=[]" }, off = true },
   { name = "the user's -c notify alone", args = { "-c", 'notify=["x"]' }, off = false },
+  { name = "a Codex before 0.150.0", args = {}, version = "codex-cli 0.149.0", off = true },
+  { name = "no version", args = {}, version = false, off = true },
+  { name = "a version duet cannot read", args = {}, version = "garbage", off = true },
 }
 
 for _, case in ipairs(prompt_off_cases) do
   T["hook_off()"]["prompt_context: " .. case.name] = function()
     require("duet.config").setup({ agents = { codex = { args = case.args } } })
-    eq(codex():hook_off("prompt_context") ~= nil, case.off)
+    local version = case.version == nil and "codex-cli 0.178.0" or case.version or nil
+    eq(codex():hook_off("prompt_context", version) ~= nil, case.off)
+    -- Through duet.agents, as duet.launch asks.
+    eq(require("duet.agents").hook_off(codex(), "prompt_context", version) ~= nil, case.off)
   end
 end
 
@@ -1088,7 +1094,9 @@ end
 
 T["launch()"]["gets what duet.launch offers a Codex session"] = function()
   local launch = require("duet.launch")
-  local s = launch.spec(codex(), assert(launch.options(codex(), "s1", "/work")))
+  local options = assert(launch.options(codex(), "s1", "/work"))
+  options.version = "codex-cli 0.178.0"
+  local s = launch.spec(codex(), options)
   eq(#assert(s.hooks, "no hooks"), 7)
   eq({ s.hooks[1].name, s.hooks[1].event }, { "status", "agent-turn-complete" })
   eq(s.hooks[1].command, launch.hook_command("status"))
@@ -1098,6 +1106,21 @@ T["launch()"]["gets what duet.launch offers a Codex session"] = function()
   eq(s.mcp ~= nil, true)
   eq(type(s.tool_timeout_ms), "number")
   eq(type(s.system_prompt), "string")
+end
+
+T["launch()"]["gets no prompt hook from duet.launch for a Codex before 0.150.0, and the line instead"] = function()
+  local launch = require("duet.launch")
+  -- What `codex --version` prints, whatever Codex this machine has (modules are reset per case).
+  ---@diagnostic disable-next-line: duplicate-set-field -- a stub; modules are reset per case
+  launch.agent_version = function()
+    return "codex-cli 0.149.0"
+  end
+  local options = assert(launch.options(codex(), "s1", "/work"))
+  eq(options.system_prompt:find("call `get_context` with `include`", 1, true) ~= nil, true)
+  local s = launch.spec(codex(), options)
+  for _, hook in ipairs(assert(s.hooks, "no hooks")) do
+    eq(hook.name, "status")
+  end
 end
 
 T["launch()"]["gets a fork and read-only from duet.launch, its capabilities"] = function()

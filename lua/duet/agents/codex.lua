@@ -784,16 +784,28 @@ local function sets_profile(words)
 end
 
 ---Why this instance cannot run the duet hook `name`, nil when it can: the hook `prompt_context` is
----a Codex hook, off when duet's hooks are left out (hooks_kept_out()); the hook `status` is
----Codex's `notify` and its hooks; a `-c notify=…` in `cmd` or `args` runs instead of duet's
----`notify` (M:launch() gives none then), so the status is off only when duet's hooks are left out
----too: nothing would report it. Pure. An older Codex, without the hooks duet uses
----(M.HOOKS_SINCE), is not seen here (no version): its sessions get the status but no hook.
+---a Codex hook, off when duet's hooks are left out (hooks_kept_out()) and for a Codex without the
+---hooks duet uses (M.HOOKS_SINCE) or of a version duet does not know (M:launch() gives it no hook);
+---the hook `status` is Codex's `notify` and its hooks; a `-c notify=…` in `cmd` or `args` runs
+---instead of duet's `notify` (M:launch() gives none then), so the status is off only when duet's
+---hooks are left out too: nothing would report it (an older Codex gets the status from `notify`).
+---Pure.
 ---@param name string
+---@param version? string what `codex --version` printed (`spec.version`)
 ---@return string|nil
-function M:hook_off(name)
+function M:hook_off(name, version)
   if name == "prompt_context" then
-    return hooks_kept_out(self)
+    local kept_out = hooks_kept_out(self)
+    if kept_out then
+      return kept_out
+    end
+    if M.has_hooks(version) ~= true then
+      return ("Codex runs duet's hooks from %s, and its version is %s"):format(
+        table.concat(M.HOOKS_SINCE, "."),
+        version and vim.trim(version) ~= "" and vim.trim(version) or "unknown"
+      )
+    end
+    return nil
   end
   if name ~= "status" or not own_notify(self) then
     return nil

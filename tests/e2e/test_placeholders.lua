@@ -301,6 +301,25 @@ codex["a Codex with its hooks off gets the line instead of the prompt hook"] = f
   eq(prompt:find("call `get_context` with `include`", 1, true) ~= nil, true)
 end
 
+-- #801: a Codex before 0.150.0 runs none of duet's hooks: it gets the line instead.
+local old_codex, old_codex_child =
+  e.new_set({ codex = true, agent_env = { FAKE_AGENT_VERSION_LINE = "codex-cli 0.149.0" } })
+T["Codex before 0.150.0"] = old_codex
+
+old_codex["gets the line instead of the prompt hook"] = function()
+  e.open_codex(old_codex_child)
+  local args = e.wait_for_info(old_codex_child).args
+  local prompt
+  for i, word in ipairs(args) do
+    eq(word:find("prompt_context", 1, true), nil)
+    if args[i - 1] == "-c" and vim.startswith(word, "developer_instructions=") then
+      prompt = word
+    end
+  end
+  assert(prompt, "no developer_instructions")
+  eq(prompt:find("call `get_context` with `include`", 1, true) ~= nil, true)
+end
+
 local copilot, copilot_child = e.new_set()
 T["Copilot CLI"] = copilot
 
