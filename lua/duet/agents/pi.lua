@@ -84,6 +84,19 @@
 ---   from an extension's dialog. An `input` another extension handles (`action: "handled"`)
 ---   starts no run, and the end of a dialog reads busy until a run settles: the screen ends such a busy (above). No plan review (pi has no
 ---   plan mode).
+--- - Typed placeholders (|duet-context-typed|, `capabilities.prompt_hook`): the extension also
+---   subscribes to `before_agent_start` (fired after `input` and its expansion, before the run;
+---   its handler is awaited, and a returned `message` is added to the run after the prompt, stored
+---   in the session and sent to the model). For a user prompt only (`event.messageType` "user",
+---   1.2.0; an earlier pi fires it for user prompts only and has no field) whose `event.prompt`
+---   has a `{word}` (bridge/hook.lua's check), it runs duet's hook command `prompt_context` with
+---   duet's payload `{ hook_event_name, session_id, prompt }` on its stdin (not an argument: a
+---   long prompt could pass the system's limit on one) and waits for it, at most the hook's
+---   `timeout_s`, then kills it. Its stdout, on exit 0, is M:prompt_context()'s JSON: the
+---   extension returns its `message` (`customType` "duet", `display` false: pi's default renderer
+---   would print the whole context, a long selection too, in the transcript) and nothing else.
+---   A failure, a timeout or no output returns nothing: the prompt runs as it is. No version
+---   gate: `before_agent_start` has had `prompt` and an injected `message` since 0.31 (CHANGELOG).
 
 local screen = require("duet.agents.pi.screen")
 local utf8 = require("duet.utf8")
@@ -105,6 +118,7 @@ M.capabilities = {
   fork = true,
   resume = true,
   read_only = true,
+  prompt_hook = true,
 }
 
 -- The pi events the extension runs each duet hook on (see M:read_status). No matchers.
@@ -117,6 +131,7 @@ M.hook_events = {
     { event = "ui_prompt_end" },
     { event = "session_start" },
   },
+  prompt_context = { { event = "before_agent_start" } },
 }
 
 -- The first pi with built-in MCP support and `registerMcpServer`.
@@ -133,7 +148,7 @@ M.EDIT_TOOLS = { "edit", "write" }
 local VERSION_PREFIX = "pi "
 
 -- Under the run dir: the system prompt, the extension that registers duet's MCP server and runs
--- its status hooks, and the skills, one directory each.
+-- its status and prompt hooks, and the skills, one directory each.
 M.SYSTEM_PROMPT_FILE = "system-prompt.md"
 M.EXTENSION_FILE = "pi/duet.ts"
 M.SKILLS_DIR = "skills"
@@ -203,6 +218,97 @@ local function extension_hooks(spec)
   return out
 end
 
+-- How long the extension waits for the hook `prompt_context` without the spec's `timeout_s`.
+local PROMPT_TIMEOUT_S = 5
+
+---The prompt hooks of the spec the extension runs, `{ event, command, timeout_ms }` each, in the
+---spec's order: the hook `prompt_context`'s. Pure.
+---@param spec duet.LaunchSpec
+---@return { event: string, command: string[], timeout_ms: integer }[]
+local function extension_prompt_hooks(spec)
+  local out = {}
+  for _, hook in ipairs(spec.hooks or {}) do
+    if hook.name == "prompt_context" then
+      out[#out + 1] = {
+        event = hook.event,
+        command = vim.deepcopy(hook.command),
+        timeout_ms = (hook.timeout_s or PROMPT_TIMEOUT_S) * 1000,
+      }
+    end
+  end
+  return out
+end
+
+-- The extension's prompt part: run a hook command with the payload on its stdin and wait for its
+-- answer (see the header).
+local ASK = {
+  "",
+  "// Run duet's prompt hook command with the payload on its stdin and wait for it, at most",
+  "// `timeout` ms (then it is killed): its stdout when it exits 0, else undefined. Never rejects.",
+  "function ask(command, payload, timeout) {",
+  "  return new Promise((resolve) => {",
+  '    let out = "";',
+  "    let done = false;",
+  "    let timer;",
+  "    let child;",
+  "    const finish = (value) => {",
+  "      if (done) return;",
+  "      done = true;",
+  "      clearTimeout(timer);",
+  "      resolve(value);",
+  "    };",
+  "    try {",
+  "      child = spawn(command[0], command.slice(1), {",
+  '        stdio: ["pipe", "pipe", "ignore"],',
+  "        windowsHide: true,",
+  "      });",
+  "    } catch {",
+  "      finish(undefined);",
+  "      return;",
+  "    }",
+  "    timer = setTimeout(() => {",
+  "      try {",
+  '        child.kill("SIGKILL");',
+  "      } catch {}",
+  "      finish(undefined);",
+  "    }, timeout);",
+  '    child.on("error", () => finish(undefined));',
+  '    child.on("close", (code) => finish(code === 0 ? out : undefined));',
+  '    child.stdout.setEncoding("utf8");',
+  '    child.stdout.on("data", (chunk) => {',
+  "      out += chunk;",
+  "    });",
+  '    child.stdin.on("error", () => {});',
+  "    child.stdin.end(JSON.stringify(payload));",
+  "  });",
+  "}",
+  "",
+  "// What before_agent_start returns for a prompt hook's stdout: its message, nothing else.",
+  "function injected(stdout) {",
+  "  try {",
+  "    const out = JSON.parse(stdout);",
+  '    if (out && typeof out.message === "object" && out.message !== null) return { message: out.message };',
+  "  } catch {}",
+  "  return undefined;",
+  "}",
+  "",
+  "// The handler of a prompt hook: a user prompt with a {word} in it asks duet.",
+  "function prompt_handler(hook) {",
+  "  return async (event, ctx) => {",
+  '    if (!event || (event.messageType !== undefined && event.messageType !== "user")) return undefined;',
+  "    const prompt = event.prompt;",
+  '    if (typeof prompt !== "string" || !/\\{[A-Za-z0-9_]+\\}/.test(prompt)) return undefined;',
+  "    const payload = { hook_event_name: hook.event };",
+  "    try {",
+  "      payload.session_id = ctx.sessionManager.getSessionId();",
+  "    } catch {}",
+  "    payload.prompt = prompt;",
+  "    const stdout = await ask(hook.command, payload, hook.timeout_ms);",
+  "    return stdout ? injected(stdout) : undefined;",
+  "  };",
+  "}",
+}
+
 -- The extension's status part: run a hook command in the background with duet's payload of the
 -- event as its last argument (see the header).
 local REPORT = {
@@ -259,18 +365,23 @@ local REPORT = {
 
 ---The source of the extension: plain JavaScript (pi loads `.ts` through jiti) that runs duet's
 ---hook commands on pi's events (with status hooks: one JSON line, `const hooks = <json>;`, of
----`{ event, command }`) and registers duet's MCP server (with `spec.mcp`: the server's config one
----JSON line, `const server = <json>;`). Pure. Throws for a value that is not valid UTF-8.
+---`{ event, command }`; with the prompt hook: one JSON line, `const prompt_hooks = <json>;`, of
+---`{ event, command, timeout_ms }`) and registers duet's MCP server (with `spec.mcp`: the server's
+---config one JSON line, `const server = <json>;`). Pure. Throws for a value that is not valid UTF-8.
 ---@param spec duet.LaunchSpec
 ---@return string
 function M.extension_source(spec)
   local hooks = extension_hooks(spec)
+  local prompt_hooks = extension_prompt_hooks(spec)
   local lines = { "// duet.nvim: duet's MCP server and agent status, for this pi session only. Written by duet." }
+  if #hooks > 0 or #prompt_hooks > 0 then
+    vim.list_extend(lines, { 'import { spawn } from "node:child_process";', "" })
+  end
   if #hooks > 0 then
-    vim.list_extend(
-      lines,
-      { 'import { spawn } from "node:child_process";', "", "const hooks = " .. json(hooks) .. ";" }
-    )
+    lines[#lines + 1] = "const hooks = " .. json(hooks) .. ";"
+  end
+  if #prompt_hooks > 0 then
+    lines[#lines + 1] = "const prompt_hooks = " .. json(prompt_hooks) .. ";"
   end
   if spec.mcp then
     vim.list_extend(lines, {
@@ -281,6 +392,9 @@ function M.extension_source(spec)
   if #hooks > 0 then
     vim.list_extend(lines, REPORT)
   end
+  if #prompt_hooks > 0 then
+    vim.list_extend(lines, ASK)
+  end
   vim.list_extend(lines, { "", "export default function (pi) {" })
   if #hooks > 0 then
     vim.list_extend(lines, {
@@ -289,6 +403,13 @@ function M.extension_source(spec)
       "      const at = process.hrtime.bigint();",
       "      report(hook.command, payload(hook.event, event, ctx), at);",
       "    });",
+      "  }",
+    })
+  end
+  if #prompt_hooks > 0 then
+    vim.list_extend(lines, {
+      "  for (const hook of prompt_hooks) {",
+      "    pi.on(hook.event, prompt_handler(hook));",
       "  }",
     })
   end
@@ -448,7 +569,7 @@ function M:launch(spec)
   if spec.system_prompt then
     vim.list_extend(argv, { "--append-system-prompt", add_file(M.SYSTEM_PROMPT_FILE, spec.system_prompt) })
   end
-  if spec.mcp or #extension_hooks(spec) > 0 then
+  if spec.mcp or #extension_hooks(spec) > 0 or #extension_prompt_hooks(spec) > 0 then
     vim.list_extend(argv, { "-e", add_file(M.EXTENSION_FILE, M.extension_source(spec)) })
   end
   for _, skill in ipairs(spec.skills or {}) do
@@ -486,6 +607,32 @@ function M:read_screen(lines)
     return { ready = false, reason = parsed.reason }
   end
   return { ready = true, input = screen.input(lines, parsed), busy = screen.busy(lines, parsed) }
+end
+
+---The prompt in duet's payload of `before_agent_start` (see the header): its `prompt`, as the user
+---typed it (after pi's expansion of a template or skill). Pure.
+---@param payload any the hook's input
+---@return string|nil text
+---@return string|nil err "prompt: …"
+function M:read_prompt(payload)
+  local prompt = type(payload) == "table" and payload.prompt or nil
+  if type(prompt) ~= "string" then
+    return nil, "prompt: no prompt in the payload"
+  end
+  return prompt
+end
+
+-- The `customType` of the message the extension injects with the placeholders' context.
+M.CUSTOM_TYPE = "duet"
+
+---The hook `prompt_context`'s answer adding `text` to the prompt: one line of JSON on stdout,
+---`{ message = { customType, content, display } }`, the message the extension returns from
+---`before_agent_start` (hidden in the transcript: `display` false; see the header).
+---@param text string
+---@return duet.broker.HookResult
+function M:prompt_context(text)
+  local message = { customType = M.CUSTOM_TYPE, content = utf8.repair(text), display = false }
+  return { exit_code = 0, stdout = utf8.encode({ message = message }) }
 end
 
 -- The status event of each pi event the hook `status` runs on; ui_prompt_end's depends on the run.
