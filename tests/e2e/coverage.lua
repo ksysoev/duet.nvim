@@ -186,6 +186,10 @@ return {
     ["placeholders.enabled"] = {
       case = "tests/e2e/test_placeholders.lua: placeholders.enabled = false gives no prompt hook; the status hook stays",
     },
+    ask = { reason = "a table of the ask.* options, each listed here" },
+    ["ask.enabled"] = {
+      case = "tests/e2e/test_ask_user.lua: with ask.enabled = false the call is refused with a message",
+    },
     history = { reason = "a table of the history.* options, each listed here" },
     ["history.enabled"] = { case = "tests/e2e/test_history.lua: q sends the annotations and saves nothing" },
     ["history.keep_days"] = {

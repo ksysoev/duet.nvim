@@ -1,7 +1,7 @@
 ---@brief The built-in MCP tools, prompts and agent hooks, as specs that duet.broker registers the first time
 --- its registry is used. Each handler `require`s its feature module only when it runs
 --- (open_file #14, get_context #14, show #15, request_review #21, review_document #22, the hook
---- plan_review #24, explain #339, the prompt explain #343, the hook status #446, the hook prompt_context #798, …), so loading this module loads no feature. It registers nothing itself. See |duet-tools|.
+--- plan_review #24, explain #339, the prompt explain #343, the hook status #446, ask_user #454, the hook prompt_context #798, …), so loading this module loads no feature. It registers nothing itself. See |duet-tools|.
 
 local M = {}
 
@@ -418,6 +418,68 @@ M.tools = {
     on_timeout = "cancel",
     handler = function(args, req)
       return require("duet.tools.explain").call(args, req)
+    end,
+  },
+
+  {
+    name = "ask_user",
+    title = "Ask the user a question",
+    description = "Ask the user to choose or decide something in their Neovim editor, and wait for "
+      .. "the answer. If you have a tool of your own for asking the user questions, use that "
+      .. "instead. Give 1 to 4 `questions`, each with the `question` (a full sentence), a short "
+      .. "`header` (a few words) and 2 to 4 `options` (a `label` each, and an optional "
+      .. "`description` of what it means); `multi_select` true lets the user pick several. The user "
+      .. "may always type an answer of their own instead. duet shows the questions one at a time in "
+      .. "a popup, and the call blocks until the user answers them all, which may take minutes. "
+      .. "Returns one line per question, `<question> → <answer>`: the label picked, the labels "
+      .. 'picked joined with ", ", or the text the user typed. "The user dismissed the question." '
+      .. "means they chose not to answer: go on without it, or ask in your reply. Only one question "
+      .. "per session at a time: a second call while you still wait for one is an error.",
+    input_schema = {
+      type = "object",
+      properties = {
+        questions = {
+          type = "array",
+          minItems = 1,
+          maxItems = 4,
+          description = "The questions, asked in this order.",
+          items = {
+            type = "object",
+            properties = {
+              question = { type = "string", description = "The question, a full sentence; unique in the call." },
+              header = { type = "string", description = 'A short label, a few words (e.g. "Auth method").' },
+              options = {
+                type = "array",
+                minItems = 2,
+                maxItems = 4,
+                description = "The choices; the user may also type an answer of their own.",
+                items = {
+                  type = "object",
+                  properties = {
+                    label = { type = "string", description = "The choice, a few words; unique in the question." },
+                    description = { type = "string", description = "What the choice means, in a line." },
+                  },
+                  required = { "label" },
+                },
+              },
+              multi_select = {
+                type = "boolean",
+                description = "The user may pick several options (default false).",
+              },
+            },
+            required = { "question", "header", "options" },
+          },
+        },
+      },
+      required = { "questions" },
+    },
+    -- Past the agent's own timeout the question stops waiting as after a cancel: the popup closes.
+    timeout_ms = function()
+      return require("duet.config").get().tool_timeout_ms
+    end,
+    on_timeout = "cancel",
+    handler = function(args, req)
+      return require("duet.tools.ask_user").call(args, req)
     end,
   },
 }

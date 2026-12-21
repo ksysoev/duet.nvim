@@ -1152,6 +1152,15 @@ M.register_system_prompt(
     .. "call `explain` unasked."
 )
 
+M.register_system_prompt("ask", function()
+  if not require("duet.config").get().ask.enabled then
+    return nil
+  end
+  return "When you need the user to choose or decide something, ask with your own tool for questions if "
+    .. "you have one; otherwise call `ask_user` (1 to 4 questions, 2 to 4 options each; the user may type "
+    .. "an answer of their own) rather than asking in prose."
+end)
+
 -- The built-in skills. A feature adds its skill here, with M.register_skill().
 
 M.register_skill("explain", {

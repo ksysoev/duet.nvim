@@ -21,11 +21,14 @@ T["the built-in tools are listed; duet_ping returns pong with the Neovim version
     end)
     return { names = names, poll = poll, version = tostring(vim.version()) }
   ]])
-  eq(got.names, { "duet_ping", "explain", "get_context", "open_file", "request_review", "review_document", "show" })
+  eq(
+    got.names,
+    { "ask_user", "duet_ping", "explain", "get_context", "open_file", "request_review", "review_document", "show" }
+  )
   eq(got.poll, { state = "done", result = "pong (Neovim " .. got.version .. ")" })
 end
 
-T["open_file, get_context, show, request_review, review_document and explain have descriptions and input schemas that encode as JSON objects"] = function()
+T["open_file, get_context, show, request_review, review_document, explain and ask_user have descriptions and input schemas that encode as JSON objects"] = function()
   local got = child.lua([[
     local out = {}
     for _, tool in ipairs(require("duet.broker").list_tools()) do
@@ -68,6 +71,7 @@ T["open_file, get_context, show, request_review, review_document and explain hav
       properties = { "against", "base", "groups", "overview", "read_only", "staged", "title", "untracked" },
       required = { "title", "overview", "groups" },
     },
+    ask_user = { described = true, type = "object", properties = { "questions" }, required = { "questions" } },
   })
 end
 
@@ -173,7 +177,7 @@ T["the tools and prompts listed are the recorded ones"] = function()
     local listed = vim.json.decode(vim.json.encode({ tools = broker.list_tools(), prompts = broker.list_prompts() }))
     return { want = want, listed = listed }
   ]])
-  eq(#got.listed.tools, 7)
+  eq(#got.listed.tools, 8)
   eq(got.listed, got.want)
 end
 

@@ -260,6 +260,7 @@ T["the bridge lists the tools and prompts and gets a prompt"] = function()
     end, tools),
     {
       "a_tool",
+      "ask_user",
       "b_tool",
       "duet_ping",
       "explain",
@@ -272,7 +273,7 @@ T["the bridge lists the tools and prompts and gets a prompt"] = function()
   )
   -- duet's own after them, built in (open_file and get_context: tests/e2e/test_tools.lua; show:
   -- tests/e2e/test_show.lua; request_review: tests/e2e/test_request_review.lua).
-  eq({ tools[1], tools[2], tools[3] }, {
+  eq({ tools[1], tools[3], tools[4] }, {
     vim.tbl_extend("force", tool, { name = "a_tool" }),
     vim.tbl_extend("force", tool, { name = "b_tool" }),
     {

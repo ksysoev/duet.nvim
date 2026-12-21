@@ -20,6 +20,69 @@
   ],
   "tools": [
     {
+      "description": "Ask the user to choose or decide something in their Neovim editor, and wait for the answer. If you have a tool of your own for asking the user questions, use that instead. Give 1 to 4 `questions`, each with the `question` (a full sentence), a short `header` (a few words) and 2 to 4 `options` (a `label` each, and an optional `description` of what it means); `multi_select` true lets the user pick several. The user may always type an answer of their own instead. duet shows the questions one at a time in a popup, and the call blocks until the user answers them all, which may take minutes. Returns one line per question, `<question> → <answer>`: the label picked, the labels picked joined with \", \", or the text the user typed. \"The user dismissed the question.\" means they chose not to answer: go on without it, or ask in your reply. Only one question per session at a time: a second call while you still wait for one is an error.",
+      "input_schema": {
+        "properties": {
+          "questions": {
+            "description": "The questions, asked in this order.",
+            "items": {
+              "properties": {
+                "header": {
+                  "description": "A short label, a few words (e.g. \"Auth method\").",
+                  "type": "string"
+                },
+                "multi_select": {
+                  "description": "The user may pick several options (default false).",
+                  "type": "boolean"
+                },
+                "options": {
+                  "description": "The choices; the user may also type an answer of their own.",
+                  "items": {
+                    "properties": {
+                      "description": {
+                        "description": "What the choice means, in a line.",
+                        "type": "string"
+                      },
+                      "label": {
+                        "description": "The choice, a few words; unique in the question.",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "label"
+                    ],
+                    "type": "object"
+                  },
+                  "maxItems": 4,
+                  "minItems": 2,
+                  "type": "array"
+                },
+                "question": {
+                  "description": "The question, a full sentence; unique in the call.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "question",
+                "header",
+                "options"
+              ],
+              "type": "object"
+            },
+            "maxItems": 4,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "questions"
+        ],
+        "type": "object"
+      },
+      "name": "ask_user",
+      "title": "Ask the user a question"
+    },
+    {
       "description": "Check that duet's connection to the user's Neovim works. Returns pong and the Neovim version.",
       "name": "duet_ping",
       "title": "Ping duet"
