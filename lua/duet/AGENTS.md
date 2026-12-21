@@ -30,6 +30,7 @@ terminal/lifecycle.lua     -- what open, toggle, ensure and send do in each sess
 terminal/keys.lua          -- the terminal key actions: one table
 terminal/exit.lua          -- the agent's exit: reason, message and hint (pure); close or keep the terminal
 terminal/windows.lua       -- window and buffer plumbing: close windows, wipe a terminal buffer
+terminal/passes.lua        -- throttled passes over a terminal buffer on output, scroll and show (the highlighters)
 send.lua                   -- send text to the agent: bracketed paste, submit, a queue per session
 send/box.lua               -- decisions on the input box: holds text, paste shown, Enter taken (pure)
 send/delivery.lua          -- one send as named steps, each checking the session
@@ -37,6 +38,7 @@ context/init.lua           -- context providers and the {name} renderer
 context/providers/*.lua    -- the built-in providers ({file}, {this}, {selection}, …)
 context/prompts.lua        -- prompt templates and :Duet ask
 context/typed.lua          -- placeholders typed in the agent's prompt: the hook prompt_context's handler
+context/highlight.lua      -- placeholders typed in the agent's prompt: highlighted in its terminal
 links.lua                  -- path:line links in terminal output
 links/parse.lua            -- references in text (pure)
 links/resolve.lua          -- a link's path against the root, then the git root
