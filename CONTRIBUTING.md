@@ -58,7 +58,9 @@ the tools work.
   `nvim -l tests/linecov.lua report` merges them (`tests/coverage.sh`; the merge and the stats format are tested by
   `tests/test_linecov.lua`). Only `lua/`, `bridge/` and `plugin/` count, a file no process loaded with no hits; the
   lines a bridge runs before the hook (the first lines of `bridge/mcp.lua`, `bridge/hook.lua` and `bridge/boot.lua`)
-  are never counted. The line hook makes a run about 1.4 times slower, so `test` and `check` leave it off. For part of
+  are never counted. The line hook makes a run about 1.4 times slower, so `test` and `check` leave it off. A test that
+  scans the repo's files in the runner and runs none of the counted ones (`tests/test_waits.lua`,
+  `tests/test_conventions.lua`) wraps the scan in `linecov.paused()`: under the hook it takes minutes on CI. For part of
   a suite: `DUET_COVERAGE=1 mise run test <file>…` (or `test:e2e`, after `mise run deps:coverage`), then
   `nvim -l tests/linecov.lua report`; the report merges every stats file there, so `rm -rf .tests/coverage` first.
 

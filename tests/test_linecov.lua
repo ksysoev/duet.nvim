@@ -178,4 +178,61 @@ T["enabled()"]["only DUET_COVERAGE=1"] = function()
   eq(got, { true, false, false, false })
 end
 
+T["paused()"] = MiniTest.new_set()
+
+---Call `fn` with `hook` set as this thread's line hook, and give back what debug.gethook() says
+---after, with the hook the run had (luacov's, under coverage) set back.
+---@param hook function
+---@param fn fun()
+---@return function|nil hook
+---@return string mask
+local function with_hook(hook, fn)
+  local saved, mask, count = debug.gethook()
+  debug.sethook(hook, "l")
+  pcall(fn)
+  local after, after_mask = debug.gethook()
+  if saved then
+    debug.sethook(saved, mask, count)
+  else
+    debug.sethook(nil, "")
+  end
+  return after, after_mask
+end
+
+T["paused()"]["turns the line hook off for fn and sets it back after"] = function()
+  local hook = function() end
+  local inside, result
+  local after, mask = with_hook(hook, function()
+    result = linecov.paused(function()
+      inside = debug.gethook()
+      return "done"
+    end)
+  end)
+  eq({ inside, result, after == hook, mask }, { nil, "done", true, "l" })
+end
+
+T["paused()"]["sets the hook back when fn throws, and the error goes on"] = function()
+  local hook = function() end
+  local ok, err
+  local after = with_hook(hook, function()
+    ok, err = pcall(linecov.paused, function()
+      error("scan failed", 0)
+    end)
+  end)
+  eq({ ok, err, after == hook }, { false, "scan failed", true })
+end
+
+T["paused()"]["without a hook, only calls fn"] = function()
+  local saved, mask, count = debug.gethook()
+  debug.sethook(nil, "")
+  local result = linecov.paused(function()
+    return 42
+  end)
+  local after = debug.gethook()
+  if saved then
+    debug.sethook(saved, mask, count)
+  end
+  eq({ result, after }, { 42, nil })
+end
+
 return T
