@@ -29,7 +29,7 @@ kiro.lua                   -- Kiro CLI: duet's agent file, based on the user's, 
 kiro/screen.lua            -- Kiro CLI's screen: the input box, its input rows, dialogs, pickers, busy (pure)
 kiro/agent.lua             -- Kiro: the user's agent, from the Kiro home only: which one, its file
 kiro/front_matter.lua      -- Kiro: a Markdown agent's YAML front matter, a strict subset (pure)
-pi.lua                     -- pi: system prompt, skills and an extension (MCP server, status hooks) in the run dir
+pi.lua                     -- pi: system prompt, skills and an extension (MCP server, status and prompt hooks) in the run dir
 pi/screen.lua              -- pi's screen: the input box between its rules, dialogs, busy (pure)
 ```
 
