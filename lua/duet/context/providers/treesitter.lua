@@ -41,9 +41,14 @@ M.CLASS_TYPES = {
   record_declaration = true,
   object_declaration = true,
   module = true,
+  type_spec = true,
+  enum_specifier = true,
+  union_specifier = true,
+  abstract_class_declaration = true,
 }
 
----The innermost node at the cursor whose type is in `types`.
+---The innermost node at the cursor whose type is in `types`. The tree's root never counts:
+---a parser's root may share a type with a class (Python's `module`).
 ---@param ctx duet.Context
 ---@param types table<string, boolean>
 ---@return TSNode|nil node
@@ -60,6 +65,9 @@ local function enclosing(ctx, types)
   local node = vim.treesitter.get_node({ bufnr = buf, pos = { ctx.cursor[1] - 1, ctx.cursor[2] } })
   while node and not types[node:type()] do
     node = node:parent()
+  end
+  if node and not node:parent() then
+    return nil
   end
   return node
 end

@@ -152,6 +152,15 @@ T["{class}"]["a C struct at the cursor"] = function()
   })
 end
 
+T["{class}"]["never the tree's root, which may share a class's type (Python's module)"] = function()
+  local types = require("duet.context.providers.treesitter").CLASS_TYPES
+  -- C's root, made a class type here as Python's `module` is one.
+  types.translation_unit = true
+  local buf = fixture("a.c", { "int z;", "struct point {", "  int x;", "};" }, "c")
+  eq(get("class", ctx_for(buf, { cursor = { 1, 0 } })), { nil, nil, "no class at the cursor" })
+  eq(get("class", ctx_for(buf, { cursor = { 3, 0 } }))[1].text, "a.c:L2-L4")
+end
+
 T["{class}"]["is empty in Lua, and says why"] = function()
   local buf = fixture("a.lua", LUA, "lua")
   eq(get("class", ctx_for(buf, { cursor = { 4, 0 } })), { nil, nil, "no class at the cursor" })
@@ -177,6 +186,18 @@ T["{diff}"]["of a changed file: its git diff HEAD, fenced"] = function()
   local result = get("diff", ctx_for(buf))[1]
   eq(vim.json.decode(vim.json.encode(result.data)), result.data)
   eq(result, { text = "```diff\n" .. want .. "\n```", block = true, data = { path = "a.lua", diff = want } })
+end
+
+T["{diff}"]["takes the path literally: [ ] * ? in it match no other file"] = function()
+  h.git_repo({
+    { files = { ["[a].lua"] = { "one" }, ["a.lua"] = { "one" } }, message = "initial" },
+  }, { root = root })
+  h.write_file(root, "[a].lua", { "BRACKETS" })
+  h.write_file(root, "a.lua", { "PLAIN" })
+  local buf = fixture("[a].lua", { "BRACKETS" }, "lua")
+  local text = get("diff", ctx_for(buf))[1].text
+  eq(text:find("+BRACKETS", 1, true) ~= nil, true)
+  eq(text:find("PLAIN", 1, true), nil)
 end
 
 T["{diff}"]["a longer fence around backticks"] = function()

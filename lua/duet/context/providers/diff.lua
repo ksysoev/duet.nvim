@@ -10,12 +10,13 @@ M.TIMEOUT_MS = 1000
 
 ---`git diff HEAD` of `path`, run in its directory. The plumbing command gives the same
 ---patch, and fails outside a repository, where `git diff` would compare two files instead
----(`--no-index`). It ignores the user's diff settings (colors, external diff tools).
+---(`--no-index`). It ignores the user's diff settings (colors, external diff tools). The
+---path is literal: `[`, `*` or `?` in it match no other file.
 ---@param path string absolute
 ---@return string|nil diff
 ---@return string|nil why there is none
 local function git_diff(path)
-  local cmd = { "git", "-C", vim.fs.dirname(path), "diff-index", "-p", "HEAD", "--", path }
+  local cmd = { "git", "-C", vim.fs.dirname(path), "--literal-pathspecs", "diff-index", "-p", "HEAD", "--", path }
   local ok, process = pcall(vim.system, cmd, { text = true, env = { GIT_OPTIONAL_LOCKS = "0" } })
   if not ok then
     return nil, "git is not available"
