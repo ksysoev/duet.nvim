@@ -51,11 +51,11 @@ jobs:
           persist-credentials: false
       # The type check (part of lint) reads the Neovim runtime's annotations, and its warnings
       # depend on them: pin the version, so a Neovim release does not fail lint on its own.
-      - uses: rhysd/action-setup-vim@febef33995d6649302e9d88dda81e071b68f16a7 # v1.6.1
+      - uses: rhysd/action-setup-vim@6bdd3f21930f4d3603cae241f2addd0df566dad8 # v1.6.2
         with:
           neovim: true
           version: v0.12.6
-      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+      - uses: jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd # v5.6.1
         with:
           # mise 2026.11.16 rejects the lockfile's checksums, which match the release assets.
           version: 2026.11.14
@@ -93,11 +93,11 @@ jobs:
         with:
           # No step pushes or calls the API with the job token: keep it out of .git/config.
           persist-credentials: false
-      - uses: rhysd/action-setup-vim@febef33995d6649302e9d88dda81e071b68f16a7 # v1.6.1
+      - uses: rhysd/action-setup-vim@6bdd3f21930f4d3603cae241f2addd0df566dad8 # v1.6.2
         with:
           neovim: true
           version: ${{ matrix.nvim }}
-      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+      - uses: jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd # v5.6.1
         with:
           # mise 2026.11.16 rejects the lockfile's checksums, which match the release assets.
           version: 2026.11.14
@@ -167,11 +167,11 @@ jobs:
         with:
           # No step pushes or calls the API with the job token: keep it out of .git/config.
           persist-credentials: false
-      - uses: rhysd/action-setup-vim@febef33995d6649302e9d88dda81e071b68f16a7 # v1.6.1
+      - uses: rhysd/action-setup-vim@6bdd3f21930f4d3603cae241f2addd0df566dad8 # v1.6.2
         with:
           neovim: true
           version: ${{ matrix.nvim }}
-      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+      - uses: jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd # v5.6.1
         with:
           # mise 2026.11.16 rejects the lockfile's checksums, which match the release assets.
           version: 2026.11.14
