@@ -784,7 +784,8 @@ local function document_title(path)
 end
 
 ---`:Duet annotate [path]`: review a document (|duet-review-document|), the file at `path`
----(relative to the current directory, or absolute), else what the code window's buffer holds.
+---(relative to the current directory, or absolute), else what the current window holds when it is
+---a document window (duet.show), else what the code window's buffer holds.
 ---`q` sends the annotations to the agent, as |:Duet-review| does. Errors are shown.
 ---@param args string[]
 ---@param opts? duet.CommandOpts
@@ -803,21 +804,36 @@ function M.cmd_annotate(args, opts)
     doc = { title = document_title(abs), lines = lines, path = abs }
     reopen = "open it again with :Duet annotate " .. path
   else
-    local win, found = util.code_window()
-    if not found then
-      return nil, "annotate: no buffer to annotate: give a path"
+    -- A document the agent showed (duet.show), in the current window, before the code window.
+    -- Before duet.show loads there are none.
+    local show = package.loaded["duet.show"]
+    local win = vim.api.nvim_get_current_win()
+    local cur_buf = vim.api.nvim_win_get_buf(win)
+    -- A content document is one in any window (e.g. a split of the document window).
+    local shown = show ~= nil and (show.is_document_window(win) or show.content_title(cur_buf) ~= nil)
+    if not shown then
+      local found
+      win, found = util.code_window()
+      if not found then
+        return nil, "annotate: no buffer to annotate: give a path"
+      end
     end
     local buf = vim.api.nvim_win_get_buf(win)
     local file = util.file_path(buf)
     local ft = vim.bo[buf].filetype
     doc = {
-      title = file and document_title(file) or "untitled",
+      -- A content document by its title; a file shown by its path, as for a code window.
+      title = shown and show.content_title(buf) or (file and document_title(file)) or "untitled",
       lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false),
       filetype = ft ~= "" and ft or nil,
       path = file,
     }
     -- The annotations are kept for the same text: the buffer's, not the file on disk.
-    reopen = "open it again with :Duet annotate in that buffer"
+    if shown and show.annotate_mapped(buf) then
+      reopen = "open it again with `a` in the document"
+    else
+      reopen = "open it again with :Duet annotate in that buffer"
+    end
   end
   return open_resumable({
     document = doc,
