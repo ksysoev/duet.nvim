@@ -1,7 +1,8 @@
 -- Integration tests of notes (duet.notes, duet.notes.draw) in a child Neovim: the store of each
 -- project root, which windows take notes and draw them (not a scratch buffer, a terminal, a
--- float, a document the agent showed or a review's window), :Duet note's words, and the restore
--- of plugin/duet.lua, which loads no duet module while no note is saved.
+-- float, a document the agent showed or a review's window), :Duet note's words, browsing them
+-- (next/prev, the quickfix list, the toggle of their text), and the restore of plugin/duet.lua,
+-- which loads no duet module while no note is saved.
 
 local MiniTest = require("mini.test")
 local h = dofile("tests/helpers.lua")
@@ -546,12 +547,166 @@ T["send"]["clears the notes sent, also one moved, not one edited while the send 
   eq(got, { { 2, "second, edited" } })
 end
 
+-- Browsing ---------------------------------------------------------------------------------
+
+-- In the child, after the prelude: b.lua and c.lua (5 lines each) in the project, `_G.note(cmd,
+-- lines)`, which runs `cmd` (a :Duet note word that opens the input) and saves `lines` as the
+-- note's text, and `_G.go(word)`, which runs :Duet note `word` and gives `{ file, line }` of the
+-- cursor and the messages shown since the last go().
+local BROWSE = [[
+  for _, name in ipairs({ "b.lua", "c.lua" }) do
+    vim.fn.writefile({ "1", "2", "3", "4", "5" }, project .. "/" .. name)
+  end
+  _G.note = function(cmd, lines)
+    local before = #assert(N.store(N.root())):list()
+    vim.cmd(cmd)
+    vim.api.nvim_buf_set_lines(0, 0, -1, false, lines)
+    vim.cmd("write")
+    _G.wait(function()
+      return #assert(N.store(N.root())):list() > before
+    end)
+  end
+  _G.go = function(word)
+    -- Emptied in place: the recorder holds the table.
+    for i = #_G.notes, 1, -1 do
+      _G.notes[i] = nil
+    end
+    local ok, err = N.cmd({ word })
+    assert(ok, err)
+    flush()
+    return {
+      vim.fn.fnamemodify(vim.api.nvim_buf_get_name(0), ":t"),
+      vim.fn.line("."),
+      vim.tbl_map(function(n)
+        return n.msg
+      end, _G.notes),
+    }
+  end
+]]
+
+T["browse"] = MiniTest.new_set()
+
+T["browse"]["next and prev: a file's note, its line notes, files in order, wrapping with a message"] = function()
+  prelude()
+  child.lua(BROWSE)
+  local got = child.lua([[
+    vim.cmd.edit("c.lua")
+    vim.cmd("3")
+    note("Duet note add", { "c3" })
+    vim.cmd.edit("a.lua")
+    vim.cmd("2")
+    note("Duet note add", { "a2" })
+    note("Duet note file", { "whole a" })
+    local out = {}
+    -- From a buffer with no file: the first note, no message.
+    vim.cmd.enew()
+    out[#out + 1] = go("next")
+    -- On line 1, the file's note is passed: the next one is the line note.
+    out[#out + 1] = go("next")
+    out[#out + 1] = go("next")
+    out[#out + 1] = go("next")
+    -- Back at the file's note on line 1; prev from it wraps to the last.
+    out[#out + 1] = go("prev")
+    -- From b.lua (no notes, between a.lua and c.lua).
+    vim.cmd.edit("b.lua")
+    out[#out + 1] = go("next")
+    vim.cmd.edit("b.lua")
+    out[#out + 1] = go("prev")
+    out[#out + 1] = go("prev")
+    return out
+  ]])
+  eq(got, {
+    { "a.lua", 1, {} },
+    { "a.lua", 2, {} },
+    { "c.lua", 3, {} },
+    { "a.lua", 1, { "[duet] notes: back at the first note" } },
+    { "c.lua", 3, { "[duet] notes: back at the last note" } },
+    { "c.lua", 3, {} },
+    { "a.lua", 2, {} },
+    { "a.lua", 1, {} },
+  })
+end
+
+T["browse"]["list: a file outside the root by its path, a range's end line, the text's first line"] = function()
+  prelude()
+  child.lua(BROWSE)
+  local got = child.lua([[
+    local outside = vim.fs.dirname(project) .. "/outside.lua"
+    vim.fn.writefile({ "x", "y", "z" }, outside)
+    vim.cmd.edit(outside)
+    note("Duet note add", { "out there" })
+    vim.cmd.edit("a.lua")
+    note("2,3Duet note add", { "", "  first  ", "second" })
+    local ok = N.cmd({ "list" })
+    local items = vim.tbl_map(function(item)
+      return { vim.api.nvim_buf_get_name(item.bufnr) == outside or vim.fn.bufname(item.bufnr), item.lnum, item.end_lnum, item.text }
+    end, vim.fn.getqflist())
+    return { ok, items, vim.fn.getqflist({ title = 1 }).title, vim.bo.buftype }
+  ]])
+  -- In the order they are sent: the absolute path sorts first.
+  eq(got, { true, { { true, 1, 0, "out there" }, { "a.lua", 2, 3, "first" } }, "duet notes", "quickfix" })
+end
+
+T["browse"]["next into another file with 'nohidden' and a modified buffer is an error"] = function()
+  prelude()
+  child.lua(BROWSE)
+  local got = child.lua([[
+    vim.cmd.edit("c.lua")
+    note("Duet note add", { "c1" })
+    vim.cmd.edit("a.lua")
+    vim.o.hidden = false
+    vim.api.nvim_buf_set_lines(0, 0, 1, false, { "changed" })
+    local ok, err = N.cmd({ "next" })
+    return { ok, err:match("^notes: .*E37") ~= nil, vim.fn.fnamemodify(vim.api.nvim_buf_get_name(0), ":t") }
+  ]])
+  eq(got, { vim.NIL, true, "a.lua" })
+end
+
+T["browse"]["toggle: a line note and a file's note keep their signs, lose their text, and get it back"] = function()
+  prelude()
+  child.lua(BROWSE)
+  local got = child.lua([[
+    vim.cmd.edit("a.lua")
+    vim.cmd("2")
+    note("Duet note add", { "on two" })
+    note("Duet note file", { "whole a" })
+    local function marks()
+      local buf = vim.fn.bufnr(project .. "/a.lua")
+      local signs, texts = 0, 0
+      for _, m in ipairs(vim.api.nvim_buf_get_extmarks(buf, -1, 0, -1, { details = true })) do
+        signs = signs + (m[4].sign_text and 1 or 0)
+        texts = texts + #(m[4].virt_lines or {})
+      end
+      return { signs, texts, on_screen("whole a") + on_screen("on two") }
+    end
+    local out = { marks() }
+    N.cmd({ "toggle" })
+    out[#out + 1] = marks()
+    out[#out + 1] = require("duet.notes.draw").text_shown()
+    N.cmd({ "toggle" })
+    out[#out + 1] = marks()
+    flush()
+    out[#out + 1] = vim.tbl_map(function(n)
+      return n.msg
+    end, _G.notes)
+    return out
+  ]])
+  eq(got, {
+    { 2, 2, 2 },
+    { 2, 0, 0 },
+    false,
+    { 2, 2, 2 },
+    { "[duet] notes: comments hidden, signs kept", "[duet] notes: comments shown" },
+  })
+end
+
 -- :Duet note --------------------------------------------------------------------------------
 
 T["cmd()"] = MiniTest.new_set({
   parametrize = {
-    { {}, "notes: usage: :Duet note add|file|edit|delete|send|clear" },
-    { { "list" }, "notes: usage: :Duet note add|file|edit|delete|send|clear" },
+    { {}, "notes: usage: :Duet note add|file|edit|delete|list|next|prev|send|clear|toggle" },
+    { { "nope" }, "notes: usage: :Duet note add|file|edit|delete|list|next|prev|send|clear|toggle" },
+    { { "list", "all" }, "notes: list takes no arguments" },
     { { "add", "now" }, "notes: add takes no arguments" },
     { { "send", "all" }, "notes: send takes no arguments" },
   },
@@ -564,9 +719,10 @@ end
 
 T["complete()"] = function()
   prelude()
-  eq(child.lua("return { N.complete(''), N.complete('d'), N.complete('', { 'add' }) }"), {
-    { "add", "file", "edit", "delete", "send", "clear" },
+  eq(child.lua("return { N.complete(''), N.complete('d'), N.complete('p'), N.complete('', { 'add' }) }"), {
+    { "add", "file", "edit", "delete", "list", "next", "prev", "send", "clear", "toggle" },
     { "delete" },
+    { "prev" },
     {},
   })
 end

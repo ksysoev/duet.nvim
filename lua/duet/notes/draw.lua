@@ -14,6 +14,10 @@
 --- is not the current one). It is dropped (its lines written back first) once the buffer is
 --- unloaded. start() sets the autocommands up, once: the first `:Duet note`, or the restore of
 --- plugin/duet.lua once a file opens while notes are saved.
+---
+--- toggle_text() hides the notes' text (their virtual lines) and keeps their signs, in every
+--- window, also in those that draw notes later; a second call shows it again. It holds for the
+--- editor session.
 
 local util = require("duet.util")
 
@@ -35,6 +39,9 @@ local group
 
 -- A refresh is scheduled for the next turn.
 local scheduled = false
+
+-- The notes' text is hidden: their signs only (toggle_text()).
+local text_hidden = false
 
 ---@param root string
 ---@param buf integer
@@ -129,6 +136,9 @@ local function target(root, buf, file)
       end
     end,
     words = { context = "notes", noun = "note" },
+    show_text = function()
+      return not text_hidden
+    end,
   }
 end
 
@@ -347,6 +357,21 @@ function M.sync(root)
       entry.annotator:sync_all()
     end
   end
+end
+
+---Whether the notes' text is shown (toggle_text()).
+---@return boolean
+function M.text_shown()
+  return not text_hidden
+end
+
+---Hide the notes' text, keeping their signs, in every window (also those that draw notes later),
+---or show it again; then draw them again.
+---@return boolean shown whether the text is shown now
+function M.toggle_text()
+  text_hidden = not text_hidden
+  M.refresh()
+  return not text_hidden
 end
 
 return M

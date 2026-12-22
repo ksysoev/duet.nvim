@@ -307,6 +307,10 @@ mappings (|duet-plug|): >lua
           desc = "Duet: add a note",
         },
         { "<leader>aO", "<Cmd>Duet note send<CR>", desc = "Duet: send the notes" },
+        { "<leader>al", "<Cmd>Duet note list<CR>", desc = "Duet: list the notes" },
+        { "<leader>a]", "<Plug>(duet-note-next)", desc = "Duet: next note" },
+        { "<leader>a[", "<Plug>(duet-note-prev)", desc = "Duet: previous note" },
+        { "<leader>at", "<Plug>(duet-note-toggle)", desc = "Duet: toggle the notes' comments" },
         { "<leader>ah", "<Plug>(duet-history)", desc = "Duet: history" },
       },
     }
@@ -314,7 +318,9 @@ mappings (|duet-plug|): >lua
 In Visual mode, `<leader>ap` asks for a prompt that starts with the
 `{selection}` placeholder (|:Duet-send|, |duet-context|) and sends the
 exact selection, not whole lines. `<leader>ao` leaves a note on the line, or
-the selected lines, and `<leader>aO` sends the project's notes
+the selected lines, and `<leader>aO` sends the project's notes; `<leader>al`
+lists them in the quickfix list, `<leader>a]` and `<leader>a[` jump to the
+next and previous one, and `<leader>at` hides or shows their comments
 (|duet-notes|).
 
 lazy.nvim adds duet to 'runtimepath' only when one of the spec's commands
@@ -378,6 +384,10 @@ for its keys: >lua
             desc = "Duet: add a note",
           },
           { "<leader>aO", "<Cmd>Duet note send<CR>", desc = "Duet: send the notes" },
+          { "<leader>al", "<Cmd>Duet note list<CR>", desc = "Duet: list the notes" },
+          { "<leader>a]", "<Plug>(duet-note-next)", desc = "Duet: next note" },
+          { "<leader>a[", "<Plug>(duet-note-prev)", desc = "Duet: previous note" },
+          { "<leader>at", "<Plug>(duet-note-toggle)", desc = "Duet: toggle the notes' comments" },
           { "<leader>ah", "<Plug>(duet-history)", desc = "Duet: history" },
         },
       },
@@ -1580,12 +1590,18 @@ diagrams ~
       `file`      a note on the whole file
       `edit`      edit the note under the cursor
       `delete`    delete the note under the cursor
+      `list`      every note of the project in the quickfix list
+      `next`      jump to the next note, across files
+      `prev`      jump to the previous note, across files
       `send`      send every note of the project to its agent, then clear
                 them; `:Duet! note send` only pastes them
       `clear`     remove every note of the project, once you confirm
+      `toggle`    hide the notes' comments, keeping their signs, or show
+                them again
     <Tab> completes the words. >vim
         :Duet note add
         :'<,'>Duet note add
+        :Duet note list
         :Duet note send
 <
 ==============================================================================
@@ -1624,6 +1640,9 @@ in a mode it is defined in: n is Normal mode, x Visual mode, t
   n     *<Plug>(duet-note-file)*       `:Duet note file`
   n     *<Plug>(duet-note-edit)*       `:Duet note edit`
   n     *<Plug>(duet-note-delete)*     `:Duet note delete`
+  n     *<Plug>(duet-note-next)*       `:Duet note next`
+  n     *<Plug>(duet-note-prev)*       `:Duet note prev`
+  n     *<Plug>(duet-note-toggle)*     `:Duet note toggle`
   n     *<Plug>(duet-send-op)*         an operator: `:Duet send -i {selection}`
                                        over the text of a motion
 The others run their command with <Cmd>, so in Visual mode the command
@@ -6708,6 +6727,27 @@ not draw the note (a diff window), and after an edit that comes without
 |TextChanged| (e.g. an LSP edit of a buffer that is not the current one);
 deleting all its lines hides it until undo brings them back. A file changed outside Neovim, or a
 buffer unloaded, keeps its notes at their stored lines.
+
+`:Duet note toggle` (|<Plug>(duet-note-toggle)|) hides the notes' comments
+(their virtual lines) and keeps their signs, in every window that shows a
+noted file, also in the windows that show one later; a second toggle shows
+the comments again. It holds until Neovim exits.
+
+Browsing them ~
+`:Duet note list` puts every note of the current project in the |quickfix|
+list, one entry per note in the order they are sent (by file, then line),
+with the first line of its comment, and opens the quickfix window: |:cc|,
+|:cnext| and the window's <CR> go to a note. The list is titled
+`duet notes`; a later `:Duet note list` replaces it, and makes it the
+current list again, rather than adding another one.
+
+`:Duet note next` and `:Duet note prev` (|<Plug>(duet-note-next)|,
+|<Plug>(duet-note-prev)|) jump to the next or previous note of the
+project, in the same order, across files: the note's file opens in the code
+window, with the cursor on its first line (line 1 for a file's note) and
+the jump in the |jumplist|. Past the last note `next` goes back to the
+first, and `prev` past the first to the last, with a message. Without
+notes, `list`, `next` and `prev` say so and change nothing.
 
 Projects ~
 Each project has its own notes: the root of the window's current directory

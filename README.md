@@ -81,7 +81,8 @@ Annotate its lines, and `q` sends your notes back as its feedback: the agent sta
   hooks when you submit.
   [Sending](https://ksysoev.github.io/duet.nvim/send.html#duet-send)
 - **Notes.** Leave notes on lines of your files as you read them in your own windows (`:Duet note add`), across
-  files, kept per project and drawn in place; `:Duet note send` hands them all to the agent in one prompt.
+  files, kept per project and drawn in place; `:Duet note list` and `:Duet note next` browse them, and
+  `:Duet note send` hands them all to the agent in one prompt.
   [Notes](https://ksysoev.github.io/duet.nvim/notes.html#duet-notes)
 - **The agent drives your editor.** duet gives the agent an MCP server with tools for the editor: `open_file` shows a
   file at the lines it means, `show` puts a document or file in a buffer, `get_context` reads what you are looking
@@ -126,6 +127,8 @@ With [lazy.nvim](https://github.com/folke/lazy.nvim):
     { "<leader>ap", "<Plug>(duet-send-selection)", mode = "x", desc = "Duet: prompt about the selection" },
     { "<leader>ar", "<Plug>(duet-review)", desc = "Duet: review" },
     { "<leader>ao", "<Plug>(duet-note-add)", mode = { "n", "x" }, desc = "Duet: add a note" },
+    { "<leader>a]", "<Plug>(duet-note-next)", desc = "Duet: next note" },
+    { "<leader>a[", "<Plug>(duet-note-prev)", desc = "Duet: previous note" },
   },
 }
 ```
