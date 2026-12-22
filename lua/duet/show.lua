@@ -888,6 +888,14 @@ function M.content_title(buf)
   return name:sub(#PREFIX + 1)
 end
 
+---Whether duet mapped `a` on `buf` (see |duet.show()|): a content document, or a file duet loaded
+---(mapped in a document window only); not a file the user had loaded.
+---@param buf integer
+---@return boolean
+function M.annotate_mapped(buf)
+  return M.content_title(buf) ~= nil or loaded_readonly[buf] ~= nil
+end
+
 ---Close the document window: `win`, or the current tab's. In the last window of the last
 ---tab, an empty buffer takes its place instead.
 ---@param win? integer

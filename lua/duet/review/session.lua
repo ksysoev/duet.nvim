@@ -808,7 +808,9 @@ function M.cmd_annotate(args, opts)
     -- Before duet.show loads there are none.
     local show = package.loaded["duet.show"]
     local win = vim.api.nvim_get_current_win()
-    local shown = show ~= nil and show.is_document_window(win)
+    local cur_buf = vim.api.nvim_win_get_buf(win)
+    -- A content document is one in any window (e.g. a split of the document window).
+    local shown = show ~= nil and (show.is_document_window(win) or show.content_title(cur_buf) ~= nil)
     if not shown then
       local found
       win, found = util.code_window()
@@ -827,7 +829,11 @@ function M.cmd_annotate(args, opts)
       path = file,
     }
     -- The annotations are kept for the same text: the buffer's, not the file on disk.
-    reopen = shown and "open it again with a in the document" or "open it again with :Duet annotate in that buffer"
+    if shown and show.annotate_mapped(buf) then
+      reopen = "open it again with `a` in the document"
+    else
+      reopen = "open it again with :Duet annotate in that buffer"
+    end
   end
   return open_resumable({
     document = doc,

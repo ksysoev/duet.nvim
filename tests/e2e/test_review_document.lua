@@ -284,10 +284,21 @@ set["a in a shown file reviews it by its path from the project root; the mapping
   eq(e.wait_for_prompts(child, 1), { HEADER .. "\n\n## docs/plan.md:2 ( )\nempty?\n" })
   wait_closed()
   eq(document_window(win), { true, "docs/plan.md" })
-  -- Once the document window closes, `a` is Vim's again in the file.
-  e.type(child, "q")
-  e.cmd(child, "edit docs/plan.md")
+  -- Once another window shows the file, `a` is Vim's again there.
+  e.cmd(child, "split")
   eq(child.lua_get("vim.fn.maparg('a', 'n')"), "")
+  e.type(child, "a")
+  eq(child.api.nvim_get_mode().mode, "i")
+  e.type(child, "<Esc>")
+end
+
+set["a in a split of a shown document reviews that document"] = function()
+  e.edit(child, "notes.lua", { "local a = 1", "return a" })
+  show_focused({ title = "Summary", content = "# Changes\n\nNone yet." })
+  e.cmd(child, "split")
+  e.type(child, "a")
+  wait_review()
+  eq(shown(), { "Summary", "duet://doc/Summary", "markdown", "document: Summary  ? help" })
 end
 
 set[":Duet annotate without a path in a shown document reviews it, not the code window"] = function()
