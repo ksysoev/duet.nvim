@@ -1193,10 +1193,11 @@ history ~
                                                  *duet-config-history-enabled*
     enabled ~
         `boolean` (default: `true`)
-        Save each review handed over (`q`, `O`, and `Q` with annotations)
-        as a file. `false`: nothing is saved; files saved before stay
-        (|:Duet-history| still lists them). Read each time a review is
-        handed over.
+        Save each review handed over (`q`, `O`, and `Q` with annotations),
+        and the notes sent or cleared (|duet-notes|), as a file. `false`:
+        nothing is saved; files saved before stay (|:Duet-history| still
+        lists them). Read each time a review is handed over, and each time
+        notes are sent or cleared.
                                                *duet-config-history-keep_days*
     keep_days ~
         `integer` (default: `30`)
@@ -1411,6 +1412,7 @@ diagrams ~
         review       2026-12-06 10:05:11  main...HEAD (2 commits)  submit, claude
         plan         2026-12-05 17:30:00  Plan  submit, claude
         explain      2026-12-05 16:02:09  PR #12  flush, claude
+        notes        2026-12-05 15:40:31  notes  submit, claude
 <
     A document is shown again with the cursor in it; one whose buffer you
     wiped is made again from its content (a file: from the file). A
@@ -1418,7 +1420,8 @@ diagrams ~
     `Report (2)`. duet keeps the last 20 documents, in memory, until
     Neovim exits; the buffer of one that drops off the list is wiped, at
     once when no window shows it, else once it is hidden. A review (`review`,
-    `plan` for a plan review, `explain`) is shown as its saved file,
+    `plan` for a plan review, `explain`, `notes` for notes sent or cleared)
+    is shown as its saved file,
     read-only, as |duet.show()| does, without adding a document to the list.
     Reviews are ordered by the file's modification time. Without documents
     or saved reviews, a message says so.
@@ -1435,7 +1438,8 @@ diagrams ~
     and a blank line when one is a question). An entry with
     `read_only: true` (an explanation of changes the agent must not edit)
     is sent with that explanation's wording instead
-    (|duet-review-history|). It goes to
+    (|duet-review-history|); a `notes` entry is sent as `:Duet note send`
+    sent it. It goes to
     the current tab's agent, as |:Duet-send| does, not to the `agent` the
     entry names. Without saved reviews, a message says so.
 
@@ -6510,7 +6514,8 @@ warning and lists none of them.
 
 History ~
                                                          *duet-review-history*
-Each review handed over with annotations is saved as a markdown file under
+Each review handed over with annotations, and the notes sent or cleared
+(|duet-notes|), is saved as a markdown file under
 `stdpath("state")/duet/history/<project>-<hash>/` (the hash of the
 project's root with symlinks resolved; mode 0600), named after
 its time and scope, e.g. `20261203-101500-main...HEAD__2_commits_.md`
@@ -6541,8 +6546,9 @@ over:
            saves another entry
   `discard`  `Q` with annotations, or "Start fresh" (|duet-review-session|)
            over saved ones
-`kind` is there only for a plan review (`kind: plan`, |duet-plan|)
-and an explanation (`kind: explain`, |duet-tools-explain|), and
+`kind` is there only for a plan review (`kind: plan`, |duet-plan|),
+an explanation (`kind: explain`, |duet-tools-explain|) and notes
+(`kind: notes`, |duet-notes|), and
 |:Duet-history| labels the entry with it; without it, an entry is a
 `review`, or an `explain` when it has `read_only: true`. A `kind` value
 duet does not know counts as none.
@@ -6557,6 +6563,14 @@ answer the annotations with `show`, then the annotations) in place of
 (its instructions name the `show` tool). An entry without the key (any
 other review) is resent with those; a `read_only` value other than `true`
 counts as none, and so do keys duet does not know (an older `purpose` too).
+Notes are saved with `scope: notes`, the agent of the send (for a clear,
+the project's agent that runs, else `none`), and the outcome:
+  `submit`   `:Duet note send` (also `:Duet! note send`), the notes taken
+           (or left in the agent's input box) and cleared
+  `failed`   the send failed: the notes are kept
+  `discard`  `:Duet note clear`, once the notes are cleared
+`:Duet history resend` of a notes entry sends the prompt `:Duet note send`
+sent.
 The outcome is saved when the key is pressed. A send that fails after that
 (the agent exits before it takes the prompt) puts the annotations back in
 the review, to resume, and the entry keeps `submit` or `flush`.
@@ -6745,10 +6759,14 @@ or when the project's sessions have exited, the send is an error and the
 notes stay. While a send waits for the agent, another `:Duet note send` is
 refused with a message. A note taken or edited while a send waits is kept
 for the next one; one that only moved with its lines went, and is cleared. Without notes, a message says so and nothing is
-sent.
+sent. Each send is saved in the review history when it ends, as
+`kind: notes` (|duet-review-history|), unless
+|duet-config-history-enabled| is `false`: |:Duet-history| lists it and
+`:Duet history resend` sends it again.
 
 `:Duet note clear` removes every note of the current project, once you
-confirm with |vim.ui.select()|.
+confirm with |vim.ui.select()|. The notes cleared are saved in the review
+history too, as `discard`.
 
 ==============================================================================
 19. DIAGRAMS                                                   *duet-diagrams*
