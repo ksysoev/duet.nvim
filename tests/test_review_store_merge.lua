@@ -409,12 +409,45 @@ T["merge()"]["a note's saved lines and stale mark go with its position"] = funct
     next_id = 2,
   }, 2)
   eq({ got.items[1].stale, got.changed }, { true, 1 })
-  -- Mine went stale, theirs moved it: mine's kept, a conflict.
+  -- Mine went stale at its lines, theirs moved it: theirs' lines win, with their saved lines.
   got = merge.merge(base, { ann(1, 3, "x", { saved = saved(3, "l3"), stale = true }) }, {
     annotations = theirs,
     next_id = 2,
   }, 2)
-  eq({ got.items[1].start_line, got.items[1].stale, got.items[1].saved, got.conflicts }, { 3, true, saved(3, "l3"), 1 })
+  eq({ got.items[1].start_line, got.items[1].stale, got.items[1].saved, got.conflicts }, { 5, nil, saved(5, "l3"), 0 })
+  -- Both moved it to the same lines, only theirs took them again: theirs' saved lines.
+  got = merge.merge(base, { ann(1, 5, "x", { saved = saved(3, "l3") }) }, { annotations = theirs, next_id = 2 }, 2)
+  eq({ got.items[1].saved, got.conflicts }, { saved(5, "l3"), 0 })
+  -- Mine moved it, theirs only took its lines again: mine's lines and saved lines.
+  got = merge.merge(base, { ann(1, 7, "x", { saved = saved(7, "l3") }) }, {
+    annotations = { ann(1, 3, "x", { saved = saved(3, "new") }) },
+    next_id = 2,
+  }, 2)
+  eq({ got.items[1].start_line, got.items[1].saved, got.conflicts, got.changed }, { 7, saved(7, "l3"), 0, 0 })
+end
+
+T["merge()"]["a note's saved lines or stale mark alone is no change of its own"] = MiniTest.new_set({
+  parametrize = {
+    { "saved lines", { saved = saved(3, "taken again") } },
+    { "stale mark", { saved = saved(3, "l3"), stale = true } },
+  },
+})
+
+T["merge()"]["a note's saved lines or stale mark alone is no change of its own"]["%s"] = function(_, mine_fields)
+  local base = by_uid({ ann(1, 3, "x", { saved = saved(3, "l3") }) })
+  local mine = { ann(1, 3, "x", mine_fields) }
+  -- Theirs removed it: removed here too, no conflict.
+  local got = merge.merge(base, mine, { annotations = {}, next_id = 2 }, 2)
+  eq({ #got.items, got.removed, got.conflicts }, { 0, 1, 0 })
+  -- Theirs moved it: theirs' lines and saved lines taken, no conflict.
+  got = merge.merge(base, mine, { annotations = { ann(1, 5, "x", { saved = saved(5, "l3") }) }, next_id = 2 }, 2)
+  eq(
+    { got.items[1].start_line, got.items[1].saved, got.items[1].stale, got.conflicts, got.changed },
+    { 5, saved(5, "l3"), nil, 0, 1 }
+  )
+  -- Deleted here, theirs only took its lines again: no warning that a change was dropped.
+  got = merge.merge(base, {}, { annotations = { ann(1, 3, "x", mine_fields) }, next_id = 2 }, 2)
+  eq({ #got.items, got.dropped, got.conflicts }, { 0, 0, 0 })
 end
 
 T["merge()"]["a move taken from theirs onto a place held here is undone with its saved lines"] = function()

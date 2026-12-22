@@ -435,11 +435,12 @@ end
 
 ---Open the input of an annotation, or of the `what` given, in a float under the cursor. `on_save`
 ---gets the text, without trailing blank lines, unless it is empty (then `on_empty` is called, if
----given). A cancelled input calls neither.
+---given); when it returns false (nothing saved), the input opens again with that text. A
+---cancelled input calls neither.
 ---@private
 ---@param text string
 ---@param title string
----@param on_save fun(text: string)
+---@param on_save fun(text: string): boolean|nil
 ---@param opts? { what?: string, on_empty?: fun() }
 function Annotator:open_input(text, title, on_save, opts)
   opts = opts or {}
@@ -510,7 +511,9 @@ function Annotator:open_input(text, title, on_save, opts)
     end
     local saved = table.concat(got, "\n")
     if vim.trim(saved) ~= "" then
-      on_save(saved)
+      if on_save(saved) == false then
+        self:open_input(saved, title, on_save, opts)
+      end
     elseif opts.on_empty then
       opts.on_empty()
     end
@@ -635,7 +638,10 @@ function Annotator:save_edit(a, text)
   self:saved(saved.id)
 end
 
----Open the input of an annotation at `input`'s place, with the text of the one there.
+---Open the input of an annotation at `input`'s place, with the text of the one there. When
+---another annotation came to the place while the input was open (an edit or a reload of the
+---file moved it there, or another editor's store), it is not replaced: nothing is saved, with
+---an error, and the input opens again with its text.
 ---@private
 ---@param input duet.AnnotationPlace
 function Annotator:input_at(input)
@@ -643,7 +649,17 @@ function Annotator:input_at(input)
   if existing and input.end_line == nil then
     input.end_line = existing.end_line
   end
+  local id = existing and existing.id
   self:open_input(existing and existing.text or "", place(input), function(text)
+    local now = self:at_place(input)
+    if now and now.id ~= id then
+      local words = self:words()
+      util.notify(
+        ("%s: another %s moved onto %s: not saved"):format(words.context, words.noun, place(input)),
+        vim.log.levels.ERROR
+      )
+      return false
+    end
     self:save(input, text)
   end)
 end
