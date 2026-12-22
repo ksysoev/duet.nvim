@@ -182,6 +182,26 @@ T["wrap()"]["a character wider than the room is a row of its own, with no empty 
   eq(wrap("x\n漢", 1), { "x", "漢" })
 end
 
+T["wrap()"]["cuts a long word by its prefix's width: combining marks, joined emoji, wide characters"] = function()
+  local wrap = require("duet.buf").wrap
+  -- e + U+0301 is one cell wide: "abé" fits three cells.
+  eq(wrap("abe\204\129cde\204\129fg", 3), { "abe\204\129", "cde\204\129", "fg" })
+  -- A ZWJ family is one glyph two cells wide: it stays whole, next to the letter before it.
+  eq(wrap("x👨‍👩‍👧y👨‍👩‍👧zw", 3), { "x👨‍👩‍👧", "y👨‍👩‍👧", "zw" })
+  eq(wrap(("漢字かな"):rep(3), 5), { "漢字", "かな", "漢字", "かな", "漢字", "かな" })
+end
+
+T["wrap()"]["cuts a long run without spaces in one pass"] = function()
+  local text = ("漢"):rep(4000)
+  local started = vim.uv.hrtime()
+  local lines = require("duet.buf").wrap(text, 60)
+  local ms = (vim.uv.hrtime() - started) / 1e6
+  eq(#lines, 134)
+  eq(lines[1], ("漢"):rep(30))
+  -- About 20 ms; the bound is loose for CI. Cutting from the end of the word took 10 s.
+  eq(ms < 1000, true)
+end
+
 T["scratch()"]["names it and sets its lines before the filetype, so FileType sees them"] = function()
   local seen
   local group = vim.api.nvim_create_augroup("duet_test_buf", { clear = true })
