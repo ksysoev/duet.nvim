@@ -36,7 +36,8 @@ local T = MiniTest.new_set()
 local claude, child = e.new_set({ claude = true })
 T["Claude Code"] = claude
 
-local HEADING = "Editor context for the placeholders in the user's prompt (from duet):"
+local HEADING =
+  "Editor context for the placeholders in the user's prompt (from duet; it is current, so they need no `get_context` call):"
 local NONE = { code = 0, stdout = "", stderr = "" }
 
 ---Run the agent's prompt hook (UserPromptSubmit) with `prompt` typed, as Claude does.
@@ -72,7 +73,7 @@ claude["{this} adds the cursor line of the code window, as get_context gives it"
   e.type(child, "12G")
   e.open_claude(child)
   local context = added(submit("what does {this} do?"))
-  eq(context, HEADING .. "\n\nthis: src/main.lua:L12")
+  eq(context, HEADING .. "\n\nthis:\nsrc/main.lua:L12\n```lua\nline 12\n```")
   eq(context, HEADING .. "\n\n" .. get_context({ "this" }))
 end
 
@@ -96,7 +97,7 @@ claude["each registered placeholder adds one section, in the prompt's order; oth
     added(submit("{this} and {selection} and {this} and {foo}")),
     table.concat({
       HEADING,
-      "this: src/main.lua:L12",
+      "this:\nsrc/main.lua:L12\n```lua\nline 12\n```",
       "selection:\nsrc/main.lua:L5-L7\n```lua\nline 5\nline 6\nline 7\n```",
     }, "\n\n")
   )
@@ -262,7 +263,7 @@ codex["{this} adds the cursor line of the code window, in Codex's format"] = fun
   eq(vim.json.decode(result.stdout), {
     hookSpecificOutput = {
       hookEventName = "UserPromptSubmit",
-      additionalContext = HEADING .. "\n\nthis: src/main.lua:L12",
+      additionalContext = HEADING .. "\n\nthis:\nsrc/main.lua:L12\n```lua\nline 12\n```",
     },
   })
 end
@@ -510,7 +511,7 @@ pi["the prompt hook answers the {this} section as the message the extension inje
   local message = vim.json.decode(run.stdout).message
   local context = pi_child.lua("return require('duet.tools.get_context').render(..., vim.fn.getcwd())", { { "this" } })
   eq(message, { customType = "duet", content = HEADING .. "\n\n" .. context, display = false })
-  eq(context, "this: src/main.lua:L12")
+  eq(context, "this:\nsrc/main.lua:L12\n```lua\nline 12\n```")
 end
 
 -- Criterion 2, through the extension itself (Node): its handler returns that message.
@@ -537,7 +538,11 @@ pi["the extension's before_agent_start handler returns the hook's message (node)
   local result = vim.system({ "node", runner, ext }, { text = true, env = pi_env(info) }):wait(h.timeout(20000))
   eq({ result.code, result.stderr }, { 0, "" })
   eq(vim.json.decode(result.stdout), {
-    message = { customType = "duet", content = HEADING .. "\n\nthis: src/main.lua:L5", display = false },
+    message = {
+      customType = "duet",
+      content = HEADING .. "\n\nthis:\nsrc/main.lua:L5\n```lua\nline 5\n```",
+      display = false,
+    },
   })
 end
 
@@ -650,7 +655,7 @@ opencode["opencode v2's prompt hook answers {this} as get_context gives it, whic
     local code = hook:wait_exit()
     return { code = code, stdout = hook.stdout, stderr = hook.stderr }
   end
-  local context = HEADING .. "\n\nthis: src/main.lua:L12"
+  local context = HEADING .. "\n\nthis:\nsrc/main.lua:L12\n```lua\nline 12\n```"
   eq(context, HEADING .. "\n\n" .. opencode_get_context({ "this" }))
   eq(run("what does {this} do?"), { code = 0, stdout = context, stderr = "" })
   -- No placeholder: nothing.

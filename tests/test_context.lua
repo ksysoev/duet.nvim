@@ -427,8 +427,22 @@ P["this"] = MiniTest.new_set({
 })
 
 P["this"]["works"] = function(_, extra, text, s, e)
-  local buf = fixture("a.lua", { "x" }, "lua")
-  eq(get("this", ctx_for(buf, extra)), { text = text, data = { path = "a.lua", start_line = s, end_line = e } })
+  local lines = {}
+  for i = 1, 20 do
+    lines[i] = "line " .. i
+  end
+  local buf = fixture("a.lua", lines, "lua")
+  -- get_context's detail: the reference, then the whole lines as a code block.
+  local detail = text .. "\n```lua\n" .. table.concat(vim.list_slice(lines, s, e), "\n") .. "\n```"
+  eq(
+    get("this", ctx_for(buf, extra)),
+    { text = text, detail = detail, data = { path = "a.lua", start_line = s, end_line = e } }
+  )
+end
+
+P["this: blank lines give no code block"] = function()
+  local buf = fixture("a.lua", { "x", "  ", "" }, "lua")
+  eq(get("this", ctx_for(buf, { range = lines_range(2, 3) })).detail, "a.lua:L2-L3")
 end
 
 P["selection: lines"] = function()

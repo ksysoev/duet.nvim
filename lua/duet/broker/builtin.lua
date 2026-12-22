@@ -61,7 +61,7 @@ M.tools = {
       .. 'the editor without details ("this", "here", "this function", "the selection", "fix '
       .. 'this error"). The selection is the one shown now, else the last one they made in that file, '
       .. "which may be old: check it fits what they ask. Returns one section per `include` name, "
-      .. 'e.g. "this: src/main.lua:L42", "selection:" with a path:L10-L20 line and a code block, '
+      .. 'e.g. "this:" with a src/main.lua:L42 line and its code block, "selection:" with a path:L10-L20 line and a code block, '
       .. '"diagnostics:" with one line each; "(none)" when a section is empty. Paths are relative '
       .. "to the project root.",
     input_schema = {

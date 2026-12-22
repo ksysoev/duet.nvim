@@ -33,7 +33,8 @@ local function names_of(include)
   return include
 end
 
----One section of the result: `name: text`, with block text on lines of its own.
+---One section of the result: `name: text`, with block text on lines of its own. A result's
+---`detail`, when it has one, stands for its text.
 ---@param name string
 ---@param result duet.ContextResult|nil
 ---@param err string|nil
@@ -43,6 +44,11 @@ local function section(name, result, err)
     return ("%s: (failed: %s)"):format(name, (err:gsub("^context: ", "")))
   elseif not result then
     return ("%s: (none)"):format(name)
+  elseif type(result.detail) == "string" and vim.trim(result.detail) ~= "" then
+    if result.detail:find("\n", 1, true) then
+      return ("%s:\n%s"):format(name, result.detail)
+    end
+    return ("%s: %s"):format(name, result.detail)
   elseif result.block or result.text:find("\n", 1, true) then
     return ("%s:\n%s"):format(name, result.text)
   end

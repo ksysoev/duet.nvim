@@ -30,6 +30,8 @@ M.MAX_ITEMS = 200
 ---@field text string rendering for the agent
 ---@field data table JSON-encodable structured form
 ---@field block? boolean multi-line text that goes on lines of its own
+---@field detail? string a fuller rendering for `get_context` (and typed placeholders), on lines
+--- of its own, in place of `text`; sent text uses `text`
 
 ---A provider returns nil when it has nothing to add, and may say why as a second value
 ---(e.g. "no function at the cursor"): duet shows it when nothing is sent.

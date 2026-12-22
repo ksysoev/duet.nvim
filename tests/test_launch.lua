@@ -1190,6 +1190,17 @@ local function prompt_hook_agent(why)
   return a
 end
 
+T["options()"]["duet's part says placeholders the added context answers need no get_context call, for every agent"] = function()
+  local sentence = "Placeholders in the user's prompt (such as `{this}`) that the editor context duet added "
+    .. "to the prompt already answers need no `get_context` call"
+  for _, a in ipairs({ agent(EVERY), prompt_hook_agent() }) do
+    local opts = assert(launch().options(a, "s1", "/w"), "no options")
+    local part = vim.split(opts.system_prompt or "", "\n\n", { plain = true })[1]
+    eq(part:find("duet_ping", 1, true) ~= nil, true)
+    eq(part:find(sentence, 1, true) ~= nil, true)
+  end
+end
+
 T["options()"]["the placeholders part names every registered placeholder, for an agent without the prompt hook"] = function()
   require("duet.context").register("ticket", function()
     return { text = "T-1", data = {} }

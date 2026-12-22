@@ -701,11 +701,49 @@ T["get_context"]["the selection made before focusing the terminal, the cursor li
   eq(poll, {
     state = "done",
     result = table.concat({
-      "this: a.lua:L6",
+      "this:\na.lua:L6\n```lua\nline 6\n```",
       "selection:\na.lua:L2-L3\n```lua\nline 2\nline 3\n```",
       "diagnostics:\na.lua:5: [ERROR] bad",
     }, "\n\n"),
   })
+end
+
+T["get_context"]["this: the cursor line's reference and the line as a code block"] = function()
+  child.lua([[
+    vim.cmd.edit("a.lua")
+    vim.api.nvim_buf_set_lines(0, 8, 9, false, { "local x = `a` .. ```b```" })
+  ]])
+  child.type_keys("9G")
+  edit_then_open(false)
+  eq(child.lua_get([[_G.call("get_context", { include = { "this" } })]]), {
+    state = "done",
+    result = "this:\na.lua:L9\n````lua\nlocal x = `a` .. ```b```\n````",
+  })
+end
+
+T["get_context"]["this: a live visual range gives its whole lines"] = function()
+  child.lua([[
+    vim.cmd.edit("a.lua")
+    _G.s = assert(require("duet.terminal").open())
+    vim.cmd.wincmd("p")
+  ]])
+  -- A character-wise selection from inside line 3 to inside line 7, still active.
+  child.type_keys("3G", "3|", "v", "7G", "2|")
+  eq(child.api.nvim_get_mode().mode, "v")
+  eq(child.lua_get([[_G.call("get_context", { include = { "this" } })]]), {
+    state = "done",
+    result = "this:\na.lua:L3-L7\n```lua\nline 3\nline 4\nline 5\nline 6\nline 7\n```",
+  })
+end
+
+T["get_context"]["this: a blank line gives the reference alone"] = function()
+  child.lua([[
+    vim.cmd.edit("a.lua")
+    vim.api.nvim_buf_set_lines(0, 3, 4, false, { "  " })
+  ]])
+  child.type_keys("4G")
+  edit_then_open(false)
+  eq(child.lua_get([[_G.call("get_context", { include = { "this" } })]]), { state = "done", result = "this: a.lua:L4" })
 end
 
 T["get_context"]["include picks the sections; an unknown name is an error"] = function()

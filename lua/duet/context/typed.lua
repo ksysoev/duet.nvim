@@ -11,7 +11,8 @@
 local M = {}
 
 -- The line above the sections in the context added to the prompt.
-M.HEADING = "Editor context for the placeholders in the user's prompt (from duet):"
+M.HEADING =
+  "Editor context for the placeholders in the user's prompt (from duet; it is current, so they need no `get_context` call):"
 
 ---The names of the placeholders typed in `text` that are in `known`, in order, each once. Pure.
 ---@param text string

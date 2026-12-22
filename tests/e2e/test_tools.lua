@@ -77,7 +77,7 @@ T["get_context returns the selection made before :Duet focused the terminal"] = 
 
   eq(call(bridge, "get_context"), {
     table.concat({
-      "this: src/main.lua:L12",
+      "this:\nsrc/main.lua:L12\n```lua\nline 12\n```",
       "selection:\nsrc/main.lua:L5-L7\n```lua\nline 5\nline 6\nline 7\n```",
       "diagnostics: (none)",
     }, "\n\n"),
@@ -192,7 +192,7 @@ T["open_file opens in the code window get_context reads, past a quickfix window"
   e.cmd(child, "Duet open")
   e.wait_for_mode(child, "t")
 
-  eq(call(bridge, "get_context", { include = { "this" } }), { "this: src/b.lua:L7", false })
+  eq(call(bridge, "get_context", { include = { "this" } }), { "this:\nsrc/b.lua:L7\n```lua\nline 7\n```", false })
   eq(call(bridge, "open_file", { path = "lib/util.lua", line = 3 }), { "opened lib/util.lua:3", false })
   local shown = child.lua(
     [[
@@ -206,7 +206,7 @@ T["open_file opens in the code window get_context reads, past a quickfix window"
   )
   eq(shown, { a = "src/a.lua", b = "lib/util.lua" })
   -- get_context reads the window open_file used.
-  eq(call(bridge, "get_context", { include = { "this" } }), { "this: lib/util.lua:L3", false })
+  eq(call(bridge, "get_context", { include = { "this" } }), { "this:\nlib/util.lua:L3\n```lua\nline 3\n```", false })
   eq(e.where(child).terminal, true)
 end
 
@@ -254,13 +254,13 @@ T["open_file from a floating terminal opens in the code window get_context reads
   child.lua("vim.api.nvim_win_close(..., true)", { wins.scratch })
   wins.scratch = nil
 
-  eq(call(bridge, "get_context", { include = { "this" } }), { "this: src/b.lua:L7", false })
+  eq(call(bridge, "get_context", { include = { "this" } }), { "this:\nsrc/b.lua:L7\n```lua\nline 7\n```", false })
   eq(call(bridge, "open_file", { path = "lib/util.lua", line = 3 }), { "opened lib/util.lua:3", false })
   eq(shown_in(wins), { a = "src/a.lua", b = "lib/util.lua" })
   eq(e.layout(child).floats, {})
   -- The focus goes to the file (the float is hidden); get_context reads it.
   eq(e.where(child).name, vim.fs.joinpath(child.project, "lib/util.lua"))
-  eq(call(bridge, "get_context", { include = { "this" } }), { "this: lib/util.lua:L3", false })
+  eq(call(bridge, "get_context", { include = { "this" } }), { "this:\nlib/util.lua:L3\n```lua\nline 3\n```", false })
 end
 
 -- Issue #209: the documented difference (see duet.context.editor()).
@@ -279,7 +279,7 @@ T["get_context reads a floating code window; open_file opens under it"] = functi
   ]])
   e.type(child, "4G")
 
-  eq(call(bridge, "get_context", { include = { "this" } }), { "this: src/b.lua:L4", false })
+  eq(call(bridge, "get_context", { include = { "this" } }), { "this:\nsrc/b.lua:L4\n```lua\nline 4\n```", false })
   eq(call(bridge, "open_file", { path = "lib/util.lua", line = 3 }), { "opened lib/util.lua:3", false })
   eq(shown_in(wins), { a = "lib/util.lua", float = "src/b.lua" })
   -- The focus goes back to the float.

@@ -1939,12 +1939,16 @@ require("duet").show({opts})                                    *duet.show()*
 require("duet.context").register({name}, {fn})     *duet.context.register()*
     Add a placeholder `{name}` (letters, digits and `_`), or replace one,
     built-ins included. {fn} gets the context (see |duet-context-ctx|) and
-    returns `{ text = string, data = table, block? = boolean }`, or `nil`
-    when it has nothing to add, optionally with a second value that says
+    returns
+    `{ text = string, data = table, block? = boolean, detail? = string }`,
+    or `nil` when it has nothing to add, optionally with a second value that says
     why (a string: when nothing is sent, duet shows "{name} is empty
     (why)"). `text` is what the agent reads; `data` is
     the same information as plain values, for tools; `block = true` puts
-    multi-line text on lines of its own. >lua
+    multi-line text on lines of its own; `detail`, when given, is a fuller
+    rendering that |duet-tools-get_context| (and so |duet-context-typed|)
+    gives in place of `text`, on lines of its own when it has several, while
+    sent text keeps `text` (`{this}` uses it to add its lines). >lua
         require("duet.context").register("branch", function(ctx)
           local out = vim.system({ "git", "branch", "--show-current" },
             { cwd = ctx.cwd, text = true }):wait()
@@ -2007,7 +2011,7 @@ require("duet.context").last_selection({buf})
 
 require("duet.context").get({name}, {ctx})            *duet.context.get()*
     Run the provider of `{name}` with context {ctx}. Returns its result
-    (`{ text, data, block? }`), or `nil` when it has nothing to add, and
+    (`{ text, data, block?, detail? }`), or `nil` when it has nothing to add, and
     as a second value an error message when it failed or {name} is not a
     placeholder. A third value is why the provider had nothing to add,
     when it said.
@@ -3348,9 +3352,10 @@ The tools ~
 
                                                    *duet-tools-get_context*
   `get_context` Read what you are looking at: one section per name in
-               `include`, separated by a blank line, such as
-               "this: src/main.lua:L42", or "selection:" with the lines
-               below it, or "(none)". `include` is a list of placeholder
+               `include`, separated by a blank line, such as "this:"
+               with a `src/main.lua:L42` line and that line as a code block
+               below it, or "selection:" with the lines below it, or
+               "(none)". `include` is a list of placeholder
                names (|duet-context-providers|, without braces); by
                default `this`, `selection` and `diagnostics`. The code
                window is the one |duet.context.editor()| takes: the tab's
@@ -4990,7 +4995,11 @@ command runs. |duet.send()| sends text as it is, without replacing anything.
 Placeholder       Replaced with ~
 `{file}`          A reference to the current file, e.g. `@src/main.lua`.
 `{this}`          A reference to the range, or to the cursor line, e.g.
-                  `@src/main.lua (lines 10-20)`.
+                  `@src/main.lua (lines 10-20)`. In
+                  |duet-tools-get_context| and typed placeholders
+                  (|duet-context-typed|), it is followed by its whole
+                  lines as `{selection}` renders them (the reference
+                  alone when they are all blank).
 `{selection}`     The range as a fenced code block in the file's language,
                   below its `path:L10-L20` location.
 `{diagnostics}`   The current buffer's diagnostics, or those in the range,
@@ -5065,12 +5074,15 @@ Placeholders also work in the agent's own prompt: type
 `what does {this} do?` in its terminal and submit it. When the agent takes
 the prompt, duet adds the context of each placeholder in it, as
 |duet-tools-get_context| gives it: from the code window you were in last
-and its last selection, so `{this}` is the cursor line there and
-`{selection}` the last selection made in that file. The prompt itself stays
+and its last selection, so `{this}` is the cursor line there, its
+reference and the line itself, and `{selection}` the last selection made
+in that file. The prompt itself stays
 as you typed it (opencode 2.x adds the context after it); the context comes
-with it, under the line "Editor context
-for the placeholders in the user's prompt (from duet):", one section per
-placeholder, in the order of the prompt, each once. Only the names of
+with it, under the line "Editor context for the placeholders in the user's
+prompt (from duet; it is current, so they need no `get_context` call):",
+one section per placeholder, in the order of the prompt, each once. duet's
+system prompt tells every agent the same: a placeholder that context
+already answers needs no |duet-tools-get_context| call. Only the names of
 |duet-context-providers| and those you add (|duet.context.register()|)
 count: other braces add nothing. A placeholder with nothing to add gives
 `name: (none)`, e.g. `selection: (none)` when you have made no selection.
