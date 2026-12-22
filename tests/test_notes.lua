@@ -627,6 +627,27 @@ T["browse"]["next and prev: a file's note, its line notes, files in order, wrapp
   })
 end
 
+T["browse"]["next and prev from the first line of a range note moved to by hand pass it"] = function()
+  prelude()
+  child.lua(BROWSE)
+  local got = child.lua([[
+    vim.cmd.edit("c.lua")
+    note("2,3Duet note add", { "range" })
+    vim.cmd("4")
+    note("Duet note add", { "a4" })
+    local out = {}
+    vim.cmd("2")
+    out[#out + 1] = go("next")
+    vim.cmd("2")
+    out[#out + 1] = go("prev")
+    return out
+  ]])
+  eq(got, {
+    { "c.lua", 4, {} },
+    { "c.lua", 4, { "[duet] notes: back at the last note" } },
+  })
+end
+
 T["browse"]["list: a file outside the root by its path, a range's end line, the text's first line"] = function()
   prelude()
   child.lua(BROWSE)

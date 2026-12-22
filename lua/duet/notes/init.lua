@@ -399,22 +399,31 @@ local function pick_note(notes, step, win, root)
       end
     end
   end
+  -- A cursor on a line (not a note) is not after a note that starts on that line, nor before it,
+  -- whatever its end line.
+  local on_line = false
   if not cursor and file then
     cursor = { file = file, file_level = false, side = " ", start_line = row, text = "" }
+    on_line = true
+  end
+  ---@param a duet.Annotation
+  ---@return boolean
+  local function on_cursor(a)
+    return on_line and a.file == file and not a.file_level and a.start_line == row
   end
   if not cursor then
     return step > 0 and notes[1] or notes[#notes], false
   end
   if step > 0 then
     for _, a in ipairs(notes) do
-      if before(cursor, a) then
+      if before(cursor, a) and not on_cursor(a) then
         return a, false
       end
     end
     return notes[1], true
   end
   for i = #notes, 1, -1 do
-    if before(notes[i], cursor) then
+    if before(notes[i], cursor) and not on_cursor(notes[i]) then
       return notes[i], false
     end
   end
