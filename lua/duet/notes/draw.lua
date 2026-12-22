@@ -6,8 +6,10 @@
 ---
 --- The project of a window is the root of its current directory (duet.notes.root()), so two
 --- windows of one buffer with other directories may draw other notes. An annotator is made for a
---- buffer that has notes, or that a note is added to, and dropped once no window shows it (its
---- lines written back to the store first). start() sets the autocommands up, once: the first
+--- buffer that has notes, or that a note is added to. While no window shows its buffer it is kept
+--- undrawn, its marks following the edits of the buffer; it is dropped (its lines written back to
+--- the store first) once the buffer is unloaded, or a window shows the buffer that cannot draw these
+--- notes (another project's, a diff window). start() sets the autocommands up, once: the first
 --- `:Duet note`, or the restore of plugin/duet.lua once a file opens while notes are saved.
 
 local util = require("duet.util")
@@ -19,6 +21,8 @@ local M = {}
 ---@field root string
 ---@field buf integer
 ---@field file string the buffer's file as its notes name it
+---@field hidden? boolean no window draws it: its marks are kept, its lines written back to the
+---  store when it is drawn again
 
 -- The annotators, by root and buffer (key()).
 ---@type table<string, duet.notes.Drawn>
@@ -39,11 +43,15 @@ local function key(root, buf)
 end
 
 ---Whether notes may be drawn in `win`: a code window (util.is_code_window()) that does not float,
----is not a review's and shows a buffer with a file.
+---is not a review's nor in diff mode (their virtual lines would break the alignment of the diff)
+---and shows a buffer with a file.
 ---@param win integer
 ---@return boolean
 function M.accepts(win)
   if not vim.api.nvim_win_is_valid(win) or util.is_float(win) or not util.is_code_window(win) then
+    return false
+  end
+  if vim.wo[win].diff then
     return false
   end
   -- Before the review loads there is no review window.
@@ -151,8 +159,31 @@ local function drop(k)
   entry.annotator:detach()
 end
 
+---Draw `entry` in its windows: when it was hidden, its lines are written back to the store
+---first (its marks followed the edits meanwhile).
+---@param entry duet.notes.Drawn
+local function show(entry)
+  if entry.hidden then
+    entry.hidden = nil
+    local ok, err = pcall(entry.annotator.sync_all, entry.annotator)
+    if not ok then
+      require("duet.log").warn("notes: cannot write the lines of %s back: %s", entry.file, err)
+    end
+  end
+  entry.annotator:render()
+end
+
+---Whether `entry` may stay hidden while no window draws it: its buffer is loaded and no window
+---shows it (one that does, but cannot draw these notes, would show their marks).
+---@param entry duet.notes.Drawn
+---@return boolean
+local function may_hide(entry)
+  return vim.api.nvim_buf_is_loaded(entry.buf) and #vim.fn.win_findbuf(entry.buf) == 0
+end
+
 ---Draw the notes again in every window that may draw them (accepts()): an annotator for each
----buffer whose project has notes on its file, and those dropped whose buffer no window shows.
+---buffer whose project has notes on its file. One whose buffer no window shows is kept undrawn
+---(may_hide()), else dropped.
 function M.refresh()
   local notes = require("duet.notes")
   local live = {} ---@type table<string, { root: string, buf: integer }>
@@ -163,9 +194,13 @@ function M.refresh()
       live[key(root, buf)] = { root = root, buf = buf }
     end
   end
-  for k in pairs(drawn) do
+  for k, entry in pairs(drawn) do
     if not live[k] then
-      drop(k)
+      if may_hide(entry) then
+        entry.hidden = true
+      else
+        drop(k)
+      end
     end
   end
   for k, at in pairs(live) do
@@ -180,7 +215,7 @@ function M.refresh()
       end
     end
     if entry then
-      entry.annotator:render()
+      show(entry)
     end
   end
 end
@@ -220,6 +255,21 @@ function M.start()
     group = group,
     desc = "duet: draw the notes in the windows that show their files",
     callback = schedule_refresh,
+  })
+  vim.api.nvim_create_autocmd("OptionSet", {
+    group = group,
+    pattern = "diff",
+    desc = "duet: leave the notes out of the diff windows",
+    callback = schedule_refresh,
+  })
+  vim.api.nvim_create_autocmd("BufUnload", {
+    group = group,
+    desc = "duet: write the lines of the notes of a buffer unloaded back, and drop them",
+    callback = function(ev)
+      for _, entry in ipairs(of_buf(ev.buf)) do
+        drop(key(entry.root, entry.buf))
+      end
+    end,
   })
   vim.api.nvim_create_autocmd("BufFilePost", {
     group = group,
@@ -286,7 +336,7 @@ function M.annotator(win)
     end
     entry = make(root, buf, file, store)
   end
-  entry.annotator:render()
+  show(entry)
   return entry.annotator
 end
 

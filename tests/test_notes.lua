@@ -19,12 +19,13 @@ local PRELUDE = [[
   _G.project = vim.fs.normalize(project)
   _G.N = require("duet.notes")
   _G.add = function(text)
+    local before = #assert(N.store(N.root())):list()
     vim.cmd("Duet note add")
     -- The input's float: its text saved with :write.
     vim.api.nvim_buf_set_lines(0, 0, -1, false, { text })
     vim.cmd("write")
     _G.wait(function()
-      return #assert(N.store(N.root())):list() > 0
+      return #assert(N.store(N.root())):list() > before
     end)
   end
   -- Let the callbacks scheduled so far run.
@@ -198,7 +199,7 @@ T["draw"]["a note shows in every code window of its buffer, and not in a review'
   eq(child.lua_get("on_screen('noted line')"), 2)
 end
 
-T["draw"]["a buffer no window shows drops its annotator; shown again, its notes are drawn again"] = function()
+T["draw"]["a buffer no window shows keeps its annotator; shown again, its notes are drawn again"] = function()
   prelude()
   local got = child.lua([[
     vim.cmd.edit("a.lua")
@@ -212,6 +213,219 @@ T["draw"]["a buffer no window shows drops its annotator; shown again, its notes 
     return { hidden, on_screen("last line"), assert(N.store(N.root())):list()[1].start_line }
   ]])
   eq(got, { 0, 1, 3 })
+end
+
+-- The rows (1-based) with a note's sign in the buffer of a.lua, its marks valid.
+local SIGNED = [[
+  local buf = vim.fn.bufnr(project .. "/a.lua")
+  local rows = {}
+  for _, m in ipairs(vim.api.nvim_buf_get_extmarks(buf, -1, 0, -1, { details = true })) do
+    if m[4].sign_text and not m[4].invalid then
+      rows[#rows + 1] = m[2] + 1
+    end
+  end
+  return rows
+]]
+
+T["draw"]["a note follows the edits of its buffer while no window shows it"] = function()
+  prelude()
+  local got = child.lua(
+    [[
+    vim.cmd.edit("a.lua")
+    vim.cmd("3")
+    add("last line")
+    vim.cmd.enew()
+    flush()
+    local buf = vim.fn.bufnr(project .. "/a.lua")
+    vim.api.nvim_buf_set_lines(buf, 0, 0, false, { "-- one", "-- two" })
+    vim.cmd("buffer a.lua")
+    flush()
+    return { assert(N.store(N.root())):list()[1].start_line, (loadstring(...))() }
+  ]],
+    { SIGNED }
+  )
+  eq(got, { 5, { 5 } })
+end
+
+T["draw"]["a note whose line is deleted stays hidden across :bnext, and undo brings it back"] = function()
+  prelude()
+  local got = child.lua(
+    [[
+    vim.fn.writefile({ "x" }, project .. "/b.lua")
+    vim.cmd.edit("a.lua")
+    vim.cmd("2")
+    add("second line")
+    vim.cmd("2delete")
+    flush()
+    local signed = loadstring(...)
+    local deleted = signed()
+    vim.cmd.edit("b.lua")
+    flush()
+    vim.cmd("buffer a.lua")
+    flush()
+    local back = signed()
+    vim.cmd("undo")
+    vim.cmd("doautocmd TextChanged")
+    flush()
+    return { deleted, back, signed(), assert(N.store(N.root())):list()[1].start_line }
+  ]],
+    { SIGNED }
+  )
+  eq(got, { {}, {}, { 2 }, 2 })
+end
+
+T["draw"]["a diff window draws no note; with 'diff' off, it does again"] = function()
+  prelude()
+  local got = child.lua([[
+    vim.cmd.edit("a.lua")
+    vim.cmd("2")
+    add("noted line")
+    vim.cmd.vsplit()
+    flush()
+    local before = on_screen("noted line")
+    local win = vim.api.nvim_get_current_win()
+    vim.cmd("diffthis")
+    flush()
+    local diff = { on_screen("noted line"), require("duet.notes.draw").accepts(win) }
+    vim.cmd("diffoff")
+    flush()
+    return { before, diff, on_screen("noted line") }
+  ]])
+  eq(got, { 2, { 1, false }, 2 })
+end
+
+-- :Duet note send ---------------------------------------------------------------------------
+
+-- In the child: duet.send() stubbed (`_G.sends` its calls; it returns `_G.send_result`, default
+-- ok, and never calls on_done), and the sessions duet.terminal knows set by `_G.sessions(list,
+-- target)`, each `{ name, running, root? }` (default root: the project's).
+local SEND_STUBS = [[
+  _G.sends = {}
+  require("duet").send = function(text, opts)
+    sends[#sends + 1] = { text = text, opts = opts }
+    if _G.send_result then
+      return nil, _G.send_result
+    end
+    return true
+  end
+  local terminal = require("duet.terminal")
+  _G.sessions = function(list, target)
+    local made = {}
+    for i, s in ipairs(list) do
+      local running = s[2]
+      made[i] = {
+        root = s[3] or project,
+        agent = { name = s[1] },
+        is_running = function()
+          return running
+        end,
+      }
+    end
+    terminal.list = function()
+      return made
+    end
+    terminal.target = function()
+      return target and made[target] or nil
+    end
+  end
+  _G.send = function(bang)
+    local ok, err = N.cmd({ "send" }, { bang = bang })
+    return ok or err
+  end
+  vim.cmd.edit("a.lua")
+]]
+
+T["send"] = MiniTest.new_set()
+
+T["send"]["picks a running session of the project, the target first; errors when none runs"] = function()
+  prelude()
+  child.lua(SEND_STUBS)
+  child.lua([[
+    vim.cmd("2")
+    add("noted line")
+  ]])
+  local got = child.lua([[
+    local out = {}
+    local function try(list, target)
+      sessions(list, target)
+      _G.sends = {}
+      local r = send(false)
+      if r == true then
+        out[#out + 1] = sends[1].opts.session.agent.name
+        sends[1].opts.on_done("kept: not sent")
+      else
+        out[#out + 1] = r
+      end
+    end
+    try({ { "exited", false }, { "running", true } }, 1)
+    try({ { "other", true, "/elsewhere" }, { "target", true }, { "first", true } }, 2)
+    try({ { "first", true }, { "target", true } }, 2)
+    try({ { "gone", false }, { "also", false } }, nil)
+    try({ { "other", true, "/elsewhere" } }, 1)
+    return out
+  ]])
+  eq(got, {
+    "running",
+    "target",
+    "target",
+    "notes: gone has exited: :Duet open shows its output",
+    "notes: no agent runs in this project: :Duet open starts one",
+  })
+end
+
+T["send"]["a second send while one waits is refused; once it ends, a send goes again"] = function()
+  prelude()
+  child.lua(SEND_STUBS)
+  local got = child.lua([[
+    vim.cmd("2")
+    add("noted line")
+    sessions({ { "agent", true } }, 1)
+    local first = send(false)
+    local second = send(false)
+    sends[1].opts.on_done("failed")
+    local third = send(false)
+    sends[2].opts.on_done("failed")
+    -- One that fails at once ends at once too.
+    _G.send_result = "send: refused"
+    local fourth = send(false)
+    _G.send_result = nil
+    local fifth = send(false)
+    return { first, second, third, fourth, fifth, #sends }
+  ]])
+  eq(got, {
+    true,
+    "notes: the notes are being sent: wait until the agent has them",
+    true,
+    "send: refused",
+    true,
+    4,
+  })
+end
+
+T["send"]["clears the notes sent, also one moved, not one edited while the send waited"] = function()
+  prelude()
+  child.lua(SEND_STUBS)
+  local got = child.lua([[
+    vim.cmd("1")
+    add("first")
+    vim.cmd("2")
+    add("second")
+    vim.cmd("3")
+    add("third")
+    sessions({ { "agent", true } }, 1)
+    assert(send(false) == true)
+    local store = assert(N.store(N.root()))
+    local list = store:list()
+    -- While it waits: the second note's text changes, the third moves down a line.
+    assert(store:update(list[2].id, { text = "second, edited" }))
+    vim.api.nvim_buf_set_lines(0, 2, 2, false, { "-- a new third line" })
+    vim.cmd("doautocmd TextChanged")
+    sends[1].opts.on_done()
+    return vim.tbl_map(function(a)
+      return { a.start_line, a.text }
+    end, store:list())
+  ]])
+  eq(got, { { 2, "second, edited" } })
 end
 
 -- :Duet note --------------------------------------------------------------------------------

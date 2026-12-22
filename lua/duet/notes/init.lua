@@ -14,6 +14,10 @@ local USAGE = "notes: usage: :Duet note add|file|edit|delete|send|clear"
 -- The words of :Duet note, in the order <Tab> offers them.
 local WORDS = { "add", "file", "edit", "delete", "send", "clear" }
 
+-- The roots whose notes are being sent, until the send ends (its on_done).
+---@type table<string, true>
+local sending = {}
+
 -- The stores whose merges draw the notes again, once each.
 ---@type table<duet.Store, true>
 local watched = setmetatable({}, { __mode = "k" })
@@ -120,30 +124,33 @@ local function with_annotator(fn)
   return true
 end
 
----The agent session of the project at `root`: the target session (duet.terminal.target()) when
----it is the project's, else the project's most recently used one. Never started.
+---The agent session of the project at `root`: a running one, the target session
+---(duet.terminal.target()) first when it is the project's, else the project's most recently used
+---one. Never started.
 ---@param root string
 ---@return duet.Session|nil
----@return string|nil err none, or it is not running
+---@return string|nil err none runs: none at all, or the best one has exited
 local function session_of(root)
   local terminal = require("duet.terminal")
-  local found = terminal.target()
-  if not (found and found.root == root) then
-    found = nil
-    for _, session in ipairs(terminal.list({ side = false })) do
-      if session.root == root then
-        found = session
-        break
-      end
+  local target = terminal.target()
+  local candidates = {} ---@type duet.Session[]
+  if target and target.root == root and not target.side then
+    candidates[1] = target
+  end
+  for _, session in ipairs(terminal.list({ side = false })) do
+    if session.root == root and session ~= target then
+      candidates[#candidates + 1] = session
     end
   end
-  if not found then
+  for _, session in ipairs(candidates) do
+    if session:is_running() then
+      return session
+    end
+  end
+  if #candidates == 0 then
     return nil, "notes: no agent runs in this project: :Duet open starts one"
   end
-  if not found:is_running() then
-    return nil, ("notes: %s has exited: :Duet open shows its output"):format(found.agent.name)
-  end
-  return found
+  return nil, ("notes: %s has exited: :Duet open shows its output"):format(candidates[1].agent.name)
 end
 
 ---@param n integer
@@ -152,15 +159,42 @@ local function count(n)
   return ("%d note%s"):format(n, n == 1 and "" or "s")
 end
 
+---The notes of `sent` that are in `store` with the text they were sent with: one whose text an
+---edit changed while the send waited (its new text never went) is left out, so it is kept. One
+---that only moved with the lines (an edit above it) went, and is cleared.
+---@param store duet.Store
+---@param sent duet.Annotation[]
+---@param root string
+---@return duet.Annotation[]
+local function unchanged(store, sent, root)
+  require("duet.notes.draw").sync(root)
+  local now = {} ---@type table<string, duet.Annotation>
+  for a in store:each() do
+    now[a.uid] = a
+  end
+  local out = {}
+  for _, a in ipairs(sent) do
+    local b = now[a.uid]
+    if b and b.text == a.text and b.file == a.file then
+      out[#out + 1] = a
+    end
+  end
+  return out
+end
+
 ---`:Duet note send`: every note of the current project, as one prompt (as a review's annotations
 ---go: duet.review.deliver.review_prompt()), to the project's running agent; then they are cleared
----(those handed over). With `paste`, the prompt is only pasted. A send that fails keeps them.
+---(those handed over, unless changed while the send waited). With `paste`, the prompt is only
+---pasted. A send that fails keeps them; a second send while one waits is refused.
 ---@param paste boolean
 ---@return boolean|nil ok
 ---@return string|nil err
 local function send(paste)
   local draw = require("duet.notes.draw")
   local root = M.root()
+  if sending[root] then
+    return nil, "notes: the notes are being sent: wait until the agent has them"
+  end
   local store, err = M.store(root)
   if not store then
     return nil, err
@@ -180,12 +214,13 @@ local function send(paste)
   ---@param send_err? string
   ---@param info? duet.SendInfo
   local function done(send_err, info)
+    sending[root] = nil
     local pasted = info ~= nil and info.pasted == true
     if send_err and not pasted then
       util.notify(("notes: sending the notes failed: %s; they are kept"):format(send_err), vim.log.levels.ERROR)
       return
     end
-    local cleared, clear_err = store:clear(list)
+    local cleared, clear_err = store:clear(unchanged(store, list, root))
     draw.refresh()
     if not cleared then
       util.notify(util.error_line("notes", clear_err), vim.log.levels.ERROR)
@@ -201,7 +236,12 @@ local function send(paste)
       util.notify(("notes: sent %s to the agent"):format(count(#list)))
     end
   end
-  return require("duet").send(prompt, { session = session, submit = not paste, on_done = done })
+  sending[root] = true
+  local ok, send_err = require("duet").send(prompt, { session = session, submit = not paste, on_done = done })
+  if not ok then
+    sending[root] = nil
+  end
+  return ok, send_err
 end
 
 ---`:Duet note clear`: remove every note of the current project, once confirmed.

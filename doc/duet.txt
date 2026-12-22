@@ -6680,11 +6680,13 @@ A note is drawn as a review's annotation is: its sign on its lines
 (|duet-config-review-annotation_sign|, or the question sign of
 |duet-config-review-questions| for a question) and its text in virtual lines
 below its last line; a file's note above the first line. It shows in every
-window that shows its file, but a float and a review's window. When you edit
-the buffer, a note moves with its lines (insert or delete lines above it,
-undo), as a review's annotation does on the file's own buffer; deleting all
-its lines hides it until undo brings them back. A file changed outside
-Neovim keeps its notes at their stored lines.
+window that shows its file, but a float, a review's window and a window in
+diff mode (|'diff'|: its virtual lines would put the diff out of line). When
+you edit the buffer, a note moves with its lines (insert or delete lines
+above it, undo), as a review's annotation does on the file's own buffer,
+also while no window shows the buffer (|'hidden'|); deleting all its lines
+hides it until undo brings them back. A file changed outside Neovim, or a
+buffer unloaded, keeps its notes at their stored lines.
 
 Projects ~
 Each project has its own notes: the root of the window's current directory
@@ -6713,10 +6715,16 @@ when one is a question and the agent has duet's MCP tools), e.g. >
 Once sent, the notes are cleared, and no longer drawn. `:Duet! note send`
 only pastes the prompt into the agent's input box, so you can add to it
 before you press Enter; the notes are cleared then too. The send needs the
-project's agent running: it never starts one. Without one (|:Duet-open|
-starts it), or with one that has exited, the send is an error and the notes
-stay. A note taken while a send waits for the agent is kept for the next
-one. Without notes, a message says so and nothing is sent.
+project's agent running: it never starts one. It goes to the session
+commands act on (the one shown, else the current one) when it is the
+project's and runs,
+else to the project's most recently used session that runs, never a side
+session (|duet-terminal-side|). Without one (|:Duet-open| starts it),
+or when the project's sessions have exited, the send is an error and the
+notes stay. While a send waits for the agent, another `:Duet note send` is
+refused with a message. A note taken or edited while a send waits is kept
+for the next one; one that only moved with its lines went, and is cleared. Without notes, a message says so and nothing is
+sent.
 
 `:Duet note clear` removes every note of the current project, once you
 confirm with |vim.ui.select()|.
