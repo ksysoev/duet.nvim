@@ -8,22 +8,51 @@ local M = {}
 -- How long {diff} waits for git, in milliseconds.
 M.TIMEOUT_MS = 1000
 
+---Stop git and every process it started, before git's output has closed: git runs in a
+---process group of its own (`detach`), so a child of git (an fsmonitor hook, a filter) that
+---holds its output goes with it. That holds even once git has exited (vim.system closes its
+---handle then): the group's id can't be another process's while a member is alive, and with
+---none left the signal reaches nothing. Where the group can't be signalled, git alone is
+---killed, while its handle is open (its pid may be another's after that).
+---@param proc vim.SystemObj
+local function kill(proc)
+  if not proc.pid or vim.uv.kill(-proc.pid, "sigkill") == 0 or proc:is_closing() then
+    return
+  end
+  pcall(proc.kill, proc, "sigkill")
+end
+
 ---`git diff HEAD` of `path`, run in its directory. The plumbing command gives the same
 ---patch, and fails outside a repository, where `git diff` would compare two files instead
 ---(`--no-index`). It ignores the user's diff settings (colors, external diff tools). The
 ---path is literal: `[`, `*` or `?` in it match no other file.
+---
+---It waits once, `M.TIMEOUT_MS` at most, for git's exit and its output closed, then stops git
+---and its children: not SystemObj:wait(), which waits a second time for output that a child of
+---git still holds. An exit after that is ignored.
 ---@param path string absolute
 ---@return string|nil diff
 ---@return string|nil why there is none
 local function git_diff(path)
   local cmd = { "git", "-C", vim.fs.dirname(path), "--literal-pathspecs", "diff-index", "-p", "HEAD", "--", path }
-  local ok, process = pcall(vim.system, cmd, { text = true, env = { GIT_OPTIONAL_LOCKS = "0" } })
+  local result ---@type vim.SystemCompleted|nil
+  local opts = { text = true, env = { GIT_OPTIONAL_LOCKS = "0" }, detach = true }
+  local ok, process = pcall(vim.system, cmd, opts, function(res)
+    result = res
+  end)
   if not ok then
     return nil, "git is not available"
   end
-  local result = process:wait(M.TIMEOUT_MS) -- convention-ok: sync-wait: {diff} waits for git, 1 s at most
-  -- nil: git was killed, and has not closed its output yet.
-  if not result or result.code == 124 then
+  -- Fast events only (git's exit among them), as SystemObj:wait() does. vim.wait() fails where
+  -- waiting is not allowed (a fast callback).
+  local waited, err = pcall(vim.wait, M.TIMEOUT_MS, function()
+    return result ~= nil
+  end, nil, true)
+  if not result then
+    kill(process)
+    if not waited then
+      return nil, require("duet.util").error_line("git diff cannot wait", err)
+    end
     return nil, ("git diff took longer than %d ms"):format(M.TIMEOUT_MS)
   end
   if result.code ~= 0 then

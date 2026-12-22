@@ -268,11 +268,77 @@ T["{diff}"]["a git that does not answer in time is killed, and says why"] = func
   require("duet.context.providers.diff").TIMEOUT_MS = 200
   local path = vim.env.PATH
   vim.env.PATH = slow.bin .. ":" .. path
+  local start = vim.uv.hrtime()
   local ok, got = pcall(get, "diff", ctx_for(buf))
+  local took_ms = (vim.uv.hrtime() - start) / 1e6
   vim.env.PATH = path
+  -- Its child holds git's output open: {diff} gives up at its deadline anyway, not twice it.
+  local gone = slow:hung() and h.wait(function()
+    return slow:gone()
+  end, 2000)
   slow:kill()
   eq(ok, true)
   eq(got, { nil, nil, "git diff took longer than 200 ms" })
+  eq(took_ms < 400, true)
+  eq(gone, true)
+end
+
+T["{diff}"]["stops the child of a git that has exited, which holds its output"] = function()
+  repo()
+  local buf = fixture("a.lua", { "one", "two" }, "lua")
+  local bin = h.tmp_dir()
+  local child = bin .. "/child"
+  -- Exits at once, its child holding the output; run once (--version) as h.slow_git does.
+  h.write_file(bin, "git", {
+    "#!/bin/sh",
+    '[ "$1" = --version ] && exit 0',
+    ('sleep 60 & echo $! > "%s.tmp" && mv "%s.tmp" "%s"'):format(child, child, child),
+    "exit 0",
+  })
+  assert(vim.uv.fs_chmod(bin .. "/git", tonumber("755", 8)))
+  h.run({ bin .. "/git", "--version" })
+  require("duet.context.providers.diff").TIMEOUT_MS = 200
+  local path = vim.env.PATH
+  vim.env.PATH = bin .. ":" .. path
+  local got = get("diff", ctx_for(buf))
+  vim.env.PATH = path
+  local pid = vim.uv.fs_stat(child) and tonumber(vim.fn.readfile(child)[1])
+  local gone = pid ~= nil and h.wait(function()
+    return vim.uv.kill(pid, 0) ~= 0
+  end, 2000)
+  if pid then
+    vim.uv.kill(pid, "sigkill")
+  end
+  eq(got, { nil, nil, "git diff took longer than 200 ms" })
+  eq(gone, true)
+end
+
+T["{diff}"]["where it cannot wait, says why and stops git"] = function()
+  repo()
+  local buf = fixture("a.lua", { "one", "two" }, "lua")
+  local slow = h.slow_git(h.tmp_dir(), "diff-index")
+  local path, wait = vim.env.PATH, vim.wait
+  vim.env.PATH = slow.bin .. ":" .. path
+  -- What vim.wait() does in a fast callback, once git and its child run.
+  -- selene: allow(incorrect_standard_library_use)
+  ---@diagnostic disable-next-line: duplicate-set-field -- a stub, restored below
+  vim.wait = function()
+    wait(h.timeout(2000), function()
+      return slow:hung()
+    end, 10)
+    error("E5560: vim.wait must not be called in a fast event context", 0)
+  end
+  local ok, got = pcall(get, "diff", ctx_for(buf))
+  -- selene: allow(incorrect_standard_library_use)
+  vim.wait = wait
+  vim.env.PATH = path
+  local gone = slow:hung() and h.wait(function()
+    return slow:gone()
+  end, 2000)
+  slow:kill()
+  eq(ok, true)
+  eq(got, { nil, nil, "git diff cannot wait: E5560: vim.wait must not be called in a fast event context" })
+  eq(gone, true)
 end
 
 T["{diff}"]["is empty for a buffer that is not a file"] = function()
