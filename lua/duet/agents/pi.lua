@@ -51,6 +51,10 @@
 ---   duet's one. A fork then has other tools than the original's, and so misses its prompt cache.
 ---   bash stays, and can still write. A pi before 0.77.0 has no flag for it: only the prompt says
 ---   not to edit.
+--- - A `--` in `args` ends pi's options (args.js: every word after it is a message or a file): each
+---   flag duet adds (the fork, the exclusion, the system prompt, the extension, the skills, the
+---   resume) goes before the user's first `--`, at the end without one; the user's flags duet
+---   leaves out or merges are looked for only before it (duet.agents.drop_flags()).
 --- - The TUI: Enter submits, Shift+Enter adds a line. `@` opens a file search that inserts a plain
 ---   path, so a file reference is a plain path.
 --- - The screen (M:read_screen, duet.agents.pi.screen; read the same from 0.84.4, checked with
@@ -428,39 +432,34 @@ function M.extension_source(spec)
   return table.concat(lines, "\n")
 end
 
--- The user's flags `--fork` exits with (each with whether it takes a value), which a fork leaves out.
+-- The user's flags `--fork` exits with, which a fork leaves out.
+---@type table<string, duet.agents.FlagKind>
 local FORK_CONFLICTS = {
-  ["--continue"] = false,
-  ["-c"] = false,
-  ["--resume"] = false,
-  ["-r"] = false,
-  ["--session"] = true,
-  ["--session-id"] = true,
+  ["--continue"] = "switch",
+  ["-c"] = "switch",
+  ["--resume"] = "switch",
+  ["-r"] = "switch",
+  ["--session"] = "value",
+  ["--session-id"] = "value",
 }
 
 -- The user's flags a side session leaves out of `args`: FORK_CONFLICTS and `--fork`.
-local SIDE_FLAGS = vim.tbl_extend("error", FORK_CONFLICTS, { ["--fork"] = true })
+---@type table<string, duet.agents.FlagKind>
+local SIDE_FLAGS = vim.tbl_extend("error", FORK_CONFLICTS, { ["--fork"] = "value" })
 
----`words` without the flags of `flags` (a name and whether it takes the next word as its value),
----the others in order; and the values of those that take one, in order. Pure.
----@param words string[]
----@param flags table<string, boolean>
----@return string[] kept
----@return string[] values
-local function drop_flags(words, flags)
-  local kept, values = {}, {}
-  local i = 1
-  while i <= #words do
-    local word = words[i]
-    if flags[word] == nil then
-      kept[#kept + 1] = word
-    elseif flags[word] and words[i + 1] then
-      values[#values + 1] = words[i + 1]
-      i = i + 1
-    end
-    i = i + 1
-  end
-  return kept, values
+-- The user's flags of the tools a read-only session excludes, which it merges into its own.
+---@type table<string, duet.agents.FlagKind>
+local EXCLUDE_FLAGS = { ["--exclude-tools"] = "value", ["-xt"] = "value" }
+
+---The words of `args` before their first `--` (pi's options; every word from it on is a message or
+---a file), all of them without one; a new list. Pure.
+---@param args string[]
+---@return string[]
+local function options(args)
+  local dashes = (vim.iter(ipairs(args)):find(function(_, word)
+    return word == "--"
+  end)) or (#args + 1)
+  return vim.list_slice(args, 1, dashes - 1)
 end
 
 -- The user's flags that continue the most recent session, which a restart resumes by id instead
@@ -481,10 +480,7 @@ local function resume_args(spec, args)
   end
   local agents = require("duet.agents")
   local kept = agents.drop_flags(args, M.CONTINUE_FLAGS)
-  local dashes = (vim.iter(ipairs(args)):find(function(_, word)
-    return word == "--"
-  end)) or (#args + 1)
-  if #kept == #args or vim.list_contains(vim.list_slice(args, 1, dashes - 1), "--no-session") then
+  if #kept == #args or vim.list_contains(options(args), "--no-session") then
     return args
   end
   return agents.insert_flags(kept, { "--session", spec.resume })
@@ -505,14 +501,15 @@ local function fork_flags(spec, args)
     local version = M.parse_version(spec.version or "")
     return args, {}, ("pi %s has no --fork (it needs %s)"):format(version, M.FORK_VERSION)
   end
-  if vim.list_contains(args, "--no-session") then
+  if vim.list_contains(options(args), "--no-session") then
     return args, {}, "agents.pi.args pass --no-session: no session of the main one is saved"
   end
-  return (drop_flags(args, FORK_CONFLICTS)), { "--fork", spec.fork }, nil
+  return require("duet.agents").drop_flags(args, FORK_CONFLICTS), { "--fork", spec.fork }, nil
 end
 
----The flags of a read-only session (one `--exclude-tools`: M.EDIT_TOOLS, then the user's own), and
----`args` without the user's: pi takes only the last one. None before M.READ_ONLY_VERSION. Pure.
+---The flags of a read-only session (one `--exclude-tools`: M.EDIT_TOOLS, then the user's last list
+---before their `--`), and `args` without the user's `--exclude-tools` and `-xt` before it: pi takes
+---only the last one. None before M.READ_ONLY_VERSION. Pure.
 ---@param spec duet.LaunchSpec
 ---@param args string[] the user's
 ---@return string[] args
@@ -522,7 +519,14 @@ local function read_only_flags(spec, args)
   if not spec.read_only or not agents.version_at_least(spec.version, M.READ_ONLY_VERSION, VERSION_PREFIX) then
     return args, {}
   end
-  local kept, lists = drop_flags(args, { ["--exclude-tools"] = true, ["-xt"] = true })
+  local words, last, i = options(args), nil, 1
+  while i <= #words do
+    if EXCLUDE_FLAGS[words[i]] then
+      last = words[i + 1] or last
+      i = i + 1
+    end
+    i = i + 1
+  end
   local tools, seen = {}, {}
   local function add(name)
     name = vim.trim(name)
@@ -534,10 +538,10 @@ local function read_only_flags(spec, args)
   for _, name in ipairs(M.EDIT_TOOLS) do
     add(name)
   end
-  for name in (lists[#lists] or ""):gmatch("[^,]+") do
+  for name in (last or ""):gmatch("[^,]+") do
     add(name)
   end
-  return kept, { "--exclude-tools", table.concat(tools, ",") }
+  return agents.drop_flags(args, EXCLUDE_FLAGS), { "--exclude-tools", table.concat(tools, ",") }
 end
 
 ---Build the command line, environment and files for a session. Pure: no I/O.
@@ -546,17 +550,19 @@ end
 function M:launch(spec)
   vim.validate("spec", spec, "table")
   vim.validate("spec.run_dir", spec.run_dir, "string")
-  -- The user's args (without what a fork or read-only replaces), then the fork, then the exclusions.
+  local agents = require("duet.agents")
+  -- The user's args (without what a fork or read-only replaces), then the fork, the exclusions and
+  -- duet's other flags, all before the user's first `--` (`flags`, inserted at the end).
   local args = vim.deepcopy(self.args or {})
   if spec.side then
-    args = (drop_flags(args, SIDE_FLAGS))
+    args = agents.drop_flags(args, SIDE_FLAGS)
   end
   local fork, fork_off
   args, fork, fork_off = fork_flags(spec, args)
   args = resume_args(spec, args)
   local excluded
   args, excluded = read_only_flags(spec, args)
-  local argv = vim.list_extend(vim.list_extend(vim.list_extend(vim.deepcopy(self.cmd), args), fork), excluded)
+  local flags = vim.list_extend(vim.list_extend({}, fork), excluded)
   local env = vim.tbl_extend("force", {}, self.env or {})
   local files = {}
 
@@ -567,16 +573,17 @@ function M:launch(spec)
   end
 
   if spec.system_prompt then
-    vim.list_extend(argv, { "--append-system-prompt", add_file(M.SYSTEM_PROMPT_FILE, spec.system_prompt) })
+    vim.list_extend(flags, { "--append-system-prompt", add_file(M.SYSTEM_PROMPT_FILE, spec.system_prompt) })
   end
   if spec.mcp or #extension_hooks(spec) > 0 or #extension_prompt_hooks(spec) > 0 then
-    vim.list_extend(argv, { "-e", add_file(M.EXTENSION_FILE, M.extension_source(spec)) })
+    vim.list_extend(flags, { "-e", add_file(M.EXTENSION_FILE, M.extension_source(spec)) })
   end
   for _, skill in ipairs(spec.skills or {}) do
     local dir = ("%s/%s"):format(M.SKILLS_DIR, skill.name)
-    add_file(dir .. "/SKILL.md", require("duet.agents").skill_file("pi", M.SKILLS_DIR, skill))
-    vim.list_extend(argv, { "--skill", vim.fs.joinpath(spec.run_dir, dir) })
+    add_file(dir .. "/SKILL.md", agents.skill_file("pi", M.SKILLS_DIR, skill))
+    vim.list_extend(flags, { "--skill", vim.fs.joinpath(spec.run_dir, dir) })
   end
+  local argv = vim.list_extend(vim.deepcopy(self.cmd), agents.insert_flags(args, flags))
   return { argv = argv, env = env, files = files, fork_off = fork_off }
 end
 

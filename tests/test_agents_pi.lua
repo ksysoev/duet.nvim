@@ -372,6 +372,122 @@ for _, case in ipairs(restart_dashes_cases) do
   end
 end
 
+-- A `--` in the user's args ends pi's options: every flag duet adds goes before it, in the order it
+-- has without one, and every word from it on is kept as it is.
+local DUET_FLAGS = { "--append-system-prompt", PROMPT_FILE, "-e", EXTENSION, "--skill", SKILLS .. "/explain" }
+local dashes_cases = {
+  {
+    name = "duet's flags before it",
+    args = { "--model", "m", "--", "hello" },
+    spec = { system_prompt = "hi", mcp = MCP, skills = { SKILL } },
+    argv = vim.list_extend(vim.list_extend({ "pi", "--model", "m" }, DUET_FLAGS), { "--", "hello" }),
+  },
+  {
+    name = "a side fork: --fork before it",
+    args = { "--model", "m", "--", "hello" },
+    spec = { side = true, fork = "F1", system_prompt = "hi" },
+    argv = { "pi", "--model", "m", "--fork", "F1", "--append-system-prompt", PROMPT_FILE, "--", "hello" },
+  },
+  {
+    name = "a side session keeps a session flag after it",
+    args = { "--model", "m", "--", "-c" },
+    spec = { side = true },
+    argv = { "pi", "--model", "m", "--", "-c" },
+  },
+  {
+    name = "a side session leaves out the session flags before it",
+    args = {
+      "-c",
+      "--continue",
+      "--resume",
+      "-r",
+      "--session",
+      "s",
+      "--session-id",
+      "i",
+      "--fork",
+      "old",
+      "--model",
+      "m",
+      "--",
+      "-c",
+      "--session",
+      "s",
+      "--fork",
+      "old",
+    },
+    spec = { side = true, fork = "F1" },
+    argv = { "pi", "--model", "m", "--fork", "F1", "--", "-c", "--session", "s", "--fork", "old" },
+  },
+  {
+    name = "a fork: --no-session after it is a message",
+    args = { "--", "--no-session" },
+    spec = { fork = "F1" },
+    argv = { "pi", "--fork", "F1", "--", "--no-session" },
+  },
+  {
+    name = "read-only: one --exclude-tools before it, the list after it as it is",
+    args = { "--exclude-tools", "foo", "--", "--exclude-tools", "bar" },
+    spec = { read_only = true },
+    argv = { "pi", "--exclude-tools", "edit,write,foo", "--", "--exclude-tools", "bar" },
+  },
+  {
+    name = "read-only: the user's last list before it",
+    args = { "-xt", "a", "--exclude-tools", "b", "--", "-xt", "c" },
+    spec = { read_only = true },
+    argv = { "pi", "--exclude-tools", "edit,write,b", "--", "-xt", "c" },
+  },
+  {
+    name = "only the first -- counts",
+    args = { "--", "a", "--", "b" },
+    spec = { system_prompt = "hi" },
+    argv = { "pi", "--append-system-prompt", PROMPT_FILE, "--", "a", "--", "b" },
+  },
+  {
+    name = "a restart with read-only: every flag before it",
+    args = { "-c", "--model", "m", "--", "hello" },
+    spec = { resume = "p1", read_only = true, system_prompt = "hi" },
+    argv = {
+      "pi",
+      "--model",
+      "m",
+      "--session",
+      "p1",
+      "--exclude-tools",
+      "edit,write",
+      "--append-system-prompt",
+      PROMPT_FILE,
+      "--",
+      "hello",
+    },
+  },
+  {
+    name = "a restart of a fork: every flag before it",
+    args = { "-c", "--model", "m", "--", "hello" },
+    spec = { resume = "p1", fork = "F1", read_only = true, system_prompt = "hi" },
+    argv = {
+      "pi",
+      "--model",
+      "m",
+      "--fork",
+      "F1",
+      "--exclude-tools",
+      "edit,write",
+      "--append-system-prompt",
+      PROMPT_FILE,
+      "--",
+      "hello",
+    },
+  },
+}
+
+for _, case in ipairs(dashes_cases) do
+  T["launch()"]["a -- in args: " .. case.name] = function()
+    require("duet.config").setup({ agents = { pi = { args = case.args } } })
+    eq(pi():launch(spec(case.spec)).argv, case.argv)
+  end
+end
+
 T["launch()"]["gets a fork and read-only from duet.launch, its capabilities"] = function()
   local launch = require("duet.launch")
   local options = assert(launch.options(pi(), "s1", "/work"))
