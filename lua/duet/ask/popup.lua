@@ -282,15 +282,9 @@ function Popup:focus()
   if self.closed then
     return false
   end
-  if not vim.api.nvim_win_is_valid(self.win) then
-    self:reopen()
-    return not self.closed
-  end
-  if vim.api.nvim_win_get_tabpage(self.win) ~= vim.api.nvim_get_current_tabpage() then
-    self:follow_tab()
-    return not self.closed
-  end
-  if self:focused() then
+  local here = vim.api.nvim_win_is_valid(self.win)
+    and vim.api.nvim_win_get_tabpage(self.win) == vim.api.nvim_get_current_tabpage()
+  if here and self:focused() then
     return true
   end
   -- Also from <C-o> in Insert mode (`niI`, `niR`, `niV`) or <C-\><C-o> in Terminal mode
@@ -298,6 +292,14 @@ function Popup:focus()
   local mode = vim.api.nvim_get_mode().mode
   if mode:match("^[itR]") or mode:match("^ni") or mode == "ntT" then
     vim.cmd.stopinsert()
+  end
+  if not vim.api.nvim_win_is_valid(self.win) then
+    self:reopen()
+    return not self.closed
+  end
+  if not here then
+    self:follow_tab()
+    return not self.closed
   end
   self.prev_win = vim.api.nvim_get_current_win()
   vim.api.nvim_set_current_win(self.win)

@@ -328,4 +328,19 @@ T["focus() from <C-o> in Insert mode: the popup in Normal mode, not Insert mode"
   eq(wait_done(), { { labels = { "Postgres" } } })
 end
 
+T["focus() from <C-o> in Insert mode, the popup in another tab: moved here, in Normal mode"] = function()
+  child.cmd("enew")
+  open({ QUESTIONS[1] })
+  child.cmd("wincmd p")
+  -- :tabnew and focus() in one command: focus() runs before TabEnter's scheduled follow_tab().
+  child.lua("vim.keymap.set('i', '<F2>', '<C-o><Cmd>tabnew | lua _G.popup:focus()<CR>')")
+  child.type_keys("i", "<F2>")
+  h.wait(function()
+    return shown() ~= vim.NIL and shown().current and child.api.nvim_get_mode().mode == "n"
+  end)
+  eq({ shown().current, child.api.nvim_get_mode().mode, #child.api.nvim_list_tabpages() }, { true, "n", 2 })
+  child.type_keys("<CR>")
+  eq(wait_done(), { { labels = { "Postgres" } } })
+end
+
 return T
