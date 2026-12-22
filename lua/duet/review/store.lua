@@ -43,6 +43,7 @@ local M = {}
 
 ---@class duet.StoreOpts
 ---@field debounce_ms? integer delay of the save after a change (default 200)
+---@field dir? string the directory the store's file goes in (default M.dir())
 
 local VERSION = 1
 local DEFAULT_DEBOUNCE_MS = 200
@@ -371,7 +372,7 @@ function Store.new(key, opts)
   opts = opts or {}
   local self = setmetatable({
     key = key,
-    file = vim.fs.joinpath(M.dir(), key .. ".json"),
+    file = vim.fs.joinpath(opts.dir or M.dir(), key .. ".json"),
     debounce_ms = opts.debounce_ms or DEFAULT_DEBOUNCE_MS,
     items = {},
     by_id = {},

@@ -31,6 +31,11 @@ local PLUGS = {
   { "history", "n", "history" },
   { "question", "n", "question" },
   { "question", "t", "question" },
+  { "note-add", "n", "note add" },
+  { "note-add", "x", "note add" },
+  { "note-file", "n", "note file" },
+  { "note-edit", "n", "note edit" },
+  { "note-delete", "n", "note delete" },
 }
 
 -- The operators (g@, not a :Duet command): name and mode. Their cases are in

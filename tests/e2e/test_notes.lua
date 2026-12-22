@@ -1,0 +1,415 @@
+-- Acceptance tests of notes (issue #496): `:Duet note add|file|edit|delete` (and their <Plug>
+-- mappings) leave revdiff annotations on the lines of the files in the user's own code windows,
+-- drawn there, following the edits, saved per project; `:Duet note send` hands them all to the
+-- project's agent as one prompt, then clears them. The agent's terminal runs the Claude-like
+-- fake, which records each prompt it takes in (`e.prompts`).
+
+local MiniTest = require("mini.test")
+local e = dofile("tests/e2e/helpers.lua")
+local h = dofile("tests/helpers.lua")
+local eq = MiniTest.expect.equality
+
+local HEADER =
+  "Please address these review comments. Line refs: (+) new file, (-) old file, ( ) unchanged or document line."
+
+-- A second Neovim, for the restart: its stdpath("state") is the first one's, set before it starts.
+local other_env = {}
+local other = h.new_child(other_env)
+other.e2e = {}
+
+local set, child = e.new_set({
+  claude = true,
+  hooks = {
+    post_case = function()
+      other.stop()
+    end,
+  },
+})
+
+local T = MiniTest.new_set()
+T["notes"] = set
+
+---The notes of the current window's project: `{ place, text }`, in the order they are sent.
+---@param c? table a child, default the set's
+---@return string[][]
+local function notes(c)
+  return (c or child).lua([[
+    local n = require("duet.notes")
+    local store = assert(n.store(n.root()))
+    return vim.tbl_map(function(a)
+      local place = a.file_level and (a.file .. " (file-level)")
+        or a.end_line and ("%s:%d-%d"):format(a.file, a.start_line, a.end_line)
+        or ("%s:%d"):format(a.file, a.start_line)
+      return { place, a.text }
+    end, store:list())
+  ]])
+end
+
+---The signs and the virtual lines drawn in the buffer of `rel` (in any namespace): `{ line, kind,
+---text }`, kind "sign" (its sign) or "text" (a virtual line, trimmed), by line.
+---@param rel string relative to the child's project
+---@param c? table a child, default the set's
+---@return table[]
+local function drawn(rel, c)
+  c = c or child
+  return c.lua(
+    [[
+    local buf = vim.fn.bufnr(...)
+    local out = {}
+    if buf == -1 then
+      return out
+    end
+    for _, m in ipairs(vim.api.nvim_buf_get_extmarks(buf, -1, 0, -1, { details = true })) do
+      local d = m[4]
+      if d.sign_text then
+        out[#out + 1] = { m[2] + 1, "sign", vim.trim(d.sign_text) }
+      end
+      for _, line in ipairs(d.virt_lines or {}) do
+        out[#out + 1] = { m[2] + 1, "text", vim.trim(line[1][1]) }
+      end
+    end
+    table.sort(out, function(a, b)
+      return a[1] < b[1] or (a[1] == b[1] and a[2] < b[2])
+    end)
+    return out
+  ]],
+    { vim.fs.joinpath(c.project or child.project, rel) }
+  )
+end
+
+---The sign of a note, and of one that asks a question.
+---@return string sign, string question
+local function signs()
+  local review = child.lua_get("require('duet.config').get().review")
+  return review.annotation_sign, review.questions.sign
+end
+
+---Wait until the child's screen has `text` on a row.
+---@param text string
+---@param c? table
+local function wait_screen(text, c)
+  c = c or child
+  if
+    not h.wait(function()
+      for _, row in ipairs(e.screen_lines(c)) do
+        if row:find(text, 1, true) then
+          return true
+        end
+      end
+      return false
+    end, e.TIMEOUT)
+  then
+    error(("the screen has no %q:\n%s"):format(text, table.concat(e.screen_lines(c), "\n")), 2)
+  end
+end
+
+---Type `keys`, which open a note's input, then `text` and <C-s>; wait until the project has one
+---note more.
+---@param keys string|string[]
+---@param text string
+local function add(keys, text)
+  local before = #notes()
+  e.type(child, keys)
+  e.type(child, text, "<C-s>")
+  if not h.wait(function()
+    return #notes() > before
+  end, e.TIMEOUT) then
+    error("the note was not saved: " .. vim.inspect(notes()), 2)
+  end
+end
+
+---Wait until `count` notifications (default 1) have `msg` in them; return the last one's level.
+---@param msg string
+---@param count? integer
+---@return integer level
+local function wait_note(msg, count)
+  local level
+  if
+    not h.wait(function()
+      local seen = 0
+      for _, note in ipairs(e.notes(child)) do
+        if note.msg:find(msg, 1, true) then
+          level, seen = note.level, seen + 1
+        end
+      end
+      return seen >= (count or 1)
+    end, e.TIMEOUT)
+  then
+    error(("no notification has %q: %s"):format(msg, vim.inspect(e.notes(child))), 2)
+  end
+  return level
+end
+
+---Open the agent (the Claude-like fake), then go back to the code window, in Normal mode.
+---@param ready? integer how many agents have been ready by then (default 1)
+local function open_agent(ready)
+  e.open_claude(child, ready)
+  e.normal_mode(child)
+  e.type(child, "<C-w>p")
+  eq(e.where(child).terminal, false)
+end
+
+---a.lua (5 lines) in the current window, b.lua (8 lines) in a split beside it.
+local function two_files()
+  e.write_file(child, "a.lua", e.numbered(5))
+  e.write_file(child, "b.lua", e.numbered(8))
+  e.cmd(child, "edit a.lua")
+  child.lua([[vim.keymap.set({ "n", "x" }, "<leader>n", "<Plug>(duet-note-add)")]])
+end
+
+-- Criterion 1 --------------------------------------------------------------------------------
+
+set["<Plug>(duet-note-add) on a line and on a Visual range of two files adds two notes, each drawn"] = function()
+  two_files()
+  add({ "3G", "\\n" }, "fix a")
+  e.cmd(child, "vsplit b.lua")
+  add({ "5G", "Vjj", "\\n" }, "fix b")
+  eq(notes(), { { "a.lua:3", "fix a" }, { "b.lua:5-7", "fix b" } })
+  local sign = signs()
+  eq(drawn("a.lua"), { { 3, "sign", sign }, { 3, "text", sign .. " fix a" } })
+  eq(drawn("b.lua"), { { 5, "sign", sign }, { 7, "text", sign .. " fix b" } })
+  -- On screen, below their lines, in both windows.
+  wait_screen(sign .. " fix a")
+  wait_screen(sign .. " fix b")
+  eq(e.notes(child), {})
+end
+
+-- Criterion 2 --------------------------------------------------------------------------------
+
+set["inserting lines above a note moves it with its line; :Duet note send sends its new line"] = function()
+  two_files()
+  add({ "3G", "\\n" }, "fix a")
+  e.type(child, "ggOnew one<Esc>", "onew two<Esc>")
+  h.wait(function()
+    return notes()[1][1] == "a.lua:5"
+  end, e.TIMEOUT)
+  eq(notes(), { { "a.lua:5", "fix a" } })
+  local sign = signs()
+  eq(drawn("a.lua"), { { 5, "sign", sign }, { 5, "text", sign .. " fix a" } })
+  open_agent()
+  e.cmd(child, "Duet note send")
+  eq(e.wait_for_prompts(child, 1), { HEADER .. "\n\n## a.lua:5 ( )\nfix a\n" })
+end
+
+-- Criterion 3 --------------------------------------------------------------------------------
+
+set[":Duet note send sends one prompt of the notes, then none is drawn and a second send has none"] = function()
+  two_files()
+  add({ "3G", "\\n" }, "fix a")
+  e.cmd(child, "vsplit b.lua")
+  add({ "5G", "Vjj", "\\n" }, "fix b")
+  open_agent()
+  e.cmd(child, "Duet note send")
+  eq(e.wait_for_prompts(child, 1), { HEADER .. "\n\n## a.lua:3 ( )\nfix a\n\n## b.lua:5-7 ( )\nfix b\n" })
+  wait_note("notes: sent 2 notes to the agent")
+  eq(notes(), {})
+  eq(drawn("a.lua"), {})
+  eq(drawn("b.lua"), {})
+  e.cmd(child, "Duet note send")
+  wait_note("notes: no notes, nothing sent")
+  eq(#e.prompts(child), 1)
+end
+
+-- Criterion 4 --------------------------------------------------------------------------------
+
+set["a note ending in ?? is drawn with the question sign, and the prompt has the questions instructions"] = function()
+  two_files()
+  add({ "2G", "\\n" }, "why??")
+  local _, question = signs()
+  eq(drawn("a.lua"), { { 2, "sign", question }, { 2, "text", question .. " why??" } })
+  open_agent()
+  e.cmd(child, "Duet note send")
+  local instructions = child.lua_get("require('duet.config').get().review.questions.instructions")
+  eq(e.wait_for_prompts(child, 1), { HEADER .. "\n\n" .. instructions .. "\n\n## a.lua:2 ( )\nwhy??\n" })
+end
+
+-- Criterion 5 --------------------------------------------------------------------------------
+
+set[":Duet note send without an agent, or with one that exited, is an error and the notes stay"] = function()
+  two_files()
+  add({ "3G", "\\n" }, "fix a")
+  e.cmd(child, "Duet note send")
+  eq(wait_note("notes: no agent runs in this project: :Duet open starts one"), vim.log.levels.ERROR)
+  eq(notes(), { { "a.lua:3", "fix a" } })
+  open_agent()
+  e.cmd(child, "Duet send /exit 3")
+  e.wait_for_agent_exit(child)
+  e.cmd(child, "Duet note send")
+  eq(wait_note("notes: claude has exited: :Duet open shows its output"), vim.log.levels.ERROR)
+  eq(notes(), { { "a.lua:3", "fix a" } })
+  eq(#drawn("a.lua"), 2)
+  eq(e.prompts(child), { "/exit 3" })
+end
+
+-- Criterion 6 --------------------------------------------------------------------------------
+
+set[":Duet! note send pastes the prompt without submitting it"] = function()
+  two_files()
+  add({ "3G", "\\n" }, "fix a")
+  open_agent()
+  e.cmd(child, "Duet! note send")
+  wait_note("notes: pasted 1 note into the agent's input box")
+  eq(e.prompts(child), {})
+  eq(notes(), {})
+  -- The user submits it.
+  e.cmd(child, "Duet open")
+  e.wait_for_mode(child, "t")
+  e.type(child, "<CR>")
+  eq(e.wait_for_prompts(child, 1), { HEADER .. "\n\n## a.lua:3 ( )\nfix a\n" })
+end
+
+-- Criterion 7 --------------------------------------------------------------------------------
+
+set[":Duet note file adds a file-level note, sent as ## a.lua (file-level)"] = function()
+  two_files()
+  e.type(child, "3G")
+  add(":Duet note file<CR>", "the whole file")
+  eq(notes(), { { "a.lua (file-level)", "the whole file" } })
+  local sign = signs()
+  eq(drawn("a.lua"), { { 1, "sign", sign }, { 1, "text", sign .. " the whole file" } })
+  open_agent()
+  e.cmd(child, "Duet note send")
+  eq(e.wait_for_prompts(child, 1), { HEADER .. "\n\n## a.lua (file-level)\nthe whole file\n" })
+end
+
+-- Criterion 8 --------------------------------------------------------------------------------
+
+set[":Duet note edit changes a note's text, :Duet note delete removes it; elsewhere both say so"] = function()
+  two_files()
+  add({ "3G", "\\n" }, "fix a")
+  -- The input opens with the text, in Normal mode.
+  e.type(child, ":Duet note edit<CR>")
+  e.wait_for_mode(child, "n")
+  e.type(child, "A, please<Esc>", "<C-s>")
+  h.wait(function()
+    return notes()[1][2] == "fix a, please"
+  end, e.TIMEOUT)
+  eq(notes(), { { "a.lua:3", "fix a, please" } })
+  local sign = signs()
+  eq(drawn("a.lua"), { { 3, "sign", sign }, { 3, "text", sign .. " fix a, please" } })
+  -- On a line without a note.
+  e.type(child, "1G")
+  e.cmd(child, "Duet note edit")
+  eq(wait_note("notes: no note here"), vim.log.levels.WARN)
+  e.cmd(child, "Duet note delete")
+  eq(wait_note("notes: no note here", 2), vim.log.levels.WARN)
+  eq(notes(), { { "a.lua:3", "fix a, please" } })
+  e.type(child, "3G")
+  e.cmd(child, "Duet note delete")
+  h.wait(function()
+    return #notes() == 0
+  end, e.TIMEOUT)
+  eq(notes(), {})
+  eq(drawn("a.lua"), {})
+end
+
+-- Criterion 9 --------------------------------------------------------------------------------
+
+set["notes survive a restart: a new Neovim in the project draws them when the file opens"] = function()
+  two_files()
+  add({ "3G", "\\n" }, "fix a")
+  -- Saved a short while after the change.
+  local dir = vim.fs.joinpath(child.fn.stdpath("state"), "duet", "notes")
+  h.wait(function()
+    for _, file in ipairs(vim.fn.glob(dir .. "/*.json", false, true)) do
+      if table.concat(vim.fn.readfile(file), "\n"):find("fix a", 1, true) then
+        return true
+      end
+    end
+    return false
+  end, e.TIMEOUT)
+  other_env.XDG_STATE_HOME = vim.fs.dirname(child.fn.stdpath("state"))
+  e.start(other)
+  other.fn.chdir(child.project)
+  other.project = child.project
+  other.cmd("edit a.lua")
+  local sign = signs()
+  h.wait(function()
+    return #drawn("a.lua", other) == 2
+  end, e.TIMEOUT)
+  eq(drawn("a.lua", other), { { 3, "sign", sign }, { 3, "text", sign .. " fix a" } })
+  wait_screen(sign .. " fix a", other)
+end
+
+-- Criterion 10 -------------------------------------------------------------------------------
+
+set[":Duet note add in a buffer without a file (scratch, the agent's terminal) is refused"] = function()
+  e.cmd(child, "enew")
+  e.cmd(child, "Duet note add")
+  eq(wait_note("notes: this buffer has no file: a note goes on the lines of a file"), vim.log.levels.ERROR)
+  eq(child.lua_get("#vim.api.nvim_list_wins()"), 1)
+  e.open_claude(child)
+  e.normal_mode(child)
+  e.cmd(child, "Duet note add")
+  wait_note("notes: this buffer has no file: a note goes on the lines of a file", 2)
+  eq(e.where(child).terminal, true)
+  eq(notes(), {})
+end
+
+-- Criterion 11 -------------------------------------------------------------------------------
+
+set["notes of two projects stay apart: :Duet note send in one sends only its own"] = function()
+  local one, two = child.project .. "/one", child.project .. "/two"
+  vim.fn.mkdir(one, "p")
+  vim.fn.mkdir(two, "p")
+  h.git_repo(nil, { root = one })
+  h.git_repo(nil, { root = two })
+  e.write_file(child, "one/a.lua", e.numbered(5))
+  e.write_file(child, "two/b.lua", e.numbered(5))
+  child.lua([[vim.keymap.set({ "n", "x" }, "<leader>n", "<Plug>(duet-note-add)")]])
+  e.cmd(child, "cd one")
+  e.cmd(child, "edit a.lua")
+  add({ "2G", "\\n" }, "in one")
+  e.cmd(child, "cd ../two")
+  e.cmd(child, "edit b.lua")
+  add({ "4G", "\\n" }, "in two")
+  eq(notes(), { { "b.lua:4", "in two" } })
+  -- The agent of two gets two's note only.
+  open_agent()
+  e.cmd(child, "Duet note send")
+  eq(e.wait_for_prompts(child, 1), { HEADER .. "\n\n## b.lua:4 ( )\nin two\n" })
+  wait_note("notes: sent 1 note to the agent")
+  -- One's note stays; its project has no agent of its own.
+  e.cmd(child, "Duet close")
+  e.cmd(child, "cd ../one")
+  e.cmd(child, "edit a.lua")
+  eq(notes(), { { "a.lua:2", "in one" } })
+  e.cmd(child, "Duet note send")
+  wait_note("notes: no agent runs in this project")
+  open_agent(2)
+  e.cmd(child, "Duet note send")
+  eq(e.wait_for_prompts(child, 2)[2], HEADER .. "\n\n## a.lua:2 ( )\nin one\n")
+end
+
+-- :Duet note clear ---------------------------------------------------------------------------
+
+set[":Duet note clear asks first, then removes every note of the project"] = function()
+  two_files()
+  add({ "3G", "\\n" }, "fix a")
+  e.cmd(child, "vsplit b.lua")
+  add({ "5G", "\\n" }, "fix b")
+  -- The default vim.ui.select asks with a numbered list: 2 keeps them.
+  e.type(child, ":Duet note clear<CR>")
+  wait_screen("Clear the 2 notes of ")
+  e.type(child, "2<CR>")
+  eq(#notes(), 2)
+  e.type(child, ":Duet note clear<CR>")
+  wait_screen("Clear the 2 notes of ")
+  e.type(child, "1<CR>")
+  wait_note("notes: cleared 2 notes")
+  eq(notes(), {})
+  eq(drawn("a.lua"), {})
+  eq(drawn("b.lua"), {})
+  e.cmd(child, "Duet note clear")
+  wait_note("notes: no notes")
+end
+
+set[":Duet note without a word, or with an unknown one, shows its usage"] = function()
+  e.cmd(child, "Duet note")
+  eq(wait_note("notes: usage: :Duet note add|file|edit|delete|send|clear"), vim.log.levels.ERROR)
+  e.cmd(child, "Duet note list")
+  wait_note("notes: usage: :Duet note add|file|edit|delete|send|clear", 2)
+  eq(child.fn.getcompletion("Duet note ", "cmdline"), { "add", "file", "edit", "delete", "send", "clear" })
+end
+
+return T
