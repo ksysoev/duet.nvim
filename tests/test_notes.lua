@@ -125,6 +125,11 @@ T["place()"] = MiniTest.new_set({
       "notes: not in a floating window",
     },
     {
+      "a diff window",
+      "vim.cmd.edit('a.lua'); vim.cmd('diffthis')",
+      "notes: not in a diff window: take notes on the file in a window without 'diff'",
+    },
+    {
       "a document the agent showed",
       "require('duet.show').show({ title = 'A', path = 'a.lua', focus = true })",
       "notes: not in a document the agent showed: open its file to take notes on it",
@@ -307,6 +312,30 @@ T["draw"]["an edit without TextChanged (a buffer not the current one) is followe
     -- a.lua shows in the other window: an LSP edit there fires no TextChanged.
     vim.api.nvim_buf_set_lines(vim.fn.bufnr(project .. "/a.lua"), 0, 0, false, { "-- one" })
     vim.cmd.split()
+    flush()
+    return { assert(N.store(N.root())):list()[1].start_line, (loadstring(...))() }
+  ]],
+    { SIGNED }
+  )
+  eq(got, { 4, { 4 } })
+end
+
+T["draw"]["an edit without TextChanged, then a resize of its window: the note stays on its moved line"] = function()
+  prelude()
+  child.lua([[
+    vim.cmd.edit("a.lua")
+    vim.cmd("3")
+    add("last line")
+    vim.cmd.vsplit()
+    vim.cmd.enew()
+    flush()
+    -- a.lua shows in the other window: an LSP edit there fires no TextChanged.
+    vim.api.nvim_buf_set_lines(vim.fn.bufnr(project .. "/a.lua"), 0, 0, false, { "-- one" })
+    vim.api.nvim_win_set_width(vim.fn.win_getid(vim.fn.winnr("l")), 30)
+  ]])
+  -- WinResized comes once the main loop is back to waiting for input.
+  local got = child.lua(
+    [[
     flush()
     return { assert(N.store(N.root())):list()[1].start_line, (loadstring(...))() }
   ]],

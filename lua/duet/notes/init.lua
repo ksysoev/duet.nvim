@@ -94,6 +94,10 @@ function M.place(win)
   if ui and ui.is_review_window(win) then
     return nil, "notes: not in a review: annotate it with the review's keys"
   end
+  -- Not drawn there (duet.notes.draw): their virtual lines would put the diff out of line.
+  if vim.wo[win].diff then
+    return nil, "notes: not in a diff window: take notes on the file in a window without 'diff'"
+  end
   return true
 end
 

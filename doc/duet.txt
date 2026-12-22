@@ -6669,8 +6669,9 @@ one line asks first.
 
 A note goes only on a buffer that names a real file: a scratch buffer, a
 terminal (the agent's too), a `duet://` buffer, a float and a document the
-agent showed (|duet-tools-show|) are refused with a message, as is a
-review's window (a review has annotations of its own). A note names its file
+agent showed (|duet-tools-show|) are refused with a message, as are a
+review's window (a review has annotations of its own) and a diff window
+(notes are not drawn there, see below). A note names its file
 relative to the project's root, or by its absolute path outside it, as a
 review's annotation does: `## lua/a.lua:3 ( )`. Its lines are the file's
 own, so their side is always ` `.

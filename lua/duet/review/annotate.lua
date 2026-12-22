@@ -1335,6 +1335,9 @@ function Annotator:render()
     callback = function()
       for _, win in ipairs(vim.v.event.windows or {}) do
         if vim.tbl_contains(drawn, win) then
+          -- Their lines first: an edit that fired no TextChanged (of a buffer not the current
+          -- one) moved the marks, which render() would put back at the stored lines.
+          self:sync_all()
           return self:render()
         end
       end
