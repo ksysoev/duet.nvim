@@ -1,13 +1,13 @@
 ---@brief Review history (|duet-review-history|): each review handed over (`q`, `O`, and `Q` with
---- annotations) is saved as a markdown file under
---- `stdpath("state")/duet/history/<repo>/`: a small front matter (scope, agent, outcome, date,
---- `kind: plan` or `kind: explain` for a plan review or an explanation, and `read_only: true`
---- for an explanation of changes the agent must not edit) and, after a blank line, the revdiff text
---- of its annotations, byte for byte. Files older than `history.keep_days` days are removed after
---- each write and when |:Duet-history| lists them. `:Duet history` is one picker of the documents
---- the agent showed in this Neovim (duet.show) and the saved reviews of the project, newest first;
---- `:Duet history {title}` shows a document again; `:Duet history resend` sends a review to the
---- agent again.
+--- annotations), and the notes sent or cleared (duet.notes, `kind: notes`), is saved as a markdown
+--- file under `stdpath("state")/duet/history/<repo>/`: a small front matter (scope, agent, outcome,
+--- date, `kind: plan`, `kind: explain` or `kind: notes` for a plan review, an explanation or
+--- notes, and `read_only: true` for an explanation of changes the agent must not edit) and, after
+--- a blank line, the revdiff text of its annotations, byte for byte. Files older than
+--- `history.keep_days` days are removed after each write and when |:Duet-history| lists them.
+--- `:Duet history` is one picker of the documents the agent showed in this Neovim (duet.show) and
+--- the saved reviews of the project, newest first; `:Duet history {title}` shows a document
+--- again; `:Duet history resend` sends a review to the agent again.
 
 local log = require("duet.log")
 local util = require("duet.util")
@@ -20,8 +20,9 @@ local M = {}
 ---@alias duet.history.Outcome "submit"|"flush"|"discard"|"failed"
 
 ---What kind of review an entry was, as `:Duet history` labels it: a plan review, an explanation,
----or any other review. Saved as the front matter's `kind` ("review": no key).
----@alias duet.history.Kind "review"|"plan"|"explain"
+---notes sent or cleared (|duet-notes|), or any other review. Saved as the front matter's `kind`
+---("review": no key).
+---@alias duet.history.Kind "review"|"plan"|"explain"|"notes"
 
 ---@class duet.history.Record what record() saves
 ---@field root string the project's root: the entries of one root share a directory
@@ -33,7 +34,8 @@ local M = {}
 ---@field read_only? boolean an explanation of changes the agent must not edit
 ---(|duet-tools-explain| `read_only`), which a resend words as it did: saved as
 ---`read_only: true` (nil or false: no key)
----@field kind? duet.history.Kind saved as `kind: plan` or `kind: explain` (nil or "review": no key)
+---@field kind? duet.history.Kind saved as `kind: plan`, `kind: explain` or `kind: notes` (nil or
+---"review": no key)
 
 ---@class duet.history.Entry an entry read back (read(), list())
 ---@field path string the file
@@ -103,7 +105,7 @@ local function render(entry, time)
     "outcome: " .. one_line(entry.outcome),
     "date: " .. os.date("%Y-%m-%d %H:%M:%S", time),
   }
-  if entry.kind == "plan" or entry.kind == "explain" then
+  if entry.kind ~= nil and entry.kind ~= "review" then
     lines[#lines + 1] = "kind: " .. entry.kind
   end
   -- Only the flag a resend words differently: an entry without the key is resent as before.
@@ -137,11 +139,11 @@ local function create(path, content)
   return true
 end
 
----Whether `kind` is a duet.history.Kind: "review", "plan" or "explain".
+---Whether `kind` is a duet.history.Kind: "review", "plan", "explain" or "notes".
 ---@param kind any
 ---@return boolean
 function M.is_kind(kind)
-  return kind == "review" or kind == "plan" or kind == "explain"
+  return kind == "review" or kind == "plan" or kind == "explain" or kind == "notes"
 end
 
 ---Save a review handed over, then prune the history (prune()). The file is named after the
@@ -161,7 +163,7 @@ function M.record(entry)
   vim.validate("entry.read_only", entry.read_only, "boolean", true)
   vim.validate("entry.kind", entry.kind, function(k)
     return k == nil or M.is_kind(k)
-  end, 'nil, "review", "plan" or "explain"')
+  end, 'nil, "review", "plan", "explain" or "notes"')
   local time = entry.time or os.time()
   local dir = M.repo_dir(entry.root)
   local made, mkdir_err = util.mkdir_private(dir)
@@ -194,7 +196,7 @@ end
 ---before an empty text: an editor may drop it) and the text. Any other line before the first
 ---`---` after the opening one means the front matter is not closed, e.g. a rule in the text.
 ---Keys it does not know are ignored (an older `purpose` too), and so is a `read_only` other than
----"true". The kind is the `kind` key's when it is "plan" or "explain", else "explain" for
+---"true". The kind is the `kind` key's when it is "plan", "explain" or "notes", else "explain" for
 ---`read_only: true`, else "review". Pure.
 ---@param data string the file's text
 ---@return { scope: string, agent: string, outcome: string, date: string, text: string, read_only?: boolean, kind: duet.history.Kind }|nil fields
@@ -215,8 +217,8 @@ function M.parse(data)
   local read_only = fields.read_only == "true" or nil
   ---@type duet.history.Kind
   local kind = "review"
-  if fields.kind == "plan" or fields.kind == "explain" then
-    kind = fields.kind
+  if M.is_kind(fields.kind) and fields.kind ~= "review" then
+    kind = fields.kind --[[@as duet.history.Kind]]
   elseif read_only then
     kind = "explain"
   end
@@ -485,7 +487,8 @@ end
 ---option, a blank line, the instructions to answer its questions when it has any (and the agent
 ---has MCP; a text that does not parse has none) and the text. An entry with `read_only`
 ---(an explanation of changes the agent must not edit) is sent as that explanation's prompt once
----the agent no longer waits (duet.tools.explain.read_only_prompt()). A text left pasted but not
+---the agent no longer waits (duet.tools.explain.read_only_prompt()); a notes entry is sent as
+---`:Duet note send` words it (the same review prompt). A text left pasted but not
 ---submitted (the agent is asking something) is a warning: Enter in its input box sends it.
 ---@param entry duet.history.Entry
 function M.resend(entry)

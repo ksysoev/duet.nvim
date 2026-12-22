@@ -4,7 +4,8 @@
 --- that directory: the root agent sessions use), kept in a duet.Store saved under
 --- `stdpath("state")/duet/notes/` and merged with other editors' saves as a review's annotations
 --- are. They are drawn by duet.notes.draw; this module has the stores, `:Duet note` and the send,
---- the quickfix list of the notes and the jumps from one to the next across files.
+--- the quickfix list of the notes and the jumps from one to the next across files. Notes sent or
+--- cleared are saved in the review history (duet.history, `kind: notes`).
 
 local util = require("duet.util")
 
@@ -167,6 +168,33 @@ local function session_of(root)
   return nil, ("notes: %s has exited: :Duet open shows its output"):format(candidates[1].agent.name)
 end
 
+---Save notes sent or cleared in the review history (duet.history, `kind: notes`, scope
+---`notes`), unless there are none or `history.enabled` is false. A failure is logged and shown,
+---never raised.
+---@param root string
+---@param outcome duet.history.Outcome
+---@param text string their revdiff text
+---@param agent? string the agent's name
+local function record(root, outcome, text, agent)
+  if text == "" or not require("duet.config").get().history.enabled then
+    return
+  end
+  local ok, path, err = pcall(require("duet.history").record, {
+    root = root,
+    scope = "notes",
+    agent = agent,
+    outcome = outcome,
+    text = text,
+    kind = "notes",
+  })
+  if not ok or not path then
+    local line = ok and (err or "history: cannot save the notes")
+      or util.error_line("history: cannot save the notes", path)
+    require("duet.log").warn("%s", line)
+    util.notify(line, vim.log.levels.WARN)
+  end
+end
+
 ---@param n integer
 ---@return string
 local function count(n)
@@ -199,7 +227,9 @@ end
 ---`:Duet note send`: every note of the current project, as one prompt (as a review's annotations
 ---go: duet.review.deliver.review_prompt()), to the project's running agent; then they are cleared
 ---(those handed over, unless changed while the send waited). With `paste`, the prompt is only
----pasted. A send that fails keeps them; a second send while one waits is refused.
+---pasted. A send that fails keeps them; a second send while one waits is refused. The send is
+---saved in the review history when it ends: `submit` (also when left pasted), `failed` when the
+---notes are kept.
 ---@param paste boolean
 ---@return boolean|nil ok
 ---@return string|nil err
@@ -224,16 +254,20 @@ local function send(paste)
     return nil, session_err
   end
   local deliver = require("duet.review.deliver")
-  local prompt = deliver.review_prompt(require("duet.review.format").format(list), list, session.agent)
+  local text = require("duet.review.format").format(list)
+  local prompt = deliver.review_prompt(text, list, session.agent)
+  local agent = session.agent.name
   ---@param send_err? string
   ---@param info? duet.SendInfo
   local function done(send_err, info)
     sending[root] = nil
     local pasted = info ~= nil and info.pasted == true
     if send_err and not pasted then
+      record(root, "failed", text, agent)
       util.notify(("notes: sending the notes failed: %s; they are kept"):format(send_err), vim.log.levels.ERROR)
       return
     end
+    record(root, "submit", text, agent)
     local cleared, clear_err = store:clear(unchanged(store, list, root))
     draw.refresh()
     if not cleared then
@@ -254,11 +288,13 @@ local function send(paste)
   local ok, send_err = require("duet").send(prompt, { session = session, submit = not paste, on_done = done })
   if not ok then
     sending[root] = nil
+    record(root, "failed", text, agent)
   end
   return ok, send_err
 end
 
----`:Duet note clear`: remove every note of the current project, once confirmed.
+---`:Duet note clear`: remove every note of the current project, once confirmed; the notes cleared
+---are saved in the review history (`discard`).
 ---@return boolean|nil ok
 ---@return string|nil err
 local function clear()
@@ -279,12 +315,16 @@ local function clear()
     if choice ~= "Clear" then
       return
     end
+    draw.sync(root)
+    local text = require("duet.review.format").format(store:list())
     local ok, clear_err = store:clear()
     draw.refresh()
     if not ok then
       util.notify(util.error_line("notes", clear_err), vim.log.levels.ERROR)
       return
     end
+    local session = session_of(root)
+    record(root, "discard", text, session and session.agent.name or nil)
     util.notify(("notes: cleared %s"):format(count(n)))
   end)
   return true

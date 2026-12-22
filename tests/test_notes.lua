@@ -743,6 +743,56 @@ T["browse"]["toggle: a line note and a file's note keep their signs, lose their 
   })
 end
 
+T["send"]["is saved in the history: failed while the notes are kept, else submit; a save that fails warns"] = function()
+  prelude()
+  child.lua(SEND_STUBS)
+  local got = child.lua([[
+    vim.cmd("2")
+    add("noted line")
+    sessions({ { "agent", true } }, 1)
+    local H = require("duet.history")
+    local function outcomes()
+      return vim.tbl_map(function(e)
+        return table.concat({ e.outcome, e.kind, e.scope, e.agent, e.text }, "|")
+      end, H.list(project))
+    end
+    local out = {}
+    -- Fails at once, then later: the notes are kept.
+    _G.send_result = "send: refused"
+    send(false)
+    _G.send_result = nil
+    out[#out + 1] = outcomes()
+    send(false)
+    sends[2].opts.on_done("the agent exited")
+    out[#out + 1] = #H.list(project)
+    -- Left pasted: handed over, cleared.
+    send(true)
+    sends[3].opts.on_done("a dialog opened", { pasted = true })
+    out[#out + 1] = outcomes()[1]
+    out[#out + 1] = #assert(N.store(N.root())):list()
+    -- The history cannot be saved: the notes are cleared all the same, with a warning.
+    add("again")
+    local seen = #_G.notes
+    H.record = function()
+      error("disk full", 0)
+    end
+    send(false)
+    sends[4].opts.on_done()
+    out[#out + 1] = #assert(N.store(N.root())):list()
+    local note = _G.notes[seen + 1]
+    out[#out + 1] = { note.msg, note.level }
+    return out
+  ]])
+  eq(got, {
+    { "failed|notes|notes|agent|## a.lua:2 ( )\nnoted line\n" },
+    2,
+    "submit|notes|notes|agent|## a.lua:2 ( )\nnoted line\n",
+    0,
+    0,
+    { "[duet] history: cannot save the notes: disk full", vim.log.levels.WARN },
+  })
+end
+
 -- :Duet note --------------------------------------------------------------------------------
 
 T["cmd()"] = MiniTest.new_set({
