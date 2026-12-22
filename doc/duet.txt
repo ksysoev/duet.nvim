@@ -1525,7 +1525,7 @@ diagrams ~
     annotations to the agent as |:Duet-review| does: `q` sends them and
     closes the review, `Q` throws them away, `O` sends them and keeps the
     review open.
-    The title of the annotations is the file's path relative to the
+    For a file, the title of the annotations is its path relative to the
     project's root (the git root of the current directory, else the
     directory), as the agent names files, e.g. `## docs/plan.md:12 ( )`, or
     its absolute path outside it. A missing file, a directory or
@@ -1947,16 +1947,17 @@ require("duet").show({opts})                                    *duet.show()*
     document that took a start screen's window gives the window back: the
     start screen again, or an empty buffer once that is gone. When
     the window cannot be closed (e.g. a changed file with 'nohidden'), `q`
-    says why. `a` in Normal mode, where `q` is mapped (a content document's
-    `a` in any window), opens the document as
-    a document review (|duet-review-document|) in a new tab, the text as it
-    is shown now, as |:Duet-annotate| without a path does there: a content
-    document is titled with its title, a file with its path relative to
-    the project root. The document stays open in its window. If the focus
-    cannot move to the document (e.g. from the command-line window), it is
-    still shown. Returns
-    the buffer, or `nil` and an error message; after an error the focus is
-    back in the tab and window it was in, and no tab is left over.
+    says why. If the focus cannot move to the document (e.g. from the
+    command-line window), it is still shown.
+    `a` in Normal mode, where `q` is mapped (a content document's `a` in
+    any window), opens the document as a document review
+    (|duet-review-document|) in a new tab, the text as it is shown now, as
+    |:Duet-annotate| without a path does there: a content document (a
+    read-only copy of a file with a swap file included) is titled with its
+    title, a file with its path relative to the project root, or its
+    absolute path outside it. The document stays open in its window.
+    Returns the buffer, or `nil` and an error message; after an error the
+    focus is back in the tab and window it was in, and no tab is left over.
 
 require("duet.context").register({name}, {fn})     *duet.context.register()*
     Add a placeholder `{name}` (letters, digits and `_`), or replace one,
