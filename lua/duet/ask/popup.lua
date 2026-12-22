@@ -293,8 +293,10 @@ function Popup:focus()
   if self:focused() then
     return true
   end
-  local first = vim.api.nvim_get_mode().mode:sub(1, 1)
-  if first == "t" or first == "i" or first == "R" then
+  -- Also from <C-o> in Insert mode (`niI`, `niR`, `niV`) or <C-\><C-o> in Terminal mode
+  -- (`ntT`): Insert mode would come back in the popup once the command is done.
+  local mode = vim.api.nvim_get_mode().mode
+  if mode:match("^[itR]") or mode:match("^ni") or mode == "ntT" then
     vim.cmd.stopinsert()
   end
   self.prev_win = vim.api.nvim_get_current_win()

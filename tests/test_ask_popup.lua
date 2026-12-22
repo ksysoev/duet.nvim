@@ -313,4 +313,19 @@ T["focus() from a terminal in Terminal mode: the popup in Normal mode, on its ch
   eq(child.lua("return _G.popup:focus()"), false)
 end
 
+T["focus() from <C-o> in Insert mode: the popup in Normal mode, not Insert mode"] = function()
+  local before = child.api.nvim_get_current_win()
+  child.cmd("enew")
+  open({ QUESTIONS[1] })
+  child.lua("vim.api.nvim_set_current_win(...)", { before })
+  child.lua("vim.keymap.set('i', '<F2>', '<C-o><Cmd>lua _G.popup:focus()<CR>')")
+  child.type_keys("i", "<F2>")
+  h.wait(function()
+    return shown().current and child.api.nvim_get_mode().mode == "n"
+  end)
+  eq({ shown().current, child.api.nvim_get_mode().mode }, { true, "n" })
+  child.type_keys("<CR>")
+  eq(wait_done(), { { labels = { "Postgres" } } })
+end
+
 return T
