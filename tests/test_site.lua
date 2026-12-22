@@ -921,6 +921,8 @@ T["the README: its lazy.nvim spec maps the few keys"] = function()
     { "<leader>ap", "<Plug>(duet-send-selection)", "x" },
     { "<leader>ar", "<Plug>(duet-review)", "n" },
     { "<leader>ao", "<Plug>(duet-note-add)", { "n", "x" } },
+    { "<leader>a]", "<Plug>(duet-note-next)", "n" },
+    { "<leader>a[", "<Plug>(duet-note-prev)", "n" },
   })
 end
 

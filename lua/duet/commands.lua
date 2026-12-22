@@ -266,7 +266,7 @@ M.register("annotate", {
 })
 
 M.register("note", {
-  desc = "Notes on the lines of your files: add, file, edit, delete, send (:Duet! note send only pastes) or clear",
+  desc = "Notes on the lines of your files: add, file, edit, delete, list, next, prev, send (:Duet! note send only pastes), clear or toggle",
   impl = function(args, opts)
     return require("duet.notes").cmd(args, opts)
   end,

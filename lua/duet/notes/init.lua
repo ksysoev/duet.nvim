@@ -3,17 +3,27 @@
 --- (|duet-notes|). One set per project root (the git root of a window's current directory, else
 --- that directory: the root agent sessions use), kept in a duet.Store saved under
 --- `stdpath("state")/duet/notes/` and merged with other editors' saves as a review's annotations
---- are. They are drawn by duet.notes.draw; this module has the stores, `:Duet note` and the send.
---- Notes sent or cleared are saved in the review history (duet.history, `kind: notes`).
+--- are. They are drawn by duet.notes.draw; this module has the stores, `:Duet note` and the send,
+--- the quickfix list of the notes and the jumps from one to the next across files. Notes sent or
+--- cleared are saved in the review history (duet.history, `kind: notes`).
 
 local util = require("duet.util")
 
 local M = {}
 
-local USAGE = "notes: usage: :Duet note add|file|edit|delete|send|clear"
+local USAGE = "notes: usage: :Duet note add|file|edit|delete|list|next|prev|send|clear|toggle"
 
 -- The words of :Duet note, in the order <Tab> offers them.
-local WORDS = { "add", "file", "edit", "delete", "send", "clear" }
+local WORDS = { "add", "file", "edit", "delete", "list", "next", "prev", "send", "clear", "toggle" }
+
+-- The title of the quickfix list of the notes: a later `:Duet note list` replaces the list that
+-- has it.
+local TITLE = "duet notes"
+
+-- Where the last :Duet note next|prev went, while the cursor stays there: a file-level note is
+-- shown on line 1, which would come after it.
+---@type { root: string, id: integer, win: integer, row: integer, file: string }|nil
+local last_jump
 
 -- The roots whose notes are being sent, until the send ends (its on_done).
 ---@type table<string, true>
@@ -320,6 +330,201 @@ local function clear()
   return true
 end
 
+---The absolute path of the file a note of the project at `root` names `file` (file_of()'s inverse).
+---@param file string
+---@param root string
+---@return string
+local function abs_path(file, root)
+  if vim.fn.isabsolutepath(file) == 1 then
+    return file
+  end
+  return vim.fs.joinpath(root, file)
+end
+
+---The notes of the current window's project, their lines written back first, in the order they
+---are sent (file, then line).
+---@return duet.Annotation[]|nil list
+---@return string|nil err the project's notes cannot be read
+---@return string root
+local function current_notes()
+  local root = M.root()
+  local store, err = M.store(root)
+  if not store then
+    return nil, err, root
+  end
+  require("duet.notes.draw").sync(root)
+  return store:list(), nil, root
+end
+
+---The number of the quickfix list titled TITLE in the stack, and its id; nil when there is none.
+---@return integer|nil nr
+---@return integer|nil id
+local function own_list()
+  for nr = 1, vim.fn.getqflist({ nr = "$" }).nr do
+    local info = vim.fn.getqflist({ nr = nr, title = 1, id = 1 })
+    if info.title == TITLE then
+      return nr, info.id
+    end
+  end
+  return nil
+end
+
+---`:Duet note list`: the notes of the current project in the quickfix list, one entry per note
+---in the order they are sent, with its text's first line; the list duet made before is replaced
+---(and made the current one) rather than another added. Opens the quickfix window. With no
+---notes, says so and leaves the quickfix list alone.
+---@return boolean|nil ok
+---@return string|nil err
+local function list()
+  local notes, err, root = current_notes()
+  if not notes then
+    return nil, err
+  end
+  if #notes == 0 then
+    util.notify("notes: no notes")
+    return true
+  end
+  local items = {}
+  for _, a in ipairs(notes) do
+    items[#items + 1] = {
+      filename = abs_path(a.file, root),
+      lnum = a.file_level and 1 or a.start_line,
+      end_lnum = not a.file_level and a.end_line or nil,
+      col = 1,
+      text = util.first_line(a.text) or "",
+    }
+  end
+  local nr, id = own_list()
+  if nr then
+    vim.fn.setqflist({}, "r", { id = id, title = TITLE, items = items })
+    local current = vim.fn.getqflist({ nr = 0 }).nr
+    if nr < current then
+      vim.cmd(("silent %dcolder"):format(current - nr))
+    elseif nr > current then
+      vim.cmd(("silent %dcnewer"):format(nr - current))
+    end
+  else
+    vim.fn.setqflist({}, " ", { title = TITLE, items = items })
+  end
+  vim.cmd("copen")
+  return true
+end
+
+---Whether note (or place) `a` comes before `b` in the order the notes are sent.
+---@param a duet.AnnotationRecord
+---@param b duet.AnnotationRecord
+---@return boolean
+local function before(a, b)
+  return require("duet.review.format").compare(a, b)
+end
+
+---The note `step` (1 or -1) from the cursor of window `win` among `notes`: the next one after it
+---(or the previous one before it), wrapping around. The cursor is the note the last jump went
+---to while the cursor stays there, else its line of its buffer's file.
+---@param notes duet.Annotation[] in the order they are sent, not empty
+---@param step integer
+---@param win integer
+---@param root string
+---@return duet.Annotation pick
+---@return boolean wrapped the pick wrapped around from the cursor
+local function pick_note(notes, step, win, root)
+  local file = M.file_of(vim.api.nvim_win_get_buf(win), root)
+  local row = vim.api.nvim_win_get_cursor(win)[1]
+  local cursor ---@type duet.AnnotationRecord|nil
+  local last = last_jump
+  if last and last.root == root and last.win == win and last.file == file and last.row == row then
+    for _, a in ipairs(notes) do
+      if a.id == last.id then
+        cursor = a
+      end
+    end
+  end
+  -- A cursor on a line (not a note) is not after a note that starts on that line, nor before it,
+  -- whatever its end line.
+  local on_line = false
+  if not cursor and file then
+    cursor = { file = file, file_level = false, side = " ", start_line = row, text = "" }
+    on_line = true
+  end
+  ---@param a duet.Annotation
+  ---@return boolean
+  local function on_cursor(a)
+    return on_line and a.file == file and not a.file_level and a.start_line == row
+  end
+  if not cursor then
+    return step > 0 and notes[1] or notes[#notes], false
+  end
+  if step > 0 then
+    for _, a in ipairs(notes) do
+      if before(cursor, a) and not on_cursor(a) then
+        return a, false
+      end
+    end
+    return notes[1], true
+  end
+  for i = #notes, 1, -1 do
+    if before(notes[i], cursor) and not on_cursor(notes[i]) then
+      return notes[i], false
+    end
+  end
+  return notes[#notes], true
+end
+
+---`:Duet note next|prev`: go to the next note (`step` 1) or the previous one (-1) of the current
+---project, across its files in the order they are sent, wrapping around with a message. The
+---note's file opens in the code window (util.code_window(), not a diff window nor a review's), the cursor on its first line (line
+---1 for a file-level note), the jump in the jumplist. With no notes, says so and moves nothing.
+---@param step integer
+---@return boolean|nil ok
+---@return string|nil err
+local function jump(step)
+  local notes, err, root = current_notes()
+  if not notes then
+    return nil, err
+  end
+  if #notes == 0 then
+    util.notify("notes: no notes")
+    return true
+  end
+  -- Not a diff window nor a review's: their layout would break, and they draw no notes.
+  local win, found = util.code_window(function(id)
+    local ui = package.loaded["duet.review.ui"]
+    return not vim.wo[id].diff and not (ui and ui.is_review_window(id))
+  end)
+  if not found then
+    return nil, "notes: no window to open the note's file in"
+  end
+  local a, wrapped = pick_note(notes, step, win, root)
+  vim.api.nvim_set_current_win(win)
+  vim.cmd("normal! m'")
+  if M.file_of(vim.api.nvim_win_get_buf(win), root) ~= a.file then
+    local ok, edit_err = pcall(vim.api.nvim_command, "edit " .. vim.fn.fnameescape(abs_path(a.file, root)))
+    if not ok then
+      return nil, util.error_line("notes", edit_err)
+    end
+  end
+  local line = not a.file_level and a.start_line or 1
+  line = math.max(1, math.min(line, vim.api.nvim_buf_line_count(vim.api.nvim_win_get_buf(win))))
+  vim.api.nvim_win_set_cursor(win, { line, 0 })
+  vim.cmd("normal! zv")
+  last_jump = { root = root, id = a.id, win = win, row = line, file = a.file }
+  if wrapped then
+    util.notify(step > 0 and "notes: back at the first note" or "notes: back at the last note")
+  end
+  return true
+end
+
+---`:Duet note toggle`: hide the notes' text, keeping their signs, or show it again.
+---@return boolean ok
+local function toggle()
+  if require("duet.notes.draw").toggle_text() then
+    util.notify("notes: comments shown")
+  else
+    util.notify("notes: comments hidden, signs kept")
+  end
+  return true
+end
+
 ---What a word of :Duet note reads of the command's options (duet.CommandOpts).
 ---@class duet.notes.CmdOpts
 ---@field bang? boolean
@@ -356,15 +561,27 @@ local SUBCOMMANDS = {
       annotator:delete()
     end)
   end,
+  list = function()
+    return list()
+  end,
+  next = function()
+    return jump(1)
+  end,
+  prev = function()
+    return jump(-1)
+  end,
   send = function(opts)
     return send(opts.bang == true)
   end,
   clear = function()
     return clear()
   end,
+  toggle = function()
+    return toggle()
+  end,
 }
 
----`:Duet note add|file|edit|delete|send|clear` (|:Duet-note|).
+---`:Duet note add|file|edit|delete|list|next|prev|send|clear|toggle` (|:Duet-note|).
 ---@param args string[]
 ---@param opts? duet.CommandOpts
 ---@return boolean|nil ok

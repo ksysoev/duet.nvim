@@ -1,8 +1,9 @@
--- Acceptance tests of notes (issue #496): `:Duet note add|file|edit|delete` (and their <Plug>
+-- Acceptance tests of notes (issues #496 and #497): `:Duet note add|file|edit|delete` (and their <Plug>
 -- mappings) leave revdiff annotations on the lines of the files in the user's own code windows,
 -- drawn there, following the edits, saved per project; `:Duet note send` hands them all to the
--- project's agent as one prompt, then clears them. The agent's terminal runs the Claude-like
--- fake, which records each prompt it takes in (`e.prompts`).
+-- project's agent as one prompt, then clears them; `:Duet note list|next|prev` browse them (the
+-- quickfix list, jumps across files) and `:Duet note toggle` hides their comments. The agent's
+-- terminal runs the Claude-like fake, which records each prompt it takes in (`e.prompts`).
 -- Issue #499: notes sent or cleared are saved in the review history (`kind: notes`), listed and
 -- resent by `:Duet history`.
 
@@ -406,6 +407,182 @@ set[":Duet note clear asks first, then removes every note of the project"] = fun
   wait_note("notes: no notes")
 end
 
+-- Browsing the notes (issue #497) ------------------------------------------------------------
+
+---Four notes: a.lua:2 (two lines of text) and a.lua:4, b.lua's file-level one and b.lua:6; the
+---current window shows a.lua, a split beside it b.lua.
+local function four_notes()
+  two_files()
+  add({ "2G", "\\n" }, "two<CR>second line")
+  add({ "4G", "\\n" }, "four")
+  e.cmd(child, "vsplit b.lua")
+  add(":Duet note file<CR>", "whole b")
+  add({ "6G", "\\n" }, "six")
+  eq(notes(), {
+    { "a.lua:2", "two\nsecond line" },
+    { "a.lua:4", "four" },
+    { "b.lua (file-level)", "whole b" },
+    { "b.lua:6", "six" },
+  })
+  e.cmd(child, "call win_gotoid(bufwinid('a.lua'))")
+end
+
+---The current quickfix list: its title, and each entry's `{ file, line, text }` (the file relative
+---to the project).
+---@return { title: string, items: table[] }
+local function qflist()
+  return child.lua([[
+    local list = vim.fn.getqflist({ title = 1, items = 1 })
+    return {
+      title = list.title,
+      items = vim.tbl_map(function(item)
+        return { vim.fn.fnamemodify(vim.fn.bufname(item.bufnr), ":."), item.lnum, item.text }
+      end, list.items),
+    }
+  ]])
+end
+
+---The file (relative to the project) and line of the cursor.
+---@return { [1]: string, [2]: integer }
+local function at()
+  local where = e.where(child)
+  return { vim.fn.fnamemodify(where.name, ":t"), where.line }
+end
+
+set[":Duet note list fills the quickfix list in file and line order; :cc 2 opens the second note"] = function()
+  four_notes()
+  e.cmd(child, "Duet note list")
+  eq(qflist(), {
+    title = "duet notes",
+    items = {
+      { "a.lua", 2, "two" },
+      { "a.lua", 4, "four" },
+      { "b.lua", 1, "whole b" },
+      { "b.lua", 6, "six" },
+    },
+  })
+  -- The quickfix window is open, and the current one.
+  eq(child.lua_get("vim.bo.buftype"), "quickfix")
+  e.cmd(child, "cc 2")
+  eq(at(), { "a.lua", 4 })
+  e.cmd(child, "cc 3")
+  eq(at(), { "b.lua", 1 })
+  -- Another list on top; a later :Duet note list replaces its own and makes it current again.
+  child.lua(
+    [[vim.fn.setqflist({}, " ", { title = "other", items = { { filename = "a.lua", lnum = 1, text = "x" } } })]]
+  )
+  add({ "3G", "\\n" }, "three")
+  e.cmd(child, "Duet note list")
+  eq(child.lua_get("vim.fn.getqflist({ nr = '$' }).nr"), 2)
+  eq(qflist().title, "duet notes")
+  eq(#qflist().items, 5)
+  eq(child.lua_get("vim.fn.getqflist({ nr = 2, title = 1 }).title"), "other")
+  eq(e.notes(child), {})
+end
+
+set["<Plug>(duet-note-next) goes to the next note across files and wraps to the first with a message"] = function()
+  four_notes()
+  child.lua([[vim.keymap.set("n", "<leader>j", "<Plug>(duet-note-next)")]])
+  -- From the last note of a.lua to the first of b.lua: its file-level note, on line 1.
+  e.type(child, "4G", "\\j")
+  eq(at(), { "b.lua", 1 })
+  e.type(child, "\\j")
+  eq(at(), { "b.lua", 6 })
+  eq(e.notes(child), {})
+  -- Past the last one: back at the first, with a message.
+  e.type(child, "\\j")
+  eq(at(), { "a.lua", 2 })
+  wait_note("notes: back at the first note")
+  -- In the jumplist.
+  e.type(child, "<C-o>")
+  eq(at(), { "b.lua", 6 })
+  -- :Duet note next does the same.
+  e.cmd(child, "Duet note next")
+  eq(at(), { "a.lua", 2 })
+  e.cmd(child, "Duet note next")
+  eq(at(), { "a.lua", 4 })
+end
+
+set["<Plug>(duet-note-prev) goes back across files and wraps to the last with a message"] = function()
+  four_notes()
+  child.lua([[vim.keymap.set("n", "<leader>k", "<Plug>(duet-note-prev)")]])
+  e.type(child, "2G", "\\k")
+  eq(at(), { "b.lua", 6 })
+  wait_note("notes: back at the last note")
+  e.type(child, "\\k")
+  eq(at(), { "b.lua", 1 })
+  e.cmd(child, "Duet note prev")
+  eq(at(), { "a.lua", 4 })
+  e.cmd(child, "Duet note prev")
+  eq(at(), { "a.lua", 2 })
+  eq(#e.notes(child), 1)
+end
+
+---How many times the child's screen shows `text`.
+---@param text string
+---@return integer
+local function on_screen(text)
+  local n = 0
+  for _, row in ipairs(e.screen_lines(child)) do
+    local _, found = row:gsub(vim.pesc(text), "")
+    n = n + found
+  end
+  return n
+end
+
+set[":Duet note toggle hides the comments in every window and keeps the signs, also in a file opened later"] = function()
+  two_files()
+  child.lua([[vim.keymap.set("n", "<leader>t", "<Plug>(duet-note-toggle)")]])
+  add({ "3G", "\\n" }, "fix a")
+  e.cmd(child, "vsplit b.lua")
+  add({ "5G", "\\n" }, "fix b")
+  -- Both windows show a.lua; b.lua is hidden.
+  e.cmd(child, "edit a.lua")
+  local sign = signs()
+  h.wait(function()
+    return on_screen(sign .. " fix a") == 2
+  end, e.TIMEOUT)
+  eq(on_screen(sign .. " fix a"), 2)
+  e.type(child, "\\t")
+  wait_note("notes: comments hidden, signs kept")
+  eq(drawn("a.lua"), { { 3, "sign", sign } })
+  h.wait(function()
+    return on_screen("fix a") == 0
+  end, e.TIMEOUT)
+  eq(on_screen("fix a"), 0)
+  -- A noted file opened now shows its sign only.
+  e.cmd(child, "edit b.lua")
+  h.wait(function()
+    return #drawn("b.lua") > 0
+  end, e.TIMEOUT)
+  eq(drawn("b.lua"), { { 5, "sign", sign } })
+  -- Toggled again: the comments are back.
+  e.cmd(child, "Duet note toggle")
+  wait_note("notes: comments shown")
+  eq(drawn("a.lua"), { { 3, "sign", sign }, { 3, "text", sign .. " fix a" } })
+  eq(drawn("b.lua"), { { 5, "sign", sign }, { 5, "text", sign .. " fix b" } })
+  wait_screen(sign .. " fix a")
+  wait_screen(sign .. " fix b")
+end
+
+set["with no notes, :Duet note list and <Plug>(duet-note-next) say so and change nothing"] = function()
+  two_files()
+  child.lua([[vim.keymap.set("n", "<leader>j", "<Plug>(duet-note-next)")]])
+  child.lua([[vim.fn.setqflist({}, " ", { title = "mine", items = { { filename = "b.lua", lnum = 2, text = "x" } } })]])
+  e.type(child, "3G")
+  local before = qflist()
+  e.cmd(child, "Duet note list")
+  wait_note("notes: no notes")
+  eq(qflist(), before)
+  eq(child.lua_get("vim.fn.getqflist({ nr = '$' }).nr"), 1)
+  eq(child.lua_get("vim.fn.getqflist({ winid = 0 }).winid"), 0)
+  local where = e.where(child)
+  e.type(child, "\\j")
+  wait_note("notes: no notes", 2)
+  eq(e.where(child), where)
+  eq(child.lua_get("#vim.api.nvim_list_wins()"), 1)
+end
+
 -- Notes in the review history (#499) ---------------------------------------------------------
 
 ---The project's history files, by name: `{ front, text }`, front the front matter's fields.
@@ -549,11 +726,15 @@ set["with history.enabled false, neither a send nor a clear is saved"] = functio
 end
 
 set[":Duet note without a word, or with an unknown one, shows its usage"] = function()
+  local usage = "notes: usage: :Duet note add|file|edit|delete|list|next|prev|send|clear|toggle"
   e.cmd(child, "Duet note")
-  eq(wait_note("notes: usage: :Duet note add|file|edit|delete|send|clear"), vim.log.levels.ERROR)
-  e.cmd(child, "Duet note list")
-  wait_note("notes: usage: :Duet note add|file|edit|delete|send|clear", 2)
-  eq(child.fn.getcompletion("Duet note ", "cmdline"), { "add", "file", "edit", "delete", "send", "clear" })
+  eq(wait_note(usage), vim.log.levels.ERROR)
+  e.cmd(child, "Duet note nope")
+  wait_note(usage, 2)
+  eq(
+    child.fn.getcompletion("Duet note ", "cmdline"),
+    { "add", "file", "edit", "delete", "list", "next", "prev", "send", "clear", "toggle" }
+  )
 end
 
 return T

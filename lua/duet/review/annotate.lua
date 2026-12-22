@@ -14,7 +14,8 @@
 ---
 --- A target with a buffer() (duet.notes) keeps its annotations anchored there while no window
 --- shows them: render() then places their marks "bare" (no sign, no text), so they follow the
---- edits of the buffer and a kept one comes back on undo, though nothing of them shows.
+--- edits of the buffer and a kept one comes back on undo, though nothing of them shows. A target whose
+--- show_text() is false gets their signs only, no virtual lines.
 
 local format = require("duet.review.format")
 local util = require("duet.util")
@@ -37,6 +38,7 @@ local M = {}
 ---@field drawn? fun(): integer[] the windows the annotations show in (their namespace is scoped to them), and whose resize wraps their text again; default: the old and new windows()
 ---@field buffer? fun(): integer|nil the buffer the annotations are anchored in while windows() gives no window: render() places their marks there bare (no sign, no text: seen in no window), so they follow its edits and the kept ones stay; default: none, nothing is placed then
 ---@field words? duet.review.AnnotateWords the words of the messages and the input's title; default `{ context = "review", noun = "annotation" }`
+---@field show_text? fun(): boolean whether the annotations' text (their virtual lines) is drawn; default true: false draws their signs only
 
 ---The words an annotator's messages use: "<context>: no <noun> here".
 ---@class duet.review.AnnotateWords
@@ -1258,6 +1260,8 @@ function Annotator:render()
     end
   end
   local review = require("duet.config").get().review
+  -- Their text, unless the target hides it (signs only).
+  local with_text = self.target.show_text == nil or self.target.show_text()
   for _, a in ipairs(self.store:list(file)) do
     -- A question has a sign and highlight of its own.
     local question = require("duet.review.format").is_question(a.text, review.questions)
@@ -1269,7 +1273,7 @@ function Annotator:render()
     local win, buf = drawn_in(a, old, new, bare)
     if buf then
       local last = vim.api.nvim_buf_line_count(buf) - 1
-      local virt = win and text_lines(a.text, win, first, indent, hl) or {}
+      local virt = win and with_text and text_lines(a.text, win, first, indent, hl) or {}
       -- Bare: no sign either.
       local mark_sign, mark_hl = win and sign or nil, win and hl or nil
       self.marks[buf] = self.marks[buf] or {}

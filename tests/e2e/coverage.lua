@@ -322,6 +322,15 @@ return {
     ["<Plug>(duet-note-file)"] = { case = "tests/e2e/test_plug.lua: runs its command" },
     ["<Plug>(duet-note-edit)"] = { case = "tests/e2e/test_plug.lua: runs its command" },
     ["<Plug>(duet-note-delete)"] = { case = "tests/e2e/test_plug.lua: runs its command" },
+    ["<Plug>(duet-note-next)"] = {
+      case = "tests/e2e/test_notes.lua: <Plug>(duet-note-next) goes to the next note across files and wraps to the first with a message",
+    },
+    ["<Plug>(duet-note-prev)"] = {
+      case = "tests/e2e/test_notes.lua: <Plug>(duet-note-prev) goes back across files and wraps to the last with a message",
+    },
+    ["<Plug>(duet-note-toggle)"] = {
+      case = "tests/e2e/test_notes.lua: :Duet note toggle hides the comments in every window and keeps the signs, also in a file opened later",
+    },
     ["<Plug>(duet-send-op)"] = {
       case = "tests/e2e/test_context_code.lua: over ip asks with {selection} of the paragraph, and . repeats it on the next one",
     },

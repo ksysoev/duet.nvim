@@ -36,6 +36,9 @@ local PLUGS = {
   { "note-file", "n", "note file" },
   { "note-edit", "n", "note edit" },
   { "note-delete", "n", "note delete" },
+  { "note-next", "n", "note next" },
+  { "note-prev", "n", "note prev" },
+  { "note-toggle", "n", "note toggle" },
 }
 
 -- The operators (g@, not a :Duet command): name and mode. Their cases are in

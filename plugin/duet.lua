@@ -43,6 +43,9 @@ local plugs = {
   { "note-file", "n", "Duet note file", "add a note on the whole file" },
   { "note-edit", "n", "Duet note edit", "edit the note under the cursor" },
   { "note-delete", "n", "Duet note delete", "delete the note under the cursor" },
+  { "note-next", "n", "Duet note next", "jump to the next note" },
+  { "note-prev", "n", "Duet note prev", "jump to the previous note" },
+  { "note-toggle", "n", "Duet note toggle", "hide or show the notes' comments" },
 }
 for _, plug in ipairs(plugs) do
   local name, modes, command, desc = plug[1], plug[2], plug[3], plug[4]
