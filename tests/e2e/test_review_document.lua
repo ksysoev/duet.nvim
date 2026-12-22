@@ -222,6 +222,111 @@ set[":Duet annotate maps no <LocalLeader>f nor <LocalLeader>F: there is no file 
   eq(#child.api.nvim_tabpage_list_wins(0), 2)
 end
 
+-- Issue #495: a document the agent showed (duet.show), annotated with `a` or `:Duet annotate` -
+
+---Show a document with duet.show() and focus it, as the agent's `show` does with `focus`;
+---return its window.
+---@param opts table
+---@return integer win
+local function show_focused(opts)
+  local win = child.lua(
+    [[
+    local opts = vim.tbl_extend("force", ..., { focus = true })
+    assert(require("duet").show(opts))
+    return vim.api.nvim_get_current_win()
+  ]],
+    { opts }
+  )
+  eq(child.lua_get("require('duet.show').is_document_window(...)", { win }), true)
+  return win
+end
+
+---What window `win` shows: `{ is a document window, buffer name relative to the project }`.
+---@param win integer
+---@return table
+local function document_window(win)
+  return child.lua(
+    [[
+    local win, root = ...
+    if not vim.api.nvim_win_is_valid(win) then
+      return vim.NIL
+    end
+    local name = vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(win))
+    return { require("duet.show").is_document_window(win), (name:gsub("^" .. vim.pesc(root) .. "/", "")) }
+  ]],
+    { win, child.project }
+  )
+end
+
+set["a in a shown document reviews it by its title; q sends it and the document stays open"] = function()
+  local win = show_focused({ title = "Plan draft", content = table.concat(PLAN, "\n") })
+  e.type(child, "a")
+  wait_review()
+  eq(shown(), { "Plan draft", "duet://doc/Plan draft", "markdown", "document: Plan draft  ? help" })
+  -- A new tab: the shown document stays in its own.
+  eq(#child.api.nvim_list_tabpages(), 2)
+  annotate("3G", "a", "which config?", "<C-s>")
+  e.type(child, "q")
+  eq(e.wait_for_prompts(child, 1), { HEADER .. "\n\n## Plan draft:3 ( )\nwhich config?\n" })
+  wait_closed()
+  eq(document_window(win), { true, "duet://show/Plan draft" })
+end
+
+set["a in a shown file reviews it by its path from the project root; the mapping goes with the file"] = function()
+  h.git_repo(nil, { root = child.project })
+  e.write_file(child, "docs/plan.md", PLAN)
+  local win = show_focused({ title = "The plan", path = "docs/plan.md" })
+  e.type(child, "a")
+  wait_review()
+  eq(shown(), { "docs/plan.md", "duet://doc/docs/plan.md", "markdown", "document: docs/plan.md  ? help" })
+  annotate("2G", "a", "empty?", "<C-s>")
+  e.type(child, "q")
+  eq(e.wait_for_prompts(child, 1), { HEADER .. "\n\n## docs/plan.md:2 ( )\nempty?\n" })
+  wait_closed()
+  eq(document_window(win), { true, "docs/plan.md" })
+  -- Once another window shows the file, `a` is Vim's again there.
+  e.cmd(child, "split")
+  eq(child.lua_get("vim.fn.maparg('a', 'n')"), "")
+  e.type(child, "a")
+  eq(child.api.nvim_get_mode().mode, "i")
+  e.type(child, "<Esc>")
+end
+
+set["a in a split of a shown document reviews that document"] = function()
+  e.edit(child, "notes.lua", { "local a = 1", "return a" })
+  show_focused({ title = "Summary", content = "# Changes\n\nNone yet." })
+  e.cmd(child, "split")
+  e.type(child, "a")
+  wait_review()
+  eq(shown(), { "Summary", "duet://doc/Summary", "markdown", "document: Summary  ? help" })
+end
+
+set[":Duet annotate without a path in a shown document reviews it, not the code window"] = function()
+  e.edit(child, "notes.lua", { "local a = 1", "return a" })
+  show_focused({ title = "Summary", content = "# Changes\n\nNone yet." })
+  e.cmd(child, "Duet annotate")
+  wait_review()
+  eq(shown(), { "Summary", "duet://doc/Summary", "markdown", "document: Summary  ? help" })
+  annotate("3G", "a", "why?", "<C-s>")
+  e.type(child, "q")
+  eq(e.wait_for_prompts(child, 1), { HEADER .. "\n\n## Summary:3 ( )\nwhy?\n" })
+end
+
+set["a shown file you loaded yourself keeps Vim's a; :Duet annotate still reviews it"] = function()
+  e.edit(child, "docs/plan.md", PLAN)
+  local win = show_focused({ title = "The plan", path = "docs/plan.md" })
+  eq(child.lua_get("vim.fn.maparg('a', 'n')"), "")
+  e.type(child, "a")
+  eq(child.api.nvim_get_mode().mode, "i")
+  e.type(child, "<Esc>")
+  e.cmd(child, "Duet annotate")
+  wait_review()
+  eq(shown(), { "docs/plan.md", "duet://doc/docs/plan.md", "markdown", "document: docs/plan.md  ? help" })
+  e.type(child, "Q")
+  wait_closed()
+  eq(document_window(win), { true, "docs/plan.md" })
+end
+
 -- Criterion 4: review_document through the bridge ----------------------------------------------
 
 ---Run `:Duet`, wait for the agent's input box, then start the bridge for its session.
