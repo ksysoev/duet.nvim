@@ -4,7 +4,8 @@
 ---
 --- An annotation is the same in two versions when its `uid` is (saved with it, never changed);
 --- ids are local to each editor: mine keep theirs, and one new in theirs gets a fresh id here.
---- Its text and its position (start and end line) are merged apart: a change made on one side
+--- Its text and its position (start and end line, and a note's `saved` and `stale`, which go
+--- with its lines) are merged apart: a change made on one side
 --- only is taken, and when both sides changed the same one differently, this editor's is kept
 --- (a conflict). Places are checked on the merged set: only where two annotations end up at one
 --- place is a move taken from theirs undone (or an annotation new in theirs left out).
@@ -41,7 +42,10 @@ end
 ---@param b duet.Annotation
 ---@return boolean
 local function same_position(a, b)
-  return a.start_line == b.start_line and a.end_line == b.end_line
+  return a.start_line == b.start_line
+    and a.end_line == b.end_line
+    and a.stale == b.stale
+    and vim.deep_equal(a.saved, b.saved)
 end
 
 ---Whether the text or position of `a` and `b` differ.
@@ -82,7 +86,8 @@ function M.merge(base, mine, theirs, next_id)
     theirs_by_uid[t.uid] = t
   end
   local conflict = {} -- uids counted as conflicts
-  -- Per merged record: `moved` = mine's position, while it holds one taken from theirs.
+  -- Per merged record: `moved` = mine's position (start, end, saved, stale), while it holds one
+  -- taken from theirs.
   local moved, took_text = {}, {}
 
   -- 1. Each of mine, merged with theirs' version.
@@ -111,8 +116,8 @@ function M.merge(base, mine, theirs, next_id)
         a.text, took_text[a] = t.text, true
       end
       if pos == "theirs" then
-        moved[a] = { m.start_line, m.end_line }
-        a.start_line, a.end_line = t.start_line, t.end_line
+        moved[a] = { m.start_line, m.end_line, vim.deepcopy(m.saved), m.stale }
+        a.start_line, a.end_line, a.saved, a.stale = t.start_line, t.end_line, vim.deepcopy(t.saved), t.stale
       end
     end
   end
@@ -169,7 +174,7 @@ function M.merge(base, mine, theirs, next_id)
           if a ~= stay then
             settled = false
             if moved[a] then
-              a.start_line, a.end_line = moved[a][1], moved[a][2]
+              a.start_line, a.end_line, a.saved, a.stale = moved[a][1], moved[a][2], moved[a][3], moved[a][4]
               moved[a] = nil
               conflict[a.uid] = true
             else

@@ -15,7 +15,9 @@
 --- A target with a buffer() (duet.notes) keeps its annotations anchored there while no window
 --- shows them: render() then places their marks "bare" (no sign, no text), so they follow the
 --- edits of the buffer and a kept one comes back on undo, though nothing of them shows. A target whose
---- show_text() is false gets their signs only, no virtual lines.
+--- show_text() is false gets their signs only, no virtual lines. A target's mark() gives an
+--- annotation a sign and highlight of its own (a stale note's), and its saved() hears of each
+--- annotation added or whose text was saved (duet.notes takes its lines then).
 
 local format = require("duet.review.format")
 local util = require("duet.util")
@@ -39,6 +41,13 @@ local M = {}
 ---@field buffer? fun(): integer|nil the buffer the annotations are anchored in while windows() gives no window: render() places their marks there bare (no sign, no text: seen in no window), so they follow its edits and the kept ones stay; default: none, nothing is placed then
 ---@field words? duet.review.AnnotateWords the words of the messages and the input's title; default `{ context = "review", noun = "annotation" }`
 ---@field show_text? fun(): boolean whether the annotations' text (their virtual lines) is drawn; default true: false draws their signs only
+---@field mark? fun(a: duet.Annotation): duet.review.AnnotateMark|nil the sign and highlight of annotation `a` in place of the default (or a question's) ones; nil: those
+---@field saved? fun(id: integer) called after annotation `id` was added or its text saved, before it is drawn again and changed()
+
+---The sign of an annotation and the highlight of its sign and text (duet.review.AnnotateTarget `mark`).
+---@class duet.review.AnnotateMark
+---@field sign string
+---@field hl string
 
 ---The words an annotator's messages use: "<context>: no <noun> here".
 ---@class duet.review.AnnotateWords
@@ -584,7 +593,18 @@ function Annotator:saved(id)
       pcall(vim.api.nvim_buf_del_extmark, kept.buf, self.ns, kept.virt)
     end
   end
+  if self.target.saved then
+    self.target.saved(id)
+  end
   self:changed()
+end
+
+---Whether annotation `id`'s anchor is kept off its stored place (its lines deleted or joined,
+---or it could not move onto another one's line): its stored lines are not where its text is.
+---@param id integer
+---@return boolean
+function Annotator:is_kept(id)
+  return self.kept[id] ~= nil
 end
 
 ---Save the edited text of annotation `a` (`e`): where it is now (an edit of the file may have
@@ -1267,6 +1287,11 @@ function Annotator:render()
     local question = require("duet.review.format").is_question(a.text, review.questions)
     local sign = question and review.questions.sign or review.annotation_sign
     local hl = question and QUESTION_HL or HL
+    -- The target's own, when it gives one.
+    local mark = self.target.mark and self.target.mark(a)
+    if mark then
+      sign, hl = mark.sign, mark.hl
+    end
     -- The text starts with the sign, under the line's text; the lines after it, under that.
     local first = "  " .. sign .. " "
     local indent = (" "):rep(vim.fn.strdisplaywidth(first))

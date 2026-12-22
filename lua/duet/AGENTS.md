@@ -75,6 +75,8 @@ plan.lua                   -- plan review: the hook plan_review's handler
 history.lua                -- review history: saved reviews and notes, :Duet history
 notes/init.lua             -- notes: a store per project root, :Duet note, the send and the clear
 notes/draw.lua             -- notes drawn in the code windows: an annotator per root and buffer, following edits
+notes/match.lua            -- where a note's saved lines are in its file now (pure)
+notes/drift.lua            -- notes after their file changed on disk: moved by their text, or stale
 ```
 
 ## Rules

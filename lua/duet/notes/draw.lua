@@ -18,6 +18,13 @@
 --- toggle_text() hides the notes' text (their virtual lines) and keeps their signs, in every
 --- window, also in those that draw notes later; a second call shows it again. It holds for the
 --- editor session.
+---
+--- A file changed outside its buffer moves its notes by their text (duet.notes.drift): an
+--- annotator made for a buffer that is not modified checks its notes first, so a buffer loaded,
+--- read again (BufReadPost: its annotator is dropped without writing its marks back, which the
+--- reload left where they were, and made again) or reloaded with `:e!` draws them where their
+--- text is now. A write (BufWritePost) takes their lines as their reference. A stale note is
+--- drawn with `notes.stale_sign` and DuetNoteStale.
 
 local util = require("duet.util")
 
@@ -42,6 +49,9 @@ local scheduled = false
 
 -- The notes' text is hidden: their signs only (toggle_text()).
 local text_hidden = false
+
+-- The highlight of a stale note's sign and text.
+local STALE_HL = "DuetNoteStale"
 
 ---@param root string
 ---@param buf integer
@@ -90,12 +100,14 @@ end
 
 ---The target of the notes of `root` in `buf`, whose file they name `file`: the windows that draw
 ---them, one line side (" "), the current window when it is one of them, and `buf` to keep the
----marks in while no window draws them.
+---marks in while no window draws them. A stale note has a sign of its own; one added or whose
+---text is saved is current, its lines its reference (duet.notes.drift.make_current()).
 ---@param root string
 ---@param buf integer
 ---@param file string
+---@param store duet.Store
 ---@return duet.review.AnnotateTarget
-local function target(root, buf, file)
+local function target(root, buf, file, store)
   local function drawn_wins()
     return windows_of(root, buf)
   end
@@ -139,18 +151,34 @@ local function target(root, buf, file)
     show_text = function()
       return not text_hidden
     end,
+    mark = function(a)
+      if not a.stale then
+        return nil
+      end
+      vim.api.nvim_set_hl(0, STALE_HL, { link = "DiagnosticWarn", default = true })
+      return { sign = require("duet.config").get().notes.stale_sign, hl = STALE_HL }
+    end,
+    saved = function(id)
+      require("duet.notes.drift").make_current(store, id, buf)
+    end,
   }
 end
 
----Make the annotator of the notes of `root` in `buf`.
+---Make the annotator of the notes of `root` in `buf`. A buffer that is not modified holds its
+---file as it is on disk: its notes are checked first (duet.notes.drift.check()), so they are
+---drawn where their text is.
 ---@param root string
 ---@param buf integer
 ---@param file string
 ---@param store duet.Store
 ---@return duet.notes.Drawn
 local function make(root, buf, file, store)
+  if vim.api.nvim_buf_is_loaded(buf) and not vim.bo[buf].modified then
+    local drift = require("duet.notes.drift")
+    drift.warn(drift.check(store, file, buf))
+  end
   local entry = {
-    annotator = require("duet.review.annotate").Annotator.new(store, target(root, buf, file)),
+    annotator = require("duet.review.annotate").Annotator.new(store, target(root, buf, file, store)),
     root = root,
     buf = buf,
     file = file,
@@ -311,12 +339,57 @@ function M.start()
       end
     end,
   })
-  vim.api.nvim_create_autocmd("FileChangedShellPost", {
+  vim.api.nvim_create_autocmd("BufReadPost", {
     group = group,
-    desc = "duet: draw the notes of a file read again at their stored lines",
+    desc = "duet: move the notes of a file read again to where their text is",
     callback = function(ev)
       for _, entry in ipairs(of_buf(ev.buf)) do
+        -- Not written back: the reload left the marks where they were, not with their lines.
+        drawn[key(entry.root, entry.buf)] = nil
+        entry.annotator:detach()
+        show(make(entry.root, entry.buf, entry.file, entry.annotator.store))
+      end
+    end,
+  })
+  vim.api.nvim_create_autocmd("BufWritePost", {
+    group = group,
+    desc = "duet: take the lines of the notes of a file written as their reference",
+    callback = function(ev)
+      local name = vim.api.nvim_buf_get_name(ev.buf)
+      -- Written to another file (`:w other.lua`): the notes' file did not change.
+      if vim.fn.fnamemodify(ev.match, ":p") ~= vim.fn.fnamemodify(name, ":p") then
+        return
+      end
+      for _, entry in ipairs(of_buf(ev.buf)) do
+        local annotator = entry.annotator
+        local ok, err = pcall(function()
+          annotator:sync_all()
+          if
+            require("duet.notes.drift").written(annotator.store, entry.file, entry.buf, function(id)
+              return annotator:is_kept(id)
+            end)
+          then
+            annotator:render()
+          end
+        end)
+        if not ok then
+          require("duet.log").warn("notes: cannot take the lines of %s: %s", entry.file, err)
+        end
+      end
+    end,
+  })
+  vim.api.nvim_create_autocmd("FileChangedShellPost", {
+    group = group,
+    desc = "duet: draw the notes of a file changed outside Neovim; those of a file gone are stale",
+    callback = function(ev)
+      local drift = require("duet.notes.drift")
+      for _, entry in ipairs(of_buf(ev.buf)) do
+        local newly = drift.check_missing(entry.annotator.store, entry.root)
+        drift.warn(newly)
         entry.annotator:render()
+        if #newly > 0 then
+          schedule_refresh()
+        end
       end
     end,
   })

@@ -70,7 +70,8 @@ Details: `ui.lua` (`duet.Renderer`), `render/native.lua`.
 
 - **The annotator works on a `duet.review.AnnotateTarget`** the view gives, never on the renderer or `ui.lua`, so
   any view can reuse it: the notes (`duet.notes.draw`) give one over the code windows, with `drawn`, `buffer`,
-  `words` and `show_text` (`:Duet note toggle` hides the text, keeps the signs).
+  `words`, `show_text` (`:Duet note toggle` hides the text, keeps the signs), `mark` (a stale note's sign) and
+  `saved` (a note added or edited takes its lines).
 - **Neovim lines up a diff's windows by lines and filler only.** Each owner of virtual lines in the diff (the
   annotator, an explanation's markers) pads the other window with a `Pad` of its own, placed with the view's
   `across()`; a block facing filler lines is the view's filler layer's.

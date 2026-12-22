@@ -502,6 +502,7 @@ Defaults: >lua
       placeholders = { enabled = true },
       ask = { enabled = true, timeout = 3600 },
       history = { enabled = true, keep_days = 30 },
+      notes = { stale_sign = "" },
       status = { screen_check_ms = 2000 },
       title = {
         enabled = false,
@@ -1214,6 +1215,20 @@ history ~
         History files last changed more than this many days ago are
         removed, after each new one is saved and when |:Duet-history|
         lists them. `0`: none is ever removed.
+
+                                                           *duet-config-notes*
+notes ~
+    `table`
+    Notes (|duet-notes|).
+                                                *duet-config-notes-stale_sign*
+    stale_sign ~
+        `string` (default: `""`, `nf-cod-warning`, U+EA6C)
+        The sign of a stale note, whose lines are gone from its file
+        (|duet-notes-stale|), 1 or 2 cells wide, in place of
+        |duet-config-review-annotation_sign| (highlight |hl-DuetNoteStale|).
+        The default is a Nerd Font glyph (|duet-requirements|): without
+        one, set a plain character, e.g. `"!"`. Read each time the notes
+        are drawn.
 
                                                           *duet-config-status*
 status ~
@@ -6145,6 +6160,10 @@ DuetAnnotation      The sign and the text of an annotation. Linked to
 DuetAnnotationQuestion  The sign and the text of an annotation that asks a
                     question (|duet-review-questions|). Linked to
                     |hl-DiagnosticHint|.
+                                                            *hl-DuetNoteStale*
+DuetNoteStale       The sign and the text of a stale note, whose lines are
+                    gone from its file (|duet-notes-stale|). Linked to
+                    |hl-DiagnosticWarn|.
                                                       *hl-DuetExplainRangeLine*
 DuetExplainRangeLine  The text of every line of the current step's
                     range, also on changed lines, where it combines with
@@ -6739,13 +6758,42 @@ above it, undo), as a review's annotation does on the file's own buffer,
 also while no window shows the buffer (|'hidden'|) or only windows that do
 not draw the note (a diff window), and after an edit that comes without
 |TextChanged| (e.g. an LSP edit of a buffer that is not the current one);
-deleting all its lines hides it until undo brings them back. A file changed outside Neovim, or a
-buffer unloaded, keeps its notes at their stored lines.
+deleting all its lines hides it until undo brings them back. A file
+changed outside Neovim finds its notes' lines again (below).
 
 `:Duet note toggle` (|<Plug>(duet-note-toggle)|) hides the notes' comments
 (their virtual lines) and keeps their signs, in every window that shows a
 noted file, also in the windows that show one later; a second toggle shows
 the comments again. It holds until Neovim exits.
+
+                                                            *duet-notes-stale*
+Moved and stale notes ~
+A note keeps the text of its lines as the file on disk has them, and where
+they are: taken when you add the note or save its text (from the buffer),
+and each time you write the buffer. When the file changes outside its
+buffer (a `git pull`, the agent's edit, an edit while Neovim was closed),
+or unsaved edits are thrown away (|:edit!|, or `:qa!` and a new Neovim),
+the note goes where that text is now. The search runs when a buffer with
+notes is loaded (also in a new Neovim), read again (|:checktime|, duet's
+watcher, |duet-watch|) or reloaded with `:e!`, and only while the buffer
+has no unsaved changes. It looks for every line of the note at once, the
+same text exactly: at the line it was on, else the nearest place within
+100 lines either way (the earlier one of two as near), else a place that
+is the only one in the whole file.
+
+A note whose text is not found is stale: it goes back to its line in the
+file as it was, drawn there (on the last line when the file is shorter)
+with |duet-config-notes-stale_sign| and |hl-DuetNoteStale|, its comment
+starts with `[stale]` in `:Duet note list`, and `:Duet note send` still
+sends it at that line. One warning names the files of the notes that went
+stale. A note on a file deleted from disk is stale too (seen by `list`,
+`next`, `prev`, `send`, and when Neovim sees the file changed). A stale
+note is current again when its text is back in the file (the next search,
+or a write of the buffer), or once you save its text (`:Duet note edit`, or
+`add` on its line): then at the line it is drawn on, with that line's
+text. A file's note has no lines: it is never stale. Two notes never end
+up on one place: a note whose text is found where another note stays
+stays where it was, stale.
 
 Browsing them ~
 `:Duet note list` puts every note of the current project in the |quickfix|

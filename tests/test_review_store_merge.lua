@@ -383,6 +383,50 @@ T["merge()"]["lines added above there, and a new annotation on them: both editor
   eq({ b.added, b.changed, b.removed, b.conflicts, b.dropped }, { 0, 0, 0, 0, 0 })
 end
 
+-- A note's reference at `line` with one line `text`.
+local function saved(line, text)
+  return { start_line = line, lines = { text } }
+end
+
+T["merge()"]["a note's saved lines and stale mark go with its position"] = function()
+  local base = by_uid({ ann(1, 3, "x", { saved = saved(3, "l3") }) })
+  -- Theirs moved it and took the new lines; mine only edited the text.
+  local theirs = { ann(1, 5, "x", { saved = saved(5, "l3") }) }
+  local got = merge.merge(
+    base,
+    { ann(1, 3, "mine", { saved = saved(3, "l3") }) },
+    { annotations = theirs, next_id = 2 },
+    2
+  )
+  eq(
+    { got.items[1].start_line, got.items[1].saved, got.items[1].stale, got.items[1].text },
+    { 5, saved(5, "l3"), nil, "mine" }
+  )
+  eq(got.conflicts, 0)
+  -- Theirs marked it stale at the same lines: a change of its position, taken.
+  got = merge.merge(base, { ann(1, 3, "x", { saved = saved(3, "l3") }) }, {
+    annotations = { ann(1, 3, "x", { saved = saved(3, "l3"), stale = true }) },
+    next_id = 2,
+  }, 2)
+  eq({ got.items[1].stale, got.changed }, { true, 1 })
+  -- Mine went stale, theirs moved it: mine's kept, a conflict.
+  got = merge.merge(base, { ann(1, 3, "x", { saved = saved(3, "l3"), stale = true }) }, {
+    annotations = theirs,
+    next_id = 2,
+  }, 2)
+  eq({ got.items[1].start_line, got.items[1].stale, got.items[1].saved, got.conflicts }, { 3, true, saved(3, "l3"), 1 })
+end
+
+T["merge()"]["a move taken from theirs onto a place held here is undone with its saved lines"] = function()
+  local base = by_uid({ ann(1, 3, "x", { saved = saved(3, "l3") }) })
+  -- Mine added one on line 5; theirs moved the first one onto line 5.
+  local mine = { ann(1, 3, "x", { saved = saved(3, "l3") }), ann(2, 5, "y") }
+  local theirs = { ann(1, 5, "x", { saved = saved(5, "l3") }) }
+  local got = merge.merge(base, mine, { annotations = theirs, next_id = 2 }, 3)
+  eq(brief(got.items), { { 1, 3, "x" }, { 2, 5, "y" } })
+  eq(got.items[1].saved, saved(3, "l3"))
+end
+
 T["same_content()"] = MiniTest.new_set()
 
 local same_cases = {
@@ -396,6 +440,13 @@ local same_cases = {
   { name = "a line differs", a = { ann(1, 1, "x") }, b = { ann(1, 2, "x") }, want = false },
   { name = "another uid", a = { ann(1, 1, "x") }, b = { ann(1, 1, "x", { uid = "v" }) }, want = false },
   { name = "one more", a = { ann(1, 1, "x") }, b = { ann(1, 1, "x"), ann(2, 2, "y") }, want = false },
+  {
+    name = "saved lines differ",
+    a = { ann(1, 1, "x", { saved = { start_line = 1, lines = { "a" } } }) },
+    b = { ann(1, 1, "x", { saved = { start_line = 1, lines = { "b" } } }) },
+    want = false,
+  },
+  { name = "one is stale", a = { ann(1, 1, "x") }, b = { ann(1, 1, "x", { stale = true }) }, want = false },
 }
 
 for _, case in ipairs(same_cases) do

@@ -5,7 +5,9 @@
 -- quickfix list, jumps across files) and `:Duet note toggle` hides their comments. The agent's
 -- terminal runs the Claude-like fake, which records each prompt it takes in (`e.prompts`).
 -- Issue #499: notes sent or cleared are saved in the review history (`kind: notes`), listed and
--- resent by `:Duet history`.
+-- resent by `:Duet history`. Issue #498: a note finds its lines again after its file changed
+-- outside its buffer (:checktime, a file opened later, :e!, :qa!) or is stale: drawn with a sign
+-- of its own at its old line, `[stale]` in the list, still sent there.
 
 local MiniTest = require("mini.test")
 local e = dofile("tests/e2e/helpers.lua")
@@ -735,6 +737,268 @@ set[":Duet note without a word, or with an unknown one, shows its usage"] = func
     child.fn.getcompletion("Duet note ", "cmdline"),
     { "add", "file", "edit", "delete", "list", "next", "prev", "send", "clear", "toggle" }
   )
+end
+
+-- Moved and stale notes (#498) ---------------------------------------------------------------
+
+-- Each write on disk gets an mtime later than the one before, so :checktime sees it.
+local mtime = os.time() + 10
+
+---Write `lines` to the project's `rel` on disk (not through its buffer), with a later mtime.
+---@param rel string
+---@param lines string[]
+local function on_disk(rel, lines)
+  local path = e.write_file(child, rel, lines)
+  mtime = mtime + 2
+  assert(vim.uv.fs_utime(path, mtime, mtime))
+end
+
+---Change `rel` on disk to `lines`, then :checktime; wait until its buffer holds them.
+---@param rel string
+---@param lines string[]
+local function changed_on_disk(rel, lines)
+  on_disk(rel, lines)
+  e.cmd(child, "checktime")
+  e.wait_for_buffer(child, rel, lines)
+end
+
+---The sign of a stale note.
+---@return string
+local function stale_sign()
+  return child.lua_get("require('duet.config').get().notes.stale_sign")
+end
+
+---Wait until the buffer of `rel` draws `want` (drawn()).
+---@param rel string
+---@param want table[]
+---@param c? table
+local function wait_drawn(rel, want, c)
+  if not h.wait(function()
+    return vim.deep_equal(drawn(rel, c), want)
+  end, e.TIMEOUT) then
+    eq(drawn(rel, c), want)
+  end
+end
+
+---The texts of the entries of the current quickfix list.
+---@return string[]
+local function qf_texts()
+  return vim.tbl_map(function(item)
+    return item[3]
+  end, qflist().items)
+end
+
+-- A file with a function, its line easy to find.
+local FUNC = { "local M = {}", "", "function M.run()", "  return 1", "end", "", "return M" }
+
+set["a note moves with its function's line when the file changes on disk (:checktime); send sends it there"] = function()
+  e.write_file(child, "a.lua", FUNC)
+  e.cmd(child, "edit a.lua")
+  add(":3<CR>:Duet note add<CR>", "rename run")
+  changed_on_disk("a.lua", vim.list_extend({ "-- one", "-- two", "-- three" }, vim.deepcopy(FUNC)))
+  eq(notes(), { { "a.lua:6", "rename run" } })
+  local sign = signs()
+  wait_drawn("a.lua", { { 6, "sign", sign }, { 6, "text", sign .. " rename run" } })
+  open_agent()
+  e.cmd(child, "Duet note send")
+  eq(e.wait_for_prompts(child, 1), { HEADER .. "\n\n## a.lua:6 ( )\nrename run\n" })
+  wait_note("notes: sent 1 note to the agent")
+  eq(#e.notes(child), 1)
+end
+
+set["a note of a file changed on disk while no buffer had it is drawn on its moved line when it opens"] = function()
+  e.write_file(child, "a.lua", FUNC)
+  e.write_file(child, "b.lua", e.numbered(3))
+  e.cmd(child, "edit a.lua")
+  add(":3<CR>:Duet note add<CR>", "rename run")
+  e.cmd(child, "edit b.lua")
+  e.cmd(child, "bdelete a.lua")
+  eq(child.lua_get("vim.fn.bufloaded('a.lua')"), 0)
+  on_disk("a.lua", vim.list_extend({ "-- one", "-- two" }, vim.deepcopy(FUNC)))
+  e.cmd(child, "edit a.lua")
+  local sign = signs()
+  wait_drawn("a.lua", { { 5, "sign", sign }, { 5, "text", sign .. " rename run" } })
+  eq(notes(), { { "a.lua:5", "rename run" } })
+end
+
+set["a note whose lines are deleted on disk is stale at its old line, with a warning, and still sent there"] = function()
+  two_files()
+  add({ "3G", "\\n" }, "fix a")
+  changed_on_disk("a.lua", { "line 1", "line 2", "line 4", "line 5" })
+  local stale = stale_sign()
+  wait_drawn("a.lua", { { 3, "sign", stale }, { 3, "text", stale .. " fix a" } })
+  eq(
+    wait_note("notes: 1 note went stale, its lines are gone (a.lua): still sent at its old lines"),
+    vim.log.levels.WARN
+  )
+  eq(notes(), { { "a.lua:3", "fix a" } })
+  e.cmd(child, "Duet note list")
+  eq(qf_texts(), { "[stale] fix a" })
+  e.cmd(child, "wincmd p")
+  open_agent()
+  e.cmd(child, "Duet note send")
+  eq(e.wait_for_prompts(child, 1), { HEADER .. "\n\n## a.lua:3 ( )\nfix a\n" })
+  -- One warning.
+  eq(#vim.tbl_filter(function(n)
+    return n.msg:find("went stale", 1, true) ~= nil
+  end, e.notes(child)), 1)
+end
+
+set["notes.stale_sign sets the sign of a stale note"] = function()
+  child.lua(
+    "require('duet').setup(vim.tbl_deep_extend('force', require('duet.config').user_opts(), ...))",
+    { { notes = { stale_sign = "!" } } }
+  )
+  two_files()
+  add({ "3G", "\\n" }, "fix a")
+  changed_on_disk("a.lua", { "line 1", "line 2" })
+  -- Drawn at its old line, past the end of the file: on the last line.
+  wait_drawn("a.lua", { { 2, "sign", "!" }, { 2, "text", "! fix a" } })
+  eq(child.lua_get("vim.api.nvim_get_hl(0, { name = 'DuetNoteStale' }).link"), "DiagnosticWarn")
+end
+
+set["editing a stale note's text makes it current at the line it is drawn on"] = function()
+  two_files()
+  add({ "3G", "\\n" }, "fix a")
+  changed_on_disk("a.lua", { "line 1", "line 2", "line 4", "line 5" })
+  wait_drawn("a.lua", { { 3, "sign", stale_sign() }, { 3, "text", stale_sign() .. " fix a" } })
+  e.type(child, "3G", ":Duet note edit<CR>")
+  e.wait_for_mode(child, "n")
+  e.type(child, "A, please<Esc>", "<C-s>")
+  local sign = signs()
+  wait_drawn("a.lua", { { 3, "sign", sign }, { 3, "text", sign .. " fix a, please" } })
+  -- Its lines now are "line 4": it follows them on disk.
+  changed_on_disk("a.lua", { "line 0", "line 1", "line 2", "line 4", "line 5" })
+  wait_drawn("a.lua", { { 4, "sign", sign }, { 4, "text", sign .. " fix a, please" } })
+  eq(notes(), { { "a.lua:4", "fix a, please" } })
+end
+
+set["a note on a deleted file is stale and still sent; a file-level note never goes stale"] = function()
+  two_files()
+  add({ "3G", "\\n" }, "fix a")
+  add(":Duet note file<CR>", "the whole file")
+  assert(os.remove(vim.fs.joinpath(child.project, "a.lua")))
+  e.cmd(child, "Duet note list")
+  eq(qf_texts(), { "the whole file", "[stale] fix a" })
+  wait_note("notes: 1 note went stale, its lines are gone (a.lua): still sent at its old lines")
+  e.cmd(child, "wincmd p")
+  local sign, stale = signs(), stale_sign()
+  wait_drawn("a.lua", {
+    { 1, "sign", sign },
+    { 1, "text", sign .. " the whole file" },
+    { 3, "sign", stale },
+    { 3, "text", stale .. " fix a" },
+  })
+  open_agent()
+  e.cmd(child, "Duet note send")
+  eq(e.wait_for_prompts(child, 1), { HEADER .. "\n\n## a.lua (file-level)\nthe whole file\n\n## a.lua:3 ( )\nfix a\n" })
+end
+
+---a.lua (12 lines) with a note on line 10, then 5 lines typed above it, not saved: the note is
+---on line 15 in the buffer.
+local function unsaved_move()
+  e.write_file(child, "a.lua", e.numbered(12))
+  e.cmd(child, "edit a.lua")
+  child.lua([[vim.keymap.set({ "n", "x" }, "<leader>n", "<Plug>(duet-note-add)")]])
+  add({ "10G", "\\n" }, "fix ten")
+  e.type(child, "ggO1<CR>2<CR>3<CR>4<CR>5<Esc>")
+  h.wait(function()
+    return notes()[1][1] == "a.lua:15"
+  end, e.TIMEOUT)
+  eq(notes(), { { "a.lua:15", "fix ten" } })
+end
+
+set["after :e! a note moved by unsaved edits is drawn and sent at its line in the file"] = function()
+  unsaved_move()
+  e.cmd(child, "edit!")
+  local sign = signs()
+  wait_drawn("a.lua", { { 10, "sign", sign }, { 10, "text", sign .. " fix ten" } })
+  eq(notes(), { { "a.lua:10", "fix ten" } })
+  open_agent()
+  e.cmd(child, "Duet note send")
+  eq(e.wait_for_prompts(child, 1), { HEADER .. "\n\n## a.lua:10 ( )\nfix ten\n" })
+end
+
+set["after :qa! a note moved by unsaved edits is drawn and sent at its line in the file next time"] = function()
+  unsaved_move()
+  -- Saved with the line it was on in the buffer.
+  local state = child.fn.stdpath("state")
+  local dir = vim.fs.joinpath(state, "duet", "notes")
+  h.wait(function()
+    for _, file in ipairs(vim.fn.glob(dir .. "/*.json", false, true)) do
+      if table.concat(vim.fn.readfile(file), "\n"):find('"start_line":15', 1, true) then
+        return true
+      end
+    end
+    return false
+  end, e.TIMEOUT)
+  child.api.nvim_input(":qa!<CR>")
+  eq(e.wait_for_exit(child), true)
+  other_env.XDG_STATE_HOME = vim.fs.dirname(state)
+  e.start(other)
+  other.fn.chdir(child.project)
+  other.project = child.project
+  other.cmd("edit a.lua")
+  local sign = other.lua_get("require('duet.config').get().review.annotation_sign")
+  wait_drawn("a.lua", { { 10, "sign", sign }, { 10, "text", sign .. " fix ten" } }, other)
+  eq(notes(other), { { "a.lua:10", "fix ten" } })
+  e.cmd(other, "Duet")
+  e.wait_for_event(other, "ready")
+  e.normal_mode(other)
+  e.type(other, "<C-w>p")
+  e.cmd(other, "Duet note send")
+  -- The generic fake records the bytes it read.
+  local want = "## a.lua:10 ( )\nfix ten"
+  h.wait(function()
+    return e.record(other):find(want, 1, true) ~= nil
+  end, e.TIMEOUT)
+  eq(e.record(other):find(want, 1, true) ~= nil, true)
+end
+
+set["unsaved edits of a note's own line, then :e!: the note is at its line, not stale"] = function()
+  two_files()
+  add({ "3G", "\\n" }, "fix a")
+  e.type(child, "3GAchanged<Esc>", "ggOnew<Esc>")
+  h.wait(function()
+    return notes()[1][1] == "a.lua:4"
+  end, e.TIMEOUT)
+  e.cmd(child, "edit!")
+  local sign = signs()
+  wait_drawn("a.lua", { { 3, "sign", sign }, { 3, "text", sign .. " fix a" } })
+  eq(notes(), { { "a.lua:3", "fix a" } })
+  h.settle(200)
+  eq(e.notes(child), {})
+end
+
+set["a stale note is current again once its text is back in the file"] = function()
+  two_files()
+  add({ "3G", "\\n" }, "fix a")
+  changed_on_disk("a.lua", { "line 1", "line 2", "line 4", "line 5" })
+  wait_drawn("a.lua", { { 3, "sign", stale_sign() }, { 3, "text", stale_sign() .. " fix a" } })
+  changed_on_disk("a.lua", { "line 0", "line 1", "line 2", "line 3", "line 4", "line 5" })
+  local sign = signs()
+  wait_drawn("a.lua", { { 4, "sign", sign }, { 4, "text", sign .. " fix a" } })
+  e.cmd(child, "Duet note list")
+  eq(qf_texts(), { "fix a" })
+end
+
+set["two notes never end up on one place: a move onto another note's place leaves it stale"] = function()
+  two_files()
+  e.write_file(child, "a.lua", e.numbered(8))
+  e.cmd(child, "edit!")
+  add({ "3G", "\\n" }, "fix three")
+  add({ "5G", "\\n" }, "fix five")
+  -- "line 3" goes to line 5, where the note of "line 5" (gone) stays.
+  changed_on_disk("a.lua", { "line 1", "line 2", "x", "y", "line 3", "line 4", "line 6", "line 7", "line 8" })
+  local stale = stale_sign()
+  wait_drawn("a.lua", {
+    { 3, "sign", stale },
+    { 3, "text", stale .. " fix three" },
+    { 5, "sign", stale },
+    { 5, "text", stale .. " fix five" },
+  })
+  eq(notes(), { { "a.lua:3", "fix three" }, { "a.lua:5", "fix five" } })
+  wait_note("notes: 2 notes went stale, their lines are gone (a.lua): still sent at their old lines")
 end
 
 return T
