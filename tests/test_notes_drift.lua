@@ -244,6 +244,20 @@ T["make_current()"]["a current note's text saved over unsaved edits keeps its li
   eq(got, { { start_line = 2, lines = { "b" } }, { { "2", false, 2 } }, 0 })
 end
 
+T["make_current()"]["a note added again over more lines takes the lines of its new range"] = function()
+  local got = child.lua([[
+    buf({ "a", "b", "c", "d" })
+    local id = note(2)
+    -- Added again at its line, over lines 2-4 (a Visual `add`).
+    assert(store:add({ file = "a.lua", side = " ", start_line = 2, end_line = 4, text = "n2" }))
+    D.make_current(store, id, buffer)
+    local saved = store:get(id).saved
+    D.check(store, "a.lua", buffer)
+    return { saved, state() }
+  ]])
+  eq(got, { { start_line = 2, end_line = 4, lines = { "b", "c", "d" } }, { { "2-4", false, 2 } } })
+end
+
 T["check_missing()"] = MiniTest.new_set()
 
 T["check_missing()"]["marks stale the line notes of a file gone from disk"] = function()

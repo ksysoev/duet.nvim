@@ -214,8 +214,8 @@ end
 
 ---Make note `id` current where it is drawn in `buf` (after it was added or its text saved): its
 ---place past the end of the buffer is moved onto the last line, it is no longer stale, and its
----lines there are its reference when it was stale or had none (a new note). One that was
----current keeps its reference: the buffer may have unsaved edits, not the file on disk.
+---lines there are its reference when it was stale, had none (a new note) or its range changed (added
+---again over other lines). One that was current keeps its reference: the buffer may have unsaved edits, not the file on disk.
 ---@param store duet.Store
 ---@param id integer
 ---@param buf integer
@@ -228,7 +228,8 @@ function M.make_current(store, id, buf)
   local first, last = range(a)
   local start, stop = math.min(first, count), math.min(last, count)
   local fields = { start_line = start, end_line = stop > start and stop or false, stale = false }
-  if a.stale or not a.saved then
+  -- A new range (a note added again over its lines with more or fewer) takes its lines too.
+  if a.stale or not a.saved or #a.saved.lines ~= stop - start + 1 then
     fields.saved = reference(start, stop, buf_lines(buf, start - 1, stop))
   end
   local _, err = store:update(id, fields)
