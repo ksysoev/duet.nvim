@@ -29,6 +29,8 @@ local PLUGS = {
   { "annotate", "n", "annotate" },
   { "explain", "n", "explain" },
   { "history", "n", "history" },
+  { "question", "n", "question" },
+  { "question", "t", "question" },
 }
 
 -- The operators (g@, not a :Duet command): name and mode. Their cases are in

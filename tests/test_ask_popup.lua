@@ -1,6 +1,6 @@
 -- Unit tests of duet.ask.popup in a child Neovim: what the popup shows, its keys (move, pick,
--- toggle, type, back, dismiss), its key guard, and close(). The popup through the MCP tool:
--- tests/e2e/test_ask_user.lua.
+-- toggle, type, back, dismiss), its key guard, its footer, focus() and close(). The popup
+-- through the MCP tool: tests/e2e/test_ask_user.lua.
 
 local MiniTest = require("mini.test")
 local h = dofile("tests/helpers.lua")
@@ -243,6 +243,74 @@ T["the key guard ignores typed keys for a while, with one notice"] = function()
   -- Keys that are not typed pass.
   child.lua([[vim.api.nvim_feedkeys("2", "x", false)]])
   eq(wait_done(), { { labels = { "SQLite" } } })
+end
+
+---The popup's footer text (vim.NIL without one).
+---@return any
+local function footer()
+  return child.lua([[
+    local footer = vim.api.nvim_win_get_config(_G.popup.win).footer
+    if type(footer) == "table" then
+      return footer[1][1]
+    end
+    return footer or vim.NIL
+  ]])
+end
+
+---Wait until the popup's footer is `want` (vim.NIL: none).
+---@param want any
+local function wait_footer(want)
+  if not h.wait(function()
+    return footer() == want
+  end) then
+    error(("footer %s, not %s"):format(vim.inspect(footer()), vim.inspect(want)), 2)
+  end
+end
+
+T["unfocused, the footer says how to get back; focused again, it goes"] = function()
+  open({ QUESTIONS[1] })
+  eq(footer(), vim.NIL)
+  child.cmd("wincmd p")
+  wait_footer(" :Duet question to answer ")
+  -- Into the input: still focused, no footer.
+  child.lua("vim.api.nvim_set_current_win(_G.popup.win)")
+  wait_footer(vim.NIL)
+  child.type_keys("i")
+  eq(child.lua_get("vim.bo.filetype"), "duet_ask_input")
+  h.settle(50)
+  eq(footer(), vim.NIL)
+end
+
+T["focus() from a terminal in Terminal mode: the popup in Normal mode, on its choice; close() goes back"] = function()
+  local before = child.api.nvim_get_current_win()
+  child.cmd("botright split | terminal cat")
+  local term = child.api.nvim_get_current_win()
+  child.lua("vim.api.nvim_set_current_win(...)", { before })
+  open({ QUESTIONS[1] })
+  child.type_keys("j")
+  -- Out of the popup into the terminal (not the window it opened from), in Terminal mode.
+  child.lua("vim.api.nvim_set_current_win(...)", { term })
+  child.cmd("startinsert")
+  h.wait(function()
+    return child.api.nvim_get_mode().mode == "t"
+  end)
+  eq(child.api.nvim_get_mode().mode, "t")
+  wait_footer(" :Duet question to answer ")
+  eq(child.lua("return _G.popup:focus()"), true)
+  h.wait(function()
+    return child.api.nvim_get_mode().mode == "n"
+  end)
+  local got = shown()
+  eq({ got.current, got.cursor, child.api.nvim_get_mode().mode }, { true, 2, "n" })
+  wait_footer(vim.NIL)
+  -- Focused already: nothing changes.
+  eq(child.lua("return _G.popup:focus()"), true)
+  child.type_keys("<CR>")
+  eq(wait_done(), { { labels = { "SQLite" } } })
+  -- Back in the window it was focused from, not the one it opened from.
+  eq({ child.api.nvim_get_current_win() == term, before ~= term }, { true, true })
+  -- Closed: false.
+  eq(child.lua("return _G.popup:focus()"), false)
 end
 
 return T

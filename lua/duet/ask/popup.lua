@@ -5,7 +5,9 @@
 --- keys. Placed by duet.ask.place over the anchor its owner gives (the agent's terminal window,
 --- or the editor), and placed again whenever the window layout changes; entering another tab
 --- moves it into that tab (Popup:follow_tab()), and its window closed from elsewhere opens it
---- again in the current tab (Popup:reopen()). Typing opens a one-line
+--- again in the current tab (Popup:reopen()). While another window has the focus, its border's
+--- footer says how to get back (FOOTER: `:Duet question`, which calls Popup:focus()); the footer
+--- goes once the popup (or its input) is the current window. Typing opens a one-line
 --- input float over the free-text row. A key guard (`guard_ms`) ignores typed keys for a moment
 --- after the popup opens while the user was typing. With `on_hand_back` (a question the agent's
 --- own question tool asked, through a hook), `t` hands it back: the popup closes and the agent
@@ -62,6 +64,9 @@ local NS = vim.api.nvim_create_namespace("duet.ask")
 
 -- The free-text row's text.
 local TYPE_LABEL = "Type your own answer…"
+
+-- The border's footer while another window has the focus.
+local FOOTER = " :Duet question to answer "
 
 local function define_highlights()
   for group, link in pairs(HL_LINKS) do
@@ -184,19 +189,33 @@ function Popup:render(closing)
   self:move_to(self.cursor)
 end
 
----The nvim_open_win() config of the popup's window over `anchor`, for its content now.
+---Whether the popup or its input is the current window.
+---@return boolean
+function Popup:focused()
+  local current = vim.api.nvim_get_current_win()
+  return current == self.win or (self.input_win ~= nil and current == self.input_win)
+end
+
+---The nvim_open_win() config of the popup's window over `anchor`, for its content now: the
+---footer says how to get back while it is not `focused` (an empty footer clears one).
 ---@param anchor duet.ask.Anchor
+---@param focused boolean the popup or its input is the current window
 ---@return vim.api.keyset.win_config
-function Popup:open_config(anchor)
+function Popup:open_config(anchor, focused)
   local config = place.config(anchor, self.height or 1)
   config.title, config.title_pos, config.zindex = self:title(), "center", 60
+  if focused then
+    config.footer = ""
+  else
+    config.footer, config.footer_pos = FOOTER, "center"
+  end
   return config
 end
 
 ---Open the popup's window on its buffer in the current tab, focused.
 ---@param anchor duet.ask.Anchor
 function Popup:open_win(anchor)
-  self.win = vim.api.nvim_open_win(self.buf, true, self:open_config(anchor))
+  self.win = vim.api.nvim_open_win(self.buf, true, self:open_config(anchor, true))
   vim.wo[self.win].cursorline = true
   vim.wo[self.win].wrap = false
   -- <C-o>, :edit or :buffer in the popup would put another buffer in it and wipe the question.
@@ -254,6 +273,37 @@ function Popup:reopen()
   self:render()
 end
 
+---Put the focus back in the popup (`:Duet question`), on its question and choice, in Normal
+---mode (Terminal, Insert and Replace mode left first); closing it then puts the focus back in
+---the window it was focused from. Its window gone or in another tab: opened again here
+---(reopen(), follow_tab()). Already focused (or its input): nothing changes.
+---@return boolean focused false when the popup is closed
+function Popup:focus()
+  if self.closed then
+    return false
+  end
+  if not vim.api.nvim_win_is_valid(self.win) then
+    self:reopen()
+    return not self.closed
+  end
+  if vim.api.nvim_win_get_tabpage(self.win) ~= vim.api.nvim_get_current_tabpage() then
+    self:follow_tab()
+    return not self.closed
+  end
+  if self:focused() then
+    return true
+  end
+  local first = vim.api.nvim_get_mode().mode:sub(1, 1)
+  if first == "t" or first == "i" or first == "R" then
+    vim.cmd.stopinsert()
+  end
+  self.prev_win = vim.api.nvim_get_current_win()
+  vim.api.nvim_set_current_win(self.win)
+  self:place()
+  self:move_to(self.cursor)
+  return true
+end
+
 ---Place the popup (and the input float) for the anchor and the content now. Skipped while the
 ---popup is in another tab than the current one (entering a tab moves it: follow_tab()).
 ---@param closing? integer a window that is closing: not an anchor any more
@@ -270,7 +320,7 @@ function Popup:place(closing)
     self:render(closing)
     return
   end
-  local config = self:open_config(anchor)
+  local config = self:open_config(anchor, self:focused())
   local ok, err = pcall(vim.api.nvim_win_set_config, self.win, config)
   if not ok then
     require("duet.log").warn("ask: cannot place the question popup: %s", err)
@@ -527,8 +577,8 @@ function Popup:map_keys()
   end
 end
 
----The autocmds: the cursor stays on a choice; a layout change places the popup again; the
----popup's window closed from inside it dismisses it, closed from elsewhere opens it again.
+---The autocmds: the cursor stays on a choice; a layout change places the popup again, and so
+---does entering a window (the footer follows the focus); the popup's window closed from inside it dismisses it, closed from elsewhere opens it again.
 function Popup:autocmds()
   local group = self.augroup
   vim.api.nvim_create_autocmd("CursorMoved", {
@@ -549,6 +599,15 @@ function Popup:autocmds()
   vim.api.nvim_create_autocmd({ "WinResized", "VimResized", "WinNew", "BufWinEnter", "BufWinLeave" }, {
     group = group,
     desc = "duet: the question popup follows the layout",
+    callback = function()
+      vim.schedule(function()
+        self:place()
+      end)
+    end,
+  })
+  vim.api.nvim_create_autocmd("WinEnter", {
+    group = group,
+    desc = "duet: the question popup's footer follows the focus",
     callback = function()
       vim.schedule(function()
         self:place()
