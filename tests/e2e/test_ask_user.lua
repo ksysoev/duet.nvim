@@ -100,6 +100,7 @@ local function popup()
       if vim.bo[buf].filetype == "duet_ask" then
         local config = vim.api.nvim_win_get_config(win)
         local title = type(config.title) == "table" and config.title[1][1] or config.title
+        local footer = type(config.footer) == "table" and config.footer[1][1] or vim.NIL
         local session = require("duet.terminal").list()[1]
         local term = session and session:window()
         return {
@@ -111,6 +112,7 @@ local function popup()
           height = config.height,
           width = config.width,
           title = title,
+          footer = footer,
           current = vim.api.nvim_get_current_win() == win,
           term_height = term and vim.api.nvim_win_get_height(term) or vim.NIL,
           columns = vim.o.columns,
@@ -343,6 +345,38 @@ main["`:only` in another window: the question still waits, reopened; `:q` in it 
   wait_gone()
 end
 
+main[":Duet question focuses the popup after :Duet open took the focus; its footer says how"] = function()
+  connect(true)
+  request(1, { question() })
+  wait_popup()
+  e.type(child, "j")
+  local term = child.lua_get("require('duet.terminal').list()[1]:window()")
+  -- :Duet open focuses the terminal, in Terminal mode: the popup stays, its footer says how back.
+  e.cmd(child, "Duet open")
+  e.wait_for_mode(child, "t")
+  h.wait(function()
+    local now = popup()
+    return now ~= nil and now.footer == " :Duet question to answer "
+  end, e.TIMEOUT)
+  local p = assert(popup(), "no popup")
+  eq({ p.current, p.footer, child.api.nvim_get_current_win() == term }, { false, " :Duet question to answer ", true })
+  -- A key of the user's, from the agent's terminal.
+  child.lua([[vim.keymap.set("t", "<F4>", "<Plug>(duet-question)")]])
+  e.type(child, "<F4>")
+  p = wait_popup()
+  e.wait_for_mode(child, "n")
+  h.wait(function()
+    local now = popup()
+    return now ~= nil and now.footer == vim.NIL
+  end, e.TIMEOUT)
+  eq(assert(popup(), "no popup").footer, vim.NIL)
+  -- On the choice it was on; closing it puts the focus back in the terminal.
+  e.type(child, "<CR>")
+  eq(answer(1), { "Which database? → SQLite", false })
+  wait_gone()
+  eq(child.api.nvim_get_current_win(), term)
+end
+
 -- Criterion 7 --------------------------------------------------------------------------------
 
 main["a second call while one waits is refused; cancelling the call closes the popup"] = function()
@@ -444,7 +478,7 @@ guarded["waits while the user types, opens once they stop; keys right after it o
   eq(child.lua_get("_G.typing.popup"), false)
   -- They stopped: the popup opens, in Normal mode.
   wait_popup()
-  eq(e.mode(child), "n")
+  e.wait_for_mode(child, "n")
   -- Keys typed now are ignored (the guard), with one notice.
   e.type(child, "<Esc>")
   wait_note("ask: keys ignored for a moment: the question opened while you were typing")

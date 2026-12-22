@@ -24,7 +24,8 @@ end, {
 
 -- <Plug>(duet-<name>) mappings for the user's own keys (:help duet-plug). Each runs a :Duet
 -- command with <Cmd>, so Visual mode stays on until the command has captured the selection.
--- Toggle and close are Terminal-mode ones too, so a user's key hides the agent from its terminal.
+-- Toggle and close are Terminal-mode ones too, so a user's key hides the agent from its terminal;
+-- question too, so a key reaches the question popup from the agent's terminal.
 local plugs = {
   { "toggle", { "n", "t" }, "Duet toggle", "toggle the agent terminal" },
   { "open", "n", "Duet open", "open and focus the agent terminal" },
@@ -37,6 +38,7 @@ local plugs = {
   { "annotate", "n", "Duet annotate", "annotate the buffer" },
   { "explain", "n", "Duet explain", "ask for an explanation of the changes" },
   { "history", "n", "Duet history", "list shown documents and past reviews" },
+  { "question", { "n", "t" }, "Duet question", "focus the question that waits for your answer" },
 }
 for _, plug in ipairs(plugs) do
   local name, modes, command, desc = plug[1], plug[2], plug[3], plug[4]

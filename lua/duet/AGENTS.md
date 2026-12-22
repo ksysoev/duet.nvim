@@ -62,7 +62,7 @@ tools/request_review.lua   -- MCP tool request_review
 tools/review_document.lua  -- MCP tool review_document
 tools/explain.lua          -- MCP tool explain
 tools/ask_user.lua         -- MCP tool ask_user
-ask/init.lua               -- the agent's question that waits: one per session, the idle wait, the status
+ask/init.lua               -- the agent's question that waits: one per session, the idle wait, the status, :Duet question
 ask/model.lua              -- questions and answers: the tool's input, the result's text (pure)
 ask/place.lua              -- where the question popup goes (pure)
 ask/popup.lua              -- the question popup: its float, keys, input and key guard

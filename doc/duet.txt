@@ -1425,6 +1425,17 @@ diagrams ~
     A picker plugin that replaces |vim.ui.select()| (snacks.nvim,
     telescope's ui-select) is used.
 
+:Duet question                                                *:Duet-question*
+    Put the focus back in the question popup of the agent's question that
+    waits for your answer (|duet-ask-popup|), on its question and choice,
+    in Normal mode: Terminal, Insert and Replace mode are left first, so
+    it works from the agent's terminal (map |<Plug>(duet-question)| in
+    Terminal mode). Closing the popup then puts the focus back in the
+    window you ran it from. While the popup does not have the focus, its
+    footer says `:Duet question to answer`. Without a question that waits,
+    a message says so; with one whose popup has not opened yet, a message
+    says it opens at the next idle moment.
+
                                                                 *:Duet-review*
 :Duet review [{base}] [{against}] [--staged] [--worktree] [--untracked] [{paths}]
             [--annotations={file}]
@@ -1570,6 +1581,7 @@ in a mode it is defined in: n is Normal mode, x Visual mode, t
   n     *<Plug>(duet-annotate)*        `:Duet annotate`
   n     *<Plug>(duet-explain)*         `:Duet explain`
   n     *<Plug>(duet-history)*         `:Duet history`
+  n t   *<Plug>(duet-question)*        `:Duet question`
   n     *<Plug>(duet-send-op)*         an operator: `:Duet send -i {selection}`
                                        over the text of a motion
 The others run their command with <Cmd>, so in Visual mode the command
@@ -4022,7 +4034,11 @@ layout changes (a resize, the terminal shown or hidden), and into the tab
 you enter (a typed answer not yet given is dropped). Its window closed from
 another window (its tab closed, |:only|) opens again in the current tab, on
 the same question. One popup is shown at a time: another session's question
-opens once this one is done. Its title is the
+opens once this one is done. While another window has the focus (you went
+back to the code, or |:Duet-open| focused the terminal), the popup's footer
+says `:Duet question to answer`: |:Duet-question| (or
+|<Plug>(duet-question)|, also in Terminal mode) puts the focus back in it,
+and closing it then puts the focus back where you were. Its title is the
 question's header, with the progress (`2/3`) when there are several. It
 shows the question, the options with their descriptions, a last choice
 "Type your own answer…", and the keys:

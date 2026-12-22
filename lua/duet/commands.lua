@@ -215,6 +215,13 @@ M.register("ask", {
   end,
 })
 
+M.register("question", {
+  desc = "Focus the question popup that waits for your answer",
+  impl = function(args)
+    return require("duet.ask").cmd_focus(args)
+  end,
+})
+
 M.register("history", {
   desc = "List shown documents and past reviews (:Duet history resend sends a review again)",
   impl = function(args, opts)
