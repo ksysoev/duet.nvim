@@ -9,7 +9,8 @@
 --- the asking session's terminal window in the current tab, else in the middle of the editor.
 --- The MCP tool `ask_user` (duet.tools.ask_user) calls this, and so does the hook `ask_user`
 --- (duet.ask.hook), whose question may also be handed back to the agent's own dialog
---- (`on_hand_back`). See |duet-ask-popup|.
+--- (`on_hand_back`). M.focus() (`:Duet question`, M.cmd_focus()) puts the focus back in the
+--- open popup. See |duet-ask-popup|.
 
 local util = require("duet.util")
 
@@ -257,6 +258,45 @@ function M.ask(opts)
     end
   end, { later = true, interval_ms = IDLE_POLL_MS, name = "ask: idle" })
   return self
+end
+
+---Put the focus back in the question popup that is open (one at a time: M.can_open()), on its
+---question and choice (duet.ask.Popup:focus()). Nil and why not when no popup is open: a
+---question waits for the next idle moment to open it, or none waits.
+---@return boolean|nil focused
+---@return string|nil reason
+function M.focus()
+  local pending = false
+  for _, handle in pairs(waiting) do
+    local popup = handle.popup
+    if popup and not popup.closed then
+      if popup:focus() then
+        return true
+      end
+    elseif not handle.done then
+      pending = true
+    end
+  end
+  if pending then
+    return nil, "ask: the question opens at the next idle moment"
+  end
+  return nil, "ask: no question waits for your answer"
+end
+
+---`:Duet question`: put the focus back in the question popup (M.focus()); without one, a
+---message says why (not an error).
+---@param args string[]
+---@return boolean|nil ok
+---@return string|nil err
+function M.cmd_focus(args)
+  if args[1] ~= nil then
+    return nil, "question: takes no arguments"
+  end
+  local ok, reason = M.focus()
+  if not ok then
+    util.notify(reason or "ask: no question waits for your answer")
+  end
+  return true
 end
 
 return M

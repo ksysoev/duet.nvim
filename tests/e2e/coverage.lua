@@ -31,6 +31,9 @@ return {
     history = {
       case = "tests/e2e/test_history.lua: :Duet history lists the documents shown and the saved reviews, newest first, labelled by kind",
     },
+    question = {
+      case = "tests/e2e/test_ask_user.lua: :Duet question focuses the popup after :Duet open took the focus; its footer says how",
+    },
     review = {
       case = "tests/e2e/test_review_session.lua: q sends the header and the annotations in revdiff format, starting the agent, and closes",
     },
@@ -309,6 +312,7 @@ return {
     ["<Plug>(duet-annotate)"] = { case = "tests/e2e/test_plug.lua: runs its command" },
     ["<Plug>(duet-explain)"] = { case = "tests/e2e/test_plug.lua: runs its command" },
     ["<Plug>(duet-history)"] = { case = "tests/e2e/test_plug.lua: runs its command" },
+    ["<Plug>(duet-question)"] = { case = "tests/e2e/test_plug.lua: runs its command" },
     ["<Plug>(duet-send-op)"] = {
       case = "tests/e2e/test_context_code.lua: over ip asks with {selection} of the paragraph, and . repeats it on the next one",
     },

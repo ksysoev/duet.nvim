@@ -1,6 +1,6 @@
--- Unit tests of duet.ask: when the popup may open (can_open()), and the idle wait in a child
--- Neovim (not in the command-line window, not over another session's popup, focused or not). The question
--- through the MCP tool: tests/e2e/test_ask_user.lua.
+-- Unit tests of duet.ask: when the popup may open (can_open()), the idle wait in a child Neovim
+-- (not in the command-line window, not over another session's popup, focused or not), and
+-- focus() (`:Duet question`). The question through the MCP tool: tests/e2e/test_ask_user.lua.
 
 local MiniTest = require("mini.test")
 local h = dofile("tests/helpers.lua")
@@ -186,6 +186,32 @@ T["the idle wait"]["a hand back releases the session's slot, without an answer"]
   eq(child.lua_get("_G.handed"), { one = 1 })
   eq(child.lua_get("_G.answers.one"), vim.NIL)
   eq(child.lua_get("require('duet.ask').busy('one')"), false)
+end
+
+T["the idle wait"]["focus() and :Duet question: none waits, one waits to open, one open but unfocused"] = function()
+  local focus = "return { require('duet.ask').focus() }"
+  local notes = "return vim.tbl_map(function(n) return n.msg end, _G.notes)"
+  eq(child.lua(focus), { vim.NIL, "ask: no question waits for your answer" })
+  child.cmd("Duet question")
+  eq(child.lua(notes), { "[duet] ask: no question waits for your answer" })
+  -- Waiting for the command-line window to close: not open yet.
+  child.type_keys("q:")
+  ask("one")
+  h.settle(150)
+  eq(popups(), {})
+  eq(child.lua(focus), { vim.NIL, "ask: the question opens at the next idle moment" })
+  child.type_keys(":q<CR>")
+  wait_popups({ " one " })
+  child.cmd("wincmd p")
+  eq(child.lua_get("vim.bo.filetype") ~= "duet_ask", true)
+  child.cmd("Duet question")
+  eq(child.lua_get("vim.bo.filetype"), "duet_ask")
+  eq(#child.lua(notes), 1)
+  child.type_keys("2")
+  assert(h.wait(function()
+    return child.lua_get("_G.answers.one") ~= vim.NIL
+  end))
+  eq(child.lua_get("_G.answers.one"), { { { labels = { "B" } } }, vim.NIL })
 end
 
 return T
