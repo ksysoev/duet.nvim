@@ -52,6 +52,19 @@
 ---   Shift+Enter is a newline (there is no `\` then Enter rule, so no submit_text). `@` opens a
 ---   file search popup, so a file reference is a plain path. See duet.agents.codex.screen for
 ---   what is read from the screen.
+--- - Prompt hook (|duet-context-typed|; verified against Codex's source at rust-v0.150.0 and
+---   rust-v0.179.0: codex-rs/hooks/src/events/user_prompt_submit.rs, engine/output_parser.rs,
+---   engine/discovery.rs, output_spill.rs): a synchronous UserPromptSubmit hook, from
+---   M.HOOKS_SINCE, in the same `-c hooks.UserPromptSubmit` as the async status one (one `-c` per
+---   event: a second replaces the first), after it: Codex keys a hook's trust by its event and its
+---   group's and handler's places, so the status hook keeps its trust and Codex asks once for the
+---   prompt hook. Its input carries the prompt in `prompt` (and a sub-agent's `agent_id`, which
+---   duet answers with nothing), and it answers with one line of JSON on stdout,
+---   `hookSpecificOutput` with `hookEventName = "UserPromptSubmit"` and `additionalContext`, which
+---   Codex adds to the prompt as developer context (plain text works too, but one that starts like
+---   JSON fails the hook); exit 0 with no output adds nothing, exit 2 refuses the prompt. A context
+---   over Codex's hook output limit (2,500 tokens by default) is saved to a file under the temp
+---   directory, and the model gets a preview with the file's path, so duet does not cut it.
 --- - Status (|duet-status|): the hooks UserPromptSubmit and PostToolUse (busy), PermissionRequest
 ---   (needs you), Stop (done) and Interrupt (idle), from M.HOOKS_SINCE, unless the user's args
 ---   turn them off (M:hooks_off()); their payload: `session_id` (the root thread's id), `turn_id`,
@@ -132,6 +145,7 @@ M.capabilities = {
   fork = true,
   resume = true,
   read_only = true,
+  prompt_hook = true,
 }
 
 -- The first Codex release with `codex fork <id>` (absent in 0.80.0).
@@ -191,9 +205,10 @@ local NOTIFY_EVENT = "agent-turn-complete"
 
 -- The Codex events that run each duet hook: `status` is Codex's `notify`, run at the end of a turn,
 -- and, from M.HOOKS_SINCE, the hooks of a prompt, a permission request, a tool's end, a turn's end
--- and an interrupt.
+-- and an interrupt; `prompt_context` is a hook of a prompt, from M.HOOKS_SINCE.
 ---@type table<string, duet.HookEvent[]>
 M.hook_events = {
+  prompt_context = { { event = "UserPromptSubmit" } },
   status = {
     { event = NOTIFY_EVENT },
     { event = "UserPromptSubmit" },
@@ -349,11 +364,11 @@ end
 -- codex-rs/hooks/src/engine/discovery.rs; seen with codex-cli 0.178.0).
 M.INTERRUPT_TIMEOUT_S = 3
 
----A Codex hook's TOML value: one matcher group (no matcher: every event) with one command handler,
----`[{ hooks = [{ type = "command", command = "…", timeout = 30, async = true }] }]`. The command is
----a shell string (Codex runs it with the user's shell and `-c`), the same in every session: the
----session's id reaches the hook in `$DUET_SESSION`, so the hash Codex trusts stays. Interrupt's
----timeout is M.INTERRUPT_TIMEOUT_S at most.
+---One matcher group of a Codex hook's TOML value (no matcher: every event) with one command
+---handler, `{ hooks = [{ type = "command", command = "…", timeout = 30, async = true }] }`. The
+---command is a shell string (Codex runs it with the user's shell and `-c`), the same in every
+---session: the session's id reaches the hook in `$DUET_SESSION`, so the hash Codex trusts stays.
+---Interrupt's timeout is M.INTERRUPT_TIMEOUT_S at most.
 ---@param hook duet.HookSpec
 ---@return string
 local function toml_hook(hook)
@@ -368,7 +383,7 @@ local function toml_hook(hook)
   if hook.async then
     handler[#handler + 1] = "async = true"
   end
-  return "[{ hooks = [{ " .. table.concat(handler, ", ") .. " }] }]"
+  return "{ hooks = [{ " .. table.concat(handler, ", ") .. " }] }"
 end
 
 ---One `-c` override: `key=value`. Its strings are paths, commands, environment values and the
@@ -624,19 +639,39 @@ function M:launch(spec)
     add("developer_instructions", toml.string(spec.system_prompt), spec.system_prompt)
   end
   -- Codex runs one notify program: the command of the first status entry of its event, unless the
-  -- user's cmd or args set their own (it wins: duet gives none). The other status entries are
-  -- hooks, from M.HOOKS_SINCE and unless the user's args turn them off.
+  -- user's cmd or args set their own (it wins: duet gives none). The other status entries, and the
+  -- prompt hook, are hooks, from M.HOOKS_SINCE and unless the user's args turn them off: one `-c`
+  -- per event (a second would replace the first), its groups in the order of `spec.hooks`, status
+  -- first. Codex keys a hook's trust by its group's place, so the status hook keeps its own.
   local notify = own_notify(self)
   local hooks_on = M.has_hooks(spec.version) == true and not hooks_kept_out(self)
+  local events = {} ---@type string[]
+  local groups = {} ---@type table<string, { values: string[], raw: string[][] }>
   for _, hook in ipairs(spec.hooks or {}) do
     if hook.name == "status" and hook.event == NOTIFY_EVENT then
       if not notify then
         add("notify", toml.array(hook.command), hook.command)
         notify = true
       end
-    elseif hook.name == "status" and hooks_on and HOOK_STATUS[hook.event] then
-      add("hooks." .. hook.event, toml_hook(hook), hook.command)
+    elseif
+      hooks_on
+      and (
+        (hook.name == "status" and HOOK_STATUS[hook.event])
+        or (hook.name == "prompt_context" and hook.event == "UserPromptSubmit")
+      )
+    then
+      if not groups[hook.event] then
+        events[#events + 1] = hook.event
+        groups[hook.event] = { values = {}, raw = {} }
+      end
+      local group = groups[hook.event]
+      group.values[#group.values + 1] = toml_hook(hook)
+      group.raw[#group.raw + 1] = hook.command
     end
+  end
+  for _, event in ipairs(events) do
+    local group = groups[event]
+    add("hooks." .. event, "[" .. table.concat(group.values, ", ") .. "]", group.raw)
   end
   if spec.read_only then
     vim.list_extend(argv, M.READ_ONLY_FLAGS)
@@ -748,14 +783,30 @@ local function sets_profile(words)
   return false
 end
 
----Why this instance cannot run the duet hook `name`, nil when it can: the hook `status` is
----Codex's `notify` and its hooks; a `-c notify=…` in `cmd` or `args` runs instead of duet's
----`notify` (M:launch() gives none then), so the status is off only when duet's hooks are left out
----too (hooks_kept_out()): nothing would report it. Pure. An older Codex, without the hooks duet
----uses (M.HOOKS_SINCE), is not seen here (no version): its sessions get the status but no hook.
+---Why this instance cannot run the duet hook `name`, nil when it can: the hook `prompt_context` is
+---a Codex hook, off when duet's hooks are left out (hooks_kept_out()) and for a Codex without the
+---hooks duet uses (M.HOOKS_SINCE) or of a version duet does not know (M:launch() gives it no hook);
+---the hook `status` is Codex's `notify` and its hooks; a `-c notify=…` in `cmd` or `args` runs
+---instead of duet's `notify` (M:launch() gives none then), so the status is off only when duet's
+---hooks are left out too: nothing would report it (an older Codex gets the status from `notify`).
+---Pure.
 ---@param name string
+---@param version? string what `codex --version` printed (`spec.version`)
 ---@return string|nil
-function M:hook_off(name)
+function M:hook_off(name, version)
+  if name == "prompt_context" then
+    local kept_out = hooks_kept_out(self)
+    if kept_out then
+      return kept_out
+    end
+    if M.has_hooks(version) ~= true then
+      return ("Codex runs duet's hooks from %s, and its version is %s"):format(
+        table.concat(M.HOOKS_SINCE, "."),
+        version and vim.trim(version) ~= "" and vim.trim(version) or "unknown"
+      )
+    end
+    return nil
+  end
   if name ~= "status" or not own_notify(self) then
     return nil
   end
@@ -815,6 +866,39 @@ function M:read_status(payload)
     return nil, ("status: no status for the notification %s"):format(vim.inspect(kind))
   end
   return "done"
+end
+
+---The prompt in a payload of the hook `prompt_context` (UserPromptSubmit): its `prompt`, as the
+---user typed it (may be empty). A sub-agent's (a non-empty `agent_id`) gives none: its prompt is
+---the model's, not the user's.
+---@param payload any the hook's input, decoded
+---@return string|nil text
+---@return string|nil err "prompt: …"
+function M:read_prompt(payload)
+  payload = util.arg(payload)
+  if type(payload) ~= "table" then
+    return nil, "prompt: the payload is not an object"
+  end
+  if field(payload, "agent_id") then
+    return nil, "prompt: a sub-agent's prompt"
+  end
+  local prompt = util.arg(payload.prompt)
+  if type(prompt) ~= "string" then
+    return nil, "prompt: no prompt in the payload"
+  end
+  return prompt
+end
+
+---The UserPromptSubmit hook's result adding `text` to the prompt: one line of JSON on stdout,
+---`hookSpecificOutput.additionalContext`. Codex keeps a long one whole: past its hook output limit
+---(2,500 tokens) it saves the text to a file and gives the model a preview that names the file.
+---@param text string
+---@return duet.broker.HookResult
+function M:prompt_context(text)
+  local output = {
+    hookSpecificOutput = { hookEventName = "UserPromptSubmit", additionalContext = utf8.repair(text) },
+  }
+  return { exit_code = 0, stdout = utf8.encode(output) }
 end
 
 ---The thread id in a payload of the hook `status`: a hook's `session_id` (the root thread's id),
@@ -1122,6 +1206,14 @@ local function check_hooks(agent, version, features_off)
         .. "; turn the feature on (`[features] hooks = true`, or `--enable hooks` in agents.codex.args) "
         .. "for busy, needs you and idle"
     )
+    if has == true and require("duet.config").get().placeholders.enabled then
+      -- duet still gives the prompt hook (it cannot see the feature at launch), so no get_context line.
+      vim.health.warn(
+        "typed placeholders: Codex's hooks feature is off, so a {name} typed in Codex's prompt adds no "
+          .. "context, and duet's system prompt does not ask Codex to call get_context for it",
+        { "Turn the feature on (`[features] hooks = true`), or turn placeholders off (placeholders.enabled)" }
+      )
+    end
   elseif has == true then
     vim.health.ok(
       "agent status: busy, needs you, done and idle through duet's Codex hooks. Codex asks once to trust them "
@@ -1129,6 +1221,7 @@ local function check_hooks(agent, version, features_off)
         .. "(Neovim updated or installed elsewhere, duet moved, a Neovim whose path changes on every start such "
         .. 'as an AppImage); "Continue without trusting" leaves '
         .. (own_notify(agent) and "busy from duet's sends only" or "done only, through notify")
+        .. ", and typed placeholders add no context"
     )
   elseif has == false then
     vim.health.warn(

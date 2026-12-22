@@ -2229,7 +2229,13 @@ on its command line, after |duet-config-agents-args|, and writes no file:
   seen: `codex features list` takes no profile, and `:checkhealth duet`
   says so for a `--profile` in |duet-config-agents-args|. A `features list` that
   fails (a `-p` in |duet-config-agents-cmd|, an option it rejects) leaves
-  the check out, and `:checkhealth duet` says so.
+  the check out, and `:checkhealth duet` says so;
+- in `hooks.UserPromptSubmit`, after the status hook: the hook bridge's
+  command of `prompt_context` as a synchronous Codex hook (`timeout = 5`),
+  which adds the context of the placeholders typed in a prompt
+  (|duet-context-typed|), while |duet-config-placeholders-enabled|, from
+  Codex 0.150.0 on and unless your args leave duet's hooks out, as the
+  status hooks. Codex asks you once to trust it, as one more hook.
 The rest of your `~/.codex/config.toml` stays as it is and applies.
 
 Side conversations (|duet-review-ask|) start as `codex fork <id>`, with
@@ -3089,14 +3095,18 @@ Fields:
                   come yet with the `status_trust` capability, is `busy`
                   from a send through duet, while its hook `status` is
                   given.
-- `hook_off`      (optional) `fun(self, name): string|false|nil`: why
-                  this instance (`self.cmd`, `self.args` and `self.env` as
-                  the user set them) cannot run duet's hook `name`, or
-                  `nil` (or `false`) when it can. duet then does not give
-                  the agent that hook. Must be pure. Codex's adapter says
-                  so for `status` when the user's `cmd` or `args` set
-                  `notify` and duet's hooks are left out (their `cmd` or
-                  `args`, or Windows);
+- `hook_off`      (optional) `fun(self, name, version?): string|false|nil`:
+                  why this instance (`self.cmd`, `self.args` and
+                  `self.env` as the user set them, and `version`, what
+                  its CLI printed for `version_args` when duet knows it)
+                  cannot run duet's hook `name`, or `nil` (or `false`)
+                  when it can. duet then does not give the agent that
+                  hook. Must be pure. Codex's adapter says so for
+                  `status` when the user's `cmd` or `args` set `notify`
+                  and duet's hooks are left out (their `cmd` or `args`,
+                  or Windows), and for `prompt_context` when duet's hooks
+                  are left out or its version is older than 0.150.0 or
+                  unknown;
                   Claude Code's for every hook when they pass
                   `--settings`.
 - `read_conversation` (required with `fork` and `resume`)
@@ -5069,23 +5079,30 @@ placeholder, in the order of the prompt, each once. Only the names of
 |duet-context-providers| and those you add (|duet.context.register()|)
 count: other braces add nothing. A placeholder with nothing to add gives
 `name: (none)`, e.g. `selection: (none)` when you have made no selection.
-A prompt with no placeholder gets nothing added. The context is cut to the
-agent's limit (10,000 characters for Claude Code), with a last line saying
-so; ask the agent to call |duet-tools-get_context| for the rest. The hook
+A prompt with no placeholder gets nothing added. Claude Code takes up to
+10,000 characters of it: duet cuts it there, with a last line saying so;
+ask the agent to call |duet-tools-get_context| for the rest. Codex keeps a
+longer one (over 2,500 tokens) in a file and gives the agent its start and
+end with the file's path. The hook
 also sees the text duet sends (|:Duet-send|, templates), so a placeholder
 name in sent text, e.g. `{this}` in code, adds its section too.
 
 The agent must run a hook when you submit a prompt whose answer adds to it
-(the `prompt_hook` capability): Claude Code does (a UserPromptSubmit hook),
-and pi (duet's extension, on `before_agent_start`: |duet-agents-pi|).
-The other agents (Codex, Copilot CLI, opencode, Kiro CLI), and a Claude
-Code that cannot run duet's hooks (|duet-config-agents-args| pass
-`--settings`), get the placeholders as typed, and a line of the built-in system prompt
+(the `prompt_hook` capability): Claude Code and Codex do (a UserPromptSubmit
+hook; Codex runs it once you trust it, |duet-agents-codex|), and pi (duet's
+extension, on `before_agent_start`: |duet-agents-pi|). The other agents
+(Copilot CLI, opencode, Kiro CLI), a Claude Code that cannot run duet's
+hooks (|duet-config-agents-args| pass `--settings`) and a Codex that runs
+none of duet's hooks (older than 0.150.0, of a version duet does not know
+yet, or whose |duet-config-agents-args| leave them out) get the placeholders as typed, and a line of the built-in system prompt
 (|duet-config-system_prompt|) that names duet's placeholders and asks them
 to call
 |duet-tools-get_context| with `include` set to those typed. The context is
 then read when the agent calls the tool, not when you submit the prompt: a
-cursor moved in between gives the new line. Turn both off with
+cursor moved in between gives the new line. A Codex whose hooks feature is
+off in a config.toml, or whose duet hooks you have not trusted, gets
+neither the hook's context nor the line (`:checkhealth duet` says when its
+hooks are off). Turn both off with
 |duet-config-placeholders-enabled|.
 
 In the agent's terminal, each placeholder of a registered name is

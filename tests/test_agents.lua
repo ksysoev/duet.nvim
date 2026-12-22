@@ -69,6 +69,7 @@ T["get()"]["returns the built-in codex adapter"] = function()
     fork = true,
     resume = true,
     read_only = true,
+    prompt_hook = true,
   })
   eq(agents().complete_names("co"), { "codex", "copilot" })
   eq(agents().complete_names("cod"), { "codex" })
