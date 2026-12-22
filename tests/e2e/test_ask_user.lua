@@ -478,7 +478,7 @@ guarded["waits while the user types, opens once they stop; keys right after it o
   eq(child.lua_get("_G.typing.popup"), false)
   -- They stopped: the popup opens, in Normal mode.
   wait_popup()
-  eq(e.mode(child), "n")
+  e.wait_for_mode(child, "n")
   -- Keys typed now are ignored (the guard), with one notice.
   e.type(child, "<Esc>")
   wait_note("ask: keys ignored for a moment: the question opened while you were typing")
