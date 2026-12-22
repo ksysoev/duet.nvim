@@ -6,7 +6,10 @@
 --- ids are local to each editor: mine keep theirs, and one new in theirs gets a fresh id here.
 --- Its text and its position (start and end line) are merged apart: a change made on one side
 --- only is taken, and when both sides changed the same one differently, this editor's is kept
---- (a conflict). Places are checked on the merged set: only where two annotations end up at one
+--- (a conflict). A note's `saved` and `stale` go with its lines and are no change of their own
+--- (a save takes a note's lines again, an edit marks it stale): they come from the side whose
+--- lines are taken, and when both sides hold the same lines, from the side that changed them.
+--- So they never make a conflict, nor keep one removed or deleted on the other side. Places are checked on the merged set: only where two annotations end up at one
 --- place is a move taken from theirs undone (or an annotation new in theirs left out).
 
 local M = {}
@@ -19,7 +22,8 @@ local M = {}
 ---@field items duet.Annotation[] copies: mine's order, then the ones new in theirs
 ---@field next_id integer
 ---@field added integer annotations taken from theirs that were new there
----@field changed integer annotations whose text or position was taken from theirs
+---@field changed integer annotations whose text or position (or a note's saved lines and stale
+---  mark) was taken from theirs
 ---@field removed integer annotations removed as theirs deleted them
 ---@field conflicts integer annotations both sides changed (or one place annotated on both):
 ---  this editor's version kept
@@ -37,6 +41,7 @@ function M.place_key(a)
   return table.concat({ a.file, tostring(a.side), tostring(a.start_line) }, "\0")
 end
 
+---Whether `a` and `b` are on the same lines.
 ---@param a duet.Annotation
 ---@param b duet.Annotation
 ---@return boolean
@@ -44,7 +49,15 @@ local function same_position(a, b)
   return a.start_line == b.start_line and a.end_line == b.end_line
 end
 
----Whether the text or position of `a` and `b` differ.
+---Whether a note's saved lines and stale mark are the same in `a` and `b`.
+---@param a duet.Annotation
+---@param b duet.Annotation
+---@return boolean
+local function same_reference(a, b)
+  return a.stale == b.stale and vim.deep_equal(a.saved, b.saved)
+end
+
+---Whether the text or position of `a` and `b` differ (their saved lines and stale mark aside).
 ---@param a duet.Annotation
 ---@param b duet.Annotation
 ---@return boolean
@@ -82,8 +95,9 @@ function M.merge(base, mine, theirs, next_id)
     theirs_by_uid[t.uid] = t
   end
   local conflict = {} -- uids counted as conflicts
-  -- Per merged record: `moved` = mine's position, while it holds one taken from theirs.
-  local moved, took_text = {}, {}
+  -- Per merged record: `moved` = mine's position (start, end, saved, stale), while it holds one
+  -- taken from theirs; `took_reference`: theirs' saved and stale at mine's lines.
+  local moved, took_text, took_reference = {}, {}, {}
 
   -- 1. Each of mine, merged with theirs' version.
   local kept, mine_uids = {}, {}
@@ -111,8 +125,10 @@ function M.merge(base, mine, theirs, next_id)
         a.text, took_text[a] = t.text, true
       end
       if pos == "theirs" then
-        moved[a] = { m.start_line, m.end_line }
-        a.start_line, a.end_line = t.start_line, t.end_line
+        moved[a] = { m.start_line, m.end_line, vim.deepcopy(m.saved), m.stale }
+        a.start_line, a.end_line, a.saved, a.stale = t.start_line, t.end_line, vim.deepcopy(t.saved), t.stale
+      elseif same_position(t, m) and same_reference(m, b) and not same_reference(t, b) then
+        a.saved, a.stale, took_reference[a] = vim.deepcopy(t.saved), t.stale, true
       end
     end
   end
@@ -169,7 +185,7 @@ function M.merge(base, mine, theirs, next_id)
           if a ~= stay then
             settled = false
             if moved[a] then
-              a.start_line, a.end_line = moved[a][1], moved[a][2]
+              a.start_line, a.end_line, a.saved, a.stale = moved[a][1], moved[a][2], moved[a][3], moved[a][4]
               moved[a] = nil
               conflict[a.uid] = true
             else
@@ -192,7 +208,7 @@ function M.merge(base, mine, theirs, next_id)
   for _, a in ipairs(kept) do
     new_id = math.max(new_id, a.id + 1)
     result.items[#result.items + 1] = a
-    if took_text[a] or moved[a] then
+    if took_text[a] or moved[a] or took_reference[a] then
       result.changed = result.changed + 1
     end
   end
@@ -213,7 +229,7 @@ function M.merge(base, mine, theirs, next_id)
 end
 
 ---Whether `a` and `b` hold the same annotations, ids and order aside: the same uids, each with
----the same place and text.
+---the same place and text, and a note the same saved lines and stale mark.
 ---@param a duet.Annotation[]
 ---@param b duet.Annotation[]
 ---@return boolean
@@ -227,7 +243,7 @@ function M.same_content(a, b)
   end
   for _, y in ipairs(b) do
     local x = by_uid[y.uid]
-    if not x or differs(x, y) or M.place_key(x) ~= M.place_key(y) then
+    if not x or differs(x, y) or not same_reference(x, y) or M.place_key(x) ~= M.place_key(y) then
       return false
     end
   end

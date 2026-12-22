@@ -10,6 +10,11 @@
 --- it. Each annotation is saved with a `uid`, the same in every editor, which the merge goes by;
 --- ids are each editor's own and never change for an annotation it holds. The check and the write that follows are not locked: a save by another editor in that
 --- instant can still be lost.
+---
+--- A note (duet.notes) also keeps `saved`, its place and lines in the file on disk as last known,
+--- and `stale`, set while those lines are not found there (duet.notes.drift); a review's
+--- annotations have neither. Both are derived data: a malformed one in a saved file is dropped
+--- from its annotation (logged), not a failure of the store.
 
 local format = require("duet.review.format")
 local log = require("duet.log")
@@ -30,6 +35,14 @@ local M = {}
 ---@field end_line? integer end of a range, not before start_line; nil when there is none
 ---@field text string the comment body
 ---@field created_at integer os.time() when it was added
+---@field saved? duet.AnnotationSaved a note's place and lines in its file on disk as last known
+---@field stale? true a note whose saved lines were not found in its file at the last check
+
+---A note's place and the text of its lines in its file on disk, as last known (duet.notes.drift).
+---@class duet.AnnotationSaved
+---@field start_line integer
+---@field end_line? integer not before start_line; nil when there is no range
+---@field lines string[] the text of its lines, one per line of its place, not empty
 
 ---@class duet.AnnotationPlace where an annotation goes
 ---@field file string
@@ -48,6 +61,8 @@ local M = {}
 local VERSION = 1
 local DEFAULT_DEBOUNCE_MS = 200
 local SIDES = { ["+"] = true, ["-"] = true, [" "] = true }
+-- The fields update() changes.
+local UPDATABLE = { text = true, start_line = true, end_line = true, saved = true, stale = true }
 
 -- Stores with changes not yet written, flushed on VimLeavePre.
 ---@type table<duet.Store, true>
@@ -105,6 +120,50 @@ local function is_line(value)
   return type(value) == "number" and value >= 1 and value == math.floor(value)
 end
 
+---Check a note's `saved` and `stale` (see duet.AnnotationSaved), when present.
+---@param a table
+---@return string|nil err
+local function check_saved(a)
+  if a.stale ~= nil and a.stale ~= true then
+    return ("store: bad stale %s (must be true or absent)"):format(vim.inspect(a.stale))
+  end
+  local saved = a.saved
+  if saved == nil then
+    return nil
+  end
+  if type(saved) ~= "table" then
+    return "store: saved must be a table"
+  end
+  if not is_line(saved.start_line) then
+    return ("store: bad saved start line %s"):format(vim.inspect(saved.start_line))
+  end
+  if saved.end_line ~= nil and not (is_line(saved.end_line) and saved.end_line >= saved.start_line) then
+    return ("store: bad saved end line %s"):format(vim.inspect(saved.end_line))
+  end
+  local lines = saved.lines
+  if type(lines) ~= "table" or not vim.islist(lines) or #lines == 0 then
+    return "store: saved lines must be a list of strings, not empty"
+  end
+  for _, line in ipairs(lines) do
+    if type(line) ~= "string" then
+      return "store: saved lines must be a list of strings, not empty"
+    end
+  end
+  return nil
+end
+
+---A copy of `saved` as the store keeps it: each line valid UTF-8 (U+FFFD for an invalid
+---sequence), so the saved JSON is valid.
+---@param saved duet.AnnotationSaved
+---@return duet.AnnotationSaved
+local function repair_saved(saved)
+  return {
+    start_line = saved.start_line,
+    end_line = saved.end_line,
+    lines = vim.tbl_map(utf8.repair, saved.lines),
+  }
+end
+
 ---Check the place and text of an annotation.
 ---@param a table
 ---@return string|nil err
@@ -130,6 +189,9 @@ local function check(a)
     if a.side ~= nil or a.start_line ~= nil or a.end_line ~= nil then
       return "store: a file-level annotation has no side or lines"
     end
+    if a.saved ~= nil or a.stale ~= nil then
+      return "store: a file-level annotation has no saved lines and is never stale"
+    end
     return nil
   end
   if not SIDES[a.side] then
@@ -141,7 +203,7 @@ local function check(a)
   if a.end_line ~= nil and not (is_line(a.end_line) and a.end_line >= a.start_line) then
     return ("store: bad end line %s (must not be before line %d)"):format(vim.inspect(a.end_line), a.start_line)
   end
-  return nil
+  return check_saved(a)
 end
 
 ---The text as the revdiff format keeps it: line ends "\n", no "\r" before them, no
@@ -297,6 +359,14 @@ local function read(path)
       return fail("malformed annotation")
     end
     a.file_level = a.file_level == true
+    -- Derived data: a malformed one is dropped from its annotation, not the store.
+    if a.saved ~= nil or a.stale ~= nil then
+      local why = a.file_level and "a file-level annotation" or check_saved(a)
+      if why then
+        log.debug("store: %s: dropped the saved lines of annotation %s: %s", path, tostring(a.id), why)
+        a.saved, a.stale = nil, nil
+      end
+    end
     local err = check(a)
     if err and type(a.file) == "string" and not utf8.is_valid(a.file) then
       -- Saved before duet refused such a name: drop it alone (see Store.new), not the review.
@@ -306,6 +376,9 @@ local function read(path)
     else
       -- Text saved before duet repaired it: in memory as it will be saved.
       a.text = utf8.repair(a.text)
+      if a.saved then
+        a.saved = repair_saved(a.saved)
+      end
       -- Saved before annotations had a uid: one every editor derives alike from the fields that
       -- never change, so the next merge still knows it.
       if a.uid == nil then
@@ -670,11 +743,12 @@ function Store:add(input)
   return (vim.deepcopy(a))
 end
 
----Change the text, start line or end line of an annotation. `end_line = false` removes the
----range. A start line is for a line annotation (not a file-level one), e.g. when the lines
+---Change the text, start line or end line of an annotation, or a note's `saved` and `stale`.
+---`end_line = false` removes the range, `saved = false` the saved lines, `stale = false` the
+---mark. A start line is for a line annotation (not a file-level one), e.g. when the lines
 ---above it change; it must not be the place of another annotation.
 ---@param id integer
----@param fields { text?: string, start_line?: integer, end_line?: integer|false }
+---@param fields { text?: string, start_line?: integer, end_line?: integer|false, saved?: duet.AnnotationSaved|false, stale?: boolean }
 ---@return duet.Annotation|nil annotation a copy
 ---@return string|nil err no such annotation, bad fields, or another annotation at the new place
 function Store:update(id, fields)
@@ -686,7 +760,7 @@ function Store:update(id, fields)
     return nil, "store: fields must be a table"
   end
   for name in pairs(fields) do
-    if name ~= "text" and name ~= "start_line" and name ~= "end_line" then
+    if not UPDATABLE[name] then
       return nil, ("store: cannot update field '%s'"):format(tostring(name))
     end
   end
@@ -703,6 +777,14 @@ function Store:update(id, fields)
   elseif fields.end_line ~= nil then
     new.end_line = fields.end_line
   end
+  if fields.saved == false then
+    new.saved = nil
+  elseif fields.saved ~= nil then
+    new.saved = fields.saved
+  end
+  if fields.stale ~= nil then
+    new.stale = fields.stale or nil
+  end
   local err = check(new)
   if err then
     return nil, err
@@ -715,6 +797,8 @@ function Store:update(id, fields)
   -- Changed in place, so the list, the index and its saved order stay as they are.
   current.text = normalize(new.text)
   current.start_line, current.end_line = new.start_line, new.end_line
+  current.saved = new.saved and repair_saved(new.saved) or nil
+  current.stale = new.stale
   if old_key ~= new_key then
     if self.by_place[old_key] == current then
       self.by_place[old_key] = nil

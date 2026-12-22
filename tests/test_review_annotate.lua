@@ -1064,6 +1064,30 @@ T["round 3"]["an edit saved after the file moved it changes it where it is now, 
   eq(child.lua("return _G.list()"), { { "work.lua", "+", 5, false, "on w!" } })
 end
 
+T["round 3"]["a new one saved after another moved onto its place replaces nothing; the input opens again"] = function()
+  child.lua("vim.g.maplocalleader = ','")
+  open({}, "work.lua")
+  annotate("new", 2, { ",a" }, "on Y")
+  child.lua("_G.at('new', 4)")
+  child.type_keys(",a", "on w")
+  -- While the input is open, "on Y" moves onto line 4 (as a reload or another editor may).
+  child.lua("_G.v.store:update(..., { start_line = 4 }); _G.v.annotator:render()", { id_of("on Y") })
+  local before = #notes()
+  child.type_keys("<C-s>")
+  eq(child.lua("return _G.list()"), { { "work.lua", "+", 4, false, "on Y" } })
+  local got = notes()
+  eq({ #got - before, got[#got].level, got[#got].msg }, {
+    1,
+    vim.log.levels.ERROR,
+    "[duet] review: another annotation moved onto work.lua:4 (+): not saved",
+  })
+  local input = child.lua("return _G.input()")
+  eq({ input.lines, input.float }, { { "on w" }, true })
+  -- Cancelled, nothing changes.
+  child.type_keys("<Esc>")
+  eq(child.lua("return _G.list()"), { { "work.lua", "+", 4, false, "on Y" } })
+end
+
 T["round 3"]["the text wraps to the window's text area, without the number column"] = function()
   child.o.columns = 200
   open(RANGE, "mod.lua")

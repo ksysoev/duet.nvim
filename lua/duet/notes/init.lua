@@ -5,7 +5,9 @@
 --- `stdpath("state")/duet/notes/` and merged with other editors' saves as a review's annotations
 --- are. They are drawn by duet.notes.draw; this module has the stores, `:Duet note` and the send,
 --- the quickfix list of the notes and the jumps from one to the next across files. Notes sent or
---- cleared are saved in the review history (duet.history, `kind: notes`).
+--- cleared are saved in the review history (duet.history, `kind: notes`). A note whose lines
+--- are gone from its file is stale (duet.notes.drift): `[stale]` in the quickfix list, still
+--- sent at its old place.
 
 local util = require("duet.util")
 
@@ -62,6 +64,30 @@ function M.file_of(buf, root)
     return nil
   end
   return (util.relpath(path, root))
+end
+
+---The absolute path of the file a note of the project at `root` names `file` (file_of()'s inverse).
+---@param file string
+---@param root string
+---@return string
+function M.path(file, root)
+  if vim.fn.isabsolutepath(file) == 1 then
+    return file
+  end
+  return vim.fs.joinpath(root, file)
+end
+
+---Mark stale the notes of the project at `root` whose file is gone (duet.notes.drift), with a
+---warning, and draw them again when one went stale.
+---@param store duet.Store
+---@param root string
+local function check_missing(store, root)
+  local drift = require("duet.notes.drift")
+  local newly = drift.check_missing(store, root)
+  drift.warn(newly)
+  if #newly > 0 then
+    require("duet.notes.draw").refresh()
+  end
 end
 
 ---The notes of the project at `root`, opened (or the one open). On its first open, a merge that
@@ -244,6 +270,7 @@ local function send(paste)
     return nil, err
   end
   draw.sync(root)
+  check_missing(store, root)
   local list = store:list()
   if #list == 0 then
     util.notify("notes: no notes, nothing sent")
@@ -330,17 +357,6 @@ local function clear()
   return true
 end
 
----The absolute path of the file a note of the project at `root` names `file` (file_of()'s inverse).
----@param file string
----@param root string
----@return string
-local function abs_path(file, root)
-  if vim.fn.isabsolutepath(file) == 1 then
-    return file
-  end
-  return vim.fs.joinpath(root, file)
-end
-
 ---The notes of the current window's project, their lines written back first, in the order they
 ---are sent (file, then line).
 ---@return duet.Annotation[]|nil list
@@ -353,6 +369,7 @@ local function current_notes()
     return nil, err, root
   end
   require("duet.notes.draw").sync(root)
+  check_missing(store, root)
   return store:list(), nil, root
 end
 
@@ -387,11 +404,11 @@ local function list()
   local items = {}
   for _, a in ipairs(notes) do
     items[#items + 1] = {
-      filename = abs_path(a.file, root),
+      filename = M.path(a.file, root),
       lnum = a.file_level and 1 or a.start_line,
       end_lnum = not a.file_level and a.end_line or nil,
       col = 1,
-      text = util.first_line(a.text) or "",
+      text = (a.stale and "[stale] " or "") .. (util.first_line(a.text) or ""),
     }
   end
   local nr, id = own_list()
@@ -498,7 +515,7 @@ local function jump(step)
   vim.api.nvim_set_current_win(win)
   vim.cmd("normal! m'")
   if M.file_of(vim.api.nvim_win_get_buf(win), root) ~= a.file then
-    local ok, edit_err = pcall(vim.api.nvim_command, "edit " .. vim.fn.fnameescape(abs_path(a.file, root)))
+    local ok, edit_err = pcall(vim.api.nvim_command, "edit " .. vim.fn.fnameescape(M.path(a.file, root)))
     if not ok then
       return nil, util.error_line("notes", edit_err)
     end

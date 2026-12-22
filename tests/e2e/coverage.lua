@@ -204,6 +204,10 @@ return {
     ["history.keep_days"] = {
       case = "tests/e2e/test_history.lua: a saved review prunes files older than history.keep_days and keeps newer ones",
     },
+    notes = { reason = "a table of the notes.* options, each listed here" },
+    ["notes.stale_sign"] = {
+      case = "tests/e2e/test_notes.lua: notes.stale_sign sets the sign of a stale note",
+    },
     status = { reason = "a table of the status.* options, each listed here" },
     ["status.screen_check_ms"] = {
       case = "tests/e2e/test_status.lua: status.screen_check_ms: the screen is read at that interval while busy",

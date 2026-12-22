@@ -23,6 +23,7 @@ local M = {}
 ---@field placeholders table placeholders typed in the agent's prompt
 ---@field ask table the agent's questions (the tool ask_user, the hook ask_user)
 ---@field history table review history options
+---@field notes table notes options
 ---@field status table agent status options
 ---@field title table the terminal title: the agent status and task
 ---@field diagrams table Mermaid diagrams rendered to text by an external CLI
@@ -117,6 +118,10 @@ M.defaults = {
     enabled = true,
     -- In days: older history files are removed (0: never).
     keep_days = 30,
+  },
+  notes = {
+    -- The sign of a note whose lines are gone from its file.
+    stale_sign = "", -- U+EA6C nf-cod-warning
   },
   status = {
     -- In ms: how often the screen is read while the status is busy or needs you.
@@ -369,6 +374,8 @@ M.schema = {
   history = { type = "table" },
   ["history.enabled"] = { type = "boolean" },
   ["history.keep_days"] = { type = validate_count, desc = "non-negative integer (days; 0: never prune)" },
+  notes = { type = "table" },
+  ["notes.stale_sign"] = { type = validate_sign, desc = "a string of 1 or 2 cells" },
   status = { type = "table" },
   ["status.screen_check_ms"] = {
     type = function(v)

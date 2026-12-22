@@ -159,6 +159,46 @@ T["model"]["update() changes the text and end line only"] = function()
   eq({ got.after.text, got.after.end_line }, { "y", nil })
 end
 
+T["model"]["update() sets and removes a note's saved lines and stale mark, checked"] = function()
+  local got = lua([[
+    local s = open()
+    local a = s:add({ file = "a.go", side = " ", start_line = 4, text = "x" })
+    local f = s:add({ file = "a.go", file_level = true, text = "f" })
+    local r = {}
+    r.set = s:update(a.id, { saved = { start_line = 4, end_line = 5, lines = { "four", "five\255" } }, stale = true })
+    r.no_stale = s:update(a.id, { stale = false })
+    r.no_saved = s:update(a.id, { saved = false })
+    local function err(fields)
+      return select(2, s:update(a.id, fields))
+    end
+    r.errors = {
+      err({ stale = "yes" }),
+      err({ saved = "x" }),
+      err({ saved = { start_line = 0, lines = { "a" } } }),
+      err({ saved = { start_line = 4, end_line = 3, lines = { "a" } } }),
+      err({ saved = { start_line = 4, lines = {} } }),
+      err({ saved = { start_line = 4, lines = { 1 } } }),
+      select(2, s:update(f.id, { stale = true })),
+    }
+    r.after = s:get(a.id)
+    return r
+  ]])
+  local FFFD = "\239\191\189"
+  eq({ got.set.saved, got.set.stale }, { { start_line = 4, end_line = 5, lines = { "four", "five" .. FFFD } }, true })
+  eq({ got.no_stale.stale, got.no_stale.saved ~= nil }, { nil, true })
+  eq(got.no_saved.saved, nil)
+  eq(got.errors, {
+    'store: bad stale "yes" (must be true or absent)',
+    "store: saved must be a table",
+    "store: bad saved start line 0",
+    "store: bad saved end line 3",
+    "store: saved lines must be a list of strings, not empty",
+    "store: saved lines must be a list of strings, not empty",
+    "store: a file-level annotation has no saved lines and is never stale",
+  })
+  eq({ got.after.saved, got.after.stale }, { nil, nil })
+end
+
 T["model"]["update() moves the start line, never onto another annotation"] = function()
   local got = lua([[
     local s = open()
@@ -539,6 +579,39 @@ T["persistence"]["a file saved with invalid UTF-8: text is repaired, a bad file 
       FFFD
     )
   )
+end
+
+T["persistence"]["a note's saved lines and stale mark are saved and loaded; malformed ones are dropped"] = function()
+  local got = lua([[
+    local s = open("notes-1")
+    local a = s:add({ file = "a.go", side = " ", start_line = 4, text = "x" })
+    s:update(a.id, { saved = { start_line = 4, lines = { "four" } }, stale = true })
+    assert(s:close())
+    local again = assert(open("notes-1"))
+    local loaded = again:get(a.id)
+    assert(again:close())
+    vim.fn.mkdir(S.dir(), "p")
+    local path = S.dir() .. "/bad.json"
+    local f = assert(io.open(path, "wb"))
+    f:write('{"version":1,"key":"bad","next_id":4,"annotations":['
+      .. '{"id":1,"file":"a.go","side":" ","start_line":2,"text":"t","created_at":1,'
+      .. '"saved":{"start_line":2,"lines":[]},"stale":true},'
+      .. '{"id":2,"file":"a.go","file_level":true,"text":"f","created_at":1,"stale":true},'
+      .. '{"id":3,"file":"a.go","side":" ","start_line":5,"text":"u","created_at":1,'
+      .. '"saved":{"start_line":5,"lines":["five"]}}]}')
+    f:close()
+    local bad = assert(open("bad"))
+    return {
+      loaded = { loaded.saved, loaded.stale },
+      bad = vim.tbl_map(function(b) return { b.id, b.saved or false, b.stale or false } end, bad:list()),
+    }
+  ]])
+  eq(got.loaded, { { start_line = 4, lines = { "four" } }, true })
+  eq(got.bad, {
+    { 2, false, false },
+    { 1, false, false },
+    { 3, { start_line = 5, lines = { "five" } }, false },
+  })
 end
 
 T["persistence"]["a change is saved after the debounce, without flush()"] = function()

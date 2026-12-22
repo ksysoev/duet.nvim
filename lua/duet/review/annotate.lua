@@ -15,7 +15,9 @@
 --- A target with a buffer() (duet.notes) keeps its annotations anchored there while no window
 --- shows them: render() then places their marks "bare" (no sign, no text), so they follow the
 --- edits of the buffer and a kept one comes back on undo, though nothing of them shows. A target whose
---- show_text() is false gets their signs only, no virtual lines.
+--- show_text() is false gets their signs only, no virtual lines. A target's mark() gives an
+--- annotation a sign and highlight of its own (a stale note's), and its saved() hears of each
+--- annotation added or whose text was saved (duet.notes takes its lines then).
 
 local format = require("duet.review.format")
 local util = require("duet.util")
@@ -39,6 +41,13 @@ local M = {}
 ---@field buffer? fun(): integer|nil the buffer the annotations are anchored in while windows() gives no window: render() places their marks there bare (no sign, no text: seen in no window), so they follow its edits and the kept ones stay; default: none, nothing is placed then
 ---@field words? duet.review.AnnotateWords the words of the messages and the input's title; default `{ context = "review", noun = "annotation" }`
 ---@field show_text? fun(): boolean whether the annotations' text (their virtual lines) is drawn; default true: false draws their signs only
+---@field mark? fun(a: duet.Annotation): duet.review.AnnotateMark|nil the sign and highlight of annotation `a` in place of the default (or a question's) ones; nil: those
+---@field saved? fun(id: integer) called after annotation `id` was added or its text saved, before it is drawn again and changed()
+
+---The sign of an annotation and the highlight of its sign and text (duet.review.AnnotateTarget `mark`).
+---@class duet.review.AnnotateMark
+---@field sign string
+---@field hl string
 
 ---The words an annotator's messages use: "<context>: no <noun> here".
 ---@class duet.review.AnnotateWords
@@ -426,11 +435,12 @@ end
 
 ---Open the input of an annotation, or of the `what` given, in a float under the cursor. `on_save`
 ---gets the text, without trailing blank lines, unless it is empty (then `on_empty` is called, if
----given). A cancelled input calls neither.
+---given); when it returns false (nothing saved), the input opens again with that text. A
+---cancelled input calls neither.
 ---@private
 ---@param text string
 ---@param title string
----@param on_save fun(text: string)
+---@param on_save fun(text: string): boolean|nil
 ---@param opts? { what?: string, on_empty?: fun() }
 function Annotator:open_input(text, title, on_save, opts)
   opts = opts or {}
@@ -501,7 +511,9 @@ function Annotator:open_input(text, title, on_save, opts)
     end
     local saved = table.concat(got, "\n")
     if vim.trim(saved) ~= "" then
-      on_save(saved)
+      if on_save(saved) == false then
+        self:open_input(saved, title, on_save, opts)
+      end
     elseif opts.on_empty then
       opts.on_empty()
     end
@@ -584,7 +596,18 @@ function Annotator:saved(id)
       pcall(vim.api.nvim_buf_del_extmark, kept.buf, self.ns, kept.virt)
     end
   end
+  if self.target.saved then
+    self.target.saved(id)
+  end
   self:changed()
+end
+
+---Whether annotation `id`'s anchor is kept off its stored place (its lines deleted or joined,
+---or it could not move onto another one's line): its stored lines are not where its text is.
+---@param id integer
+---@return boolean
+function Annotator:is_kept(id)
+  return self.kept[id] ~= nil
 end
 
 ---Save the edited text of annotation `a` (`e`): where it is now (an edit of the file may have
@@ -615,7 +638,10 @@ function Annotator:save_edit(a, text)
   self:saved(saved.id)
 end
 
----Open the input of an annotation at `input`'s place, with the text of the one there.
+---Open the input of an annotation at `input`'s place, with the text of the one there. When
+---another annotation came to the place while the input was open (an edit or a reload of the
+---file moved it there, or another editor's store), it is not replaced: nothing is saved, with
+---an error, and the input opens again with its text.
 ---@private
 ---@param input duet.AnnotationPlace
 function Annotator:input_at(input)
@@ -623,7 +649,17 @@ function Annotator:input_at(input)
   if existing and input.end_line == nil then
     input.end_line = existing.end_line
   end
+  local id = existing and existing.id
   self:open_input(existing and existing.text or "", place(input), function(text)
+    local now = self:at_place(input)
+    if now and now.id ~= id then
+      local words = self:words()
+      util.notify(
+        ("%s: another %s moved onto %s: not saved"):format(words.context, words.noun, place(input)),
+        vim.log.levels.ERROR
+      )
+      return false
+    end
     self:save(input, text)
   end)
 end
@@ -1267,6 +1303,11 @@ function Annotator:render()
     local question = require("duet.review.format").is_question(a.text, review.questions)
     local sign = question and review.questions.sign or review.annotation_sign
     local hl = question and QUESTION_HL or HL
+    -- The target's own, when it gives one.
+    local mark = self.target.mark and self.target.mark(a)
+    if mark then
+      sign, hl = mark.sign, mark.hl
+    end
     -- The text starts with the sign, under the line's text; the lines after it, under that.
     local first = "  " .. sign .. " "
     local indent = (" "):rep(vim.fn.strdisplaywidth(first))
@@ -1415,14 +1456,21 @@ function Annotator:draw_pads()
   self.pad:draw(self.ns, list)
 end
 
+---Clear the annotations drawn, the kept anchors among them, and the autocommands but the
+---input's, which stays open: the next render() draws them at their stored lines (e.g. after
+---their buffer was read again, which left the marks where they were, not with their lines).
+function Annotator:reset()
+  self.kept = {}
+  self:clear()
+  self.guests = {}
+end
+
 ---Clear the annotations drawn, close the input and drop the autocommands.
 function Annotator:detach()
   if self.input then
     self.input.finish(false, false)
   end
-  self.kept = {}
-  self:clear()
-  self.guests = {}
+  self:reset()
   pcall(vim.api.nvim_del_augroup_by_id, self.group)
 end
 
