@@ -399,10 +399,10 @@ end
 local prompt_parts = {}
 
 ---Whether `agent` runs duet's hook `name` when offered: its capability allows it, the adapter
----gives it an event, and its `hook_off` gives no reason against it (for the CLI's `version`).
+---gives it an event, and its `hook_off` gives no reason against it, for the CLI's `version`.
 ---@param agent duet.Agent
 ---@param name string
----@param version? string what the agent's CLI says its version is (M.agent_version()), nil if unknown
+---@param version? string what the agent's CLI printed for `version_args` (M.agent_version())
 ---@return boolean
 local function runs_hook(agent, name, version)
   local cap = HOOK_GATES[name]
@@ -618,9 +618,8 @@ function M.options(agent, session_id, cwd, hooks_off)
   hooks = vim.tbl_filter(function(hook)
     return not vim.list_contains(hooks_off or {}, hook.name)
   end, hooks)
-  -- Asked once: the hooks the agent runs may depend on it, as M.spec() decides with it.
-  local version = M.agent_version(agent, cwd)
   -- The hooks the agent will run, for the parts of the system prompt that depend on them.
+  local version = M.agent_version(agent, cwd)
   local runs = vim
     .iter(hooks)
     :filter(function(hook)
@@ -779,7 +778,7 @@ end
 ---`skills`, `fork` needs `fork`, `resume` needs `resume`, `read_only` needs `read_only`, `side` nothing (it is information, not a demand), `version` an adapter with `version_args`, `config` one with `read_config`. Each offered hook the agent may run becomes one entry of `spec.hooks` per event of
 ---the adapter's `hook_events[name]` (none: no entry), in the order of the offers, then of the
 ---events; `spec.hooks` is nil when it has none. A hook the adapter's `hook_off` says this agent
----cannot run (e.g. the user's `args` override what it needs, or `opts.version` lacks it) is left out.
+---cannot run (e.g. the user's `args` override what it needs, or its `version`) is left out.
 ---@param agent duet.Agent
 ---@param opts duet.LaunchOpts
 ---@return duet.LaunchSpec
@@ -808,7 +807,7 @@ function M.spec(agent, opts)
   local hooks = {}
   local events_of = agent.hook_events or {}
   for _, offer in ipairs(opts.hooks or {}) do
-    if runs_hook(agent, offer.name, opts.version) then
+    if runs_hook(agent, offer.name, spec.version) then
       for _, ev in ipairs(events_of[offer.name] or {}) do
         hooks[#hooks + 1] = {
           name = offer.name,

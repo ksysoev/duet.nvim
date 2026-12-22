@@ -458,14 +458,20 @@ hooks_set["Codex gets duet's hooks, one per event, and :checkhealth duet says th
     child.lua_get("vim.v.progpath"),
     vim.fn.fnamemodify("bridge/hook.lua", ":p")
   )
+  -- UserPromptSubmit also runs the prompt hook, synchronous, after the status one (#801).
+  local prompt = (", { hooks = [{ type = %s, command = %s, timeout = 5 }] }"):format(
+    quoted("command"),
+    vim.json.encode((command:gsub(" status$", " prompt_context")))
+  )
   for _, event in ipairs({ "UserPromptSubmit", "PermissionRequest", "PostToolUse", "Stop", "Interrupt" }) do
     eq({ event, override(args, "hooks." .. event) }, {
       event,
-      ("[{ hooks = [{ type = %s, command = %s, timeout = %d, async = true }] }]"):format(
+      ("[{ hooks = [{ type = %s, command = %s, timeout = %d, async = true }] }%s]"):format(
         quoted("command"),
         vim.json.encode(command),
         -- Codex clamps an Interrupt hook's timeout to 3 s (and warns): duet gives it 3.
-        event == "Interrupt" and 3 or 30
+        event == "Interrupt" and 3 or 30,
+        event == "UserPromptSubmit" and prompt or ""
       ),
     })
   end
