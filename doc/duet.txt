@@ -20,8 +20,9 @@ CONTENTS                                                       *duet-contents*
   15. Reloading changed files ................................ |duet-watch|
   16. MCP broker ............................................. |duet-broker|
   17. Review ................................................. |duet-review|
-  18. Diagrams ............................................. |duet-diagrams|
-  19. Troubleshooting ..................................... |duet-troubleshooting|
+  18. Notes ................................................... |duet-notes|
+  19. Diagrams ............................................. |duet-diagrams|
+  20. Troubleshooting ..................................... |duet-troubleshooting|
 
 ==============================================================================
 1. INTRODUCTION                                     *duet* *duet-introduction*
@@ -299,13 +300,22 @@ mappings (|duet-plug|): >lua
         },
         { "<leader>ar", "<Plug>(duet-review)", desc = "Duet: review" },
         { "<leader>an", "<Plug>(duet-annotate)", desc = "Duet: annotate" },
+        {
+          "<leader>ao",
+          "<Plug>(duet-note-add)",
+          mode = { "n", "x" },
+          desc = "Duet: add a note",
+        },
+        { "<leader>aO", "<Cmd>Duet note send<CR>", desc = "Duet: send the notes" },
         { "<leader>ah", "<Plug>(duet-history)", desc = "Duet: history" },
       },
     }
 <
 In Visual mode, `<leader>ap` asks for a prompt that starts with the
 `{selection}` placeholder (|:Duet-send|, |duet-context|) and sends the
-exact selection, not whole lines.
+exact selection, not whole lines. `<leader>ao` leaves a note on the line, or
+the selected lines, and `<leader>aO` sends the project's notes
+(|duet-notes|).
 
 lazy.nvim adds duet to 'runtimepath' only when one of the spec's commands
 or keys loads it. Until then `:checkhealth duet` finds no check and says
@@ -361,6 +371,13 @@ for its keys: >lua
           },
           { "<leader>ar", "<Plug>(duet-review)", desc = "Duet: review" },
           { "<leader>an", "<Plug>(duet-annotate)", desc = "Duet: annotate" },
+          {
+            "<leader>ao",
+            "<Plug>(duet-note-add)",
+            mode = { "n", "x" },
+            desc = "Duet: add a note",
+          },
+          { "<leader>aO", "<Cmd>Duet note send<CR>", desc = "Duet: send the notes" },
           { "<leader>ah", "<Plug>(duet-history)", desc = "Duet: history" },
         },
       },
@@ -1550,6 +1567,23 @@ diagrams ~
         :Duet explain the last commit
         :Duet explain PR 123
 <
+                                                                  *:Duet-note*
+:[range]Duet[!] note {word}
+    Notes on the lines of the files you work on, in your own windows, sent
+    to the agent all at once (|duet-notes|). {word} is one of:
+      `add`       a note on the cursor's line, the lines of the Visual
+                selection or the [range]
+      `file`      a note on the whole file
+      `edit`      edit the note under the cursor
+      `delete`    delete the note under the cursor
+      `send`      send every note of the project to its agent, then clear
+                them; `:Duet! note send` only pastes them
+      `clear`     remove every note of the project, once you confirm
+    <Tab> completes the words. >vim
+        :Duet note add
+        :'<,'>Duet note add
+        :Duet note send
+<
 ==============================================================================
 6. KEYMAPS                                                      *duet-keymaps*
 
@@ -1582,6 +1616,10 @@ in a mode it is defined in: n is Normal mode, x Visual mode, t
   n     *<Plug>(duet-explain)*         `:Duet explain`
   n     *<Plug>(duet-history)*         `:Duet history`
   n t   *<Plug>(duet-question)*        `:Duet question`
+  n x   *<Plug>(duet-note-add)*        `:Duet note add`
+  n     *<Plug>(duet-note-file)*       `:Duet note file`
+  n     *<Plug>(duet-note-edit)*       `:Duet note edit`
+  n     *<Plug>(duet-note-delete)*     `:Duet note delete`
   n     *<Plug>(duet-send-op)*         an operator: `:Duet send -i {selection}`
                                        over the text of a motion
 The others run their command with <Cmd>, so in Visual mode the command
@@ -6607,7 +6645,84 @@ require("duet.review.session").statusline()
 <
 
 ==============================================================================
-18. DIAGRAMS                                                   *duet-diagrams*
+18. NOTES                                                         *duet-notes*
+
+Notes are annotations in revdiff's format (|duet-annotation-format|) that you
+leave on the lines of the files you work on, in your own code windows, with
+the LSP, jumps and splits you have there, across as many files as you like;
+then you hand them all to the agent at once, e.g. to ask for a redesign.
+Unlike |:Duet-annotate|, which reviews one file in a tab of its own, a note
+stays in place, on the file's own buffer.
+
+Taking notes ~
+|:Duet-note| `add` (|<Plug>(duet-note-add)|) opens the same input as a
+review's `a` (|duet-review-annotations|), below the cursor: type the note
+and save it with <C-s> (or |:w|); <Esc> cancels. In Normal mode it is about
+the cursor's line, in Visual mode (or with a range, `:'<,'>Duet note add`)
+about the lines selected. `:Duet note file` (|<Plug>(duet-note-file)|)
+takes a note on the whole file. On a line that has a note, `add` edits it.
+`:Duet note edit` and `:Duet note delete` (|<Plug>(duet-note-edit)|,
+|<Plug>(duet-note-delete)|) act on the note whose lines hold the cursor's
+(on the first line, also the file's note: you choose one when both are
+there); with none there, a message says so. Deleting a note of more than
+one line asks first.
+
+A note goes only on a buffer that names a real file: a scratch buffer, a
+terminal (the agent's too), a `duet://` buffer, a float and a document the
+agent showed (|duet-tools-show|) are refused with a message, as is a
+review's window (a review has annotations of its own). A note names its file
+relative to the project's root, or by its absolute path outside it, as a
+review's annotation does: `## lua/a.lua:3 ( )`. Its lines are the file's
+own, so their side is always ` `.
+
+Where they are drawn ~
+A note is drawn as a review's annotation is: its sign on its lines
+(|duet-config-review-annotation_sign|, or the question sign of
+|duet-config-review-questions| for a question) and its text in virtual lines
+below its last line; a file's note above the first line. It shows in every
+window that shows its file, but a float and a review's window. When you edit
+the buffer, a note moves with its lines (insert or delete lines above it,
+undo), as a review's annotation does on the file's own buffer; deleting all
+its lines hides it until undo brings them back. A file changed outside
+Neovim keeps its notes at their stored lines.
+
+Projects ~
+Each project has its own notes: the root of the window's current directory
+(its git root, else the directory), the root an agent session of that
+project has. Notes are saved under `stdpath("state")/duet/notes/`, a short
+while after each change and when Neovim exits, so they survive a restart: in
+a new Neovim, opening a file draws its notes. Two Neovims of one project
+share them (their saves are merged, as a review's are). While no note is
+saved, opening a file loads no duet module.
+
+Sending them ~
+`:Duet note send` sends every note of the current project as one prompt to
+the project's agent, as |:Duet-review| sends a review's annotations:
+|duet-config-review-header|, a blank line, then the notes in revdiff's
+format, sorted by file and line (with
+|duet-config-review-questions-instructions| and a blank line before them
+when one is a question and the agent has duet's MCP tools), e.g. >
+    Please address these review comments. ...
+
+    ## a.lua:3 ( )
+    is this still needed?
+
+    ## b.lua:5-7 ( )
+    merge these into one function
+<
+Once sent, the notes are cleared, and no longer drawn. `:Duet! note send`
+only pastes the prompt into the agent's input box, so you can add to it
+before you press Enter; the notes are cleared then too. The send needs the
+project's agent running: it never starts one. Without one (|:Duet-open|
+starts it), or with one that has exited, the send is an error and the notes
+stay. A note taken while a send waits for the agent is kept for the next
+one. Without notes, a message says so and nothing is sent.
+
+`:Duet note clear` removes every note of the current project, once you
+confirm with |vim.ui.select()|.
+
+==============================================================================
+19. DIAGRAMS                                                   *duet-diagrams*
 
 A Mermaid diagram in a markdown text, a fenced block (three or more
 backticks or tildes) whose info string starts with the word `mermaid` (any
@@ -6644,7 +6759,7 @@ these on your PATH. Each draws some kinds of diagram only:
 `:checkhealth duet` (|duet-health|) says which one duet found.
 
 ==============================================================================
-19. TROUBLESHOOTING                                     *duet-troubleshooting*
+20. TROUBLESHOOTING                                     *duet-troubleshooting*
 
 First steps ~
 - Run `:checkhealth duet` (|duet-health|): the Neovim version, `git`, your

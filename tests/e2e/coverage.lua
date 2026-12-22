@@ -43,6 +43,9 @@ return {
     explain = {
       case = "tests/e2e/test_explain_prompt.lua: :Duet explain the last commit sends one prompt: the protocol and the request",
     },
+    note = {
+      case = "tests/e2e/test_notes.lua: :Duet note send sends one prompt of the notes, then none is drawn and a second send has none",
+    },
   },
 
   -- require("duet.config").schema
@@ -313,6 +316,12 @@ return {
     ["<Plug>(duet-explain)"] = { case = "tests/e2e/test_plug.lua: runs its command" },
     ["<Plug>(duet-history)"] = { case = "tests/e2e/test_plug.lua: runs its command" },
     ["<Plug>(duet-question)"] = { case = "tests/e2e/test_plug.lua: runs its command" },
+    ["<Plug>(duet-note-add)"] = {
+      case = "tests/e2e/test_notes.lua: <Plug>(duet-note-add) on a line and on a Visual range of two files adds two notes, each drawn",
+    },
+    ["<Plug>(duet-note-file)"] = { case = "tests/e2e/test_plug.lua: runs its command" },
+    ["<Plug>(duet-note-edit)"] = { case = "tests/e2e/test_plug.lua: runs its command" },
+    ["<Plug>(duet-note-delete)"] = { case = "tests/e2e/test_plug.lua: runs its command" },
     ["<Plug>(duet-send-op)"] = {
       case = "tests/e2e/test_context_code.lua: over ip asks with {selection} of the paragraph, and . repeats it on the next one",
     },

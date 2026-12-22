@@ -30,6 +30,16 @@ local M = {}
 ---@field hidden? fun(a: duet.Annotation): string|nil why annotation `a` cannot be shown (e.g. its file is not listed), nil when it can: next() skips it and list() says why; default: shown when its file is in files()
 ---@field across? duet.review.Across the gap of the other window in line with a gap of one (the renderer's across()): the annotations' text is padded there with blank lines, so the sides stay in line
 ---@field layer? fun(): duet.review.Layer|nil the view's filler layer (duet.review.pad), which lays out the blocks facing filler lines for the annotations' text and the other owners' lines; nil: none
+---@field drawn? fun(): integer[] the windows the annotations show in (their namespace is scoped to them), and whose resize wraps their text again; default: the old and new windows()
+---@field words? duet.review.AnnotateWords the words of the messages and the input's title; default `{ context = "review", noun = "annotation" }`
+
+---The words an annotator's messages use: "<context>: no <noun> here".
+---@class duet.review.AnnotateWords
+---@field context string the prefix of its messages, e.g. "review"
+---@field noun string what an annotation is called, e.g. "annotation"
+
+---@type duet.review.AnnotateWords
+local WORDS = { context = "review", noun = "annotation" }
 
 local INPUT_NAME = "duet://review/annotation"
 local HL = "DuetAnnotation"
@@ -276,6 +286,13 @@ function Annotator.new(store, target)
   return self
 end
 
+---The words of the messages (duet.review.AnnotateTarget.words).
+---@private
+---@return duet.review.AnnotateWords
+function Annotator:words()
+  return self.target.words or WORDS
+end
+
 ---Draw again and tell the view.
 ---@private
 function Annotator:changed()
@@ -341,8 +358,9 @@ end
 ---@param fn fun(a: duet.Annotation)
 function Annotator:with_cursor(fn)
   local all = self:under_cursor()
+  local words = self:words()
   if #all == 0 then
-    util.notify("review: no annotation here", vim.log.levels.WARN)
+    util.notify(("%s: no %s here"):format(words.context, words.noun), vim.log.levels.WARN)
     return
   end
   if #all == 1 then
@@ -350,7 +368,7 @@ function Annotator:with_cursor(fn)
     return
   end
   vim.ui.select(all, {
-    prompt = "Which annotation?",
+    prompt = ("Which %s?"):format(words.noun),
     format_item = function(a)
       return place(a) .. " " .. vim.split(a.text, "\n", { plain = true })[1]
     end,
@@ -409,7 +427,7 @@ end
 ---@param opts? { what?: string, on_empty?: fun() }
 function Annotator:open_input(text, title, on_save, opts)
   opts = opts or {}
-  local what = opts.what or "annotation"
+  local what = opts.what or self:words().noun
   if self.input then
     self.input.finish(false, false)
   end
@@ -541,7 +559,7 @@ function Annotator:save(at, text)
   end
   local saved, err = self.store:add(input)
   if not saved then
-    util.notify(util.error_line("review", err), vim.log.levels.ERROR)
+    util.notify(util.error_line(self:words().context, err), vim.log.levels.ERROR)
     return
   end
   self:saved(saved.id)
@@ -584,7 +602,7 @@ function Annotator:save_edit(a, text)
   end
   local saved, err = self.store:update(a.id, fields)
   if not saved then
-    util.notify(util.error_line("review", err), vim.log.levels.ERROR)
+    util.notify(util.error_line(self:words().context, err), vim.log.levels.ERROR)
     return
   end
   self:saved(saved.id)
@@ -609,7 +627,7 @@ end
 function Annotator:line_place()
   local file, loc = self.target.file(), self.target.location()
   if not file or not loc then
-    util.notify("review: no line here", vim.log.levels.WARN)
+    util.notify(self:words().context .. ": no line here", vim.log.levels.WARN)
     return nil
   end
   return { file = file, side = loc.side, start_line = loc.line }
@@ -629,11 +647,11 @@ function Annotator:range_place(first, last)
   local file = self.target.file()
   local a, b = self.target.location(first), self.target.location(last)
   if not file or not a or not b then
-    util.notify("review: no line here", vim.log.levels.WARN)
+    util.notify(self:words().context .. ": no line here", vim.log.levels.WARN)
     return nil
   end
   if (a.side == "-") ~= (b.side == "-") then
-    util.notify("review: a range must not mix removed and other lines", vim.log.levels.ERROR)
+    util.notify(self:words().context .. ": a range must not mix removed and other lines", vim.log.levels.ERROR)
     return nil
   end
   local side = (a.side == "+" or b.side == "+") and "+" or a.side
@@ -680,7 +698,7 @@ end
 function Annotator:add_file()
   local file = self.target.file()
   if not file then
-    return util.notify("review: no file here", vim.log.levels.WARN)
+    return util.notify(self:words().context .. ": no file here", vim.log.levels.WARN)
   end
   self:input_at({ file = file, file_level = true })
 end
@@ -799,7 +817,8 @@ function Annotator:delete_one(a)
     delete()
     return
   end
-  vim.ui.select({ "Delete", "Keep" }, { prompt = ("Delete the annotation (%d lines)?"):format(n) }, function(choice)
+  local prompt = ("Delete the %s (%d lines)?"):format(self:words().noun, n)
+  vim.ui.select({ "Delete", "Keep" }, { prompt = prompt }, function(choice)
     if choice == "Delete" then
       delete()
     end
@@ -1015,8 +1034,13 @@ function Annotator:sync(buf)
     end
   end
   if new > 0 then
+    local words = self:words()
     util.notify(
-      ("review: %d annotation(s) cannot move onto the line of another one: saved at their old lines"):format(new),
+      ("%s: %d %s(s) cannot move onto the line of another one: saved at their old lines"):format(
+        words.context,
+        new,
+        words.noun
+      ),
       vim.log.levels.WARN
     )
   end
@@ -1118,8 +1142,9 @@ function Annotator:render()
   end
   -- Drawn in the review's windows only, not in other windows of the file's own buffer.
   -- nvim__ns_set is experimental (Neovim 0.11): without it they show in every window.
+  local drawn = self:drawn(shown_wins)
   if vim.api.nvim__ns_set then
-    local ok, err = pcall(vim.api.nvim__ns_set, self.ns, { wins = vim.tbl_keys(shown_wins) })
+    local ok, err = pcall(vim.api.nvim__ns_set, self.ns, { wins = drawn })
     if not ok then
       require("duet.log").debug("review: annotations in every window: %s", err)
     end
@@ -1240,12 +1265,24 @@ function Annotator:render()
     desc = "duet: wrap the annotations again for the windows' new width",
     callback = function()
       for _, win in ipairs(vim.v.event.windows or {}) do
-        if win == old or win == new then
+        if vim.tbl_contains(drawn, win) then
           return self:render()
         end
       end
     end,
   })
+end
+
+---The windows the annotations show in: the target's drawn(), else `shown` (the old and new
+---windows).
+---@private
+---@param shown table<integer, true>
+---@return integer[]
+function Annotator:drawn(shown)
+  if self.target.drawn then
+    return self.target.drawn()
+  end
+  return vim.tbl_keys(shown)
 end
 
 ---Follow the typing in Insert mode in the buffers that can be edited, of the annotations and

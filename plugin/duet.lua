@@ -39,6 +39,10 @@ local plugs = {
   { "explain", "n", "Duet explain", "ask for an explanation of the changes" },
   { "history", "n", "Duet history", "list shown documents and past reviews" },
   { "question", { "n", "t" }, "Duet question", "focus the question that waits for your answer" },
+  { "note-add", { "n", "x" }, "Duet note add", "add a note on the line or the selected lines" },
+  { "note-file", "n", "Duet note file", "add a note on the whole file" },
+  { "note-edit", "n", "Duet note edit", "edit the note under the cursor" },
+  { "note-delete", "n", "Duet note delete", "delete the note under the cursor" },
 }
 for _, plug in ipairs(plugs) do
   local name, modes, command, desc = plug[1], plug[2], plug[3], plug[4]
@@ -50,3 +54,21 @@ vim.keymap.set("n", "<Plug>(duet-send-op)", function()
   vim.o.operatorfunc = "v:lua.require'duet.send'.operator"
   return "g@"
 end, { expr = true, desc = "duet: send a prompt about the text of a motion" })
+
+-- Notes saved in an earlier session (:help duet-notes) are drawn once a file opens: the first
+-- window that shows a buffer looks whether the notes' directory holds any file, and only then
+-- loads the module that draws them. Without notes, no duet module loads.
+vim.api.nvim_create_autocmd("BufWinEnter", {
+  group = vim.api.nvim_create_augroup("duet.notes.restore", { clear = true }),
+  desc = "duet: draw the notes saved in an earlier session",
+  callback = function()
+    local dir = vim.fs.joinpath(vim.fn.stdpath("state"), "duet", "notes")
+    local handle = vim.uv.fs_scandir(dir)
+    if not (handle and vim.uv.fs_scandir_next(handle)) then
+      return
+    end
+    require("duet.notes.draw").start()
+    -- Deleted: from now on duet.notes.draw follows the windows.
+    return true
+  end,
+})

@@ -259,7 +259,13 @@ local function plug_rhs(plug, mode)
           return 1
         end,
       },
-      api = { nvim_create_user_command = function() end },
+      api = {
+        nvim_create_user_command = function() end,
+        nvim_create_augroup = function()
+          return 0
+        end,
+        nvim_create_autocmd = function() end,
+      },
       keymap = {
         set = function(modes, lhs, rhs)
           modes = type(modes) == "table" and modes or { modes }

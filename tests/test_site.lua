@@ -904,7 +904,7 @@ T["the README: its sections"] = function()
   eq(contributing:find("`mise run demo:record review`", 1, true) ~= nil, true)
 end
 
-T["the README: its lazy.nvim spec maps the three keys"] = function()
+T["the README: its lazy.nvim spec maps the few keys"] = function()
   local readme = table.concat(vim.fn.readfile("README.md"), "\n")
   local install = assert(readme:match("\n## Install\n(.-)\n## "))
   local code = assert(install:match("```lua\n(.-)```"))
@@ -920,6 +920,7 @@ T["the README: its lazy.nvim spec maps the three keys"] = function()
     { "<leader>ap", "<Plug>(duet-send)", "n" },
     { "<leader>ap", "<Plug>(duet-send-selection)", "x" },
     { "<leader>ar", "<Plug>(duet-review)", "n" },
+    { "<leader>ao", "<Plug>(duet-note-add)", { "n", "x" } },
   })
 end
 
@@ -964,7 +965,7 @@ T["the script builds the real manual"] = function()
   end
   local pages = vim.fn.glob(out .. "/*.html", false, true)
   eq(#pages, numbered + 1)
-  eq(numbered, 19)
+  eq(numbered, 20)
   for _, file in ipairs({ "index.html", "style.css", "search.js", "search-index.js" }) do
     eq({ file, vim.fn.filereadable(out .. "/" .. file) }, { file, 1 })
   end

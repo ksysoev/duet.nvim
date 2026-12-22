@@ -467,6 +467,28 @@ T["persistence"]["flush() saves; a new Store with the same key lists the same an
   eq(got.other, 0)
 end
 
+T["persistence"]["with `dir`, the store is saved there and loaded from there again"] = function()
+  local got = lua([[
+    local dir = vim.fn.stdpath("state") .. "/duet/elsewhere"
+    local s = open("d", { debounce_ms = 60000, dir = dir })
+    s:add({ file = "a.go", side = " ", start_line = 2, text = "here" })
+    assert(s:close())
+    local again = assert(open("d", { dir = dir }))
+    return {
+      path = s:path(),
+      mode = mode(s:path()),
+      in_reviews = vim.uv.fs_stat(S.dir() .. "/d.json") ~= nil,
+      texts = vim.tbl_map(function(a) return a.text end, again:list()),
+    }
+  ]])
+  eq(got, {
+    path = lua([[return vim.fn.stdpath("state") .. "/duet/elsewhere/d.json"]]),
+    mode = 384,
+    in_reviews = false,
+    texts = { "here" },
+  })
+end
+
 T["persistence"]["the saved file is valid UTF-8: a comment is repaired, a file name refused"] = function()
   local got = lua([[
     local s = open("utf8")

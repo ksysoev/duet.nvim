@@ -1,0 +1,304 @@
+---@brief Notes drawn in the code windows: one annotator (duet.review.annotate) per project root
+--- and buffer, over a target of its own, so a note shows as a review's annotation does (its sign
+--- on its lines, its text in virtual lines below) in every code window that shows the file, and
+--- follows the edits of the buffer. Not in a float, a review's windows (they show the review's
+--- own annotations) nor the window of a document the agent showed.
+---
+--- The project of a window is the root of its current directory (duet.notes.root()), so two
+--- windows of one buffer with other directories may draw other notes. An annotator is made for a
+--- buffer that has notes, or that a note is added to, and dropped once no window shows it (its
+--- lines written back to the store first). start() sets the autocommands up, once: the first
+--- `:Duet note`, or the restore of plugin/duet.lua once a file opens while notes are saved.
+
+local util = require("duet.util")
+
+local M = {}
+
+---@class duet.notes.Drawn
+---@field annotator duet.review.Annotator
+---@field root string
+---@field buf integer
+---@field file string the buffer's file as its notes name it
+
+-- The annotators, by root and buffer (key()).
+---@type table<string, duet.notes.Drawn>
+local drawn = {}
+
+-- The augroup, once start() ran.
+---@type integer|nil
+local group
+
+-- A refresh is scheduled for the next turn.
+local scheduled = false
+
+---@param root string
+---@param buf integer
+---@return string
+local function key(root, buf)
+  return root .. "\0" .. buf
+end
+
+---Whether notes may be drawn in `win`: a code window (util.is_code_window()) that does not float,
+---is not a review's and shows a buffer with a file.
+---@param win integer
+---@return boolean
+function M.accepts(win)
+  if not vim.api.nvim_win_is_valid(win) or util.is_float(win) or not util.is_code_window(win) then
+    return false
+  end
+  -- Before the review loads there is no review window.
+  local ui = package.loaded["duet.review.ui"]
+  if ui and ui.is_review_window(win) then
+    return false
+  end
+  return util.file_path(vim.api.nvim_win_get_buf(win)) ~= nil
+end
+
+---The windows that draw the notes of `root` in `buf`.
+---@param root string
+---@param buf integer
+---@return integer[]
+local function windows_of(root, buf)
+  local out = {}
+  if not vim.api.nvim_buf_is_valid(buf) then
+    return out
+  end
+  local notes = require("duet.notes")
+  for _, win in ipairs(vim.fn.win_findbuf(buf)) do
+    if M.accepts(win) and notes.root(win) == root then
+      out[#out + 1] = win
+    end
+  end
+  return out
+end
+
+---The target of the notes of `root` in `buf`, whose file they name `file`: the windows that draw
+---them, one line side (" "), and the current window when it is one of them.
+---@param root string
+---@param buf integer
+---@param file string
+---@return duet.review.AnnotateTarget
+local function target(root, buf, file)
+  local function drawn_wins()
+    return windows_of(root, buf)
+  end
+  ---The current window when it draws them.
+  ---@return integer|nil
+  local function current()
+    local win = vim.api.nvim_get_current_win()
+    return vim.tbl_contains(drawn_wins(), win) and win or nil
+  end
+  ---@type duet.review.AnnotateTarget
+  return {
+    file = function()
+      return file
+    end,
+    files = function()
+      return { file }
+    end,
+    drawn = drawn_wins,
+    windows = function()
+      return { new = current() or drawn_wins()[1] }
+    end,
+    location = function(row)
+      if not current() then
+        return nil
+      end
+      return { side = " ", line = row or vim.api.nvim_win_get_cursor(0)[1] }
+    end,
+    show = function(_, _, line, done)
+      local win = vim.api.nvim_get_current_win()
+      if line and vim.api.nvim_win_get_buf(win) == buf then
+        pcall(vim.api.nvim_win_set_cursor, win, { line, 0 })
+      end
+      if done then
+        done()
+      end
+    end,
+    words = { context = "notes", noun = "note" },
+  }
+end
+
+---Make the annotator of the notes of `root` in `buf`.
+---@param root string
+---@param buf integer
+---@param file string
+---@param store duet.Store
+---@return duet.notes.Drawn
+local function make(root, buf, file, store)
+  local entry = {
+    annotator = require("duet.review.annotate").Annotator.new(store, target(root, buf, file)),
+    root = root,
+    buf = buf,
+    file = file,
+  }
+  drawn[key(root, buf)] = entry
+  return entry
+end
+
+---Drop the annotator `k`, its lines written back to the store first.
+---@param k string
+local function drop(k)
+  local entry = drawn[k]
+  drawn[k] = nil
+  if not entry then
+    return
+  end
+  local ok, err = pcall(entry.annotator.sync_all, entry.annotator)
+  if not ok then
+    require("duet.log").warn("notes: cannot write the lines of %s back: %s", entry.file, err)
+  end
+  entry.annotator:detach()
+end
+
+---Draw the notes again in every window that may draw them (accepts()): an annotator for each
+---buffer whose project has notes on its file, and those dropped whose buffer no window shows.
+function M.refresh()
+  local notes = require("duet.notes")
+  local live = {} ---@type table<string, { root: string, buf: integer }>
+  for _, win in ipairs(vim.api.nvim_list_wins()) do
+    if M.accepts(win) then
+      local buf = vim.api.nvim_win_get_buf(win)
+      local root = notes.root(win)
+      live[key(root, buf)] = { root = root, buf = buf }
+    end
+  end
+  for k in pairs(drawn) do
+    if not live[k] then
+      drop(k)
+    end
+  end
+  for k, at in pairs(live) do
+    local entry = drawn[k]
+    if not entry then
+      local file = notes.file_of(at.buf, at.root)
+      local store, err = notes.store(at.root)
+      if not store then
+        require("duet.log").warn("%s", err)
+      elseif file and #store:list(file) > 0 then
+        entry = make(at.root, at.buf, file, store)
+      end
+    end
+    if entry then
+      entry.annotator:render()
+    end
+  end
+end
+
+---refresh() on the next turn, once however many events ask for it in this one.
+local function schedule_refresh()
+  if scheduled then
+    return
+  end
+  scheduled = true
+  vim.schedule(function()
+    scheduled = false
+    M.refresh()
+  end)
+end
+
+---The annotators of `buf`.
+---@param buf integer
+---@return duet.notes.Drawn[]
+local function of_buf(buf)
+  local out = {}
+  for _, entry in pairs(drawn) do
+    if entry.buf == buf then
+      out[#out + 1] = entry
+    end
+  end
+  return out
+end
+
+---Set the autocommands up, once, and draw the notes on the next turn.
+function M.start()
+  if group then
+    return
+  end
+  group = vim.api.nvim_create_augroup("duet.notes", { clear = true })
+  vim.api.nvim_create_autocmd({ "BufWinEnter", "WinNew", "WinClosed", "TabEnter", "DirChanged" }, {
+    group = group,
+    desc = "duet: draw the notes in the windows that show their files",
+    callback = schedule_refresh,
+  })
+  vim.api.nvim_create_autocmd("BufFilePost", {
+    group = group,
+    desc = "duet: draw the notes of a buffer's new file",
+    callback = function(ev)
+      for _, entry in ipairs(of_buf(ev.buf)) do
+        drop(key(entry.root, entry.buf))
+      end
+      schedule_refresh()
+    end,
+  })
+  vim.api.nvim_create_autocmd("BufWipeout", {
+    group = group,
+    desc = "duet: drop the notes drawn in a buffer wiped out",
+    callback = function(ev)
+      for _, entry in ipairs(of_buf(ev.buf)) do
+        drawn[key(entry.root, entry.buf)] = nil
+        entry.annotator:detach()
+      end
+    end,
+  })
+  vim.api.nvim_create_autocmd({ "TextChanged", "InsertLeave" }, {
+    group = group,
+    desc = "duet: write the lines of the notes back to the store",
+    callback = function(ev)
+      for _, entry in ipairs(of_buf(ev.buf)) do
+        local ok, err = pcall(entry.annotator.relined, entry.annotator, ev.buf, ev.event == "TextChanged")
+        if not ok then
+          require("duet.log").warn("notes: cannot follow the edit of %s: %s", entry.file, err)
+        end
+      end
+    end,
+  })
+  vim.api.nvim_create_autocmd("FileChangedShellPost", {
+    group = group,
+    desc = "duet: draw the notes of a file read again at their stored lines",
+    callback = function(ev)
+      for _, entry in ipairs(of_buf(ev.buf)) do
+        entry.annotator:render()
+      end
+    end,
+  })
+  schedule_refresh()
+end
+
+---The annotator of the notes in window `win` (its project's, on its buffer), made when there is
+---none, and drawn. The window must take notes (duet.notes.place()).
+---@param win integer
+---@return duet.review.Annotator|nil
+---@return string|nil err the project's notes cannot be read
+function M.annotator(win)
+  local notes = require("duet.notes")
+  local buf = vim.api.nvim_win_get_buf(win)
+  local root = notes.root(win)
+  local entry = drawn[key(root, buf)]
+  if not entry then
+    local file = notes.file_of(buf, root)
+    if not file then
+      return nil, "notes: this buffer has no file"
+    end
+    local store, err = notes.store(root)
+    if not store then
+      return nil, err
+    end
+    entry = make(root, buf, file, store)
+  end
+  entry.annotator:render()
+  return entry.annotator
+end
+
+---Write the lines the notes of `root` moved to in their buffers back to the store now (an edit's
+---TextChanged may not have come yet).
+---@param root string
+function M.sync(root)
+  for _, entry in pairs(drawn) do
+    if entry.root == root then
+      entry.annotator:sync_all()
+    end
+  end
+end
+
+return M

@@ -1,0 +1,314 @@
+---@brief Notes: annotations in the revdiff format left on the lines of the files you work on, in
+--- your own code windows, across files, then sent to the project's agent as one prompt
+--- (|duet-notes|). One set per project root (the git root of a window's current directory, else
+--- that directory: the root agent sessions use), kept in a duet.Store saved under
+--- `stdpath("state")/duet/notes/` and merged with other editors' saves as a review's annotations
+--- are. They are drawn by duet.notes.draw; this module has the stores, `:Duet note` and the send.
+
+local util = require("duet.util")
+
+local M = {}
+
+local USAGE = "notes: usage: :Duet note add|file|edit|delete|send|clear"
+
+-- The words of :Duet note, in the order <Tab> offers them.
+local WORDS = { "add", "file", "edit", "delete", "send", "clear" }
+
+-- The stores whose merges draw the notes again, once each.
+---@type table<duet.Store, true>
+local watched = setmetatable({}, { __mode = "k" })
+
+---The directory the notes are saved in: `stdpath("state")/duet/notes`.
+---@return string
+function M.dir()
+  return vim.fs.joinpath(vim.fn.stdpath("state"), "duet", "notes")
+end
+
+---The project root of window `win` (default the current one): the root of its current directory
+---(duet.terminal.root()).
+---@param win? integer 0 or nil for the current window
+---@return string
+function M.root(win)
+  if win == nil or win == 0 then
+    win = vim.api.nvim_get_current_win()
+  end
+  local tab = vim.api.nvim_tabpage_get_number(vim.api.nvim_win_get_tabpage(win))
+  return require("duet.terminal").root(vim.fn.getcwd(win, tab))
+end
+
+---The file of `buf` as its notes in the project at `root` name it: relative to the root, absolute
+---outside it; nil for a buffer with no file (util.file_path()).
+---@param buf integer
+---@param root string
+---@return string|nil
+function M.file_of(buf, root)
+  local path = util.file_path(buf)
+  if not path then
+    return nil
+  end
+  return (util.relpath(path, root))
+end
+
+---The notes of the project at `root`, opened (or the one open). On its first open, a merge that
+---takes notes from another editor's save draws them again.
+---@param root string
+---@return duet.Store|nil store
+---@return string|nil err its saved file cannot be read
+function M.store(root)
+  local store_mod = require("duet.review.store")
+  local store, err = store_mod.Store.new(store_mod.key(root, "notes"), { dir = M.dir() })
+  if not store then
+    return nil, err
+  end
+  if not watched[store] then
+    watched[store] = true
+    store:on_merge(function()
+      require("duet.notes.draw").refresh()
+    end)
+  end
+  return store
+end
+
+---Whether window `win` takes notes: it shows a buffer with a real file (no scratch buffer,
+---terminal, or `duet://` buffer), in a code window that does not float, is not a review's and is
+---not a document the agent showed.
+---@param win integer
+---@return boolean|nil ok
+---@return string|nil err why not, for the user
+function M.place(win)
+  local buf = vim.api.nvim_win_get_buf(win)
+  if util.file_path(buf) == nil or not util.is_code(buf) then
+    return nil, "notes: this buffer has no file: a note goes on the lines of a file"
+  end
+  if util.is_float(win) then
+    return nil, "notes: not in a floating window"
+  end
+  if not util.is_code_window(win) then
+    return nil, "notes: not in a document the agent showed: open its file to take notes on it"
+  end
+  local ui = package.loaded["duet.review.ui"]
+  if ui and ui.is_review_window(win) then
+    return nil, "notes: not in a review: annotate it with the review's keys"
+  end
+  return true
+end
+
+---Whether Visual mode is on.
+---@return boolean
+local function in_visual()
+  return vim.fn.mode():match("^[vV\22]") ~= nil
+end
+
+---Run `fn` with the annotator of the current window, when it takes notes (place()).
+---@param fn fun(annotator: duet.review.Annotator)
+---@return boolean|nil ok
+---@return string|nil err
+local function with_annotator(fn)
+  local win = vim.api.nvim_get_current_win()
+  local ok, err = M.place(win)
+  if not ok then
+    if in_visual() then
+      vim.cmd("normal! \27")
+    end
+    return nil, err
+  end
+  local annotator, annotator_err = require("duet.notes.draw").annotator(win)
+  if not annotator then
+    return nil, annotator_err
+  end
+  fn(annotator)
+  return true
+end
+
+---The agent session of the project at `root`: the target session (duet.terminal.target()) when
+---it is the project's, else the project's most recently used one. Never started.
+---@param root string
+---@return duet.Session|nil
+---@return string|nil err none, or it is not running
+local function session_of(root)
+  local terminal = require("duet.terminal")
+  local found = terminal.target()
+  if not (found and found.root == root) then
+    found = nil
+    for _, session in ipairs(terminal.list({ side = false })) do
+      if session.root == root then
+        found = session
+        break
+      end
+    end
+  end
+  if not found then
+    return nil, "notes: no agent runs in this project: :Duet open starts one"
+  end
+  if not found:is_running() then
+    return nil, ("notes: %s has exited: :Duet open shows its output"):format(found.agent.name)
+  end
+  return found
+end
+
+---@param n integer
+---@return string
+local function count(n)
+  return ("%d note%s"):format(n, n == 1 and "" or "s")
+end
+
+---`:Duet note send`: every note of the current project, as one prompt (as a review's annotations
+---go: duet.review.deliver.review_prompt()), to the project's running agent; then they are cleared
+---(those handed over). With `paste`, the prompt is only pasted. A send that fails keeps them.
+---@param paste boolean
+---@return boolean|nil ok
+---@return string|nil err
+local function send(paste)
+  local draw = require("duet.notes.draw")
+  local root = M.root()
+  local store, err = M.store(root)
+  if not store then
+    return nil, err
+  end
+  draw.sync(root)
+  local list = store:list()
+  if #list == 0 then
+    util.notify("notes: no notes, nothing sent")
+    return true
+  end
+  local session, session_err = session_of(root)
+  if not session then
+    return nil, session_err
+  end
+  local deliver = require("duet.review.deliver")
+  local prompt = deliver.review_prompt(require("duet.review.format").format(list), list, session.agent)
+  ---@param send_err? string
+  ---@param info? duet.SendInfo
+  local function done(send_err, info)
+    local pasted = info ~= nil and info.pasted == true
+    if send_err and not pasted then
+      util.notify(("notes: sending the notes failed: %s; they are kept"):format(send_err), vim.log.levels.ERROR)
+      return
+    end
+    local cleared, clear_err = store:clear(list)
+    draw.refresh()
+    if not cleared then
+      util.notify(util.error_line("notes", clear_err), vim.log.levels.ERROR)
+    end
+    if send_err then
+      util.notify(
+        ("notes: %s; the notes are in its input box: press Enter there to send them"):format(send_err),
+        vim.log.levels.WARN
+      )
+    elseif paste then
+      util.notify(("notes: pasted %s into the agent's input box"):format(count(#list)))
+    else
+      util.notify(("notes: sent %s to the agent"):format(count(#list)))
+    end
+  end
+  return require("duet").send(prompt, { session = session, submit = not paste, on_done = done })
+end
+
+---`:Duet note clear`: remove every note of the current project, once confirmed.
+---@return boolean|nil ok
+---@return string|nil err
+local function clear()
+  local draw = require("duet.notes.draw")
+  local root = M.root()
+  local store, err = M.store(root)
+  if not store then
+    return nil, err
+  end
+  draw.sync(root)
+  local n = store:count()
+  if n == 0 then
+    util.notify("notes: no notes")
+    return true
+  end
+  local prompt = ("Clear the %s of %s?"):format(count(n), vim.fn.fnamemodify(root, ":~"))
+  vim.ui.select({ "Clear", "Keep" }, { prompt = prompt }, function(choice)
+    if choice ~= "Clear" then
+      return
+    end
+    local ok, clear_err = store:clear()
+    draw.refresh()
+    if not ok then
+      util.notify(util.error_line("notes", clear_err), vim.log.levels.ERROR)
+      return
+    end
+    util.notify(("notes: cleared %s"):format(count(n)))
+  end)
+  return true
+end
+
+---What a word of :Duet note reads of the command's options (duet.CommandOpts).
+---@class duet.notes.CmdOpts
+---@field bang? boolean
+---@field range? integer
+---@field line1? integer
+---@field line2? integer
+
+---The words of :Duet note.
+---@type table<string, fun(opts: duet.notes.CmdOpts): boolean|nil, string|nil>
+local SUBCOMMANDS = {
+  add = function(opts)
+    return with_annotator(function(annotator)
+      if in_visual() then
+        annotator:add_visual()
+      elseif (opts.range or 0) > 0 then
+        annotator:add_range(opts.line1 or 1, opts.line2 or 1)
+      else
+        annotator:add_line()
+      end
+    end)
+  end,
+  file = function()
+    return with_annotator(function(annotator)
+      annotator:add_file()
+    end)
+  end,
+  edit = function()
+    return with_annotator(function(annotator)
+      annotator:edit()
+    end)
+  end,
+  delete = function()
+    return with_annotator(function(annotator)
+      annotator:delete()
+    end)
+  end,
+  send = function(opts)
+    return send(opts.bang == true)
+  end,
+  clear = function()
+    return clear()
+  end,
+}
+
+---`:Duet note add|file|edit|delete|send|clear` (|:Duet-note|).
+---@param args string[]
+---@param opts? duet.CommandOpts
+---@return boolean|nil ok
+---@return string|nil err
+function M.cmd(args, opts)
+  local run = SUBCOMMANDS[args[1] or ""]
+  if not run then
+    return nil, USAGE
+  end
+  if args[2] ~= nil then
+    return nil, ("notes: %s takes no arguments"):format(args[1])
+  end
+  require("duet.notes.draw").start()
+  local given = opts or {}
+  return run({ bang = given.bang, range = given.range, line1 = given.line1, line2 = given.line2 })
+end
+
+---Complete `:Duet note`: its words, as the first one.
+---@param arglead string
+---@param args? string[] the complete words before it
+---@return string[]
+function M.complete(arglead, args)
+  if args and #args > 0 then
+    return {}
+  end
+  return vim.tbl_filter(function(word)
+    return vim.startswith(word, arglead)
+  end, WORDS)
+end
+
+return M
