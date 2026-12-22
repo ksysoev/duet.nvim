@@ -155,6 +155,7 @@ local function edit_file(c)
 end
 
 range[":{range}Duet send gives the range to {this}"] = function()
+  -- Sent {this} is the reference alone: the lines go only into get_context (and typed placeholders).
   edit_file(range_child)
   e.cmd(range_child, "3,5Duet send explain {this}")
   e.wait_for_terminal(range_child, "echo: explain a.lua:L3-L5")

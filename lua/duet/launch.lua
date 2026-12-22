@@ -1125,6 +1125,9 @@ M.register_system_prompt(
     .. "with the path and lines, so the editor shows them; the focus stays in this terminal unless it floats. When the "
     .. 'user refers to the editor without details ("this", "here", "the selection", "this '
     .. 'error"), call `get_context` to read their file, cursor, selection and diagnostics. '
+    .. "Placeholders in the user's prompt (such as `{this}`) that the editor context duet added "
+    .. "to the prompt already answers need no `get_context` call; read a file only for code that "
+    .. "context does not carry. "
     .. "For longer content the user should read (an explanation, a table, a report or summary), or "
     .. 'when they ask to see something "in a buffer", call `show` with a title and markdown content; '
     .. "the same title replaces it."
