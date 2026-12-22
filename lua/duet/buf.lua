@@ -314,10 +314,12 @@ function M.wrap(text, width)
           out[#out + 1] = cur
           cur = ""
         end
+        -- Grow the piece forward while its prefix still fits, measuring the prefix itself (a
+        -- sum of character widths miscounts combining marks and joined emoji): one pass.
         local n = vim.fn.strchars(word)
-        local take = n
-        while take > 1 and vim.fn.strdisplaywidth(vim.fn.strcharpart(word, 0, take)) > room do
-          take = take - 1
+        local take = 1
+        while take < n and vim.fn.strdisplaywidth(vim.fn.strcharpart(word, 0, take + 1)) <= room do
+          take = take + 1
         end
         out[#out + 1] = vim.fn.strcharpart(word, 0, take)
         word = vim.fn.strcharpart(word, take)
