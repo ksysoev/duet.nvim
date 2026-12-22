@@ -53,7 +53,7 @@ local doc_tab
 ---@type duet.show.Entry[]
 local history = {}
 
--- The files duet loaded read-only, with the `q` mapping, until they leave the document
+-- The files duet loaded read-only, with the `q` and `a` mappings, until they leave the document
 -- window (see release()): the 'readonly' Neovim gave each when it loaded (e.g. true for a
 -- file without write permission), which release() puts back.
 ---@type table<integer, { readonly: boolean }>
@@ -166,14 +166,24 @@ local function in_doc_window(buf)
   return false
 end
 
----Set the `q` mapping of a content buffer: close the window it is in.
+---Open the document of the current window as a document review (|duet-review-document|), as
+---`:Duet annotate` does there, for the `a` mappings; an error is shown.
+function M.annotate_current()
+  local ok, err = require("duet.review.session").cmd_annotate({})
+  if not ok then
+    require("duet.util").notify(err or "show: cannot annotate the document", vim.log.levels.ERROR)
+  end
+end
+
+---Set the `q` and `a` mappings of a content buffer: close the window it is in, and annotate it.
 ---@param buf integer
 local function map_q_content(buf)
   vim.keymap.set("n", "q", M.close_current, { buffer = buf, nowait = true, desc = "duet: close the document" })
+  vim.keymap.set("n", "a", M.annotate_current, { buffer = buf, nowait = true, desc = "duet: annotate the document" })
 end
 
----Set the `q` mapping of a file duet loaded: close the document window when it is the
----current one, else `q` as usual (macros keep working).
+---Set the `q` and `a` mappings of a file duet loaded: in the document window, close it and
+---annotate the file; elsewhere `q` and `a` as usual (macros keep working).
 ---@param buf integer
 local function map_q_file(buf)
   vim.keymap.set("n", "q", function()
@@ -182,6 +192,12 @@ local function map_q_file(buf)
     end
     return "q"
   end, { buffer = buf, expr = true, nowait = true, desc = "duet: close the document, in the document window" })
+  vim.keymap.set("n", "a", function()
+    if is_doc_window(vim.api.nvim_get_current_win()) then
+      return "<Cmd>lua require('duet.show').annotate_current()<CR>"
+    end
+    return "a"
+  end, { buffer = buf, expr = true, nowait = true, desc = "duet: annotate the document, in the document window" })
 end
 
 ---Put `lines` in the content buffer `buf`, which is not modifiable otherwise, also when
@@ -245,7 +261,7 @@ end
 
 ---The buffer of the file at `path`: one the user has loaded is used as it is; else duet
 ---loads it read-only (as `:view` does, without the swap file's prompt: see
----duet.buf.load_file()) and maps `q`.
+---duet.buf.load_file()) and maps `q` and `a`.
 ---@param path string absolute
 ---@return integer|nil buf
 ---@return string|boolean loaded_now duet loaded it now; on failure, why
@@ -267,7 +283,7 @@ local function file_buffer(path)
   return buf, true
 end
 
----Give back the file `buf` duet loaded read-only: 'readonly' as Neovim loaded it and no `q` mapping. For
+---Give back the file `buf` duet loaded read-only: 'readonly' as Neovim loaded it and no `q` or `a` mapping. For
 ---when it leaves the document window.
 ---@param buf integer
 local function release(buf)
@@ -281,6 +297,7 @@ local function release(buf)
   end
   vim.bo[buf].readonly = loaded.readonly
   pcall(vim.keymap.del, "n", "q", { buffer = buf })
+  pcall(vim.keymap.del, "n", "a", { buffer = buf })
 end
 
 ---Let go of the file `buf` after its document window closed, unless a document window of
@@ -854,6 +871,21 @@ end
 ---@return boolean
 function M.is_document_window(win)
   return is_doc_window(win)
+end
+
+---The title of the content document `buf` (`duet://show/<title>`, ` (2)` included), nil for any other
+---buffer, a file shown included.
+---@param buf integer
+---@return string|nil
+function M.content_title(buf)
+  if not doc_bufs[buf] or not vim.api.nvim_buf_is_valid(buf) or vim.bo[buf].buftype ~= "nofile" then
+    return nil
+  end
+  local name = vim.api.nvim_buf_get_name(buf)
+  if not vim.startswith(name, PREFIX) then
+    return nil
+  end
+  return name:sub(#PREFIX + 1)
 end
 
 ---Close the document window: `win`, or the current tab's. In the last window of the last

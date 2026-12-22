@@ -1518,7 +1518,10 @@ diagrams ~
     Annotate a document, without a diff (|duet-review-document|): the file
     at {path} (relative to the current directory, or absolute), or, without
     {path}, the buffer of the code window as it is now (saved or not; a
-    buffer without a name is titled `untitled`). Then send your annotations
+    buffer without a name is titled `untitled`). In the window of a
+    document the agent showed (|duet-tools-show|), without {path}, that
+    document as it is shown, as `a` there opens it: titled with its title
+    (|duet.show()|), or a file's with the file's path. Then send your annotations
     to the agent as |:Duet-review| does: `q` sends them and closes the
     review, `Q` throws them away, `O` sends them and keeps the review open.
     The title of the annotations is the file's path relative to the
@@ -1902,13 +1905,13 @@ require("duet").show({opts})                                    *duet.show()*
     - `path`     `string`: a regular file to show instead: absolute,
                  `~/…`, or relative to `root` (not a directory, FIFO or
                  device). A file you have not loaded is loaded read-only
-                 (as |:view| does), with the `q` mapping below, until it
+                 (as |:view| does), with the `q` and `a` mappings below, until it
                  leaves the document windows: once another window shows
                  it (a split of the document window included), or the
                  last document window showing it closes (`q`, |:quit|,
                  |CTRL-W_c|, |:only| in another window, |:tabclose|),
                  'readonly' is as Neovim loaded it (on for a file you
-                 cannot write) and `q` is Vim's again. When that window
+                 cannot write) and `q` and `a` are Vim's again. When that window
                  closes and no other
                  window shows it, an unchanged file is unloaded, so a
                  later show or |:Duet-history| loads it read-only again. A
@@ -1943,7 +1946,11 @@ require("duet").show({opts})                                    *duet.show()*
     document that took a start screen's window gives the window back: the
     start screen again, or an empty buffer once that is gone. When
     the window cannot be closed (e.g. a changed file with 'nohidden'), `q`
-    says why. If the focus cannot move to the document (e.g. from the
+    says why. `a` in Normal mode, where `q` is mapped, opens the document as
+    a document review (|duet-review-document|) in a new tab, the text as it
+    is shown now, as |:Duet-annotate| without a path does there: a content
+    document is titled with its title, a file with its path relative to
+    the project root. The document stays open in its window. If the focus cannot move to the document (e.g. from the
     command-line window), it is still shown. Returns
     the buffer, or `nil` and an error message; after an error the focus is
     back in the tab and window it was in, and no tab is left over.
@@ -3399,6 +3406,12 @@ The tools ~
                it. Returns "shown"
                at once; errors: bad arguments, "no such file", a
                directory or another file that is not a regular one. Reopen recent documents with |:Duet-history|.
+               In the document's window, `q` closes it and `a` opens it
+               as a document review (|duet-review-document|, as
+               |:Duet-annotate| does), titled with the document's title,
+               or a file's path relative to the project root; the
+               document stays open. Neither key is mapped in a file you
+               had loaded yourself.
 
                                                 *duet-tools-request_review*
   `request_review` Ask you to review the agent's changes, and wait for
@@ -6520,7 +6533,8 @@ of a `discard` or `failed` entry, as an ordinary review: the entry's
 Documents ~
                                                         *duet-review-document*
 A document review annotates a text without a diff: a plan, a spec, any
-file. |:Duet-annotate| opens one, and so does the agent with
+file. |:Duet-annotate| opens one, `a` in a document the agent showed
+(|duet-tools-show|) too, and so does the agent with
 |duet-tools-review_document|. It is a review as above, in a new tab, with
 these differences:
 - No file panel: a header across the top of the tab shows the label,
