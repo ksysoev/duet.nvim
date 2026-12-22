@@ -1197,7 +1197,7 @@ end)
 
 -- Typed placeholders (|duet-context-typed|): an agent that runs the hook `prompt_context` gets
 -- their context when the user submits the prompt; one that does not (no `prompt_hook`, or its
--- `hook_off` says why) is told to fetch it with `get_context`.
+-- `hook_off` says why, e.g. for the CLI's version) is told to fetch it with `get_context`.
 M.register_system_prompt("placeholders", function(_, hooks)
   if not require("duet.config").get().placeholders.enabled then
     return nil

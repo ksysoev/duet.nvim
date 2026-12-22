@@ -21,7 +21,7 @@ codex.lua                  -- Codex CLI: every setting as a `-c` TOML override, 
 codex/screen.lua           -- Codex's screen: the composer, its input rows, dialogs, busy (pure)
 copilot.lua                -- GitHub Copilot CLI: MCP config, skills, hooks and system prompt as files in the run dir
 copilot/screen.lua         -- Copilot CLI's screen: the input box, its input rows, dialogs, busy (pure)
-opencode.lua               -- opencode (v1 and v2): config in `OPENCODE_CONFIG_CONTENT`, status through a plugin
+opencode.lua               -- opencode (v1 and v2): `OPENCODE_CONFIG_CONTENT`; status and v2's prompt hook in a plugin
 opencode/screen.lua        -- opencode's screen: the input box, its input rows, dialogs, busy (pure)
 opencode/jsonc.lua         -- JSONC (pure)
 opencode/ordered.lua       -- JSON that keeps an object's key order (pure)
@@ -96,8 +96,8 @@ pi/screen.lua              -- pi's screen: the input box between its rules, dial
   `command` the hook bridge (`launch.hook_command(name)`): the adapter writes them in the agent's format, so agent event
   names never leave it.
 - **`hook_off(name, version?)`** says why this instance (the user's `cmd`, `args`, `env`; the CLI's version when
-  known) cannot run a duet hook, e.g. the user passes their own `--settings` (Claude); `launch.spec()` then leaves
-  the hook out, and the adapter's health says so.
+  known) cannot run a duet hook, e.g. the user passes their own `--settings` (Claude), or opencode v1 has no prompt
+  hook; `launch.spec()` then leaves the hook out, and the adapter's health says so.
 - **Plan review**: `read_plan(payload)` finds the plan and `plan_decision(decision?, reason?, payload?)` answers in
   the agent's format. Both pure: no I/O (reading the editor's environment, as Copilot's `COPILOT_HOME`, is fine).
 - **Questions**: `read_questions(payload)` gives the questions in the MCP tool ask_user's shape (the core

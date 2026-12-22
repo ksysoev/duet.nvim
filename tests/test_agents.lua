@@ -1056,6 +1056,18 @@ T["hook_off()"]["gives the hook's name to the adapter"] = function()
   eq(seen, { "x", "plan_review" })
 end
 
+T["hook_off()"]["gives the agent's version to the adapter"] = function()
+  local seen = {}
+  agents().register(fake("x", {
+    hook_off = function(_, name, version)
+      seen[#seen + 1] = { name, version }
+    end,
+  }))
+  agents().hook_off(assert(agents().get("x")), "prompt_context", "2.0.0")
+  agents().hook_off(assert(agents().get("x")), "prompt_context")
+  eq(seen, { { "prompt_context", "2.0.0" }, { "prompt_context", nil } })
+end
+
 T["read_conversation()"] = MiniTest.new_set()
 
 -- What read_conversation() gives for an adapter whose read_conversation is `fn` (nil: none).
