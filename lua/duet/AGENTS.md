@@ -72,7 +72,7 @@ status.lua                 -- agent status for a statusline and notifications
 diagrams.lua               -- Mermaid diagrams rendered as text by an external CLI
 title.lua                  -- the terminal title from the most urgent session
 plan.lua                   -- plan review: the hook plan_review's handler
-history.lua                -- review history: saved reviews, :Duet history
+history.lua                -- review history: saved reviews and notes, :Duet history
 notes/init.lua             -- notes: a store per project root, :Duet note, the send and the clear
 notes/draw.lua             -- notes drawn in the code windows: an annotator per root and buffer, following edits
 ```

@@ -3,6 +3,8 @@
 -- drawn there, following the edits, saved per project; `:Duet note send` hands them all to the
 -- project's agent as one prompt, then clears them. The agent's terminal runs the Claude-like
 -- fake, which records each prompt it takes in (`e.prompts`).
+-- Issue #499: notes sent or cleared are saved in the review history (`kind: notes`), listed and
+-- resent by `:Duet history`.
 
 local MiniTest = require("mini.test")
 local e = dofile("tests/e2e/helpers.lua")
@@ -402,6 +404,148 @@ set[":Duet note clear asks first, then removes every note of the project"] = fun
   eq(drawn("b.lua"), {})
   e.cmd(child, "Duet note clear")
   wait_note("notes: no notes")
+end
+
+-- Notes in the review history (#499) ---------------------------------------------------------
+
+---The project's history files, by name: `{ front, text }`, front the front matter's fields.
+---@return table[]
+local function history()
+  return child.lua([[
+    local H = require("duet.history")
+    local dir = H.repo_dir(require("duet.terminal").root())
+    local out = {}
+    for _, path in ipairs(vim.fn.sort(vim.fn.glob(dir .. "/*.md", true, true))) do
+      local f = assert(io.open(path, "rb"))
+      local data = f:read("*a")
+      f:close()
+      local head, text = data:match("^%-%-%-\n(.-\n)%-%-%-\n\n(.*)$")
+      local front = {}
+      for key, value in assert(head, data):gmatch("([%w_]+): ([^\n]*)\n") do
+        front[key] = value
+      end
+      front.date = nil
+      out[#out + 1] = { front, text }
+    end
+    return out
+  ]])
+end
+
+---Wait until the project has `n` history files; return them.
+---@param n integer
+---@return table[]
+local function wait_history(n)
+  local files
+  if not h.wait(function()
+    files = history()
+    return #files == n
+  end, e.TIMEOUT) then
+    error(("expected %d history files, got %s"):format(n, vim.inspect(files)), 2)
+  end
+  return files
+end
+
+---Stub vim.ui.select in the child: it records the labels of the items in `_G.picked`, then
+---picks item `pick` (nil: none).
+---@param pick? integer
+local function stub_select(pick)
+  child.lua(
+    [[
+    local pick = ...
+    _G.picked = nil
+    vim.ui.select = function(items, opts, on_choice)
+      _G.picked = vim.tbl_map(opts.format_item or tostring, items)
+      on_choice(pick and items[pick] or nil)
+    end
+  ]],
+    { pick }
+  )
+end
+
+local SENT = "## a.lua:3 ( )\nfix a\n"
+
+---Add a note on a.lua:3, open the agent and send it; wait until it is saved in the history.
+---@return table[] files the history
+local function send_one()
+  two_files()
+  add({ "3G", "\\n" }, "fix a")
+  open_agent()
+  e.cmd(child, "Duet note send")
+  eq(e.wait_for_prompts(child, 1), { HEADER .. "\n\n" .. SENT })
+  wait_note("notes: sent 1 note to the agent")
+  return wait_history(1)
+end
+
+set[":Duet note send saves the notes sent in the history, kind notes, listed by :Duet history"] = function()
+  local files = send_one()
+  eq(files, { { { scope = "notes", agent = "claude", outcome = "submit", kind = "notes" }, SENT } })
+  if e.mode(child) == "t" then
+    e.normal_mode(child)
+  end
+  stub_select()
+  e.cmd(child, "Duet history")
+  local labels = child.lua_get("_G.picked")
+  eq(#labels, 1)
+  eq(labels[1]:match("^notes        %d%d%d%d%-%d%d%-%d%d %d%d:%d%d:%d%d  (.*)$"), "notes  submit, claude")
+end
+
+set[":Duet history resend of a notes entry sends the same prompt again"] = function()
+  send_one()
+  if e.mode(child) == "t" then
+    e.normal_mode(child)
+  end
+  stub_select(1)
+  e.cmd(child, "Duet history resend")
+  eq(e.wait_for_prompts(child, 2), { HEADER .. "\n\n" .. SENT, HEADER .. "\n\n" .. SENT })
+end
+
+set[":Duet note clear saves the notes cleared in the history, outcome discard"] = function()
+  two_files()
+  add({ "3G", "\\n" }, "fix a")
+  stub_select(1)
+  e.cmd(child, "Duet note clear")
+  wait_note("notes: cleared 1 note")
+  eq(wait_history(1), { { { scope = "notes", agent = "none", outcome = "discard", kind = "notes" }, SENT } })
+end
+
+set["a send that fails saves outcome failed, and the notes are kept"] = function()
+  child.lua(
+    "require('duet').setup(vim.tbl_deep_extend('force', require('duet.config').user_opts(), ...))",
+    { { send = { ready_timeout_ms = 300, on_ready_timeout = "fail" } } }
+  )
+  -- The agent is never ready: the send fails.
+  child.lua("vim.env.FAKE_AGENT_READY_FILE = ...", { child.home .. "/ready" })
+  two_files()
+  add({ "3G", "\\n" }, "fix a")
+  e.cmd(child, "Duet")
+  e.wait_for_mode(child, "t")
+  e.normal_mode(child)
+  e.type(child, "<C-w>p")
+  e.cmd(child, "Duet note send")
+  eq(wait_note("notes: sending the notes failed: "), vim.log.levels.ERROR)
+  eq(notes(), { { "a.lua:3", "fix a" } })
+  eq(wait_history(1), { { { scope = "notes", agent = "claude", outcome = "failed", kind = "notes" }, SENT } })
+  eq(e.prompts(child), {})
+end
+
+set["with history.enabled false, neither a send nor a clear is saved"] = function()
+  child.lua(
+    "require('duet').setup(vim.tbl_deep_extend('force', require('duet.config').user_opts(), ...))",
+    { { history = { enabled = false } } }
+  )
+  two_files()
+  add({ "3G", "\\n" }, "fix a")
+  open_agent()
+  e.cmd(child, "Duet note send")
+  e.wait_for_prompts(child, 1)
+  wait_note("notes: sent 1 note to the agent")
+  eq(e.where(child).terminal, false)
+  add({ "3G", "\\n" }, "fix again")
+  stub_select(1)
+  e.cmd(child, "Duet note clear")
+  wait_note("notes: cleared 1 note")
+  eq(notes(), {})
+  eq(history(), {})
 end
 
 set[":Duet note without a word, or with an unknown one, shows its usage"] = function()

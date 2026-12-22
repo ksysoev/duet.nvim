@@ -129,6 +129,7 @@ end
 local kind_cases = {
   { name = "plan is saved", kind = "plan", line = "kind: plan\n", want = "plan" },
   { name = "explain is saved", kind = "explain", line = "kind: explain\n", want = "explain" },
+  { name = "notes is saved", kind = "notes", line = "kind: notes\n", want = "notes" },
   { name = "review: no key", kind = "review", line = "", want = "review" },
   { name = "none: no key", line = "", want = "review" },
   {
@@ -281,6 +282,8 @@ end
 local parse_kind_cases = {
   { name = "kind plan", lines = "kind: plan\n", want = "plan" },
   { name = "kind explain", lines = "kind: explain\n", want = "explain" },
+  { name = "kind notes", lines = "kind: notes\n", want = "notes" },
+  { name = "kind notes wins over read_only", lines = "kind: notes\nread_only: true\n", want = "notes" },
   { name = "an older kind walkthrough is a kind it does not know", lines = "kind: walkthrough\n", want = "review" },
   {
     name = "an older kind walkthrough, read_only true",
