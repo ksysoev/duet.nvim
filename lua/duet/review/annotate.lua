@@ -1440,14 +1440,21 @@ function Annotator:draw_pads()
   self.pad:draw(self.ns, list)
 end
 
+---Clear the annotations drawn, the kept anchors among them, and the autocommands but the
+---input's, which stays open: the next render() draws them at their stored lines (e.g. after
+---their buffer was read again, which left the marks where they were, not with their lines).
+function Annotator:reset()
+  self.kept = {}
+  self:clear()
+  self.guests = {}
+end
+
 ---Clear the annotations drawn, close the input and drop the autocommands.
 function Annotator:detach()
   if self.input then
     self.input.finish(false, false)
   end
-  self.kept = {}
-  self:clear()
-  self.guests = {}
+  self:reset()
   pcall(vim.api.nvim_del_augroup_by_id, self.group)
 end
 

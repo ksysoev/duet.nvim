@@ -1001,4 +1001,65 @@ set["two notes never end up on one place: a move onto another note's place leave
   wait_note("notes: 2 notes went stale, their lines are gone (a.lua): still sent at their old lines")
 end
 
+set["a buffer with unsaved changes loaded again over them (W12's Load) draws its notes where their text is"] = function()
+  e.write_file(child, "a.lua", FUNC)
+  e.cmd(child, "edit a.lua")
+  add(":3<CR>:Duet note add<CR>", "rename run")
+  -- An unsaved change of another line; the user's choice when the file changes on disk: Load.
+  e.type(child, "GAx<Esc>")
+  eq(child.lua_get("vim.bo.modified"), true)
+  child.lua([[
+    vim.api.nvim_create_autocmd("FileChangedShell", {
+      callback = function()
+        vim.v.fcs_choice = "reload"
+      end,
+    })
+  ]])
+  changed_on_disk("a.lua", vim.list_extend({ "-- one", "-- two", "-- three" }, vim.deepcopy(FUNC)))
+  local sign = signs()
+  wait_drawn("a.lua", { { 6, "sign", sign }, { 6, "text", sign .. " rename run" } })
+  eq(notes(), { { "a.lua:6", "rename run" } })
+end
+
+set["a note's input open while its file is read again stays open, and saves the note"] = function()
+  two_files()
+  e.type(child, "3G", "\\n")
+  e.wait_for_mode(child, "i")
+  e.type(child, "fix a")
+  -- Read again under the input, as duet's watcher does while the user types.
+  local lines = { "line 1", "line 2", "line 3", "line 4", "line five" }
+  on_disk("a.lua", lines)
+  child.lua("vim.cmd.checktime()")
+  e.wait_for_buffer(child, "a.lua", lines)
+  eq(child.lua_get("vim.api.nvim_win_get_config(0).relative ~= ''"), true)
+  eq(e.mode(child), "i")
+  e.type(child, "<C-s>")
+  h.wait(function()
+    return #notes() > 0
+  end, e.TIMEOUT)
+  eq(notes(), { { "a.lua:3", "fix a" } })
+  local sign = signs()
+  wait_drawn("a.lua", { { 3, "sign", sign }, { 3, "text", sign .. " fix a" } })
+end
+
+set["a note on a new file, not written yet, is not stale"] = function()
+  child.lua([[vim.keymap.set({ "n", "x" }, "<leader>n", "<Plug>(duet-note-add)")]])
+  -- Opened before duet's notes start, then one opened after.
+  e.cmd(child, "edit new.lua")
+  e.type(child, "ione<CR>two<Esc>")
+  add({ "2G", "\\n" }, "fix two")
+  e.cmd(child, "edit other.lua")
+  e.type(child, "ithree<Esc>")
+  add({ "1G", "\\n" }, "fix three")
+  e.cmd(child, "Duet note list")
+  eq(qf_texts(), { "fix two", "fix three" })
+  h.settle(200)
+  eq(
+    vim.tbl_filter(function(n)
+      return n.msg:find("went stale", 1, true) ~= nil
+    end, e.notes(child)),
+    {}
+  )
+end
+
 return T

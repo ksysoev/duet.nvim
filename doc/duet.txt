@@ -6769,14 +6769,16 @@ the comments again. It holds until Neovim exits.
                                                             *duet-notes-stale*
 Moved and stale notes ~
 A note keeps the text of its lines as the file on disk has them, and where
-they are: taken when you add the note or save its text (from the buffer),
-and each time you write the buffer. When the file changes outside its
+they are: taken when you add the note (from the buffer), and each time you
+write the buffer; saving the text of a note that is not stale keeps them.
+When the file changes outside its
 buffer (a `git pull`, the agent's edit, an edit while Neovim was closed),
 or unsaved edits are thrown away (|:edit!|, or `:qa!` and a new Neovim),
 the note goes where that text is now. The search runs when a buffer with
-notes is loaded (also in a new Neovim), read again (|:checktime|, duet's
-watcher, |duet-watch|) or reloaded with `:e!`, and only while the buffer
-has no unsaved changes. It looks for every line of the note at once, the
+notes is loaded (also in a new Neovim) while it has no unsaved changes,
+read again (|:checktime|, duet's watcher, |duet-watch|, also when you load
+the file over unsaved changes) or reloaded with `:e!`; an open note's input
+stays open. It looks for every line of the note at once, the
 same text exactly: at the line it was on, else the nearest place within
 100 lines either way (the earlier one of two as near), else a place that
 is the only one in the whole file.
@@ -6786,14 +6788,17 @@ file as it was, drawn there (on the last line when the file is shorter)
 with |duet-config-notes-stale_sign| and |hl-DuetNoteStale|, its comment
 starts with `[stale]` in `:Duet note list`, and `:Duet note send` still
 sends it at that line. One warning names the files of the notes that went
-stale. A note on a file deleted from disk is stale too (seen by `list`,
+stale. A note on a file deleted from disk is stale too, not one on a new
+file you have not written yet (seen by `list`,
 `next`, `prev`, `send`, and when Neovim sees the file changed). A stale
 note is current again when its text is back in the file (the next search,
 or a write of the buffer), or once you save its text (`:Duet note edit`, or
 `add` on its line): then at the line it is drawn on, with that line's
-text. A file's note has no lines: it is never stale. Two notes never end
-up on one place: a note whose text is found where another note stays
-stays where it was, stale.
+text. A stale note moved by your edits keeps its new line when you write
+the buffer. A file's note has no lines: it is never stale. Two notes never
+end up on one place: a note whose text is found where another note stays,
+or where another note's text is found too, stays where it was, stale; two
+notes whose lines traded places trade places.
 
 Browsing them ~
 `:Duet note list` puts every note of the current project in the |quickfix|

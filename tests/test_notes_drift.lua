@@ -131,7 +131,52 @@ T["check()"]["a move onto a place another note keeps leaves the one that moves s
   eq(got, { { { "1", true, 1 }, { "3", true, 3 } }, 2 })
 end
 
-T["written()"] = function()
+T["check()"]["two notes whose lines traded places trade places"] = function()
+  local got = child.lua([[
+    buf({ "a", "b", "c" })
+    note(1)
+    note(3)
+    set({ "c", "b", "a" })
+    local newly = D.check(store, "a.lua", buffer)
+    return { state(), vim.tbl_map(function(a) return a.text end, store:list()), #newly }
+  ]])
+  eq(got, { { { "1", false, 1 }, { "3", false, 3 } }, { "n3", "n1" }, 0 })
+end
+
+T["check()"]["two notes whose lines are found at one place both stay, stale"] = function()
+  local got = child.lua([[
+    buf({ "a", "b", "a" })
+    note(1)
+    note(3)
+    set({ "x", "a", "x", "x" })
+    local newly = D.check(store, "a.lua", buffer)
+    return { state(), #newly }
+  ]])
+  eq(got, { { { "1", true, 1 }, { "3", true, 3 } }, 2 })
+end
+
+T["check()"]["compares a line that is not valid UTF-8 as the store keeps it"] = function()
+  local got = child.lua([[
+    buf({ "a", "b\255", "c" })
+    note(2)
+    local updates = 0
+    local update = store.update
+    store.update = function(...)
+      updates = updates + 1
+      return update(...)
+    end
+    D.written(store, "a.lua", buffer, function() return false end)
+    store.update = update
+    set({ "x", "a", "b\255", "c" })
+    local newly = D.check(store, "a.lua", buffer)
+    return { updates, state(), #newly }
+  ]])
+  eq(got, { 0, { { "3", false, 3 } }, 0 })
+end
+
+T["written()"] = MiniTest.new_set()
+
+T["written()"]["a stale note whose lines are back is current there; a kept one is left alone"] = function()
   local got = child.lua([[
     buf({ "a", "b", "c" })
     local current = note(1)
@@ -151,7 +196,26 @@ T["written()"] = function()
   eq(got, { true, { { "2", false, 2 }, { "4", false, 4 } }, { { "2", false, 2 }, { "4", false, 4 } } })
 end
 
-T["make_current()"] = function()
+T["written()"]["a stale note moved by edits is saved at its place now, where check() keeps it"] = function()
+  local got = child.lua([[
+    buf({ "a", "b", "c" })
+    local id = note(2)
+    set({ "a", "c" })
+    D.check(store, "a.lua", buffer)
+    -- Two lines typed above it, which it followed, then written.
+    set({ "new", "new", "a", "c" })
+    store:update(id, { start_line = 4 })
+    D.written(store, "a.lua", buffer, function() return false end)
+    local after = state()
+    D.check(store, "a.lua", buffer)
+    return { after, state(), store:get(id).saved }
+  ]])
+  eq(got, { { { "4", true, 4 } }, { { "4", true, 4 } }, { start_line = 4, lines = { "b" } } })
+end
+
+T["make_current()"] = MiniTest.new_set()
+
+T["make_current()"]["a stale note is current where it is drawn, with its lines there"] = function()
   local got = child.lua([[
     buf({ "a", "b", "c", "d" })
     local id = note(3, 4)
@@ -164,7 +228,25 @@ T["make_current()"] = function()
   eq(got, { { { "3-4", true, 3 } }, { { "2", false, 2 } }, { start_line = 2, lines = { "b" } } })
 end
 
-T["check_missing()"] = function()
+T["make_current()"]["a current note's text saved over unsaved edits keeps its lines on disk"] = function()
+  local got = child.lua([[
+    buf({ "a", "b", "c" })
+    local id = note(2)
+    -- Its line edited, not written; then its text saved.
+    set({ "a", "B", "c" })
+    D.make_current(store, id, buffer)
+    local saved = store:get(id).saved
+    -- The edit thrown away (:e!).
+    set({ "a", "b", "c" })
+    local newly = D.check(store, "a.lua", buffer)
+    return { saved, state(), #newly }
+  ]])
+  eq(got, { { start_line = 2, lines = { "b" } }, { { "2", false, 2 } }, 0 })
+end
+
+T["check_missing()"] = MiniTest.new_set()
+
+T["check_missing()"]["marks stale the line notes of a file gone from disk"] = function()
   local got = child.lua([[
     local root = vim.fn.stdpath("state") .. "/root"
     vim.fn.mkdir(root, "p")
@@ -188,6 +270,22 @@ T["check_missing()"] = function()
     return a[1] < b[1]
   end)
   eq(got[3], { { "abs", true }, { "f", false }, { "g", true }, { "h", false } })
+end
+
+T["check_missing()"]["the notes of a new file a buffer holds, not written yet, are not stale"] = function()
+  local got = child.lua([[
+    local root = vim.fn.stdpath("state") .. "/root"
+    vim.fn.mkdir(root, "p")
+    local b = vim.fn.bufadd(root .. "/new.lua")
+    vim.fn.bufload(b)
+    store:add({ file = "new.lua", side = " ", start_line = 1, text = "n" })
+    D.new_file(b, true)
+    local new = #D.check_missing(store, root)
+    -- Written, then deleted: stale.
+    D.new_file(b, false)
+    return { new, #D.check_missing(store, root) }
+  ]])
+  eq(got, { 0, 1 })
 end
 
 T["warn()"] = function()

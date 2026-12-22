@@ -20,11 +20,14 @@
 --- editor session.
 ---
 --- A file changed outside its buffer moves its notes by their text (duet.notes.drift): an
---- annotator made for a buffer that is not modified checks its notes first, so a buffer loaded,
---- read again (BufReadPost: its annotator is dropped without writing its marks back, which the
---- reload left where they were, and made again) or reloaded with `:e!` draws them where their
---- text is now. A write (BufWritePost) takes their lines as their reference. A stale note is
---- drawn with `notes.stale_sign` and DuetNoteStale.
+--- annotator made for a buffer that is not modified checks its notes first, so a buffer loaded
+--- draws them where their text is now; so does one read again or reloaded with `:e!`
+--- (BufReadPost: its annotator's marks, which the reload left where they were, are dropped
+--- without being written back, its notes checked, also when the buffer is still 'modified', and
+--- drawn again; an open input stays). A write (BufWritePost) takes their lines as their
+--- reference. A stale note is drawn with `notes.stale_sign` and DuetNoteStale. The notes of a new
+--- file not written yet (BufNewFile, or a buffer whose file is not on disk when start() runs)
+--- are not stale for their file missing (duet.notes.drift.new_file()).
 
 local util = require("duet.util")
 
@@ -281,6 +284,13 @@ function M.start()
     return
   end
   group = vim.api.nvim_create_augroup("duet.notes", { clear = true })
+  -- The new files opened before: a buffer whose file is not on disk.
+  for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+    local path = vim.api.nvim_buf_is_loaded(buf) and util.file_path(buf)
+    if path and not vim.uv.fs_stat(path) then
+      require("duet.notes.drift").new_file(buf, true)
+    end
+  end
   vim.api.nvim_create_autocmd({ "BufWinEnter", "WinNew", "WinClosed", "TabEnter", "DirChanged" }, {
     group = group,
     desc = "duet: draw the notes in the windows that show their files",
@@ -343,12 +353,23 @@ function M.start()
     group = group,
     desc = "duet: move the notes of a file read again to where their text is",
     callback = function(ev)
+      local drift = require("duet.notes.drift")
+      drift.new_file(ev.buf, false)
       for _, entry in ipairs(of_buf(ev.buf)) do
         -- Not written back: the reload left the marks where they were, not with their lines.
-        drawn[key(entry.root, entry.buf)] = nil
-        entry.annotator:detach()
-        show(make(entry.root, entry.buf, entry.file, entry.annotator.store))
+        -- The annotator stays, so a note's input open stays too. Checked even when 'modified'
+        -- is still set (W12's "Load"): the buffer holds the file as read.
+        entry.annotator:reset()
+        drift.warn(drift.check(entry.annotator.store, entry.file, entry.buf))
+        show(entry)
       end
+    end,
+  })
+  vim.api.nvim_create_autocmd("BufNewFile", {
+    group = group,
+    desc = "duet: a note of a new file, not written yet, is not stale",
+    callback = function(ev)
+      require("duet.notes.drift").new_file(ev.buf, true)
     end,
   })
   vim.api.nvim_create_autocmd("BufWritePost", {
@@ -360,6 +381,7 @@ function M.start()
       if vim.fn.fnamemodify(ev.match, ":p") ~= vim.fn.fnamemodify(name, ":p") then
         return
       end
+      require("duet.notes.drift").new_file(ev.buf, false)
       for _, entry in ipairs(of_buf(ev.buf)) do
         local annotator = entry.annotator
         local ok, err = pcall(function()

@@ -6,18 +6,22 @@
 --- A file-level note has no lines and is never stale.
 ---
 --- When each runs (duet.notes.draw and duet.notes call them):
---- - snapshot(): after a write of the buffer (BufWritePost), for the notes that are not stale;
----   make_current(): after a note is added or its text saved, so its lines (as the buffer has
----   them) are the reference, and a stale one is current again where it is drawn.
---- - check(): when an annotator is made for a buffer that is not modified: the buffer is first
----   loaded (also in a new Neovim, after `:qa!`), read again (`:checktime`, duet's watcher) or
----   reloaded (`:e!`). A note without `saved` (saved before there was one) takes its stored place
----   as its reference.
+--- - snapshot(): after a write of the buffer (BufWritePost): the lines of the notes that are not
+---   stale are their reference, a stale one's saved place is where it is now;
+---   make_current(): after a note is added or its text saved, so a new or stale note's lines (as
+---   the buffer has them) are the reference, and a stale one is current again where it is drawn.
+--- - check(): when an annotator is made for a buffer that is not modified (the buffer is first
+---   loaded, also in a new Neovim after `:qa!`), and when the buffer is read again
+---   (`:checktime`, duet's watcher, also over unsaved changes) or reloaded (`:e!`). A note
+---   without `saved` (saved before there was one) takes its stored place as its reference.
+---   Lines are compared as the store keeps them: valid UTF-8.
 --- - written(): after a write: a stale note whose text is in the buffer now is current there.
---- - check_missing(): notes of a file that is gone from disk are stale (`:Duet note list`,
----   `send`, `next`, `prev`, and when Neovim sees a file changed outside it).
+--- - check_missing(): notes of a file that is gone from disk (not a new file a buffer holds,
+---   new_file()) are stale (`:Duet note list`, `send`, `next`, `prev`, and when Neovim sees a
+---   file changed outside it).
 --- - warn(): the notes that went stale in one turn of the main loop get one warning.
 
+local utf8 = require("duet.utf8")
 local util = require("duet.util")
 
 local M = {}
@@ -25,6 +29,21 @@ local M = {}
 -- The notes that went stale this turn, to warn of once (warn()).
 ---@type duet.Annotation[]
 local pending = {}
+
+-- The buffers that hold a new file, not written yet (new_file()).
+---@type table<integer, true>
+local new_files = {}
+
+---The lines of `buf` from row `first` (0-based, default 0) up to row `last` (excluded, default
+---the end) as the store keeps a note's saved lines: each valid UTF-8 (U+FFFD for an invalid
+---sequence), so the two compare.
+---@param buf integer
+---@param first? integer
+---@param last? integer
+---@return string[]
+local function buf_lines(buf, first, last)
+  return vim.tbl_map(utf8.repair, vim.api.nvim_buf_get_lines(buf, first or 0, last or -1, false))
+end
 
 ---The lines `start` to `stop` of `lines`, nil when they are not all there.
 ---@param lines string[]
@@ -83,44 +102,77 @@ local function fields_of(a, change)
   return next(fields) and fields or nil
 end
 
----Apply `changes` to the notes of `store`. One moving onto the old place of another goes once
----that one has moved; one that cannot move (another note stays there) stays where it is,
----stale: two notes never end up on one place.
+---Apply `changes` to the notes of `store`. The notes that move leave their places first, so two
+---may trade places; one that cannot move (another note stays on its new place, or another one
+---moves there too) stays where it is, stale: two notes never end up on one place.
 ---@param store duet.Store
+---@param file string the file of the notes changed
 ---@param changes duet.notes.Change[]
 ---@return duet.Annotation[] newly the notes that went stale (were not before)
-local function apply(store, changes)
+local function apply(store, file, changes)
   local before = {} ---@type table<integer, boolean>
-  local left = {}
+  local moves = {} ---@type table<integer, duet.notes.Change>
+  local others = {} ---@type duet.notes.Change[]
   for _, change in ipairs(changes) do
     local a = store:find(change.id)
     if a then
       before[change.id] = a.stale == true
-      left[#left + 1] = change
-    end
-  end
-  local moved = true
-  while moved and #left > 0 do
-    moved = false
-    local next_left = {}
-    for _, change in ipairs(left) do
-      local a = assert(store:find(change.id))
-      local fields = fields_of(a, change)
-      local ok = true
-      if fields then
-        ok = store:update(change.id, fields) ~= nil
-      end
-      if ok then
-        moved = true
+      if change.start_line ~= a.start_line then
+        moves[change.id] = change
       else
-        next_left[#next_left + 1] = change
+        others[#others + 1] = change
       end
     end
-    left = next_left
   end
-  for _, change in ipairs(left) do
-    require("duet.log").debug("notes: note %d cannot move onto another note's place: stale", change.id)
-    store:update(change.id, { stale = true })
+  -- The places taken by the notes that stay; each move onto one, or onto the place of another
+  -- move, stays too, which takes its own place: again until none does.
+  local blocked = true
+  while blocked do
+    blocked = false
+    local taken = {} ---@type table<string, integer>
+    for _, a in ipairs(store:list(file)) do
+      if not a.file_level and not moves[a.id] then
+        taken[a.side .. a.start_line] = a.id
+      end
+    end
+    local wanted = {} ---@type table<string, integer>
+    for id, change in pairs(moves) do
+      local k = assert(store:find(id)).side .. change.start_line
+      wanted[k] = (wanted[k] or 0) + 1
+    end
+    for id, change in pairs(moves) do
+      local k = assert(store:find(id)).side .. change.start_line
+      if taken[k] or wanted[k] > 1 then
+        require("duet.log").debug("notes: note %d cannot move onto another note's place: stale", id)
+        moves[id] = nil
+        store:update(id, { stale = true })
+        blocked = true
+      end
+    end
+  end
+  -- Off their places first (past every line of the file), then each onto its new one.
+  local past = 0
+  for _, a in ipairs(store:list(file)) do
+    past = math.max(past, a.end_line or a.start_line or 0)
+  end
+  for _, change in pairs(moves) do
+    past = math.max(past, change.start_line, change.end_line or 0)
+  end
+  for id in pairs(moves) do
+    past = past + 1
+    assert(store:update(id, { start_line = past, end_line = false }))
+  end
+  for _, change in pairs(moves) do
+    others[#others + 1] = change
+  end
+  for _, change in ipairs(others) do
+    local fields = fields_of(assert(store:find(change.id)), change)
+    if fields then
+      local _, err = store:update(change.id, fields)
+      if err then
+        require("duet.log").debug("notes: note %d: %s", change.id, err)
+      end
+    end
   end
   local newly = {}
   for id, was in pairs(before) do
@@ -133,19 +185,26 @@ local function apply(store, changes)
 end
 
 ---Take the lines of the notes of `file` in `buf` as their reference (`saved`): each where the
----store has it, unless it is stale, `skip` says so, or its lines are not all in the buffer. For
----the buffer just written, so it is the file on disk.
+---store has it, unless `skip` says so or its lines are not all in the buffer. A stale one keeps
+---its saved lines (they are not in the file), saved at its place now, which edits may have
+---moved, so the next check() looks for them from there and puts it back there. For the buffer
+---just written, so it is the file on disk.
 ---@param store duet.Store
 ---@param file string
 ---@param buf integer
 ---@param skip? fun(id: integer): boolean
 function M.snapshot(store, file, buf, skip)
-  local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+  local lines = buf_lines(buf)
   for _, a in ipairs(store:list(file)) do
-    if not a.file_level and not a.stale and not (skip and skip(a.id)) then
+    if not a.file_level and not (skip and skip(a.id)) then
       local start, stop = range(a)
-      local got = slice(lines, start, stop)
-      local ref = got and reference(start, stop, got)
+      local ref
+      if a.stale then
+        ref = a.saved and reference(start, start + #a.saved.lines - 1, a.saved.lines)
+      else
+        local got = slice(lines, start, stop)
+        ref = got and reference(start, stop, got)
+      end
       if ref and not vim.deep_equal(ref, a.saved) then
         store:update(a.id, { saved = ref })
       end
@@ -155,7 +214,8 @@ end
 
 ---Make note `id` current where it is drawn in `buf` (after it was added or its text saved): its
 ---place past the end of the buffer is moved onto the last line, it is no longer stale, and its
----lines there are its reference.
+---lines there are its reference when it was stale or had none (a new note). One that was
+---current keeps its reference: the buffer may have unsaved edits, not the file on disk.
 ---@param store duet.Store
 ---@param id integer
 ---@param buf integer
@@ -167,13 +227,11 @@ function M.make_current(store, id, buf)
   local count = vim.api.nvim_buf_line_count(buf)
   local first, last = range(a)
   local start, stop = math.min(first, count), math.min(last, count)
-  local lines = vim.api.nvim_buf_get_lines(buf, start - 1, stop, false)
-  local _, err = store:update(id, {
-    start_line = start,
-    end_line = stop > start and stop or false,
-    saved = reference(start, stop, lines),
-    stale = false,
-  })
+  local fields = { start_line = start, end_line = stop > start and stop or false, stale = false }
+  if a.stale or not a.saved then
+    fields.saved = reference(start, stop, buf_lines(buf, start - 1, stop))
+  end
+  local _, err = store:update(id, fields)
   if err then
     require("duet.log").debug("notes: note %d stays stale: %s", id, err)
   end
@@ -190,7 +248,7 @@ end
 ---@return duet.Annotation[] newly the notes that went stale (copies)
 function M.check(store, file, buf)
   local match = require("duet.notes.match")
-  local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+  local lines = buf_lines(buf)
   local changes = {} ---@type duet.notes.Change[]
   for _, a in ipairs(store:list(file)) do
     if not a.file_level then
@@ -223,7 +281,7 @@ function M.check(store, file, buf)
       end
     end
   end
-  return apply(store, changes)
+  return apply(store, file, changes)
 end
 
 ---After `buf` (the file of `file`) was written: a stale note whose saved lines are in it now is
@@ -236,7 +294,7 @@ end
 ---@return boolean changed a stale note is current again
 function M.written(store, file, buf, skip)
   local match = require("duet.notes.match")
-  local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+  local lines = buf_lines(buf)
   local changes = {} ---@type duet.notes.Change[]
   for _, a in ipairs(store:list(file)) do
     if a.stale and a.saved and not skip(a.id) then
@@ -253,7 +311,7 @@ function M.written(store, file, buf, skip)
       end
     end
   end
-  apply(store, changes)
+  apply(store, file, changes)
   local changed = false
   for _, change in ipairs(changes) do
     local a = store:find(change.id)
@@ -263,14 +321,28 @@ function M.written(store, file, buf, skip)
   return changed
 end
 
+---Say whether `buf` holds a new file, not written yet (`:edit` of a file that is not on disk):
+---check_missing() leaves its notes alone.
+---@param buf integer
+---@param is_new boolean
+function M.new_file(buf, is_new)
+  new_files[buf] = is_new or nil
+end
+
 ---Mark stale the notes of the project at `root` whose file is gone from disk (not file-level
----ones: they are never stale).
+---ones: they are never stale, nor those of a new file a buffer holds, see new_file()).
 ---@param store duet.Store
 ---@param root string
 ---@return duet.Annotation[] newly the notes that went stale (copies)
 function M.check_missing(store, root)
   local notes = require("duet.notes")
   local gone = {} ---@type table<string, boolean>
+  for buf in pairs(new_files) do
+    local file = vim.api.nvim_buf_is_loaded(buf) and notes.file_of(buf, root)
+    if file then
+      gone[file] = false
+    end
+  end
   local ids = {}
   for a in store:each() do
     if not a.file_level and not a.stale then
