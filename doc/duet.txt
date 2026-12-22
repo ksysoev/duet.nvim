@@ -6744,7 +6744,8 @@ current list again, rather than adding another one.
 `:Duet note next` and `:Duet note prev` (|<Plug>(duet-note-next)|,
 |<Plug>(duet-note-prev)|) jump to the next or previous note of the
 project, in the same order, across files: the note's file opens in the code
-window, with the cursor on its first line (line 1 for a file's note) and
+window (not a diff window nor a review's), with the cursor on its first
+line (line 1 for a file's note) and
 the jump in the |jumplist|. Past the last note `next` goes back to the
 first, and `prev` past the first to the last, with a message. Without
 notes, `list`, `next` and `prev` say so and change nothing.

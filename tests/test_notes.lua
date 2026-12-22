@@ -648,6 +648,28 @@ T["browse"]["next and prev from the first line of a range note moved to by hand 
   })
 end
 
+T["browse"]["next from a diff window opens the note in another code window, the diff kept"] = function()
+  prelude()
+  child.lua(BROWSE)
+  local got = child.lua([[
+    vim.cmd.edit("c.lua")
+    vim.cmd("3")
+    note("Duet note add", { "c3" })
+    vim.cmd.edit("b.lua")
+    local plain = vim.api.nvim_get_current_win()
+    vim.cmd("vsplit a.lua")
+    vim.cmd("diffthis")
+    local diff_win = vim.api.nvim_get_current_win()
+    local moved = go("next")
+    return {
+      moved,
+      vim.api.nvim_get_current_win() == plain,
+      vim.fn.fnamemodify(vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(diff_win)), ":t"),
+    }
+  ]])
+  eq(got, { { "c.lua", 3, {} }, true, "a.lua" })
+end
+
 T["browse"]["list: a file outside the root by its path, a range's end line, the text's first line"] = function()
   prelude()
   child.lua(BROWSE)

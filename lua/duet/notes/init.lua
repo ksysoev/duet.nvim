@@ -432,7 +432,7 @@ end
 
 ---`:Duet note next|prev`: go to the next note (`step` 1) or the previous one (-1) of the current
 ---project, across its files in the order they are sent, wrapping around with a message. The
----note's file opens in the code window (util.code_window()), the cursor on its first line (line
+---note's file opens in the code window (util.code_window(), not a diff window nor a review's), the cursor on its first line (line
 ---1 for a file-level note), the jump in the jumplist. With no notes, says so and moves nothing.
 ---@param step integer
 ---@return boolean|nil ok
@@ -446,7 +446,11 @@ local function jump(step)
     util.notify("notes: no notes")
     return true
   end
-  local win, found = util.code_window()
+  -- Not a diff window nor a review's: their layout would break, and they draw no notes.
+  local win, found = util.code_window(function(id)
+    local ui = package.loaded["duet.review.ui"]
+    return not vim.wo[id].diff and not (ui and ui.is_review_window(id))
+  end)
   if not found then
     return nil, "notes: no window to open the note's file in"
   end
