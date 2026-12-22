@@ -103,9 +103,30 @@
 ---   session for the main one for that event (the status as before); a late answer still counts,
 ---   and the session is asked again only once its lookup has ended. Its
 ---   session and permission hooks (`ctx.session.hook`, `ctx.permission.hook`) are awaited by
----   opencode, so the plugin uses none.
+---   opencode, so the status uses none; only the typed placeholders use one (below), bounded by
+---   the hook's timeout.
 ---   A v1 older than 1.1.1, or a version duet cannot read, gets no plugin, so no status (the
 ---   hook's `spec.hooks` go unused).
+--- - Typed placeholders (|duet-context-typed|), v2 only: the same plugin registers v2's session
+---   hook `prompt` (`ctx.session.hook("prompt", cb)`, a Registration with `dispose()`;
+---   packages/plugin/src/promise/session.ts `SessionHooks.prompt`, `{ sessionID, messageID, prompt:
+---   { text, files?, agents?, skills? }, metadata?, delivery }`, in every tag from v2.0.0 to
+---   v2.6.7) when the spec has the hook `prompt_context`. Core runs it for `session.prompt` (a
+---   typed prompt, and text duet pastes; not synthetic, shell or compaction prompts) and awaits it
+---   before it takes the prompt (packages/core/src/session/prompt.ts `prepare`), with no timeout of
+---   its own, and a hook may not fail (plugin/hooks.ts): the callback never throws, and gives up
+---   after the hook's `timeout_s`. It runs the hook's command for a text with a `{word}` and
+---   appends what it prints to `prompt.text` after a blank line. A subagent's prompt (the
+---   `subagent` tool's `sessions.prompt` runs the hook too, core/src/tool/plugin/subagent.ts at
+---   v2.6.7) is left alone: its session is told apart as for the turn events (one lookup of its
+---   parent, shared by every caller while it is out; a session opencode cannot say the parent of
+---   in time is the main one, so its prompt gets the context). The hook runs once per
+---   `messageID`, and a text that ends with its answer already (a second instance's
+---   registration saw the same prompt) gets it no second time; the `mention` offsets of the
+---   prompt's files and skills point into the user's text before it, so they still match
+---   (https://opencode.ai/docs/build/plugins/server). v1 (1.19.6) has no prompt hook (its
+---   `chat.message` is not one): a v1, or a version duet cannot read, does not run the hook
+---   (M:hook_off) and gets the system prompt's get_context line.
 --- - Fork (`spec.fork`; source of opencode-ai at tag v1.19.6, packages/opencode/src/cli/cmd/tui.ts,
 ---   cli/tui/validate-session.ts, session/session.ts; `--fork` came in commit 84c5df19c7, first in
 ---   v1.1.54, M.FORK_SINCE_V1): v1's TUI takes `--session <id> --fork` (without `--session` or
@@ -168,11 +189,16 @@ M.capabilities = {
   fork = true,
   resume = true,
   read_only = true,
+  -- v2 only, through duet's plugin (`ctx.session.hook("prompt", …)`); v1 has no prompt hook
+  -- (M:hook_off()), so it gets the system prompt's get_context line.
+  prompt_hook = true,
 }
 
--- The opencode events duet's plugin sends to the hook `status` (see M:read_status). No matchers.
+-- The opencode events duet's plugin sends to the hook `status` (see M:read_status), and v2's
+-- session hook that runs the hook `prompt_context` (see M:read_prompt). No matchers.
 ---@type table<string, duet.HookEvent[]>
 M.hook_events = {
+  prompt_context = { { event = "prompt" } },
   status = {
     -- v1's.
     { event = "session.status" },
@@ -461,13 +487,23 @@ local function status_hooks(spec)
   end, spec.hooks or {})
 end
 
+---The spec's hooks of the hook `prompt_context` (v2's session hook `prompt`).
+---@param spec duet.LaunchSpec
+---@return duet.HookSpec[]
+local function prompt_hooks(spec)
+  return vim.tbl_filter(function(hook)
+    return hook.name == "prompt_context"
+  end, spec.hooks or {})
+end
+
 ---Which of duet's status plugins the session gets, by the product's major: 1 for a v1 from 1.1.1
----(M.STATUS_SINCE_V1), 2 for any v2; nil when the spec offers no hook `status`, and for another
----version (a v1 too old, none, one duet cannot read), by spec.version.
+---(M.STATUS_SINCE_V1), 2 for any v2; nil when the spec offers no hook `status` (for a v2: nor
+---`prompt_context`), and for another version (a v1 too old, none, one duet cannot read), by
+---spec.version.
 ---@param spec duet.LaunchSpec
 ---@return 1|2|nil
 local function status_plugin(spec)
-  if #status_hooks(spec) == 0 or not spec.version then
+  if not spec.version then
     return nil
   end
   local product = M.product(spec.version)
@@ -475,7 +511,10 @@ local function status_plugin(spec)
     return nil
   end
   if product.major == 2 then
-    return 2
+    return (#status_hooks(spec) > 0 or #prompt_hooks(spec) > 0) and 2 or nil
+  end
+  if #status_hooks(spec) == 0 then
+    return nil
   end
   if vim.version.ge(product.version, M.STATUS_SINCE_V1) then
     return 1
@@ -523,14 +562,27 @@ end
 ---hook's `timeout_s` (M.DEFAULT_HOOK_TIMEOUT_S without one) is killed, and the next one starts.
 ---v2's `setup` subscribes to the events on every call (`ctx.event.subscribe`, ended by the cleanup
 ---it returns), and sends an event two subscriptions see once, by its `id`.
----Pure. Throws for a spec without status hooks, and for a value that is not valid UTF-8.
+---With a hook `prompt_context` in the spec, v2's `setup` also registers opencode's session hook
+---`prompt` (`ctx.session.hook`, disposed by the cleanup; none when `ctx.session.hook` is missing
+---or fails), which opencode awaits before it takes the prompt: for a prompt whose text has a
+---`{word}` (else nothing runs) and whose session is not a subagent's (as for the turn events; a
+---subagent's prompt is left alone), it runs that hook's command (not detached: opencode waits for
+---it) with `{ sessionID, messageID, prompt = { text } }` on stdin, once per `messageID` (the
+---module's, the last 1000), and appends what it prints, trimmed, to the prompt's text after a
+---blank line, unless the text ends with it already (two registrations, from two `setup` calls,
+---that see one prompt add it once). An error, an exit code other than 0, no output, or the
+---hook's `timeout_s` passing (M.DEFAULT_HOOK_TIMEOUT_S without one; the hook is killed) leave the
+---prompt as it was; the callback never throws. v1's plugin has no prompt hook.
+---Pure. Throws for a spec without status hooks (nor, for v2, a prompt hook), and for a value that
+---is not valid UTF-8.
 ---@param spec duet.LaunchSpec
 ---@param major? 1|2 the product (default 1)
 ---@return string
 function M.plugin_source(spec, major)
   major = major or 1
   local hooks = status_hooks(spec)
-  assert(#hooks > 0, "opencode: no status hook in the spec")
+  local prompt = major == 2 and prompt_hooks(spec)[1] or nil
+  assert(#hooks > 0 or prompt, "opencode: no status hook in the spec")
   local file = plugin_file(major)
   local events = {}
   for _, hook in ipairs(hooks) do
@@ -538,12 +590,13 @@ function M.plugin_source(spec, major)
       events[#events + 1] = hook.event
     end
   end
-  local timeout_ms = (hooks[1].timeout_s or M.DEFAULT_HOOK_TIMEOUT_S) * 1000
+  local timeout_ms = ((hooks[1] or {}).timeout_s or M.DEFAULT_HOOK_TIMEOUT_S) * 1000
   local head = {
     "// duet.nvim: reports this opencode session's status to duet. Written by duet.",
     'import { spawn } from "node:child_process";',
     "",
-    "const command = " .. json(hooks[1].command, file) .. ";",
+    -- null with no status hook (a v2 with the prompt hook alone): `events` is empty then.
+    "const command = " .. json(hooks[1] and hooks[1].command or vim.NIL, file) .. ";",
     "const events = new Set(" .. json(events, file) .. ");",
     "const timeoutMs = " .. json(timeout_ms, file) .. ";",
     "",
@@ -600,6 +653,103 @@ function M.plugin_source(spec, major)
     "};",
     "",
   }
+  -- v2's prompt hook (none without a hook `prompt_context`): the lines before the plugin, and in
+  -- its `setup`, the registration and the cleanup.
+  local prompt_lines, register, cleanup = {}, {}, { "    return () => abort.abort();" }
+  if prompt then
+    prompt_lines = {
+      "// Typed placeholders: opencode awaits its session hook `prompt` before it takes the prompt,",
+      "// and a hook may not fail, so this one never throws and gives up after promptTimeoutMs. The",
+      "// context goes after the user's text, so the mention offsets of the prompt's files and",
+      "// skills still match it.",
+      "const promptCommand = " .. json(prompt.command, file) .. ";",
+      "const promptTimeoutMs = " .. json((prompt.timeout_s or M.DEFAULT_HOOK_TIMEOUT_S) * 1000, file) .. ";",
+      '// What the hook printed for `payload`, or "" when it fails, exits non-zero or outlasts',
+      "// promptTimeoutMs (then it is killed). Never rejects.",
+      "const runPromptHook = (payload) =>",
+      "  new Promise((resolve) => {",
+      "    let settled = false;",
+      "    let timer;",
+      "    const settle = (output) => {",
+      "      if (settled) return;",
+      "      settled = true;",
+      "      clearTimeout(timer);",
+      "      resolve(output);",
+      "    };",
+      "    try {",
+      "      const child = spawn(promptCommand[0], promptCommand.slice(1), {",
+      '        stdio: ["pipe", "pipe", "ignore"],',
+      "        windowsHide: true,",
+      "      });",
+      '      let output = "";',
+      '      child.stdout.setEncoding("utf8");',
+      '      child.stdout.on("data", (chunk) => (output += chunk));',
+      '      child.on("error", () => settle(""));',
+      '      child.on("close", (code) => settle(code === 0 ? output : ""));',
+      '      child.stdin.on("error", () => {});',
+      "      child.stdin.end(JSON.stringify(payload));",
+      "      timer = setTimeout(() => {",
+      "        try {",
+      '          child.kill("SIGKILL");',
+      "        } catch {}",
+      '        settle("");',
+      "      }, promptTimeoutMs);",
+      "    } catch {",
+      '      settle("");',
+      "    }",
+      "  });",
+      "// The hook's answer of each message lately, by messageID, oldest first (at most 1000): two",
+      "// registrations (two setup calls) that see one prompt, or two events of one message, run the",
+      "// hook once.",
+      "const answers = new Map();",
+      "const answerOf = (payload) => {",
+      "  const id = payload.messageID;",
+      "  if (!id) return runPromptHook(payload);",
+      "  let answer = answers.get(id);",
+      "  if (!answer) {",
+      "    answer = runPromptHook(payload);",
+      "    answers.set(id, answer);",
+      "    if (answers.size > 1000) answers.delete(answers.keys().next().value);",
+      "  }",
+      "  return answer;",
+      "};",
+      "// The session hook `prompt`: a prompt with no {word} runs nothing (the editor decides which",
+      "// names are placeholders), nor does a subagent's (its prompt is the agent's, not the user's).",
+      "// The context goes once: a prompt that ends with it already (another registration added it)",
+      "// is left as it is.",
+      "const onPrompt = async (ctx, event) => {",
+      "  try {",
+      "    const prompt = event && event.prompt;",
+      "    const text = prompt && prompt.text;",
+      '    if (typeof text !== "string" || !/\\{[A-Za-z0-9_]+\\}/.test(text)) return;',
+      "    if (await isChild(ctx, event.sessionID)) return;",
+      "    const payload = { sessionID: event.sessionID, messageID: event.messageID, prompt: { text } };",
+      '    const output = (await answerOf(payload)).replace(/\\s+$/, "");',
+      '    if (output === "") return;',
+      '    const block = "\\n\\n" + output;',
+      "    const current = prompt.text;",
+      '    if (typeof current === "string" && !current.endsWith(block)) prompt.text = current + block;',
+      "  } catch {}",
+      "};",
+      "",
+    }
+    register = {
+      "    let registration;",
+      '    if (ctx.session && typeof ctx.session.hook === "function") {',
+      "      try {",
+      '        registration = await ctx.session.hook("prompt", (event) => onPrompt(ctx, event));',
+      "      } catch {}",
+      "    }",
+    }
+    cleanup = {
+      "    return () => {",
+      "      abort.abort();",
+      "      try {",
+      "        if (registration) registration.dispose();",
+      "      } catch {}",
+      "    };",
+    }
+  end
   local tail
   if major == 2 then
     tail = {
@@ -619,16 +769,16 @@ function M.plugin_source(spec, major)
       "const roots = new Set();",
       "// The longest wait for a session's parent, in ms.",
       "const lookupMs = " .. json(M.PARENT_LOOKUP_MS, file) .. ";",
-      "// The sessions whose parent is being asked of opencode: a lookup still out, once timed out,",
-      "// is not asked again nor waited for.",
-      "const asking = new Set();",
+      "// The lookups of a session's parent still out, by session: a caller while one is out shares",
+      "// its answer (two prompt hooks of one new session wait for the same one); once it has timed out",
+      "// it is not asked again nor waited for.",
+      "const asking = new Map();",
       "// Whether session `id` has a parent, asked of opencode (`ctx.session.get`): true or false, or",
-      "// undefined when the lookup fails, outlasts lookupMs, or one is still out. An answer, even a",
-      "// late one, goes into `children` or `roots`. Never rejects.",
-      "const hasParent = (ctx, id) =>",
-      "  new Promise((resolve) => {",
-      "    if (asking.has(id)) return resolve(undefined);",
-      "    asking.add(id);",
+      "// undefined when the lookup fails or outlasts lookupMs. An answer, even a late one, goes into",
+      "// `children` or `roots`. Never rejects.",
+      "const hasParent = (ctx, id) => {",
+      "  if (asking.has(id)) return asking.get(id);",
+      "  const lookup = new Promise((resolve) => {",
       "    let timer;",
       "    const done = (answer) => {",
       "      clearTimeout(timer);",
@@ -653,6 +803,9 @@ function M.plugin_source(spec, major)
       "        done(answer);",
       "      });",
       "  });",
+      "  asking.set(id, lookup);",
+      "  return lookup;",
+      "};",
       "// Whether session `id` is a subagent's. One created in an earlier process (a continued one) had",
       "// no session.created in this one: its parent is looked up, until opencode answers. No parent",
       "// known is the main one.",
@@ -688,6 +841,9 @@ function M.plugin_source(spec, major)
       "// The events to subscribe to: each session's start (for its parentID), and the hook's.",
       'const types = ["session.created", ...events].filter((type) => type !== "duet.started");',
       "",
+    }
+    vim.list_extend(tail, prompt_lines)
+    vim.list_extend(tail, {
       "export default {",
       "  id: " .. json(M.PLUGIN_ID, file) .. ",",
       "  setup: async (ctx) => {",
@@ -701,11 +857,14 @@ function M.plugin_source(spec, major)
       "        for await (const event of ctx.event.subscribe({ types, signal: abort.signal })) handle(ctx, event);",
       "      } catch {}",
       "    })();",
-      "    return () => abort.abort();",
+    })
+    vim.list_extend(tail, register)
+    vim.list_extend(tail, cleanup)
+    vim.list_extend(tail, {
       "  },",
       "};",
       "",
-    }
+    })
   else
     tail = {
       "export const DuetStatus = async () => {",
@@ -1198,6 +1357,50 @@ function M:read_conversation(payload)
   local id = fields.sessionID
   if type(id) == "string" and id ~= "" then
     return id
+  end
+  return nil
+end
+
+---The prompt in a payload of the hook `prompt_context`, which v2's plugin sends from opencode's
+---session hook `prompt` (`{ sessionID, messageID, prompt = { text } }`): its `prompt.text`, as the
+---user typed it (may be empty). Pure.
+---@param payload any the hook's input
+---@return string|nil text
+---@return string|nil err "prompt: …"
+function M:read_prompt(payload)
+  payload = util.arg(payload)
+  local prompt = type(payload) == "table" and util.arg(payload.prompt) or nil
+  local text = type(prompt) == "table" and util.arg(prompt.text) or nil
+  if type(text) ~= "string" then
+    return nil, "prompt: no prompt in the payload"
+  end
+  return text
+end
+
+---The hook `prompt_context`'s result adding `text` to the prompt: `text` as it is on stdout, which
+---v2's plugin appends to the prompt's text after a blank line. opencode has no cap on it. Pure.
+---@param text string
+---@return duet.broker.HookResult
+function M:prompt_context(text)
+  return { exit_code = 0, stdout = utf8.repair(text) }
+end
+
+---Why this opencode cannot run the duet hook `name`, nil when it can: only v2 has the session hook
+---`prompt` that runs `prompt_context` (through duet's plugin), so a v1, or a version duet cannot
+---read (M.product), runs none and gets the system prompt's get_context line instead. Pure.
+---@param name string
+---@param version? string what `opencode --version` printed (spec.version)
+---@return string|nil
+function M:hook_off(name, version)
+  if name ~= "prompt_context" then
+    return nil
+  end
+  local product = version and M.product(version)
+  if not product then
+    return "no opencode version duet can read: typed placeholders go through get_context"
+  end
+  if product.major ~= 2 then
+    return "opencode v1 has no prompt hook: typed placeholders go through get_context"
   end
   return nil
 end
