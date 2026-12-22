@@ -294,6 +294,95 @@ T["draw"]["a diff window draws no note; with 'diff' off, it does again"] = funct
   eq(got, { 2, { 1, false }, 2 })
 end
 
+T["draw"]["an edit without TextChanged (a buffer not the current one) is followed at the next draw"] = function()
+  prelude()
+  local got = child.lua(
+    [[
+    vim.cmd.edit("a.lua")
+    vim.cmd("3")
+    add("last line")
+    vim.cmd.vsplit()
+    vim.cmd.enew()
+    flush()
+    -- a.lua shows in the other window: an LSP edit there fires no TextChanged.
+    vim.api.nvim_buf_set_lines(vim.fn.bufnr(project .. "/a.lua"), 0, 0, false, { "-- one" })
+    vim.cmd.split()
+    flush()
+    return { assert(N.store(N.root())):list()[1].start_line, (loadstring(...))() }
+  ]],
+    { SIGNED }
+  )
+  eq(got, { 4, { 4 } })
+end
+
+T["draw"]["a hidden buffer's note keeps following its edits after a send that wrote its line back"] = function()
+  prelude()
+  local got = child.lua(
+    [[
+    vim.cmd.edit("a.lua")
+    vim.cmd("3")
+    add("last line")
+    vim.cmd.enew()
+    flush()
+    local buf = vim.fn.bufnr(project .. "/a.lua")
+    vim.api.nvim_buf_set_lines(buf, 0, 0, false, { "-- one" })
+    -- No agent runs: the send fails, its lines written back first.
+    local _, err = N.cmd({ "send" }, {})
+    vim.api.nvim_buf_set_lines(buf, 0, 0, false, { "-- two" })
+    vim.cmd("buffer a.lua")
+    flush()
+    return { err, assert(N.store(N.root())):list()[1].start_line, (loadstring(...))() }
+  ]],
+    { SIGNED }
+  )
+  eq(got, { "notes: no agent runs in this project: :Duet open starts one", 5, { 5 } })
+end
+
+T["draw"]["a note follows the edits of a buffer shown only in a diff window"] = function()
+  prelude()
+  local got = child.lua(
+    [[
+    vim.cmd.edit("a.lua")
+    vim.cmd("3")
+    add("last line")
+    vim.cmd("diffthis")
+    local diff_win = vim.api.nvim_get_current_win()
+    vim.cmd.split()
+    vim.cmd.enew()
+    flush()
+    vim.api.nvim_buf_set_lines(vim.fn.bufnr(project .. "/a.lua"), 0, 1, false, {})
+    vim.cmd.close()
+    vim.api.nvim_set_current_win(diff_win)
+    vim.cmd("diffoff")
+    flush()
+    return { assert(N.store(N.root())):list()[1].start_line, (loadstring(...))() }
+  ]],
+    { SIGNED }
+  )
+  eq(got, { 2, { 2 } })
+end
+
+T["draw"][":diffthis hides the notes of its window, :diffoff draws them again"] = function()
+  prelude()
+  local got = child.lua([[
+    vim.cmd.edit("a.lua")
+    vim.cmd("2")
+    add("noted line")
+    flush()
+    local before = on_screen("noted line")
+    local function shown(n)
+      return wait(function()
+        return on_screen("noted line") == n
+      end) and n or on_screen("noted line")
+    end
+    vim.cmd("diffthis")
+    local diff = shown(0)
+    vim.cmd("diffoff")
+    return { before, diff, shown(1) }
+  ]])
+  eq(got, { 1, 0, 1 })
+end
+
 -- :Duet note send ---------------------------------------------------------------------------
 
 -- In the child: duet.send() stubbed (`_G.sends` its calls; it returns `_G.send_result`, default

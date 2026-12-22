@@ -6684,8 +6684,10 @@ window that shows its file, but a float, a review's window and a window in
 diff mode (|'diff'|: its virtual lines would put the diff out of line). When
 you edit the buffer, a note moves with its lines (insert or delete lines
 above it, undo), as a review's annotation does on the file's own buffer,
-also while no window shows the buffer (|'hidden'|); deleting all its lines
-hides it until undo brings them back. A file changed outside Neovim, or a
+also while no window shows the buffer (|'hidden'|) or only windows that do
+not draw the note (a diff window), and after an edit that comes without
+|TextChanged| (e.g. an LSP edit of a buffer that is not the current one);
+deleting all its lines hides it until undo brings them back. A file changed outside Neovim, or a
 buffer unloaded, keeps its notes at their stored lines.
 
 Projects ~

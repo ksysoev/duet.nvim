@@ -6,11 +6,14 @@
 ---
 --- The project of a window is the root of its current directory (duet.notes.root()), so two
 --- windows of one buffer with other directories may draw other notes. An annotator is made for a
---- buffer that has notes, or that a note is added to. While no window shows its buffer it is kept
---- undrawn, its marks following the edits of the buffer; it is dropped (its lines written back to
---- the store first) once the buffer is unloaded, or a window shows the buffer that cannot draw these
---- notes (another project's, a diff window). start() sets the autocommands up, once: the first
---- `:Duet note`, or the restore of plugin/duet.lua once a file opens while notes are saved.
+--- buffer that has notes, or that a note is added to, and kept while the buffer is loaded: while
+--- no window draws its notes (the buffer hidden, or shown only in a window that cannot draw them:
+--- another project's, a diff window) its marks are bare (duet.review.AnnotateTarget `buffer`),
+--- still following the edits of the buffer. Each render writes the lines the marks moved to back
+--- to the store first, as an edit may have come without TextChanged (an LSP edit of a buffer that
+--- is not the current one). It is dropped (its lines written back first) once the buffer is
+--- unloaded. start() sets the autocommands up, once: the first `:Duet note`, or the restore of
+--- plugin/duet.lua once a file opens while notes are saved.
 
 local util = require("duet.util")
 
@@ -21,8 +24,6 @@ local M = {}
 ---@field root string
 ---@field buf integer
 ---@field file string the buffer's file as its notes name it
----@field hidden? boolean no window draws it: its marks are kept, its lines written back to the
----  store when it is drawn again
 
 -- The annotators, by root and buffer (key()).
 ---@type table<string, duet.notes.Drawn>
@@ -81,7 +82,8 @@ local function windows_of(root, buf)
 end
 
 ---The target of the notes of `root` in `buf`, whose file they name `file`: the windows that draw
----them, one line side (" "), and the current window when it is one of them.
+---them, one line side (" "), the current window when it is one of them, and `buf` to keep the
+---marks in while no window draws them.
 ---@param root string
 ---@param buf integer
 ---@param file string
@@ -105,6 +107,9 @@ local function target(root, buf, file)
       return { file }
     end,
     drawn = drawn_wins,
+    buffer = function()
+      return buf
+    end,
     windows = function()
       return { new = current() or drawn_wins()[1] }
     end,
@@ -159,31 +164,20 @@ local function drop(k)
   entry.annotator:detach()
 end
 
----Draw `entry` in its windows: when it was hidden, its lines are written back to the store
----first (its marks followed the edits meanwhile).
+---Draw `entry` in the windows that draw it now, bare in none: the lines its marks moved to are
+---written back to the store first (an edit may have come without TextChanged).
 ---@param entry duet.notes.Drawn
 local function show(entry)
-  if entry.hidden then
-    entry.hidden = nil
-    local ok, err = pcall(entry.annotator.sync_all, entry.annotator)
-    if not ok then
-      require("duet.log").warn("notes: cannot write the lines of %s back: %s", entry.file, err)
-    end
+  local ok, err = pcall(entry.annotator.sync_all, entry.annotator)
+  if not ok then
+    require("duet.log").warn("notes: cannot write the lines of %s back: %s", entry.file, err)
   end
   entry.annotator:render()
 end
 
----Whether `entry` may stay hidden while no window draws it: its buffer is loaded and no window
----shows it (one that does, but cannot draw these notes, would show their marks).
----@param entry duet.notes.Drawn
----@return boolean
-local function may_hide(entry)
-  return vim.api.nvim_buf_is_loaded(entry.buf) and #vim.fn.win_findbuf(entry.buf) == 0
-end
-
 ---Draw the notes again in every window that may draw them (accepts()): an annotator for each
----buffer whose project has notes on its file. One whose buffer no window shows is kept undrawn
----(may_hide()), else dropped.
+---buffer whose project has notes on its file. One no window draws is kept bare while its buffer
+---is loaded (BufUnload drops it).
 function M.refresh()
   local notes = require("duet.notes")
   local live = {} ---@type table<string, { root: string, buf: integer }>
@@ -195,12 +189,10 @@ function M.refresh()
     end
   end
   for k, entry in pairs(drawn) do
-    if not live[k] then
-      if may_hide(entry) then
-        entry.hidden = true
-      else
-        drop(k)
-      end
+    if not vim.api.nvim_buf_is_loaded(entry.buf) then
+      drop(k)
+    elseif not live[k] then
+      show(entry)
     end
   end
   for k, at in pairs(live) do
@@ -256,9 +248,15 @@ function M.start()
     desc = "duet: draw the notes in the windows that show their files",
     callback = schedule_refresh,
   })
+  -- :diffthis and :diffoff fire DiffUpdated, not OptionSet.
   vim.api.nvim_create_autocmd("OptionSet", {
     group = group,
     pattern = "diff",
+    desc = "duet: leave the notes out of the diff windows",
+    callback = schedule_refresh,
+  })
+  vim.api.nvim_create_autocmd("DiffUpdated", {
+    group = group,
     desc = "duet: leave the notes out of the diff windows",
     callback = schedule_refresh,
   })
