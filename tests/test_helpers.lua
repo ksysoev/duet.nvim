@@ -217,6 +217,40 @@ T["leave_cmdwin()"]["a wait in the child as <C-c> comes takes the key"] = functi
   eq({ child.lua_get("_G.waited"), child.fn.getcmdwintype() }, { { false, -2 }, ":" })
 end
 
+-- Mode changes ------------------------------------------------------------------
+
+T["mode_becomes()"] = MiniTest.new_set({
+  hooks = {
+    pre_case = function()
+      child.setup()
+      child.cmd("vnew | terminal cat")
+    end,
+    post_once = child.stop,
+  },
+})
+
+T["mode_becomes()"]["sees a mode change the child is late to make"] = function()
+  child.lua_notify("vim.cmd.startinsert(); h.settle(100)")
+  eq(h.mode_becomes(child, "t"), "t")
+end
+
+-- Why it polls from the runner (#842): the mode changes only once the wait is over. A wait in a
+-- request of its own does the same when the child gets to it before its main loop.
+T["mode_becomes()"]["a wait in the child holds the mode change back"] = function()
+  child.lua([[
+    vim.cmd.startinsert()
+    _G.waited = wait(function() return vim.api.nvim_get_mode().mode == "t" end, 200)
+  ]])
+  eq(child.lua_get("_G.waited"), false)
+  eq(h.mode_becomes(child, "t"), "t")
+end
+
+T["mode_becomes()"]["returns the mode the child has when the wait times out"] = function()
+  child.cmd("startinsert")
+  eq(h.mode_becomes(child, "t"), "t")
+  eq(h.mode_becomes(child, "i", 50), "t")
+end
+
 -- Timeouts ----------------------------------------------------------------------
 
 local timeout_cases = {

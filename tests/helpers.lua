@@ -492,6 +492,23 @@ function H.new_child(env)
   return child
 end
 
+---Wait until the child's mode is `want`, and return the mode it has then (the last one seen when
+---the wait times out). A mode change (startinsert, stopinsert) takes effect only when the child is
+---back in its main loop, so poll from here: a wait that runs in the child keeps it out of that
+---loop, and never sees the change when it starts first (a child with other events to handle).
+---@param child table MiniTest child Neovim
+---@param want string e.g. "t"
+---@param ms? integer default 2000
+---@return string mode
+function H.mode_becomes(child, want, ms)
+  local mode
+  vim.wait(H.timeout(ms or 2000), function()
+    mode = child.api.nvim_get_mode().mode
+    return mode == want
+  end, 10)
+  return mode
+end
+
 ---Wait for `needle` in the terminal of the child's `_G.s` session and click it with `key`.
 ---@param child table MiniTest child Neovim, with the session in `_G.s`
 ---@param needle string
@@ -544,8 +561,8 @@ function H.click(child, needle, key, offset, rest)
       end
       if _G.probe_from.terminal and vim.api.nvim_get_mode().mode ~= "t" then
         vim.cmd.startinsert()
-        wait(function() return vim.api.nvim_get_mode().mode == "t" end, 500)
       end
+      return _G.probe_from.terminal
     end
   ]])
   local landed = false
@@ -556,7 +573,9 @@ function H.click(child, needle, key, offset, rest)
       landed = true
       break
     end
-    child.lua("_G.unprobe()")
+    if child.lua_get("_G.unprobe()") then
+      H.mode_becomes(child, "t", 500)
+    end
     H.settle(20) -- a pause between probes, so 100 of them span a slow runner's redraw
   end
   child.lua("vim.keymap.del({ 't', 'n' }, '<X1Mouse>', { buffer = s.buf }); vim.api.nvim_del_autocmd(_G.probe_au)")
