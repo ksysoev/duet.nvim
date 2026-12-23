@@ -768,6 +768,20 @@ function M.read_turn(agent, payload)
   return result
 end
 
+---Refuses a value duet is about to write as JSON when it holds a string that is not valid UTF-8,
+---which JSON text must be: the value is never repaired (bridge/AGENTS.md, "JSON duet writes"). It
+---throws (`error(msg, 0)`) `<subject>: '<the string, repaired>' is not valid UTF-8, which <tail> must be`.
+---@param subject string what cannot be done, the error's first words
+---@param value any
+---@param tail string what must be valid UTF-8
+local function check_utf8(subject, value, tail)
+  local utf8 = require("duet.utf8")
+  local bad = utf8.find_invalid(value)
+  if bad then
+    error(("%s: '%s' is not valid UTF-8, which %s must be"):format(subject, utf8.repair(bad), tail), 0)
+  end
+end
+
 ---The MCP config most agent CLIs read, for an adapter's `launch` to write in the run dir: one line
 ---of JSON, `{"mcpServers":{"<name>":{"type":"stdio","command":…,"args":[…],"env":{…}}}}`, of
 ---`spec.mcp` (duet's bridge). Pure. nil when the spec has no `mcp` (the adapter's capability is off,
@@ -782,14 +796,7 @@ function M.mcp_json(spec)
   if not mcp then
     return nil
   end
-  local utf8 = require("duet.utf8")
-  local bad = utf8.find_invalid(mcp)
-  if bad then
-    error(
-      ("cannot write the MCP config: '%s' is not valid UTF-8, which a JSON file must be"):format(utf8.repair(bad)),
-      0
-    )
-  end
+  check_utf8("cannot write the MCP config", mcp, "a JSON file")
   local env = mcp.env or {}
   return vim.json.encode({
     mcpServers = {
@@ -863,6 +870,31 @@ function M.skill_file(adapter, dir, skill)
     error(("%s: cannot write %s/%s/SKILL.md: %s"):format(adapter, dir, name, tostring(text)), 0)
   end
   return text --[[@as string]]
+end
+
+---@class duet.agents.JsonOpts
+---@field raw? any the values `value` is built from, checked instead of it (default `value`), so the
+---  error names a value as the user gave it (a hook command before shell quoting)
+---@field must? string what must be valid UTF-8, the error's last words (default "it")
+
+---The JSON text of `value` for `file`, its error worded as an adapter's. Pure. Its strings are
+---paths, commands and environment values that must stay byte-exact, so one that is not valid UTF-8
+---(which JSON text must be) is refused rather than repaired: it throws (`error(msg, 0)`)
+---`<adapter>: cannot write <file>: '<the string, repaired>' is not valid UTF-8, which <must> must
+---be`, and duet.launch reports it.
+---@param adapter string the adapter's name, which the error starts with
+---@param file string the file it goes in, as the error names it
+---@param value any
+---@param opts? duet.agents.JsonOpts
+---@return string
+function M.json(adapter, file, value, opts)
+  opts = opts or {}
+  local checked = value
+  if opts.raw ~= nil then
+    checked = opts.raw
+  end
+  check_utf8(("%s: cannot write %s"):format(adapter, file), checked, opts.must or "it")
+  return vim.json.encode(value)
 end
 
 ---How drop_flags() reads a flag: `"switch"` takes no value, `"value"` takes the next word, `"optional"`

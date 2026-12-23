@@ -1253,6 +1253,79 @@ for _, case in ipairs(skill_file_errors) do
   end
 end
 
+T["json()"] = MiniTest.new_set()
+
+local json_cases = {
+  { name = "a table", value = { a = "caf\195\169" }, want = '{"a":"caf\195\169"}' },
+  { name = "a string", value = "duet", want = '"duet"' },
+  { name = "a number", value = 3600, want = "3600" },
+  { name = "vim.NIL", value = vim.NIL, want = "null" },
+  {
+    name = "raw is checked, value encoded",
+    value = { bash = "'quoted'" },
+    opts = { raw = { "plain" } },
+    want = [[{"bash":"'quoted'"}]],
+  },
+}
+
+for _, case in ipairs(json_cases) do
+  T["json()"][case.name] = function()
+    local before = vim.deepcopy(case.value)
+    eq(agents().json("x", "file.json", case.value, case.opts), case.want)
+    -- Pure: the value is left as it was.
+    eq(case.value, before)
+  end
+end
+
+local json_errors = {
+  {
+    name = "the default ending",
+    adapter = "x",
+    file = "agent.json",
+    value = { path = "/caf\233/a" },
+    want = "x: cannot write agent.json: '/caf\239\191\189/a' is not valid UTF-8, which it must be",
+  },
+  {
+    name = "must",
+    adapter = "other",
+    file = "plugin/hooks.json",
+    value = { env = { NVIM = "/tmp/\255.sock" } },
+    opts = { must = "a JSON file" },
+    want = "other: cannot write plugin/hooks.json: '/tmp/\239\191\189.sock' is not valid UTF-8, which a JSON file must be",
+  },
+  {
+    name = "a scalar",
+    adapter = "x",
+    file = "plugin.js",
+    value = "\255",
+    want = "x: cannot write plugin.js: '\239\191\189' is not valid UTF-8, which it must be",
+  },
+  {
+    name = "raw in place of the value: the error names the value as given",
+    adapter = "x",
+    file = "settings.json",
+    value = { bash = "'caf\233'" },
+    opts = { raw = { "caf\233" }, must = "a JSON file" },
+    want = "x: cannot write settings.json: 'caf\239\191\189' is not valid UTF-8, which a JSON file must be",
+  },
+  {
+    name = "raw in place of the value: a bad value is not looked at",
+    adapter = "x",
+    file = "settings.json",
+    value = { bash = "\255" },
+    opts = { raw = { "\254" } },
+    want = "x: cannot write settings.json: '\239\191\189' is not valid UTF-8, which it must be",
+  },
+}
+
+for _, case in ipairs(json_errors) do
+  T["json()"]["throws: " .. case.name] = function()
+    -- At level 0: the message has no position before it.
+    local ok, err = pcall(agents().json, case.adapter, case.file, case.value, case.opts)
+    eq({ ok, err }, { false, case.want })
+  end
+end
+
 T["parse_version()"] = MiniTest.new_set()
 
 local parse_version_cases = {

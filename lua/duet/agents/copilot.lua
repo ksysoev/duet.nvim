@@ -187,25 +187,6 @@ M.HOOKS_FILE = "hooks.json"
 M.INSTRUCTIONS_DIR = "instructions"
 M.INSTRUCTIONS_FILE = ".github/instructions/duet.instructions.md"
 
----The JSON text of the file `name`. Its strings are paths, commands and environment values that
----must stay byte-exact, so one that is not valid UTF-8 (which JSON text must be) is refused rather
----than repaired: it throws, and duet.launch reports the error.
----@param name string
----@param value table
----@param raw any the values `value` is built from, checked instead of it (default `value`), so the
----  error names a value as given (e.g. a hook command before it is quoted for the shell)
----@return string
-local function json_file(name, value, raw)
-  local bad = utf8.find_invalid(raw == nil and value or raw)
-  if bad then
-    error(
-      ("copilot: cannot write %s: '%s' is not valid UTF-8, which a JSON file must be"):format(name, utf8.repair(bad)),
-      0
-    )
-  end
-  return vim.json.encode(value)
-end
-
 ---The session's MCP config: duet's server as a `local` one, with the tools it lists all allowed
 ---and `tool_timeout_ms` as its timeout. Pure.
 ---@param spec duet.LaunchSpec
@@ -213,7 +194,7 @@ end
 function M.mcp_config(spec)
   local mcp = assert(spec.mcp, "copilot: no mcp in the spec")
   local env = mcp.env or {}
-  return json_file(M.MCP_FILE, {
+  return require("duet.agents").json("copilot", M.MCP_FILE, {
     mcpServers = {
       [mcp.name] = {
         type = "local",
@@ -225,7 +206,7 @@ function M.mcp_config(spec)
         timeout = spec.tool_timeout_ms,
       },
     },
-  })
+  }, { must = "a JSON file" })
 end
 
 ---The plugin's hooks file with every hook of the spec: one `command` entry each under
@@ -250,7 +231,12 @@ function M.hooks_config(hooks, env)
     })
   end
   -- The hooks and variables as given: an error names a command before it is quoted for the shell.
-  return json_file(M.HOOKS_FILE, { version = 1, hooks = by_event }, { hooks, env })
+  return require("duet.agents").json(
+    "copilot",
+    M.HOOKS_FILE,
+    { version = 1, hooks = by_event },
+    { must = "a JSON file", raw = { hooks, env } }
+  )
 end
 
 ---The value of `COPILOT_CUSTOM_INSTRUCTIONS_DIRS`: the user's (from `agents.copilot.env`), then
@@ -327,7 +313,12 @@ function M:launch(spec)
     -- A plugin of this session only, in the run dir: nothing in ~/.copilot or the project.
     add_file(
       M.PLUGIN_DIR .. "/plugin.json",
-      json_file("plugin.json", { name = M.PLUGIN, description = "duet.nvim's skills and hooks for this session" })
+      require("duet.agents").json(
+        "copilot",
+        "plugin.json",
+        { name = M.PLUGIN, description = "duet.nvim's skills and hooks for this session" },
+        { must = "a JSON file" }
+      )
     )
     for _, skill in ipairs(skills) do
       add_file(

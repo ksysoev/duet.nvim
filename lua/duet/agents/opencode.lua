@@ -530,17 +530,12 @@ local function plugin_file(major)
 end
 
 ---The JSON text of `value`, a JavaScript literal too. A string in it that is not valid UTF-8
----(which JSON text must be) is refused rather than repaired: it throws, naming `file`, and
----duet.launch reports it.
----@param value any
+---is refused (agents.json()): it throws, naming `file`, and duet.launch reports it.
 ---@param file string the plugin file it goes in
+---@param value any
 ---@return string
-local function json(value, file)
-  local bad = utf8.find_invalid(value)
-  if bad then
-    error(("opencode: cannot write %s: '%s' is not valid UTF-8, which it must be"):format(file, utf8.repair(bad)), 0)
-  end
-  return vim.json.encode(value)
+local function json(file, value)
+  return require("duet.agents").json("opencode", file, value)
 end
 
 ---The source of duet's status plugin for product `major` (1 by default; M.PLUGIN_FILE for v1, the
@@ -596,9 +591,9 @@ function M.plugin_source(spec, major)
     'import { spawn } from "node:child_process";',
     "",
     -- null with no status hook (a v2 with the prompt hook alone): `events` is empty then.
-    "const command = " .. json(hooks[1] and hooks[1].command or vim.NIL, file) .. ";",
-    "const events = new Set(" .. json(events, file) .. ");",
-    "const timeoutMs = " .. json(timeout_ms, file) .. ";",
+    "const command = " .. json(file, hooks[1] and hooks[1].command or vim.NIL) .. ";",
+    "const events = new Set(" .. json(file, events) .. ");",
+    "const timeoutMs = " .. json(file, timeout_ms) .. ";",
     "",
     "// The state is the module's, not an instance's: opencode may load the plugin again in the",
     "// same process (a new instance), which must neither send duet.started again nor run a",
@@ -662,8 +657,8 @@ function M.plugin_source(spec, major)
       "// and a hook may not fail, so this one never throws and gives up after promptTimeoutMs. The",
       "// context goes after the user's text, so the mention offsets of the prompt's files and",
       "// skills still match it.",
-      "const promptCommand = " .. json(prompt.command, file) .. ";",
-      "const promptTimeoutMs = " .. json((prompt.timeout_s or M.DEFAULT_HOOK_TIMEOUT_S) * 1000, file) .. ";",
+      "const promptCommand = " .. json(file, prompt.command) .. ";",
+      "const promptTimeoutMs = " .. json(file, (prompt.timeout_s or M.DEFAULT_HOOK_TIMEOUT_S) * 1000) .. ";",
       '// What the hook printed for `payload`, or "" when it fails, exits non-zero or outlasts',
       "// promptTimeoutMs (then it is killed). Never rejects.",
       "const runPromptHook = (payload) =>",
@@ -768,7 +763,7 @@ function M.plugin_source(spec, major)
       "// The sessions known to have no parent, beside `children`: each is looked up once at most.",
       "const roots = new Set();",
       "// The longest wait for a session's parent, in ms.",
-      "const lookupMs = " .. json(M.PARENT_LOOKUP_MS, file) .. ";",
+      "const lookupMs = " .. json(file, M.PARENT_LOOKUP_MS) .. ";",
       "// The lookups of a session's parent still out, by session: a caller while one is out shares",
       "// its answer (two prompt hooks of one new session wait for the same one); once it has timed out",
       "// it is not asked again nor waited for.",
@@ -845,7 +840,7 @@ function M.plugin_source(spec, major)
     vim.list_extend(tail, prompt_lines)
     vim.list_extend(tail, {
       "export default {",
-      "  id: " .. json(M.PLUGIN_ID, file) .. ",",
+      "  id: " .. json(file, M.PLUGIN_ID) .. ",",
       "  setup: async (ctx) => {",
       '    if (!started && events.has("duet.started")) {',
       "      started = true;",

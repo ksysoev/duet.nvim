@@ -85,8 +85,8 @@ pi/screen.lua              -- pi's screen: the input box between its rules, dial
   wins.
 - **Side sessions** (`spec.side`, `spec.fork`, `spec.read_only`) and a restart's `spec.resume`: what each asks of the
   adapter is in its annotation in `duet.LaunchSpec`, and its capability's in `duet.Capabilities`.
-- An adapter calls `init.lua`'s shared helpers (MCP config, `SKILL.md`, a `--version`'s version and its gate, flags
-  in `args`) rather than copy them.
+- An adapter calls `init.lua`'s shared helpers (MCP config, the JSON text of a file it writes: `json()`, `SKILL.md`,
+  a `--version`'s version and its gate, flags in `args`) rather than copy them.
 
 ### Hooks and status
 
