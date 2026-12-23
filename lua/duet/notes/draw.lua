@@ -13,7 +13,8 @@
 --- to the store first, as an edit may have come without TextChanged (an LSP edit of a buffer that
 --- is not the current one). It is dropped (its lines written back first) once the buffer is
 --- unloaded. start() sets the autocommands up, once: the first `:Duet note`, or the restore of
---- plugin/duet.lua once a file opens while notes are saved.
+--- plugin/duet.lua once a file opens while notes are saved. A window opened, closed or shown
+--- another buffer draws the notes again in every window, but a float, which draws none.
 ---
 --- toggle_text() hides the notes' text (their virtual lines) and keeps their signs, in every
 --- window, also in those that draw notes later; a second call shows it again. It holds for the
@@ -265,6 +266,22 @@ local function schedule_refresh()
   end)
 end
 
+-- The events of one window: of the current one, but WinClosed, whose match names its window.
+local WINDOW_EVENTS = { BufWinEnter = true, WinNew = true, WinClosed = true }
+
+---Whether `ev` is the event of a floating window, which draws no note (accepts()), so nothing
+---drawn changes with it: a float opened (WinNew and BufWinEnter run in it, also when it does not
+---take the focus), shown another buffer, or closed (WinClosed runs while it is still valid).
+---@param ev vim.api.keyset.create_autocmd.callback_args
+---@return boolean
+local function of_float(ev)
+  if not WINDOW_EVENTS[ev.event] then
+    return false
+  end
+  local win = ev.event == "WinClosed" and tonumber(ev.match) or vim.api.nvim_get_current_win()
+  return win ~= nil and vim.api.nvim_win_is_valid(win) and util.is_float(win)
+end
+
 ---The annotators of `buf`.
 ---@param buf integer
 ---@return duet.notes.Drawn[]
@@ -294,7 +311,11 @@ function M.start()
   vim.api.nvim_create_autocmd({ "BufWinEnter", "WinNew", "WinClosed", "TabEnter", "DirChanged" }, {
     group = group,
     desc = "duet: draw the notes in the windows that show their files",
-    callback = schedule_refresh,
+    callback = function(ev)
+      if not of_float(ev) then
+        schedule_refresh()
+      end
+    end,
   })
   -- :diffthis and :diffoff fire DiffUpdated, not OptionSet.
   vim.api.nvim_create_autocmd("OptionSet", {

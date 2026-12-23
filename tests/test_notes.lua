@@ -413,6 +413,59 @@ T["draw"][":diffthis hides the notes of its window, :diffoff draws them again"] 
   eq(got, { 1, 0, 1 })
 end
 
+T["draw"]["a float opened, shown another buffer and closed"] = MiniTest.new_set({
+  parametrize = { { "that takes the focus", true }, { "that does not take the focus", false } },
+})
+
+T["draw"]["a float opened, shown another buffer and closed"]["does not draw the notes again"] = function(_, enter)
+  prelude()
+  local got = child.lua(
+    [[
+    local enter = ...
+    vim.cmd.edit("a.lua")
+    vim.cmd("2")
+    add("noted line")
+    flush()
+    local buf = vim.api.nvim_get_current_buf()
+    -- The ids of the note's extmarks: a render clears them and sets new ones.
+    local function ids()
+      return vim.tbl_map(function(m)
+        return m[1]
+      end, vim.api.nvim_buf_get_extmarks(buf, -1, 0, -1, {}))
+    end
+    local before = ids()
+    local float = vim.api.nvim_open_win(vim.api.nvim_create_buf(false, true), enter, {
+      relative = "editor",
+      row = 1,
+      col = 1,
+      width = 20,
+      height = 3,
+    })
+    flush()
+    local opened = ids()
+    vim.api.nvim_win_set_buf(float, vim.api.nvim_create_buf(false, true))
+    flush()
+    local shown = ids()
+    vim.api.nvim_win_close(float, true)
+    flush()
+    local closed = ids()
+    -- A code window's events still draw them again.
+    vim.cmd.vsplit()
+    flush()
+    return {
+      marks = #before > 0,
+      opened = vim.deep_equal(opened, before),
+      shown = vim.deep_equal(shown, before),
+      closed = vim.deep_equal(closed, before),
+      split = vim.deep_equal(ids(), before),
+      on_screen = on_screen("noted line"),
+    }
+  ]],
+    { enter }
+  )
+  eq(got, { marks = true, opened = true, shown = true, closed = true, split = false, on_screen = 2 })
+end
+
 -- :Duet note send ---------------------------------------------------------------------------
 
 -- In the child: duet.send() stubbed (`_G.sends` its calls; it returns `_G.send_result`, default
