@@ -466,6 +466,31 @@ T["draw"]["a float opened, shown another buffer and closed"]["does not draw the 
   eq(got, { marks = true, opened = true, shown = true, closed = true, split = false, on_screen = 2 })
 end
 
+T["draw"]["a float made a split in the turn it opens draws the notes of its file"] = function()
+  prelude()
+  local got = child.lua([[
+    vim.cmd.edit("a.lua")
+    vim.cmd("2")
+    add("noted line")
+    flush()
+    local before = on_screen("noted line")
+    -- No event tells of the float made a split.
+    local win = vim.api.nvim_open_win(vim.api.nvim_get_current_buf(), false, {
+      relative = "editor",
+      row = 1,
+      col = 1,
+      width = 20,
+      height = 3,
+    })
+    vim.api.nvim_win_set_config(win, { split = "right", win = vim.api.nvim_get_current_win() })
+    wait(function()
+      return on_screen("noted line") == 2
+    end)
+    return { before, on_screen("noted line") }
+  ]])
+  eq(got, { 1, 2 })
+end
+
 -- :Duet note send ---------------------------------------------------------------------------
 
 -- In the child: duet.send() stubbed (`_G.sends` its calls; it returns `_G.send_result`, default

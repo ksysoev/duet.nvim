@@ -269,17 +269,37 @@ end
 -- The events of one window: of the current one, but WinClosed, whose match names its window.
 local WINDOW_EVENTS = { BufWinEnter = true, WinNew = true, WinClosed = true }
 
----Whether `ev` is the event of a floating window, which draws no note (accepts()), so nothing
----drawn changes with it: a float opened (WinNew and BufWinEnter run in it, also when it does not
----take the focus), shown another buffer, or closed (WinClosed runs while it is still valid).
+---The floating window `ev` is an event of, which draws no note (accepts()), so nothing drawn
+---changes with it: a float opened (WinNew and BufWinEnter run in it, also when it does not take
+---the focus), shown another buffer, or closed (WinClosed runs while it is still valid).
 ---@param ev vim.api.keyset.create_autocmd.callback_args
----@return boolean
-local function of_float(ev)
+---@return integer|nil win nil for the event of a window that does not float, or of no one window
+local function float_of(ev)
   if not WINDOW_EVENTS[ev.event] then
-    return false
+    return nil
   end
   local win = ev.event == "WinClosed" and tonumber(ev.match) or vim.api.nvim_get_current_win()
-  return win ~= nil and vim.api.nvim_win_is_valid(win) and util.is_float(win)
+  if win and vim.api.nvim_win_is_valid(win) and util.is_float(win) then
+    return win
+  end
+  return nil
+end
+
+---A window event: refresh() on the next turn, but for a float's. A float opened may be made a
+---split in the same turn, with no event of its own (nvim_win_set_config()), so the next turn
+---looks at it again.
+---@param ev vim.api.keyset.create_autocmd.callback_args
+local function on_window_event(ev)
+  local float = float_of(ev)
+  if not float then
+    schedule_refresh()
+  elseif ev.event ~= "WinClosed" then
+    vim.schedule(function()
+      if vim.api.nvim_win_is_valid(float) and not util.is_float(float) then
+        schedule_refresh()
+      end
+    end)
+  end
 end
 
 ---The annotators of `buf`.
@@ -311,11 +331,7 @@ function M.start()
   vim.api.nvim_create_autocmd({ "BufWinEnter", "WinNew", "WinClosed", "TabEnter", "DirChanged" }, {
     group = group,
     desc = "duet: draw the notes in the windows that show their files",
-    callback = function(ev)
-      if not of_float(ev) then
-        schedule_refresh()
-      end
-    end,
+    callback = on_window_event,
   })
   -- :diffthis and :diffoff fire DiffUpdated, not OptionSet.
   vim.api.nvim_create_autocmd("OptionSet", {
