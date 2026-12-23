@@ -196,25 +196,6 @@ M.READ_ONLY_RULE = "Edit(//**)"
 -- Claude's default hook timeout is 600 s; a plan review can take longer.
 M.DEFAULT_HOOK_TIMEOUT_S = 3600
 
----The JSON text of the file `name`. Its strings are paths, commands and environment values that
----must stay byte-exact, so one that is not valid UTF-8 (which JSON text must be) is refused
----rather than repaired: it throws, and duet.launch reports the error.
----@param name string
----@param value table
----@param raw any the values `value` is built from, checked instead of it (default `value`), so the
----  error names a value as given (e.g. a hook command before it is quoted for the shell)
----@return string
-local function json_file(name, value, raw)
-  local bad = utf8.find_invalid(raw == nil and value or raw)
-  if bad then
-    error(
-      ("claude: cannot write %s: '%s' is not valid UTF-8, which a JSON file must be"):format(name, utf8.repair(bad)),
-      0
-    )
-  end
-  return vim.json.encode(value)
-end
-
 -- The name of the plugin that holds duet's skills: Claude Code shows them as `/duet:<skill>`.
 M.PLUGIN = "duet"
 
@@ -247,7 +228,12 @@ local function settings_json(hooks)
     table.insert(by_event[hook.event], { matcher = hook.matcher, hooks = { entry } })
   end
   -- The hooks as given: an error names a command before it is quoted for the shell.
-  return json_file("settings.json", { hooks = by_event }, hooks)
+  return require("duet.agents").json(
+    "claude",
+    "settings.json",
+    { hooks = by_event },
+    { must = "a JSON file", raw = hooks }
+  )
 end
 
 ---Whether the agent's `cmd` (a wrapper such as `claude --settings x`) or `args` pass Claude Code a
@@ -358,7 +344,12 @@ function M:launch(spec)
     local plugin = vim.fs.joinpath(spec.run_dir, "plugin")
     add_file(
       "plugin/.claude-plugin/plugin.json",
-      json_file("plugin.json", { name = M.PLUGIN, description = "duet.nvim's skills for this session" })
+      require("duet.agents").json(
+        "claude",
+        "plugin.json",
+        { name = M.PLUGIN, description = "duet.nvim's skills for this session" },
+        { must = "a JSON file" }
+      )
     )
     for _, skill in ipairs(spec.skills) do
       add_file(

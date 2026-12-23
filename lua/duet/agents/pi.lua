@@ -164,18 +164,11 @@ local DESCRIPTION = "duet.nvim: the Neovim this pi runs in: open files, show doc
 local NO_MCP = "duet: this pi has no MCP support (0.99 or later has it): duet's tools are off"
 
 ---The JSON text of `value`, a JavaScript literal too. A string in it that is not valid UTF-8
----(which JSON text must be) is refused rather than repaired: it throws, and duet.launch reports it.
+---is refused (agents.json()): it throws, and duet.launch reports it.
 ---@param value any
 ---@return string
 local function json(value)
-  local bad = utf8.find_invalid(value)
-  if bad then
-    error(
-      ("pi: cannot write %s: '%s' is not valid UTF-8, which it must be"):format(M.EXTENSION_FILE, utf8.repair(bad)),
-      0
-    )
-  end
-  return vim.json.encode(value)
+  return require("duet.agents").json("pi", M.EXTENSION_FILE, value)
 end
 
 ---The MCP server's config for `pi.registerMcpServer`: duet's bridge as a stdio server, its tools

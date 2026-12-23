@@ -291,21 +291,6 @@ local function given_home(env)
   return env.KIRO_HOME or vim.env.KIRO_HOME, env[M.MARKER] or vim.env[M.MARKER]
 end
 
----The JSON text of `value`. A string in it that is not valid UTF-8 (which JSON text must be) is
----refused rather than repaired: it throws, and duet.launch reports it.
----@param value any
----@return string
-local function json(value)
-  local bad = utf8.find_invalid(value)
-  if bad then
-    error(
-      ("kiro: cannot write %s: '%s' is not valid UTF-8, which it must be"):format(M.AGENT_FILE, utf8.repair(bad)),
-      0
-    )
-  end
-  return vim.json.encode(value)
-end
-
 -- What `kiro-cli --version` prints before its version, on the version's line.
 local VERSION_PREFIX = "kiro-cli "
 
@@ -565,7 +550,7 @@ local function wrong_field(agent)
 end
 
 ---Whether `value` holds a number JSON cannot write (an infinity or NaN, e.g. `1e999`), which
----json() would throw on.
+---agents.json() would throw on.
 ---@param value any
 ---@return boolean
 local function has_nonfinite(value)
@@ -727,7 +712,10 @@ function M:launch(spec)
   -- which home that is (M.user_home()).
   local env = vim.tbl_extend("force", {}, self.env or {}, { KIRO_HOME = session_home, [M.MARKER] = user_home })
   local files = {
-    { path = vim.fs.joinpath(spec.run_dir, M.AGENT_FILE), content = json(M.agent_config(spec, user_home)) },
+    {
+      path = vim.fs.joinpath(spec.run_dir, M.AGENT_FILE),
+      content = require("duet.agents").json("kiro", M.AGENT_FILE, M.agent_config(spec, user_home)),
+    },
   }
   for _, skill in ipairs(spec.skills or {}) do
     files[#files + 1] = {
