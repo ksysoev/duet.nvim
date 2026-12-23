@@ -17,7 +17,7 @@ end
 local CAT = th.CAT
 
 local function mode_becomes(want)
-  return th.mode_becomes(child, want)
+  return h.mode_becomes(child, want)
 end
 
 local T = MiniTest.new_set({

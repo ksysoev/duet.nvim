@@ -46,18 +46,6 @@ end
 
 M.CAT = { "sh", "-c", "cat" }
 
--- The child's mode once it settles. A mode change (startinsert, stopinsert) takes effect
--- when the child is back in its main loop, after the call that asked for it returns, and
--- nvim_get_mode() answers at once, so poll from here instead of reading it once.
-function M.mode_becomes(child, want)
-  local mode
-  vim.wait(h.timeout(2000), function()
-    mode = child.api.nvim_get_mode().mode
-    return mode == want
-  end, 10)
-  return mode
-end
-
 -- Leave the command-line window with <C-c> and wait from here until it has closed (#273).
 -- Never with a wait in the child: a typed <C-c> sets got_int at once, and a vim.wait() that
 -- runs in the child before the key is read returns on it and takes the key, so the window

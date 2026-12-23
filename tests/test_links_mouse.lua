@@ -48,7 +48,7 @@ end
 -- Enter Terminal mode in the agent's terminal.
 local function terminal_mode()
   child.lua("vim.api.nvim_set_current_win(s:window()); vim.cmd.startinsert()")
-  eq(child.lua_get("wait(function() return vim.api.nvim_get_mode().mode == 't' end)"), true)
+  eq(h.mode_becomes(child, "t"), "t")
 end
 
 -- Wait for the click to open a file: the current buffer is no longer a terminal.
@@ -203,7 +203,7 @@ T["mouse"]["a link that fails to open keeps Terminal mode"] = function()
   eq(child.lua_get("wait(function() return #_G.notes > 0 end)"), true)
   eq(child.lua_get("_G.notes[1].msg"), "[duet] links: cannot open 'a.lua': cannot hide")
   eq(child.lua_get("{ s:is_visible(), where().terminal }"), { true, true })
-  eq(child.lua_get("wait(function() return vim.api.nvim_get_mode().mode == 't' end)"), true)
+  eq(h.mode_becomes(child, "t"), "t")
 end
 
 T["mouse"]["Ctrl+click on another window does what it does without duet"] = function()
