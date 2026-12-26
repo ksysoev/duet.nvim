@@ -785,7 +785,8 @@ end
 
 ---`:Duet annotate [path]`: review a document (|duet-review-document|), the file at `path`
 ---(relative to the current directory, or absolute), else what the current window holds when it is
----a document window (duet.show), else what the code window's buffer holds.
+---a document window (duet.show), else what the code window's buffer holds, else (no code window)
+---what the buffer a document hides holds, when the document took the tab's code window.
 ---`q` sends the annotations to the agent, as |:Duet-review| does. Errors are shown.
 ---@param args string[]
 ---@param opts? duet.CommandOpts
@@ -811,14 +812,20 @@ function M.cmd_annotate(args, opts)
     local cur_buf = vim.api.nvim_win_get_buf(win)
     -- A content document is one in any window (e.g. a split of the document window).
     local shown = show ~= nil and (show.is_document_window(win) or show.content_title(cur_buf) ~= nil)
+    local buf = cur_buf
     if not shown then
-      local found
-      win, found = util.code_window()
-      if not found then
-        return nil, "annotate: no buffer to annotate: give a path"
+      local code, found = util.code_window()
+      if found then
+        buf = vim.api.nvim_win_get_buf(code)
+      else
+        -- The file a document hides, when the document took the tab's code window.
+        local hidden = util.hidden_code()
+        if not hidden then
+          return nil, "annotate: no buffer to annotate: give a path"
+        end
+        buf = hidden.buf
       end
     end
-    local buf = vim.api.nvim_win_get_buf(win)
     local file = util.file_path(buf)
     local ft = vim.bo[buf].filetype
     doc = {

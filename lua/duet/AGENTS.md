@@ -143,7 +143,8 @@ Details: `broker.lua` (header, `submit`, `Request`), `broker/builtin.lua`, `brid
 Ask one function per question, and build on it rather than copy its checks: `terminal.session_of(buf)` (a duet
 terminal; only `duet.terminal` reads `b:duet_session`), `terminal.layout_of(win)` (only `terminal/layout.lua` reads
 `w:duet_*` and `b:duet_hand`), `util.is_float(win)`, `util.is_code_window(win)`, `util.file_path(buf)` and
-`util.path_of_name(name)` (the URI-scheme rule), and `review.ui.is_review_window(win)`.
+`util.path_of_name(name)` (the URI-scheme rule), `util.hidden_code()` (the file a document that took the tab's code
+window hides, when `util.code_window()` finds none) and `review.ui.is_review_window(win)`.
 
 ### Registries and lazy loading
 

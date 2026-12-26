@@ -60,7 +60,8 @@ end
 ---when the code window is in visual mode, else the last one made in its buffer
 ---(|duet.context.last_selection()|); the other providers see the live selection only, so
 ---`this` is the cursor line once visual mode has ended. References are in duet's own
----`path:L10-L20` format, relative to `root`. Without a code window in the tab,
+---`path:L10-L20` format, relative to `root`. Without a code window in the tab (and no file
+---hidden under a document that took its place, which they are about then),
 ---file, this, selection and diagnostics say "(no file is open in the editor)" and the
 ---others run as usual; when only those were asked for, the result is that message alone.
 ---@param names string[] known provider names (duet.context.names())
@@ -69,7 +70,7 @@ end
 function M.render(names, root)
   local context = require("duet.context")
   local state = context.editor()
-  local has_file = require("duet.util").is_code_window(state.win)
+  local has_file = state.hidden == true or require("duet.util").is_code_window(state.win)
   if not has_file then
     local any_other = vim.iter(names):any(function(name)
       return NO_FILE[name]

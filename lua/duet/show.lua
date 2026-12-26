@@ -990,6 +990,35 @@ function M.forget_window(win)
   end
 end
 
+---@class duet.show.Hidden the code a document hides: the buffer of the code window it took
+---@field win integer the document window, which took the code window's place
+---@field buf integer the buffer that window showed
+---@field cursor integer[] `{ line, col }` the window had in `buf`: 1-based line, 0-based byte column
+
+---The code the document window of `tab` hides, for the "split" layout's document window that
+---took a code window's place (not a start screen's): that window's buffer and its saved cursor.
+---nil without such a window, or once that buffer is gone (wiped, deleted with `:bdelete`, or
+---unloaded).
+---@param tab integer
+---@return duet.show.Hidden|nil
+function M.hidden_code(tab)
+  local win = doc_window(tab)
+  local screen = win and replaced[win]
+  if not win or not screen or not screen.code then
+    return nil
+  end
+  local buf = screen.buf
+  if not vim.api.nvim_buf_is_valid(buf) or not vim.bo[buf].buflisted or not vim.api.nvim_buf_is_loaded(buf) then
+    return nil
+  end
+  local cursor = { 1, 0 }
+  if screen.view then
+    local count = vim.api.nvim_buf_line_count(buf)
+    cursor = { math.max(1, math.min(screen.view.lnum, count)), math.max(0, screen.view.col) }
+  end
+  return { win = win, buf = buf, cursor = cursor }
+end
+
 ---The title of the content document `buf` (`duet://show/<title>`, ` (2)` included), nil for any other
 ---buffer, a file shown included.
 ---@param buf integer

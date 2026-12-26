@@ -3,9 +3,10 @@
 --- the whole; shorten() cuts a reason for a message. Paths: git_root(), relpath(), path_of_name()
 --- and file_path() (the one place with the URI-scheme rule), mkdir_private() (a private directory,
 --- through vim.uv). Windows: is_float(), is_code_window(), the recent code windows per tab
---- (track_code_windows(), last_code_window(), code_window()), restore_focus() (back to a window and
---- its mode after a tool moved the focus) and has_numbers(). poll() is the one timed check: a
---- cancellable timer that calls a check until it is done.
+--- (track_code_windows(), last_code_window(), code_window()), the code a document hides
+--- (hidden_code()), restore_focus() (back to a window and its mode after a tool moved the focus)
+--- and has_numbers(). poll() is the one timed check: a cancellable timer that calls a check until
+--- it is done.
 
 local M = {}
 
@@ -383,6 +384,19 @@ function M.code_window(accept)
     end
   end
   return win, false
+end
+
+---The code the current tab's document window hides (|duet.show()|'s "split" layout, when the
+---document took a code window's place), for when code_window() finds no code window: the
+---document window, the buffer under it and its saved cursor. nil when there is none.
+---@return duet.show.Hidden|nil
+function M.hidden_code()
+  -- Before duet.show loads there are no documents.
+  local show = package.loaded["duet.show"]
+  if show == nil then
+    return nil
+  end
+  return show.hidden_code(vim.api.nvim_get_current_tabpage())
 end
 
 -- How often M.poll checks when the caller gives no interval.

@@ -10,6 +10,7 @@
 
 local MiniTest = require("mini.test")
 local e = dofile("tests/e2e/helpers.lua")
+local h = dofile("tests/helpers.lua")
 local eq = MiniTest.expect.equality
 
 ---@type duet.e2e.Bridge|nil
@@ -435,6 +436,176 @@ T["open_file and a followed link open the file in the document's window"] = func
   eq({ #wins, wins[1].name, wins[2].buftype }, { 2, "util.lua", "terminal" })
   eq({ e.where(child).line, e.where(child).terminal }, { 7, false })
   eq(child.lua_get([[vim.tbl_map(function(entry) return entry.title end, require("duet.show").list())]]), { "Summary" })
+end
+
+-- Issue #845: with the split layout, a document that took the tab's only code window leaves the
+-- file it hides to the context, the note jumps and :Duet annotate.
+
+---The notes of the project, as `place: text`, in the order they are sent.
+---@return string[]
+local function note_places()
+  return child.lua([[
+    local n = require("duet.notes")
+    local store = n.store(n.root())
+    return vim.tbl_map(function(a)
+      return ("%s:%d: %s"):format(a.file, a.start_line, a.text)
+    end, store and store:list() or {})
+  ]])
+end
+
+---Add a note on line `line` of the current buffer with `:Duet note add`.
+---@param line integer
+---@param text string
+local function add_note(line, text)
+  local before = #note_places()
+  e.type(child, line .. "G", ":Duet note add<CR>")
+  e.type(child, text, "<C-s>")
+  if not h.wait(function()
+    return #note_places() > before
+  end, e.TIMEOUT) then
+    error("the note was not saved", 2)
+  end
+end
+
+---Edit src/other.lua (a note on line 4) and src/main.lua (a note on line 30, the cursor on
+---line 20), run `:Duet`, then show a document, which takes the code window's place.
+---@return duet.e2e.Bridge bridge
+---@return integer doc the document's window, the code window it took
+local function hide_code()
+  e.edit(child, "src/other.lua", e.numbered(10))
+  add_note(4, "fix other")
+  e.edit(child, "src/main.lua", e.numbered(50))
+  add_note(30, "fix main")
+  e.type(child, "20G")
+  local code = child.api.nvim_get_current_win()
+  local bridge = open_and_connect()
+  eq(show(bridge, { title = "Summary", content = "# Changes" }), { "shown", false })
+  local wins = windows()
+  eq({ #wins, wins[1].name, wins[2].buftype }, { 2, "Summary", "terminal" })
+  eq(child.api.nvim_win_get_buf(code) == child.fn.bufnr("duet://show/Summary"), true)
+  return bridge, code
+end
+
+---Wait until a review shows a document; return its buffer's name and lines.
+---@return string name
+---@return string[] lines
+local function wait_annotate_review()
+  if not h.wait(function()
+    return child.lua_get("require('duet.review.ui').current() ~= nil")
+  end, e.TIMEOUT) then
+    error(("no review opened: %s"):format(vim.inspect(e.notes(child))), 2)
+  end
+  return child.lua_get("vim.api.nvim_buf_get_name(0)"), child.lua_get("vim.api.nvim_buf_get_lines(0, 0, -1, false)")
+end
+
+---Wait until a notification is `msg`; return its level.
+---@param msg string
+---@return integer level
+local function wait_note(msg)
+  local level
+  if
+    not h.wait(function()
+      for _, note in ipairs(e.notes(child)) do
+        if note.msg == "[duet] " .. msg then
+          level = note.level
+          return true
+        end
+      end
+      return false
+    end, e.TIMEOUT)
+  then
+    error(("no notification %q: %s"):format(msg, vim.inspect(e.notes(child))), 2)
+  end
+  return level
+end
+
+-- Issue #845, criteria 1 and 2
+T["a document in the only code window: get_context and a send read the file it hides"] = function()
+  local bridge = hide_code()
+  eq(call(bridge, "get_context", { include = { "this" } }), { "this:\nsrc/main.lua:L20\n```lua\nline 20\n```", false })
+  eq(call(bridge, "get_context", { include = { "file" } }), { "file: src/main.lua", false })
+  -- From the agent's terminal: {visible} has nothing, as no window shows the file.
+  e.cmd(child, "Duet send Look at {file}, {this}{visible}")
+  e.wait_for_event(child, "submit")
+  local record = e.record(child)
+  eq(record:find("Look at src/main.lua, src/main.lua:L20", 1, true) ~= nil, true)
+  eq(record:find("line ", 1, true), nil)
+  eq(e.notes(child), {})
+end
+
+-- Issue #845, criterion 3
+T["a document in the only code window: :Duet note next opens the note in the document's window"] = function()
+  local _, doc = hide_code()
+  e.normal_mode(child)
+  -- From the file it hides and its cursor (line 20): the note on line 30.
+  e.cmd(child, "Duet note next")
+  local at = e.where(child)
+  eq({ at.win, vim.fn.fnamemodify(at.name, ":t"), at.line }, { doc, "main.lua", 30 })
+  eq(child.lua_get("require('duet.show').is_document_window(...)", { doc }), false)
+  eq(child.lua_get([[vim.tbl_map(function(entry) return entry.title end, require("duet.show").list())]]), { "Summary" })
+  eq(#windows(), 2)
+  -- A code window now: the next note's file opens there too.
+  e.cmd(child, "Duet note next")
+  at = e.where(child)
+  eq({ at.win, vim.fn.fnamemodify(at.name, ":t"), at.line }, { doc, "other.lua", 4 })
+  eq(#windows(), 2)
+  eq(e.notes(child), {})
+end
+
+-- Issue #845, criterion 3: a note in another file
+T["a document in the only code window: :Duet note prev opens another file's note in its window"] = function()
+  local _, doc = hide_code()
+  e.normal_mode(child)
+  -- Before line 20 of src/main.lua there is none: back to the last, in src/other.lua.
+  e.cmd(child, "Duet note prev")
+  local at = e.where(child)
+  eq({ at.win, vim.fn.fnamemodify(at.name, ":t"), at.line }, { doc, "other.lua", 4 })
+  eq(child.lua_get([[vim.tbl_map(function(entry) return entry.title end, require("duet.show").list())]]), { "Summary" })
+  wait_note("notes: back at the last note")
+end
+
+-- Issue #845, criterion 4
+T["a document in the only code window: :Duet annotate from the terminal reviews the file it hides"] = function()
+  hide_code()
+  e.cmd(child, "Duet annotate")
+  local name, lines = wait_annotate_review()
+  eq({ name, lines }, { "duet://doc/src/main.lua", e.numbered(50) })
+end
+
+-- Issue #845, criterion 5
+T["with a second code window, the context, note jumps and annotate use it, not the hidden file"] = function()
+  e.edit(child, "src/other.lua", e.numbered(10))
+  add_note(4, "fix other")
+  e.type(child, "2G")
+  e.cmd(child, "vsplit src/main.lua")
+  add_note(30, "fix main")
+  e.type(child, "20G")
+  local bridge = open_and_connect()
+  eq(show(bridge, { title = "Summary", content = "# Changes" }), { "shown", false })
+  local wins = windows()
+  eq({ #wins, wins[1].name, wins[2].name, wins[3].buftype }, { 3, "Summary", "other.lua", "terminal" })
+
+  eq(call(bridge, "get_context", { include = { "this" } }), { "this:\nsrc/other.lua:L2\n```lua\nline 2\n```", false })
+  e.normal_mode(child)
+  e.cmd(child, "Duet note next")
+  local at = e.where(child)
+  eq({ vim.fn.fnamemodify(at.name, ":t"), at.line }, { "other.lua", 4 })
+  eq(windows()[1].name, "Summary")
+  e.cmd(child, "Duet annotate")
+  local name = wait_annotate_review()
+  eq(name, "duet://doc/src/other.lua")
+end
+
+-- Issue #845, criterion 6
+T["with the hidden buffer wiped, the context, note jumps and annotate find no file, as before"] = function()
+  local bridge = hide_code()
+  child.lua([[vim.cmd.bwipeout(vim.fn.bufnr("src/main.lua"))]])
+  eq(call(bridge, "get_context", { include = { "this" } }), { "No file is open in the editor.", false })
+  e.cmd(child, "Duet note next")
+  eq(wait_note("notes: no window to open the note's file in"), vim.log.levels.ERROR)
+  e.cmd(child, "Duet annotate")
+  eq(wait_note("annotate: no buffer to annotate: give a path"), vim.log.levels.ERROR)
+  eq(windows()[1].name, "Summary")
 end
 
 -- Criterion 5
