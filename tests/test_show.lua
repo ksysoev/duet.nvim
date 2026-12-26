@@ -1265,26 +1265,37 @@ T["code window"]["q with the code's buffer and its alternate wiped gives an empt
   )
 end
 
-T["code window"]["'nohidden': the code is loaded again on q, the document's window options left behind"] = function()
-  child.lua(MAIN_AREA, { "set nohidden | edit a.lua | setlocal nowrap" })
+T["code window"]["'nohidden': the code stays loaded with its undo history, the document's window options left behind"] = function()
+  child.lua(MAIN_AREA, { "set nohidden | edit a.lua | setlocal nowrap | call setline(1, 'local a = 1') | write" })
   local got = child.lua([[
+    local function seq()
+      return vim.api.nvim_buf_call(_G.main, function()
+        return vim.fn.undotree().seq_cur
+      end)
+    end
+    local before = seq()
     assert(_G.show({ title = "Doc", content = "x" }))
     local unloaded = not vim.api.nvim_buf_is_loaded(_G.main)
+    local bufhidden = vim.bo[_G.main].bufhidden
     local doc_wrap = vim.wo[_G.code].wrap
     assert(_G.S.close())
     return {
       unloaded = unloaded,
       doc_wrap = doc_wrap,
       back = vim.api.nvim_win_get_buf(_G.code) == _G.main,
+      undo = before > 0 and seq() == before,
+      bufhidden = bufhidden,
       lines = vim.api.nvim_buf_get_lines(_G.main, 0, -1, false),
       wrap = vim.wo[_G.code].wrap,
       linebreak = vim.wo[_G.code].linebreak,
     }
   ]])
   eq(got, {
-    unloaded = true,
+    unloaded = false,
     doc_wrap = true,
     back = true,
+    undo = true,
+    bufhidden = "",
     lines = { "local a = 1", "return a" },
     wrap = false,
     linebreak = false,
@@ -1343,6 +1354,50 @@ T["code window"]["a file opens in the document's window, which is then a code wi
     }
   ]])
   eq(got, { win = true, wins = 0, doc_window = false, code_window = true, titles = { "n" } })
+end
+
+T["code window"]["'autowriteall' under 'nohidden': a changed buffer is not written, the document splits"] = function()
+  child.lua(MAIN_AREA, { "set nohidden autowriteall | edit a.lua | call setline(1, 'changed')" })
+  child.lua([[assert(_G.show({ title = "Doc", content = "x" }))]])
+  eq(
+    child.lua_get("{ _G.row(), vim.bo[_G.main].modified, vim.fn.readfile(_G.project .. '/a.lua')[1] }"),
+    { { "main", "doc", "term" }, true, "local a = 1" }
+  )
+end
+
+T["code window"]["Insert mode in the code window it takes ends"] = function()
+  child.lua(MAIN_AREA, { "edit a.lua" })
+  child.lua([[vim.api.nvim_set_current_win(_G.code)]])
+  child.type_keys("i")
+  eq(child.api.nvim_get_mode().mode, "i")
+  child.lua([[_G.doc = assert(_G.show({ title = "Doc", content = "x" }))]])
+  eq(
+    h.wait(function()
+      return child.api.nvim_get_mode().mode == "n"
+    end),
+    true
+  )
+  eq(child.lua_get("{ vim.api.nvim_get_current_buf() == _G.doc, vim.v.errmsg }"), { true, "" })
+end
+
+T["code window"]["the file the document window shows, opened there, is the user's again"] = function()
+  child.lua(MAIN_AREA, { "edit a.lua" })
+  local got = child.lua([[
+    local wins = #vim.api.nvim_tabpage_list_wins(0)
+    local doc = assert(_G.show({ title = "n", path = "lua/notes.md" }))
+    local win = assert(require("duet.open").open({ path = _G.project .. "/lua/notes.md", line = 2 }))
+    _G.flush()
+    return {
+      win = win == _G.code,
+      same = vim.api.nvim_win_get_buf(win) == doc,
+      wins = #vim.api.nvim_tabpage_list_wins(0) - wins,
+      doc_window = _G.S.is_document_window(win),
+      readonly = vim.bo[doc].readonly,
+      q = _G.has_q(doc),
+      titles = vim.tbl_map(function(entry) return entry.title end, _G.S.list()),
+    }
+  ]])
+  eq(got, { win = true, same = true, wins = 0, doc_window = false, readonly = false, q = false, titles = { "n" } })
 end
 
 T["code window"]["an autocommand that fails puts the code back, with its alternate buffer"] = function()

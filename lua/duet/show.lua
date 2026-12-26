@@ -599,7 +599,16 @@ local function take_code_window(win, buf)
   local alt = vim.api.nvim_win_call(win, function()
     return vim.fn.bufnr("#")
   end)
+  -- Hidden rather than unloaded (as 'nohidden' would), so that it keeps its undo history.
+  local bufhidden = vim.bo[old].bufhidden
+  local hide = bufhidden == ""
+  if hide then
+    vim.bo[old].bufhidden = "hide"
+  end
   local ok = pcall(vim.api.nvim_win_set_buf, win, buf)
+  if hide and vim.api.nvim_buf_is_valid(old) then
+    vim.bo[old].bufhidden = bufhidden
+  end
   if not vim.api.nvim_win_is_valid(win) then
     return false
   end
@@ -638,7 +647,11 @@ local function open_split(buf)
     record_replaced(screen, { buf = old, code = false })
     return screen
   end
-  for _, candidate in ipairs(plan.code_windows(snap)) do
+  -- Leaving a changed buffer under 'nohidden' would write it with 'autowriteall': the
+  -- document takes only a window it can leave without writing the user's edits.
+  local no_write = vim.deepcopy(snap)
+  no_write.options = vim.tbl_extend("force", snap.options, { autowriteall = false })
+  for _, candidate in ipairs(plan.code_windows(no_write)) do
     if vim.api.nvim_win_is_valid(candidate.win) then
       local ok, give_back = take_code_window(candidate.win, buf)
       if ok then
@@ -799,14 +812,15 @@ local function display(buf, entry, focus, top, listed)
     if not ok then
       require("duet.log").warn("show: cannot focus %s: %s", entry.title, err)
     end
-    -- Insert or Replace mode from a code buffer would go on in the document (E21 when it
-    -- is not modifiable); Terminal mode ends with leaving the terminal.
-    local first = mode:sub(1, 1)
-    if ok and (first == "i" or first == "R") and win ~= prev then
-      vim.cmd.stopinsert()
-    end
   else
     require("duet.util").restore_focus(prev, mode, "show")
+  end
+  -- Insert or Replace mode from a code buffer would go on in the document (E21 when it is
+  -- not modifiable): the focus moved there, or the document took the code window it was
+  -- typed in. Terminal mode ends with leaving the terminal.
+  local first = mode:sub(1, 1)
+  if (first == "i" or first == "R") and vim.api.nvim_get_current_win() == win then
+    vim.cmd.stopinsert()
   end
   if listed then
     entry.buf = buf
@@ -930,6 +944,26 @@ function M.is_document_window(win)
   return is_doc_window(win)
 end
 
+---Forget that `win` is a document window, once a file was opened in it (|duet.open.open()|):
+---it is not its tab's document window any more, closing it gives nothing back, and a file
+---duet loaded read-only that it shows is the user's again (writable, no `q` or `a`) unless
+---another tab's document window shows it.
+---@param win integer
+function M.forget_window(win)
+  if not vim.api.nvim_win_is_valid(win) then
+    return
+  end
+  local tab = vim.api.nvim_win_get_tabpage(win)
+  if windows[tab] == win then
+    windows[tab] = nil
+  end
+  replaced[win] = nil
+  local buf = vim.api.nvim_win_get_buf(win)
+  if loaded_readonly[buf] and not in_doc_window(buf) then
+    release(buf)
+  end
+end
+
 ---The title of the content document `buf` (`duet://show/<title>`, ` (2)` included), nil for any other
 ---buffer, a file shown included.
 ---@param buf integer
@@ -964,7 +998,7 @@ local function give_back_code(win, screen)
   local alt = screen.alt
   local alt_ok = alt ~= nil and vim.api.nvim_buf_is_valid(alt) and vim.bo[alt].buflisted and not doc_bufs[alt]
   if vim.api.nvim_buf_is_valid(screen.buf) then
-    -- nvim_win_set_buf() loads it again when 'nohidden' unloaded it.
+    -- nvim_win_set_buf() loads it again when it was unloaded ('bufhidden' "unload").
     local ok, err = pcall(vim.api.nvim_win_set_buf, win, screen.buf)
     if ok and vim.api.nvim_win_is_valid(win) then
       pcall(vim.api.nvim_win_call, win, function()

@@ -333,6 +333,12 @@ function M.open(loc)
     local util = require("duet.util")
     return nil, util.error_line(("open: cannot open '%s'"):format(path), open_err), util.error_message(open_err)
   end
+  -- A document window the file opened in (as in a start screen's) is a code window now.
+  -- Before duet.show loads there are no documents.
+  local show = package.loaded["duet.show"]
+  if show then
+    show.forget_window(win)
+  end
   local buf = vim.api.nvim_win_get_buf(win)
   if not loc.line or vim.fn.isdirectory(abs) == 1 then
     return win, buf

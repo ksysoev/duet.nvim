@@ -889,9 +889,11 @@ show ~
         rule of |duet-config-links-replace_filetypes|), else the code window
         (the one a link would open in: the current one, the last one you
         worked in, the previous one, then the tab's first; one with
-        'winfixbuf', or a changed buffer |:edit| could not leave under
-        'nohidden', is skipped). Only when none can be taken, a vertical
-        split right of the code window, else right of the widest window
+        'winfixbuf', or a changed buffer under 'nohidden', is skipped: it is
+        never written for the document, even with 'autowriteall'; the
+        buffer the document hides stays loaded, with its undo history).
+        Only when none can be taken, a vertical split right of the code
+        window, else right of the widest window
         that is not a terminal, float, list or help (e.g. a file explorer),
         never right of the agent's terminal (with only the terminal, the
         document goes on the side away from it). `q` gives a window it took
@@ -2025,8 +2027,9 @@ require("duet").show({opts})                                    *duet.show()*
     there. The document window is not a code window: the context
     (|duet.context.editor()|) leaves it alone, and links and `open_file`
     open a file in it only when no code window will do, as in a start
-    screen's window (|duet-links|); it is then a code window, and the
-    document stays in |:Duet-history|. `q` in Normal mode closes it (in a
+    screen's window (|duet-links|); it is then a code window (a file duet
+    loaded read-only there is yours again), and the document stays in
+    |:Duet-history|. `q` in Normal mode closes it (in a
     file duet loaded, only in the document window; elsewhere `q` records a
     macro as usual). In the last
     window of the editor, an empty buffer takes its place instead. A
