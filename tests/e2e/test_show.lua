@@ -438,6 +438,60 @@ T["open_file and a followed link open the file in the document's window"] = func
   eq(child.lua_get([[vim.tbl_map(function(entry) return entry.title end, require("duet.show").list())]]), { "Summary" })
 end
 
+-- Issue #847: from the agent's side of the tab, a file opened over the document comes from the code
+-- the document hides.
+T["after open_file or a followed link in the document's window, CTRL-^ and CTRL-O go to the code it hid"] = function()
+  e.write_file(child, "docs/plan.md", { "# Plan" })
+  e.write_file(child, "lib/util.lua", e.numbered(30))
+  e.edit(child, "src/main.lua", e.numbered(50))
+  e.type(child, "20G")
+  local code = child.api.nvim_get_current_win()
+  e.open_agent(child, "see lib/util.lua:7 now")
+  current = e.start_bridge(child, { session = e.session(child).id })
+  current:initialize()
+  local bridge = current
+
+  ---In the code window, press `key`; the file it shows then, and its line.
+  local function press(key)
+    e.type(child, key)
+    local at = e.where(child)
+    eq(at.win, code)
+    return { vim.fn.fnamemodify(at.name, ":t"), at.line }
+  end
+  ---Show `doc`, open lib/util.lua over it with `open`, and go to its window.
+  local function over(doc, open)
+    eq(show(bridge, doc), { "shown", false })
+    eq(child.lua_get("require('duet.show').is_document_window(...)", { code }), true)
+    open()
+    child.api.nvim_set_current_win(code)
+    eq(vim.fn.fnamemodify(e.where(child).name, ":t"), "util.lua")
+  end
+  local function open_file()
+    eq(call(bridge, "open_file", { path = "lib/util.lua", line = 12 }), { "opened lib/util.lua:12", false })
+    e.normal_mode(child)
+  end
+  local function follow()
+    e.normal_mode(child)
+    e.search(child, "lib/util.lua")
+    e.type(child, "gf")
+  end
+  local content = { title = "Summary", content = "# Changes" }
+  local file = { title = "Plan", path = "docs/plan.md" }
+  for _, doc in ipairs({ content, file }) do
+    for _, open in ipairs({ open_file, follow }) do
+      for _, key in ipairs({ "<C-^>", "<C-o>" }) do
+        over(doc, open)
+        eq(press(key), { "main.lua", 20 })
+        child.cmd("wincmd l")
+      end
+    end
+  end
+  eq(#windows(), 2)
+  local titles = child.lua_get([[vim.tbl_map(function(entry) return entry.title end, require("duet.show").list())]])
+  eq(titles, { "Plan", "Summary" })
+  eq(e.notes(child), {})
+end
+
 -- Issue #845: with the split layout, a document that took the tab's only code window leaves the
 -- file it hides to the context, the note jumps and :Duet annotate.
 

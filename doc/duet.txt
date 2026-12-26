@@ -2033,7 +2033,10 @@ require("duet").show({opts})                                    *duet.show()*
     open a file in it only when no code window will do, as in a start
     screen's window (|duet-links|); it is then a code window (a file duet
     loaded read-only there is yours again), and the document stays in
-    |:Duet-history|. When the document took the tab's only code window,
+    |:Duet-history|. The document is never the |alternate-file| then: opened
+    from outside its window, |CTRL-^| and |CTRL-O| lead to the file the
+    document hid, |CTRL-O| to the cursor it had; from inside it, |CTRL-O|
+    goes back to the document (|duet-links|). When the document took the tab's only code window,
     the file it hides stands in for the code window outside the document's
     window: the context reads that file at the cursor it had (no range;
     `{visible}` is empty), and `:Duet note next` and `prev` (|duet-notes|)
@@ -5405,6 +5408,18 @@ are never used. With no such window either, a split opens on the other side of
 the terminal. The cursor goes to the line (and column), the view is centered,
 and the line or range flashes with |hl-DuetLinkFlash|. The jump is added to
 the |jumplist|, so CTRL-O goes back.
+
+In a document's window (|duet.show()|), the document never becomes the
+|alternate-file|:
+- Opened from outside that window (a link in the agent's terminal, `open_file`
+  while you are elsewhere), the file opens as if the code the document hid had
+  been there: |CTRL-^| and |CTRL-O| lead to that code, |CTRL-O| to the cursor
+  it had, and the document is not in the |jumplist|.
+- Opened from inside it, |CTRL-O| goes back to the document, and the window
+  keeps the |alternate-file| it had.
+- When the document hid no code (it took a start screen's window), or that
+  buffer is gone, the window keeps the |alternate-file| it had; from outside,
+  no jump is added.
 
 Opening a link with the mouse ~
                                                             *duet-links-mouse*

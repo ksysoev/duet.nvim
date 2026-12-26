@@ -649,7 +649,10 @@ local function open_split(buf)
   local screen = plan.start_screen(snap)
   if screen then
     local old = vim.api.nvim_win_get_buf(screen)
-    vim.api.nvim_win_set_buf(screen, buf)
+    local ok, err = set_buf_keepalt(screen, buf)
+    if not ok then
+      error(err, 0)
+    end
     if not vim.api.nvim_win_is_valid(screen) then
       error("the start screen's window closed", 0)
     end
@@ -714,14 +717,9 @@ local function place(buf, title)
 
   if win then
     if vim.api.nvim_win_get_buf(win) ~= buf then
-      -- In a code window a document took, the alternate file stays the code's (see close()).
-      local took_code = replaced[win] ~= nil and replaced[win].code
-      local ok, err
-      if took_code then
-        ok, err = set_buf_keepalt(win, buf)
-      else
-        ok, err = pcall(vim.api.nvim_win_set_buf, win, buf)
-      end
+      -- The document it shows never becomes the alternate file (in a code window a document
+      -- took, that stays the code's: see close()).
+      local ok, err = set_buf_keepalt(win, buf)
       if not ok then
         return nil, util.error_line(("show: cannot show %s"):format(title), err)
       end

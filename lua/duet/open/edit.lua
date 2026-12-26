@@ -38,12 +38,15 @@ local function not_loaded(abs)
 end
 
 ---`:edit` `abs` in `win`, the current window. It leaves the alternate file and the
----jumplist alone unless the window left its buffer.
+---jumplist alone unless the window left its buffer. A document it leaves (`document`) is
+---never the alternate file, and is a jump back only from inside its window.
 ---@param win integer
 ---@param abs string normalized absolute path
+---@param document? "inside"|"outside" the window is a document's (|duet.show()|), and the
+---request came from inside it or from elsewhere
 ---@return duet.open.Outcome outcome
 ---@return string|nil err when not "opened"
-function M.edit(win, abs)
+function M.edit(win, abs, document)
   local names_file = require("duet.open.facts").names_file
   local buf = vim.api.nvim_win_get_buf(win)
   local name = vim.api.nvim_buf_get_name(buf)
@@ -72,11 +75,12 @@ function M.edit(win, abs)
   -- checks that fail without leaving it (e.g. the 'autowriteall' write), where `:edit`
   -- would add it (see `keepjumps` below) and no API takes one entry out again. Not
   -- `once`: another window may leave the buffer first, in an autocommand.
+  -- Not from a document the request did not come from: see open.lua's come_from_hidden().
   vim.api.nvim_create_autocmd("BufLeave", {
     group = group,
     buffer = buf,
     callback = function()
-      if vim.api.nvim_get_current_win() == win then
+      if document ~= "outside" and vim.api.nvim_get_current_win() == win then
         vim.cmd("normal! m'")
       end
     end,
@@ -110,8 +114,8 @@ function M.edit(win, abs)
       and not_loaded(abs)
     )
   -- When the window did leave its buffer for the file, that one is the alternate file, as
-  -- `:edit` sets it (setreg() does not list it).
-  if not not_shown and shown ~= buf and vim.api.nvim_buf_is_valid(buf) then
+  -- `:edit` sets it (setreg() does not list it). Not a document: the window keeps its own.
+  if not document and not not_shown and shown ~= buf and vim.api.nvim_buf_is_valid(buf) then
     vim.api.nvim_win_call(win, function()
       vim.fn.setreg("#", buf)
     end)
