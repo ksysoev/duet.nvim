@@ -59,9 +59,16 @@ local history = {}
 ---@type table<integer, { readonly: boolean }>
 local loaded_readonly = {}
 
--- The document windows that took a start screen's place, with the start screen's buffer:
--- closing one puts that buffer (or an empty one) back rather than closing the main area.
----@type table<integer, integer>
+---@class duet.show.GiveBack what a document window took the place of, given back on close
+---@field buf integer the buffer the window showed
+---@field code boolean it was a code window (else a start screen)
+---@field view? vim.fn.winsaveview.ret the code window's view (cursor, top line)
+---@field alt? integer the code window's alternate buffer, from before the document came
+
+-- The document windows that took a start screen's or a code window's place, with what they
+-- took: closing one puts that buffer (or another, or an empty one) back rather than closing
+-- the main area.
+---@type table<integer, duet.show.GiveBack>
 local replaced = {}
 
 -- The document floats show opened, laid out again when the editor is resized.
@@ -568,30 +575,80 @@ local function open_tab(buf)
   return win
 end
 
+---Remember what the document window `win` took the place of, for close(), forgetting the
+---windows that are gone or no longer their tab's document window (e.g. open_file took one).
+---@param win integer
+---@param give_back duet.show.GiveBack
+local function record_replaced(win, give_back)
+  for id in pairs(replaced) do
+    if not vim.api.nvim_win_is_valid(id) or windows[vim.api.nvim_win_get_tabpage(id)] ~= id then
+      replaced[id] = nil
+    end
+  end
+  replaced[win] = give_back
+end
+
+---Show `buf` in the code window `win` in place of its buffer, saving what close() gives back.
+---@param win integer
+---@param buf integer
+---@return boolean ok false when the buffer can't be set there, or the window closed
+---@return duet.show.GiveBack|nil give_back
+local function take_code_window(win, buf)
+  local old = vim.api.nvim_win_get_buf(win)
+  local view = vim.api.nvim_win_call(win, vim.fn.winsaveview)
+  local alt = vim.api.nvim_win_call(win, function()
+    return vim.fn.bufnr("#")
+  end)
+  local ok = pcall(vim.api.nvim_win_set_buf, win, buf)
+  if not vim.api.nvim_win_is_valid(win) then
+    return false
+  end
+  if not ok or vim.api.nvim_win_get_buf(win) ~= buf then
+    -- An autocommand that fails leaves the document there: the code goes back.
+    if vim.api.nvim_win_get_buf(win) == buf and vim.api.nvim_buf_is_valid(old) then
+      pcall(vim.api.nvim_win_set_buf, win, old)
+      pcall(vim.api.nvim_win_call, win, function()
+        vim.fn.winrestview(view)
+        if alt > 0 then
+          vim.fn.setreg("#", alt)
+        end
+      end)
+    end
+    return false
+  end
+  return true, { buf = old, code = true, view = view, alt = alt > 0 and alt or nil }
+end
+
 ---Show `buf` for the "split" layout, in the main editing area: in a start screen's window
----(duet.open.plan's start_screen()), which closing the document gives back, else in a split
----(see split_from()). Raises when it cannot.
+---(duet.open.plan's start_screen()), else in the code window (the first of duet.open.plan's
+---code_windows() whose buffer can be left), either given back when the document closes;
+---else in a split (see split_from()). Raises when it cannot.
 ---@param buf integer
 ---@return integer win
 local function open_split(buf)
   local snap = require("duet.open.facts").snapshot()
-  local screen = require("duet.open.plan").start_screen(snap)
-  if not screen then
-    local from, side = split_from(snap)
-    return vim.api.nvim_open_win(buf, false, { split = side, win = from })
+  local plan = require("duet.open.plan")
+  local screen = plan.start_screen(snap)
+  if screen then
+    local old = vim.api.nvim_win_get_buf(screen)
+    vim.api.nvim_win_set_buf(screen, buf)
+    if not vim.api.nvim_win_is_valid(screen) then
+      error("the start screen's window closed", 0)
+    end
+    record_replaced(screen, { buf = old, code = false })
+    return screen
   end
-  local old = vim.api.nvim_win_get_buf(screen)
-  vim.api.nvim_win_set_buf(screen, buf)
-  if not vim.api.nvim_win_is_valid(screen) then
-    error("the start screen's window closed", 0)
-  end
-  for id in pairs(replaced) do
-    if not vim.api.nvim_win_is_valid(id) then
-      replaced[id] = nil
+  for _, candidate in ipairs(plan.code_windows(snap)) do
+    if vim.api.nvim_win_is_valid(candidate.win) then
+      local ok, give_back = take_code_window(candidate.win, buf)
+      if ok then
+        record_replaced(candidate.win, give_back --[[@as duet.show.GiveBack]])
+        return candidate.win
+      end
     end
   end
-  replaced[screen] = old
-  return screen
+  local from, side = split_from(snap)
+  return vim.api.nvim_open_win(buf, false, { split = side, win = from })
 end
 
 ---Show `buf` in the document window: the current tab's, else one the layout opens.
@@ -896,6 +953,36 @@ function M.annotate_mapped(buf)
   return M.content_title(buf) ~= nil or loaded_readonly[buf] ~= nil
 end
 
+---Give the code window `win`, which a document took, back: its buffer with its view and
+---alternate buffer again; once that buffer is gone, its alternate buffer (listed, not a
+---document); else an empty buffer.
+---@param win integer
+---@param screen duet.show.GiveBack
+---@return boolean ok
+---@return any err
+local function give_back_code(win, screen)
+  local alt = screen.alt
+  local alt_ok = alt ~= nil and vim.api.nvim_buf_is_valid(alt) and vim.bo[alt].buflisted and not doc_bufs[alt]
+  if vim.api.nvim_buf_is_valid(screen.buf) then
+    -- nvim_win_set_buf() loads it again when 'nohidden' unloaded it.
+    local ok, err = pcall(vim.api.nvim_win_set_buf, win, screen.buf)
+    if ok and vim.api.nvim_win_is_valid(win) then
+      pcall(vim.api.nvim_win_call, win, function()
+        vim.fn.winrestview(screen.view)
+        if alt_ok then
+          -- So that CTRL-^ goes back to the alternate file, not to the document.
+          vim.fn.setreg("#", alt)
+        end
+      end)
+    end
+    return ok, err
+  end
+  if alt_ok then
+    return pcall(vim.api.nvim_win_set_buf, win, alt)
+  end
+  return pcall(vim.api.nvim_win_call, win, vim.cmd.enew)
+end
+
 ---Close the document window: `win`, or the current tab's. In the last window of the last
 ---tab, an empty buffer takes its place instead.
 ---@param win? integer
@@ -916,11 +1003,13 @@ function M.close(win)
   local elsewhere = in_doc_window(buf)
   local screen = was_doc and replaced[win] or nil
   local ok, err
-  if screen then
+  if screen and screen.code then
+    ok, err = give_back_code(win, screen)
+  elseif screen then
     -- It took a start screen's place: the window stays, with the start screen again, or
     -- an empty buffer once that is gone (e.g. 'bufhidden' "wipe").
-    if vim.api.nvim_buf_is_valid(screen) and vim.api.nvim_buf_is_loaded(screen) then
-      ok, err = pcall(vim.api.nvim_win_set_buf, win, screen)
+    if vim.api.nvim_buf_is_valid(screen.buf) and vim.api.nvim_buf_is_loaded(screen.buf) then
+      ok, err = pcall(vim.api.nvim_win_set_buf, win, screen.buf)
     end
     if not ok then
       ok, err = pcall(vim.api.nvim_win_call, win, vim.cmd.enew)

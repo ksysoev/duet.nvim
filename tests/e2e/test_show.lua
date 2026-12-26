@@ -1,8 +1,9 @@
 -- Acceptance tests of the tool show and `:Duet history` (issues #15, #439), through the real bridge
 -- (`nvim -l bridge/mcp.lua`) started for the session, as the agent does: the case is the
 -- agent and writes MCP requests to the bridge. The user edits a file and runs `:Duet`; the
--- agent shows a document next to the code while the focus stays in the agent's terminal;
--- the user reopens it with `:Duet history` and closes it with `q`.
+-- agent shows a document in the code window's place while the focus stays in the agent's
+-- terminal; the user reopens it with `:Duet history` and closes it with `q`, which gives the
+-- code back.
 --
 -- Criterion 4 (Claude Code calls show when asked for "a summary table of the changes in a
 -- buffer") needs the real CLI: see "Manual E2E" in the PR.
@@ -40,16 +41,25 @@ end
 
 local next_id = 10
 
+---Call the tool `name` through the bridge and return `{ text, is_error }`.
+---@param bridge duet.e2e.Bridge
+---@param name string
+---@param args table
+---@return table
+local function call(bridge, name, args)
+  next_id = next_id + 1
+  bridge:request(next_id, "tools/call", { name = name, arguments = args })
+  local response = bridge:wait_response(next_id)
+  assert(response.result, "not a result: " .. vim.inspect(response))
+  return { response.result.content[1].text, response.result.isError }
+end
+
 ---Call `show` through the bridge and return `{ text, is_error }`.
 ---@param bridge duet.e2e.Bridge
 ---@param args table
 ---@return table
 local function show(bridge, args)
-  next_id = next_id + 1
-  bridge:request(next_id, "tools/call", { name = "show", arguments = args })
-  local response = bridge:wait_response(next_id)
-  assert(response.result, "not a result: " .. vim.inspect(response))
-  return { response.result.content[1].text, response.result.isError }
+  return call(bridge, "show", args)
 end
 
 ---The windows of the current tab with what they show, left to right.
@@ -95,7 +105,7 @@ local function document(title)
 end
 
 -- Criteria 1, 5 and 6
-T["the agent shows a markdown document next to the code; the focus stays in the terminal"] = function()
+T["the agent shows a markdown document in the code window's place; the focus stays in the terminal"] = function()
   e.edit(child, "src/main.lua", e.numbered(5))
   local bridge = open_and_connect()
 
@@ -107,9 +117,9 @@ T["the agent shows a markdown document next to the code; the focus stays in the 
     bufhidden = "hide",
     shown = 1,
   })
-  -- Code, then the document, then the agent's terminal on the right.
+  -- The document where the code was, then the agent's terminal on the right.
   local wins = windows()
-  eq({ #wins, wins[1].name, wins[2].name, wins[3].buftype }, { 3, "main.lua", "Summary", "terminal" })
+  eq({ #wins, wins[1].name, wins[2].buftype }, { 2, "Summary", "terminal" })
   eq(e.where(child).terminal, true)
   e.wait_for_mode(child, "t")
 end
@@ -118,6 +128,8 @@ end
 -- document alike, not all from the document next to it (which was left 1 column wide).
 T["hiding and showing the terminal keeps the document's share of the columns"] = function()
   e.edit(child, "src/main.lua", e.numbered(5))
+  -- The code window fixes its buffer: the document splits from it.
+  e.cmd(child, "setlocal winfixbuf")
   local bridge = open_and_connect()
   eq(show(bridge, { title = "Summary", content = "# Changes" }), { "shown", false })
 
@@ -169,9 +181,9 @@ T["path shows the real file read-only in the document window"] = function()
   eq(show(bridge, { title = "Design", content = "draft" }), { "shown", false })
   eq(show(bridge, { title = "Design doc", path = "docs/design.md" }), { "shown", false })
   local wins = windows()
-  eq(#wins, 3)
+  eq(#wins, 2)
   eq(
-    { wins[2].name, wins[2].buftype, wins[2].readonly, wins[2].lines },
+    { wins[1].name, wins[1].buftype, wins[1].readonly, wins[1].lines },
     { "design.md", "", true, { "# Design", "", "text" } }
   )
   eq(e.where(child).terminal, true)
@@ -180,6 +192,8 @@ end
 -- Issue #196
 T["a file document closed with :q is read-only with q again when shown again"] = function()
   e.edit(child, "src/main.lua", e.numbered(5))
+  -- The code window fixes its buffer: the document splits from it, and :q closes that split.
+  e.cmd(child, "setlocal winfixbuf")
   e.write_file(child, "docs/design.md", { "# Design", "", "text" })
   local bridge = open_and_connect()
 
@@ -234,16 +248,16 @@ T[":Duet history <title> reopens the document focused, q closes it"] = function(
   e.normal_mode(child)
   e.type(child, "<C-w>h")
   e.type(child, "q")
-  -- q in the document window closes it.
+  -- q in the document window gives the code back.
   eq(document("Notes").shown, 0)
-  eq(#windows(), 2)
+  eq({ #windows(), windows()[1].name }, { 2, "main.lua" })
 
   e.cmd(child, "Duet history Notes")
   eq(e.where(child).name, "duet://show/Notes")
-  eq(#windows(), 3)
+  eq(#windows(), 2)
   e.type(child, "q")
   eq(document("Notes").shown, 0)
-  eq(#windows(), 2)
+  eq({ #windows(), windows()[1].name }, { 2, "main.lua" })
   -- The completion has the titles.
   eq(child.lua_get([[vim.fn.getcompletion("Duet history N", "cmdline")]]), { "Notes" })
 end
@@ -347,6 +361,80 @@ T["with a file explorer and the terminal, the document opens between them"] = fu
   local wins = windows()
   eq({ #wins, wins[2].name, wins[3].buftype }, { 3, "Summary", "terminal" })
   eq(e.where(child).terminal, true)
+end
+
+-- Issue #844, criteria 1, 2 and 3
+T["with an explorer, the code and the terminal, the document takes the code's place; q gives it back"] = function()
+  e.setup(child, { terminal = { split = { width = 50 } } })
+  e.edit(child, "src/other.lua", e.numbered(3))
+  e.edit(child, "src/main.lua", e.numbered(200))
+  e.cmd(child, "normal! 120Gzt5j")
+  e.cmd(child, "topleft 20vnew")
+  e.cmd(child, "setlocal buftype=nofile winfixwidth")
+  e.cmd(child, "setfiletype neo-tree")
+  e.cmd(child, "wincmd p")
+  local code = child.api.nvim_get_current_win()
+  local bridge = open_and_connect()
+  local before = widths()
+  eq(#before, 3)
+  local view = child.lua_get("vim.api.nvim_win_call(..., vim.fn.winsaveview)", { code })
+  eq(view.lnum, 125)
+
+  eq(show(bridge, { title = "Summary", content = "# Changes" }), { "shown", false })
+  local wins = windows()
+  eq({ #wins, wins[1].name, wins[2].name, wins[3].buftype }, { 3, "", "Summary", "terminal" })
+  eq(widths(), before)
+  eq(e.where(child).terminal, true)
+  e.wait_for_mode(child, "t")
+
+  e.normal_mode(child)
+  e.type(child, "<C-w>h")
+  e.type(child, "q")
+  local back = child.lua([[
+    return {
+      win = vim.api.nvim_get_current_win(),
+      name = vim.fn.fnamemodify(vim.api.nvim_buf_get_name(0), ":t"),
+      line = vim.fn.line("."),
+      top = vim.fn.line("w0"),
+      alt = vim.fn.fnamemodify(vim.fn.bufname("#"), ":t"),
+    }
+  ]])
+  eq(back, { win = code, name = "main.lua", line = 125, top = view.topline, alt = "other.lua" })
+  eq(widths(), before)
+
+  -- The next document takes the code window again.
+  eq(show(bridge, { title = "Next", content = "more" }), { "shown", false })
+  wins = windows()
+  eq({ #wins, wins[2].name }, { 3, "Next" })
+  eq(widths(), before)
+  eq(e.notes(child), {})
+end
+
+-- Issue #844, criterion 4
+T["open_file and a followed link open the file in the document's window"] = function()
+  e.edit(child, "src/main.lua", e.numbered(5))
+  e.write_file(child, "lib/util.lua", e.numbered(30))
+  e.open_agent(child, "see lib/util.lua:7 now")
+  current = e.start_bridge(child, { session = e.session(child).id })
+  current:initialize()
+  local bridge = current
+
+  eq(show(bridge, { title = "Summary", content = "# Changes" }), { "shown", false })
+  eq(windows()[1].name, "Summary")
+  eq(call(bridge, "open_file", { path = "lib/util.lua", line = 12 }), { "opened lib/util.lua:12", false })
+  local wins = windows()
+  eq({ #wins, wins[1].name, wins[2].buftype }, { 2, "util.lua", "terminal" })
+  eq(child.lua_get([[vim.tbl_map(function(entry) return entry.title end, require("duet.show").list())]]), { "Summary" })
+
+  eq(show(bridge, { title = "Summary", content = "# Changes" }), { "shown", false })
+  eq(windows()[1].name, "Summary")
+  e.normal_mode(child)
+  e.search(child, "lib/util.lua")
+  e.type(child, "gf")
+  wins = windows()
+  eq({ #wins, wins[1].name, wins[2].buftype }, { 2, "util.lua", "terminal" })
+  eq({ e.where(child).line, e.where(child).terminal }, { 7, false })
+  eq(child.lua_get([[vim.tbl_map(function(entry) return entry.title end, require("duet.show").list())]]), { "Summary" })
 end
 
 -- Criterion 5

@@ -76,7 +76,7 @@ local T = MiniTest.new_set({
 
 T["content"] = MiniTest.new_set()
 
-T["content"]["a scratch buffer duet://show/<title> with the content, in a split right of the code window"] = function()
+T["content"]["a scratch buffer duet://show/<title> with the content, in the code window's place"] = function()
   local got = child.lua([[
     local buf = assert(_G.show({ title = "Summary", content = "# Summary\n\n| a | b |\n" }))
     local win = _G.wins_of(buf)[1]
@@ -100,7 +100,8 @@ T["content"]["a scratch buffer duet://show/<title> with the content, in a split 
     swapfile = false,
     modifiable = false,
   })
-  eq(got.layout, { "row", { { "leaf", got.code }, { "leaf", got.win } } })
+  eq(got.layout, { "leaf", got.code })
+  eq(got.win, got.code)
   eq({ got.wrap, got.linebreak, got.current, got.listed }, { true, true, true, false })
 end
 
@@ -149,7 +150,7 @@ T["reuse"]["the same title replaces the content in the same buffer and window"] 
   eq(got.info.lines, { "new" })
   eq(got.info.filetype, "text")
   eq(got.info.modifiable, false)
-  eq({ got.same, got.wins, got.same_win, got.cursor, got.named }, { true, 2, true, { 1, 0 }, 1 })
+  eq({ got.same, got.wins, got.same_win, got.cursor, got.named }, { true, 1, true, { 1, 0 }, 1 })
 end
 
 T["reuse"]["reuse = false makes another buffer, (2), in the same document window"] = function()
@@ -182,7 +183,7 @@ T["reuse"]["another title goes in the same document window"] = function()
     local b = assert(_G.show({ title = "B", content = "b" }))
     return { #vim.api.nvim_tabpage_list_wins(0), vim.api.nvim_win_get_buf(win) == b }
   ]])
-  eq(got, { 2, true })
+  eq(got, { 1, true })
 end
 
 -- Criterion 3 ------------------------------------------------------------------
@@ -199,7 +200,7 @@ T["path"]["opens the real file read-only in the document window"] = function()
       readonly = vim.bo[buf].readonly,
       filetype = vim.bo[buf].filetype,
       buftype = vim.bo[buf].buftype,
-      split = win ~= nil and win ~= _G.code,
+      in_code = win == _G.code,
       wins = #vim.api.nvim_tabpage_list_wins(0),
     }
   ]])
@@ -209,8 +210,8 @@ T["path"]["opens the real file read-only in the document window"] = function()
     readonly = true,
     filetype = "markdown",
     buftype = "",
-    split = true,
-    wins = 2,
+    in_code = true,
+    wins = 1,
   })
 end
 
@@ -360,15 +361,20 @@ T["layout"]["split: a floating agent terminal is hidden and the focus goes to th
       wins = #vim.api.nvim_tabpage_list_wins(0),
     }
   ]])
-  eq(got, { visible = false, current = true, wins = 2 })
+  eq(got, { visible = false, current = true, wins = 1 })
 end
 
 T["layout"]["split: focus = true moves the focus to the document"] = function()
   local got = child.lua([[
+    vim.cmd("botright vsplit | enew | setlocal buftype=nofile")
     local buf = assert(_G.show({ title = "t", content = "x", focus = true }))
-    return { vim.api.nvim_get_current_buf() == buf, #vim.api.nvim_tabpage_list_wins(0) }
+    return {
+      vim.api.nvim_get_current_buf() == buf,
+      vim.api.nvim_get_current_win() == _G.code,
+      #vim.api.nvim_tabpage_list_wins(0),
+    }
   ]])
-  eq(got, { true, 2 })
+  eq(got, { true, true, 2 })
 end
 
 -- Criterion 7 ------------------------------------------------------------------
@@ -395,6 +401,8 @@ end
 
 T["q"]["in the editor's only window leaves an empty buffer"] = function()
   child.lua([[
+    -- The code window fixes its buffer: the document splits from it.
+    vim.wo[_G.code].winfixbuf = true
     assert(_G.show({ title = "t", content = "x", focus = true }))
     vim.cmd.only()
   ]])
@@ -513,6 +521,8 @@ T["regressions"] = MiniTest.new_set()
 
 T["regressions"]["a file duet loaded read-only is the user's again in another window: writable, no q"] = function()
   local got = child.lua([[
+    -- A second code window, current, which the document takes.
+    vim.cmd.vsplit()
     local buf = assert(_G.show({ title = "n", path = "lua/notes.md" }))
     local in_doc = { readonly = vim.bo[buf].readonly, q = _G.has_q(buf) }
     vim.api.nvim_set_current_win(_G.code)
@@ -762,10 +772,19 @@ T["regressions 2"]["a file that failed to show is not a document: neither read-o
     end)
     local file = vim.fn.bufnr(path)
     local after = { readonly = vim.bo[file].readonly, q = _G.has_q(file) }
-    assert(_G.show({ title = "B", content = "b" }))
-    return { failed = buf == nil, after = after, kept = vim.api.nvim_win_get_buf(doc) == file }
+    -- B takes the window as a code window, and gives the file back on close.
+    local b = assert(_G.show({ title = "B", content = "b" }))
+    local took = vim.api.nvim_win_get_buf(doc) == b
+    _G.S.close()
+    return {
+      failed = buf == nil,
+      after = after,
+      took = took,
+      back = vim.api.nvim_win_get_buf(doc) == file,
+      readonly = vim.bo[file].readonly,
+    }
   ]])
-  eq(got, { failed = true, after = { readonly = false, q = false }, kept = true })
+  eq(got, { failed = true, after = { readonly = false, q = false }, took = true, back = true, readonly = false })
 end
 
 T["regressions 2"]["q says why the document window cannot be closed"] = function()
@@ -896,6 +915,8 @@ end
 
 T["regressions 3"]["the document window is not a code window, a file shown there neither"] = function()
   local got = child.lua([[
+    -- A second code window, current, which the document takes.
+    vim.cmd.vsplit()
     local buf = assert(_G.show({ title = "n", path = "lua/notes.md", focus = true }))
     local doc = vim.api.nvim_get_current_win()
     local util = require("duet.util")
@@ -999,6 +1020,8 @@ T["closed without q"] = MiniTest.new_set({
 T["closed without q"]["the file duet loaded goes; shown again it is read-only with q"] = function(_, layout, close)
   child.lua(([[require("duet").setup({ show = { layout = %q } })]]):format(layout))
   child.lua([[
+    -- A second code window, current, which a split document takes.
+    vim.cmd.vsplit()
     _G.doc = assert(_G.show({ title = "notes", path = "lua/notes.md" }))
     _G.doc_win = vim.fn.win_findbuf(_G.doc)[1]
   ]])
@@ -1044,6 +1067,7 @@ end
 
 T["closed without q 2"]["a file shown in another window too is given back, not deleted"] = function()
   local got = child.lua([[
+    vim.cmd.vsplit()
     local buf = assert(_G.show({ title = "notes", path = "lua/notes.md" }))
     local doc_win = vim.fn.win_findbuf(buf)[1]
     -- The document window shows the file and the code window too: both close as the user's.
@@ -1059,6 +1083,7 @@ end
 
 T["closed without q 2"]["a content document closed with :q stays listed and reopens"] = function()
   local got = child.lua([[
+    vim.cmd.vsplit()
     local buf = assert(_G.show({ title = "Summary", content = "text" }))
     vim.api.nvim_set_current_win(vim.fn.win_findbuf(buf)[1])
     vim.cmd.quit()
@@ -1141,10 +1166,17 @@ T["main area"]["a start screen not in links.replace_filetypes is kept: the docum
   eq(child.lua_get("_G.row()"), { "alpha", "doc", "term" })
 end
 
-T["main area"]["a modified start screen is kept"] = function()
+T["main area"]["a modified start screen is taken as a code window and given back with its text"] = function()
   child.lua(MAIN_AREA, { "call setline(1, 'typed') | setfiletype alpha" })
   child.lua([[assert(_G.show({ title = "Doc", content = "x" }))]])
-  eq(child.lua_get("_G.row()"), { "main", "doc", "term" })
+  eq(child.lua_get("_G.row()"), { "doc", "term" })
+  child.lua([[assert(_G.S.close())]])
+  eq(
+    child.lua_get(
+      "{ _G.row(), vim.api.nvim_win_get_buf(_G.code) == _G.main, vim.api.nvim_buf_get_lines(_G.main, 0, -1, false) }"
+    ),
+    { { "main", "term" }, true, { "typed" } }
+  )
 end
 
 T["main area"]["with an explorer and the terminal, the document splits from the explorer"] = function()
@@ -1190,10 +1222,149 @@ T["main area"]["with the terminal alone, the document goes on the side away from
   eq(child.lua_get("_G.row()"), { "doc", "term" })
 end
 
-T["main area"]["with a code window, the document splits from it as before"] = function()
+T["main area"]["with a code window, the document takes its place; the terminal keeps its width and the focus"] = function()
   child.lua(MAIN_AREA, { "edit a.lua" })
   child.lua([[assert(_G.show({ title = "Doc", content = "x" }))]])
+  eq(
+    child.lua_get(
+      "{ _G.row(), vim.api.nvim_get_current_win() == _G.term, vim.api.nvim_win_get_width(_G.term) == _G.width }"
+    ),
+    { { "doc", "term" }, true, true }
+  )
+end
+
+-- Issue #844 -------------------------------------------------------------------
+
+T["code window"] = MiniTest.new_set()
+
+T["code window"]["q with the code's buffer wiped gives its alternate buffer back"] = function()
+  child.lua(MAIN_AREA, { "edit lua/notes.md | edit a.lua | setlocal bufhidden=wipe" })
+  child.lua([[assert(_G.show({ title = "Doc", content = "x" }))]])
+  eq(child.lua_get("{ _G.row(), vim.api.nvim_buf_is_valid(_G.main) }"), { { "doc", "term" }, false })
+  child.lua([[assert(_G.S.close())]])
+  eq(
+    child.lua_get(
+      "{ _G.row(), vim.fn.fnamemodify(vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(_G.code)), ':.') }"
+    ),
+    { { "main", "term" }, "lua/notes.md" }
+  )
+end
+
+T["code window"]["q with the code's buffer and its alternate wiped gives an empty buffer"] = function()
+  child.lua(MAIN_AREA, { "edit lua/notes.md | edit a.lua | setlocal bufhidden=wipe" })
+  child.lua([[
+    assert(_G.show({ title = "Doc", content = "x" }))
+    vim.cmd.bwipeout(vim.fn.bufnr("lua/notes.md"))
+    assert(_G.S.close())
+  ]])
+  eq(
+    child.lua_get(
+      [[{ _G.row(), vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(_G.code)), vim.bo[vim.api.nvim_win_get_buf(_G.code)].buftype }]]
+    ),
+    { { "main", "term" }, "", "" }
+  )
+end
+
+T["code window"]["'nohidden': the code is loaded again on q, the document's window options left behind"] = function()
+  child.lua(MAIN_AREA, { "set nohidden | edit a.lua | setlocal nowrap" })
+  local got = child.lua([[
+    assert(_G.show({ title = "Doc", content = "x" }))
+    local unloaded = not vim.api.nvim_buf_is_loaded(_G.main)
+    local doc_wrap = vim.wo[_G.code].wrap
+    assert(_G.S.close())
+    return {
+      unloaded = unloaded,
+      doc_wrap = doc_wrap,
+      back = vim.api.nvim_win_get_buf(_G.code) == _G.main,
+      lines = vim.api.nvim_buf_get_lines(_G.main, 0, -1, false),
+      wrap = vim.wo[_G.code].wrap,
+      linebreak = vim.wo[_G.code].linebreak,
+    }
+  ]])
+  eq(got, {
+    unloaded = true,
+    doc_wrap = true,
+    back = true,
+    lines = { "local a = 1", "return a" },
+    wrap = false,
+    linebreak = false,
+  })
+end
+
+T["code window"]["skipped for another code window"] = MiniTest.new_set({
+  parametrize = {
+    { "with 'winfixbuf'", "setlocal winfixbuf" },
+    { "modified under 'nohidden'", "set nohidden | call setline(1, 'changed')" },
+  },
+})
+
+T["code window"]["skipped for another code window"]["%s"] = function(_, pin)
+  -- `_G.code` shows a.lua, pinned; the other code window, on its left, notes.md.
+  child.lua(MAIN_AREA, { "edit a.lua | vsplit lua/notes.md | let g:other = win_getid() | wincmd p | " .. pin })
+  local got = child.lua([[
+    local wins = #vim.api.nvim_tabpage_list_wins(0)
+    local buf = assert(_G.show({ title = "Doc", content = "x" }))
+    return {
+      other = vim.api.nvim_win_get_buf(vim.g.other) == buf,
+      code = vim.api.nvim_win_get_buf(_G.code) == _G.main,
+      wins = #vim.api.nvim_tabpage_list_wins(0) - wins,
+      focus = vim.api.nvim_get_current_win() == _G.term,
+    }
+  ]])
+  eq(got, { other = true, code = true, wins = 0, focus = true })
+end
+
+T["code window"]["none to take: the document splits from the code, not right of the terminal"] = MiniTest.new_set({
+  parametrize = {
+    { "with 'winfixbuf'", "setlocal winfixbuf" },
+    { "modified under 'nohidden'", "set nohidden | call setline(1, 'changed')" },
+  },
+})
+
+T["code window"]["none to take: the document splits from the code, not right of the terminal"]["%s"] = function(_, pin)
+  child.lua(MAIN_AREA, { "edit a.lua | " .. pin })
+  child.lua([[assert(_G.show({ title = "Doc", content = "x" }))]])
   eq(child.lua_get("{ _G.row(), vim.api.nvim_get_current_win() == _G.term }"), { { "main", "doc", "term" }, true })
+end
+
+T["code window"]["a file opens in the document's window, which is then a code window; the document stays listed"] = function()
+  child.lua(MAIN_AREA, { "edit a.lua" })
+  local got = child.lua([[
+    local wins = #vim.api.nvim_tabpage_list_wins(0)
+    assert(_G.show({ title = "n", path = "lua/notes.md" }))
+    local win = assert(require("duet.open").open({ path = _G.project .. "/lua/b.lua", line = 1 }))
+    _G.flush()
+    return {
+      win = win == _G.code,
+      wins = #vim.api.nvim_tabpage_list_wins(0) - wins,
+      doc_window = _G.S.is_document_window(_G.code),
+      code_window = require("duet.util").is_code_window(_G.code),
+      titles = vim.tbl_map(function(entry) return entry.title end, _G.S.list()),
+    }
+  ]])
+  eq(got, { win = true, wins = 0, doc_window = false, code_window = true, titles = { "n" } })
+end
+
+T["code window"]["an autocommand that fails puts the code back, with its alternate buffer"] = function()
+  child.lua(MAIN_AREA, { "edit lua/notes.md | edit a.lua" })
+  local got = child.lua([[
+    local id = vim.api.nvim_create_autocmd("BufWinEnter", {
+      pattern = "duet://show/*",
+      callback = function()
+        error("not now")
+      end,
+    })
+    local buf = _G.show({ title = "Doc", content = "x" })
+    vim.api.nvim_del_autocmd(id)
+    return {
+      failed = buf == nil,
+      code = vim.api.nvim_win_get_buf(_G.code) == _G.main,
+      alt = vim.api.nvim_win_call(_G.code, function()
+        return vim.fn.fnamemodify(vim.fn.bufname("#"), ":.")
+      end),
+    }
+  ]])
+  eq(got, { failed = true, code = true, alt = "lua/notes.md" })
 end
 
 -- The tool ---------------------------------------------------------------------
