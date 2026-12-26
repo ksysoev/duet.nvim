@@ -256,6 +256,35 @@ T["no code to go back to"]["the hidden buffer gone"]["(%s, from inside: %s)"] = 
   eq(has_jump(now, "Doc"), inside)
 end
 
+T["no code to go back to"]["a start screen's window, after a document closed there"] = MiniTest.new_set({
+  parametrize = { { "hide" }, { "wipe" } },
+})
+
+T["no code to go back to"]["a start screen's window, after a document closed there"]["('bufhidden' %s)"] = function(
+  bufhidden
+)
+  child.lua(
+    [[
+    local bufhidden = ...
+    vim.api.nvim_win_call(_G.code, function()
+      local buf = vim.api.nvim_create_buf(false, true)
+      vim.cmd("keepalt buffer " .. buf)
+      vim.bo[buf].filetype = "alpha"
+      vim.bo[buf].bufhidden = bufhidden
+    end)
+    _G.doc()
+    assert(_G.S.close())
+  ]],
+    { bufhidden }
+  )
+  eq(state().alt, "alt.lua")
+  child.lua([[_G.doc({ title = "Next" })]])
+  eq(child.lua_get("_G.open('other.lua', 7)"), true)
+  local now = state()
+  eq(now.name, "other.lua")
+  eq({ now.alt == "Doc", now.alt == "Next" }, { false, false })
+end
+
 T["no code to go back to"]["a start screen's window, after one document or two"] = MiniTest.new_set({
   parametrize = { { 1 }, { 2 } },
 })
