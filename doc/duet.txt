@@ -2131,7 +2131,8 @@ require("duet.context").editor([{opts}])           *duet.context.editor()*
     window (|duet-config-show-layout| `"split"`) and the current window
     is not the document's, it takes the file the document hides: `buf` is
     that file's buffer, `win` the document's window, `cursor` the one the
-    file had there, with no range and `hidden = true`. Else it takes the current window, without a range.
+    file had there, with no range and `hidden = true`. Else it takes the
+    current window, without a range.
 
 require("duet.context").last_selection({buf})
                                             *duet.context.last_selection()*
@@ -5285,6 +5286,10 @@ and `range` (`nil`, or `{ start_line, end_line, mode }` with `mode` one of
 last two: 1-based byte columns of the selection's ends, on `start_line` and
 `end_line`. For a block they are its two corners, which getregion() turns
 into screen columns, and `to_end` is `true` for a block made with `$`).
+When `hidden` is `true`, `buf` is a file a document hides
+(|duet.context.editor()|): `win` is the document's window, which does not
+show `buf`, and `cursor` the one the file had there; read no lines or
+cursor of `win` as the file's.
 
                                                        *duet-context-mappings*
 Mappings, for example: >lua

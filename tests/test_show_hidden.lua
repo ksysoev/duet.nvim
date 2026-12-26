@@ -159,6 +159,18 @@ T["editor"]["with no code window, the file the document hides, its saved cursor,
   eq(got, { win = true, buf = true, cursor = { 2, 3 }, range = vim.NIL, hidden = true, visible = vim.NIL })
 end
 
+T["editor"]["capture() tells a provider the file is hidden, its window not showing it"] = function()
+  local got = child.lua([[
+    _G.S = require("duet.show")
+    assert(_G.S.show({ title = "Doc", content = "x" }))
+    vim.cmd("botright vsplit | terminal")
+    vim.cmd.stopinsert()
+    local ctx = assert(require("duet.context").capture({ root = vim.fn.getcwd(), agent = { name = "x" } }))
+    return { buf = ctx.buf == _G.main, win = ctx.win == _G.code, hidden = ctx.hidden or vim.NIL }
+  ]])
+  eq(got, { buf = true, win = true, hidden = true })
+end
+
 T["editor"]["from inside the document's window, the document, as before"] = function()
   local got = child.lua([[
     _G.S = require("duet.show")

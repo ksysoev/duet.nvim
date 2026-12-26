@@ -20,8 +20,10 @@ M.MAX_ITEMS = 200
 
 ---@class duet.Context
 ---@field buf integer buffer the context is about
----@field win integer window showing `buf`
+---@field win integer window showing `buf`, unless `hidden`
 ---@field cursor integer[] `{ line, col }` in `win` when captured: 1-based line, 0-based byte column
+---@field hidden? boolean `buf` is hidden under the document shown in `win` (see duet.EditorState):
+---`win` does not show it, and `cursor` is the one it had there
 ---@field cwd string root that paths are made relative to
 ---@field agent? duet.Agent adapter whose `format_ref` formats file references
 ---@field range? duet.Range lines (or region) the command was given
@@ -363,6 +365,7 @@ function M.capture(opts)
     buf = state.buf,
     win = state.win,
     cursor = state.cursor,
+    hidden = state.hidden,
     cwd = cwd,
     agent = agent,
     range = state.range,

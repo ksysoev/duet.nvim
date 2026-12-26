@@ -80,7 +80,14 @@ function M.render(names, root)
     end
   end
   ---@type duet.Context
-  local ctx = { buf = state.buf, win = state.win, cursor = state.cursor, cwd = root, range = state.range }
+  local ctx = {
+    buf = state.buf,
+    win = state.win,
+    cursor = state.cursor,
+    hidden = state.hidden,
+    cwd = root,
+    range = state.range,
+  }
   local with_last = vim.tbl_extend("force", ctx, { range = state.range or context.last_selection(state.buf) })
   local sections = {}
   for _, name in ipairs(names) do
