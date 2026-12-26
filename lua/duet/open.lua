@@ -26,16 +26,64 @@ local function make_split(candidate)
   return win, buf
 end
 
+---Make the file opened in `win` over a document come from the code the document hid, as if
+---that had been in the window: a jump at its saved cursor (CTRL-O) and the alternate file
+---(CTRL-^). When the file is that code, it gets its cursor back. Only once the file is open,
+---so that a failed open has nothing of it to undo.
+---@param win integer
+---@param hidden duet.show.Hidden what the document hid, from before the open
+---@param jump boolean add a jump when the file opened is the hidden one
+local function come_from_hidden(win, hidden, jump)
+  -- An autocommand of the open may have taken it away.
+  if not vim.api.nvim_buf_is_valid(hidden.buf) or not vim.api.nvim_buf_is_loaded(hidden.buf) then
+    return
+  end
+  local buf = vim.api.nvim_win_get_buf(win)
+  -- In the window: an autocommand of the open may have entered another one.
+  vim.api.nvim_win_call(win, function()
+    if buf == hidden.buf then
+      pcall(vim.api.nvim_win_set_cursor, win, hidden.cursor)
+      if jump then
+        vim.cmd("normal! m'")
+      end
+      return
+    end
+    -- Only the buffer a window shows can be a jump of it: the hidden one is shown for a moment,
+    -- with no autocommand and no redraw. Both stay loaded, with their undo history, whatever
+    -- 'bufhidden' and 'hidden' are.
+    local view = vim.fn.winsaveview()
+    local bufhidden, hidden_bufhidden = vim.bo[buf].bufhidden, vim.bo[hidden.buf].bufhidden
+    vim.cmd("noautocmd setlocal bufhidden=hide")
+    local ok, err = pcall(function()
+      vim.cmd(("noautocmd keepjumps keepalt buffer %d"):format(hidden.buf))
+      vim.cmd("noautocmd setlocal bufhidden=hide")
+      vim.api.nvim_win_set_cursor(win, hidden.cursor)
+      vim.cmd("normal! m'")
+    end)
+    if vim.api.nvim_win_get_buf(win) ~= buf then
+      vim.cmd(("noautocmd keepjumps keepalt buffer! %d"):format(buf))
+      vim.fn.winrestview(view)
+    end
+    vim.cmd("noautocmd setlocal bufhidden=" .. bufhidden)
+    vim.bo[hidden.buf].bufhidden = hidden_bufhidden
+    if not ok then
+      require("duet.log").warn("open: no jump from the file the document hid: %s", err)
+    end
+    vim.fn.setreg("#", hidden.buf)
+  end)
+end
+
 ---Open `abs` in the window `candidate` names, which is then current.
 ---@param candidate duet.open.Candidate
 ---@param abs string normalized absolute path
 ---@param jump boolean add a jump even when the window already shows the file
+---@param before integer the window the request came from
 ---@return integer|nil win
 ---@return duet.open.Outcome|"failed" outcome "failed": the split or entering the window
 ---failed
 ---@return string|nil err
 ---@return duet.open.RollbackOpts undo what the rollback needs to know of the attempt
-local function attempt(candidate, abs, jump)
+local function attempt(candidate, abs, jump, before)
   local win, err = candidate.win, nil
   -- The window to put back: not a split, which the rollback closes.
   local undo = { win = candidate.kind ~= "split" and candidate.win or nil }
@@ -74,15 +122,28 @@ local function attempt(candidate, abs, jump)
       return nil, "kept", "an autocommand left the window", undo
     end
   end
+  -- A document's window: from elsewhere, the file opens as if the code the document hides had
+  -- been there; from inside it, the jump starts at the document.
+  local show = package.loaded["duet.show"]
+  local document, hidden
+  if show and show.is_document_window(win) then
+    document = win == before and "inside" or "outside"
+    hidden = document == "outside" and require("duet.util").hidden_code() or nil
+  end
   if require("duet.open.facts").names_file(vim.api.nvim_win_get_buf(win), abs) then
-    if jump then
+    if hidden then
+      come_from_hidden(win, hidden, jump)
+    elseif jump and document ~= "outside" then
       vim.cmd("normal! m'")
     end
     return win, "opened", nil, undo
   end
   local outcome
-  outcome, err = require("duet.open.edit").edit(win, abs)
+  outcome, err = require("duet.open.edit").edit(win, abs, document)
   if outcome == "opened" then
+    if hidden then
+      come_from_hidden(win, hidden, jump)
+    end
     return win, outcome, nil, undo
   end
   -- A window where `:edit` failed after leaving its buffer ("left") shows its own again
@@ -221,7 +282,7 @@ local function open_in_window(abs, jump, from)
     -- window since: then it is skipped.
     if usable(candidate, target) then
       local win, outcome, undo
-      win, outcome, err, undo = attempt(candidate, abs, jump)
+      win, outcome, err, undo = attempt(candidate, abs, jump, before)
       if win then
         return win, nil, tx.rolled_back
       end
@@ -237,7 +298,7 @@ local function open_in_window(abs, jump, from)
     -- may have closed a start screen, or the window to split).
     local candidate = plan.fallback(tx.rolled_back and snapshot() or snap)
     local win, _, undo
-    win, _, err, undo = attempt(candidate, abs, jump)
+    win, _, err, undo = attempt(candidate, abs, jump, before)
     if win then
       return win, nil, tx.rolled_back
     end

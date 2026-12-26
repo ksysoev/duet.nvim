@@ -600,6 +600,16 @@ local function set_buf_keepalt(win, buf)
   end)
 end
 
+---Show a new empty buffer in `win`, keeping the window's alternate file.
+---@param win integer
+---@return boolean ok
+---@return any err
+local function enew_keepalt(win)
+  return pcall(vim.api.nvim_win_call, win, function()
+    vim.cmd("keepalt enew")
+  end)
+end
+
 ---Show `buf` in the code window `win` in place of its buffer, saving what close() gives back.
 ---@param win integer
 ---@param buf integer
@@ -649,7 +659,10 @@ local function open_split(buf)
   local screen = plan.start_screen(snap)
   if screen then
     local old = vim.api.nvim_win_get_buf(screen)
-    vim.api.nvim_win_set_buf(screen, buf)
+    local ok, err = set_buf_keepalt(screen, buf)
+    if not ok then
+      error(err, 0)
+    end
     if not vim.api.nvim_win_is_valid(screen) then
       error("the start screen's window closed", 0)
     end
@@ -714,14 +727,9 @@ local function place(buf, title)
 
   if win then
     if vim.api.nvim_win_get_buf(win) ~= buf then
-      -- In a code window a document took, the alternate file stays the code's (see close()).
-      local took_code = replaced[win] ~= nil and replaced[win].code
-      local ok, err
-      if took_code then
-        ok, err = set_buf_keepalt(win, buf)
-      else
-        ok, err = pcall(vim.api.nvim_win_set_buf, win, buf)
-      end
+      -- The document it shows never becomes the alternate file (in a code window a document
+      -- took, that stays the code's: see close()).
+      local ok, err = set_buf_keepalt(win, buf)
       if not ok then
         return nil, util.error_line(("show: cannot show %s"):format(title), err)
       end
@@ -1066,9 +1074,7 @@ local function give_back_code(win, screen)
   if alt_ok then
     return set_buf_keepalt(win, alt --[[@as integer]])
   end
-  return pcall(vim.api.nvim_win_call, win, function()
-    vim.cmd("keepalt enew")
-  end)
+  return enew_keepalt(win)
 end
 
 ---Close the document window: `win`, or the current tab's. In the last window of the last
@@ -1097,16 +1103,16 @@ function M.close(win)
     -- It took a start screen's place: the window stays, with the start screen again, or
     -- an empty buffer once that is gone (e.g. 'bufhidden' "wipe").
     if vim.api.nvim_buf_is_valid(screen.buf) and vim.api.nvim_buf_is_loaded(screen.buf) then
-      ok, err = pcall(vim.api.nvim_win_set_buf, win, screen.buf)
+      ok, err = set_buf_keepalt(win, screen.buf)
     end
     if not ok then
-      ok, err = pcall(vim.api.nvim_win_call, win, vim.cmd.enew)
+      ok, err = enew_keepalt(win)
     end
   else
     ok, err = pcall(vim.api.nvim_win_close, win, false)
     -- The last window (E444), or the last one but floats (E5601): it shows an empty buffer.
     if not ok and (tostring(err):find("E444", 1, true) or tostring(err):find("E5601", 1, true)) then
-      ok, err = pcall(vim.api.nvim_win_call, win, vim.cmd.enew)
+      ok, err = enew_keepalt(win)
     end
   end
   if not ok then
