@@ -889,7 +889,9 @@ show ~
         rule of |duet-config-links-replace_filetypes|), else the code window
         (the one a link would open in: the current one, the last one you
         worked in, the previous one, then the tab's first; one with
-        'winfixbuf', or a changed buffer under 'nohidden', is skipped: it is
+        'winfixbuf' or 'diff', one that shows the file already, the current
+        one while you are not in Normal mode there (typing, selecting, a
+        command line), or a changed buffer under 'nohidden', is skipped: it is
         never written for the document, even with 'autowriteall'; the
         buffer the document hides stays loaded, with its undo history).
         Only when none can be taken, a vertical split right of the code
@@ -2036,7 +2038,8 @@ require("duet").show({opts})                                    *duet.show()*
     document that took a start screen's window gives the window back: the
     start screen again, or an empty buffer once that is gone. A document
     that took the code window gives it back: the file it showed, with the
-    cursor and the top line where they were and its |alternate-file|;
+    cursor and the top line where they were and its |alternate-file| (never
+    the document);
     once that buffer is gone, its alternate buffer, else an empty one. When
     the window cannot be closed (e.g. a changed file with 'nohidden'), `q`
     says why. If the focus cannot move to the document (e.g. from the

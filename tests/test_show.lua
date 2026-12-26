@@ -1365,19 +1365,75 @@ T["code window"]["'autowriteall' under 'nohidden': a changed buffer is not writt
   )
 end
 
-T["code window"]["Insert mode in the code window it takes ends"] = function()
-  child.lua(MAIN_AREA, { "edit a.lua" })
+T["code window"]["the current code window is not taken outside Normal mode"] = MiniTest.new_set({
+  parametrize = {
+    { "the only code window: the document splits", "", { "main", "doc", "term" } },
+    { "another code window is taken", " | vsplit lua/notes.md | wincmd p", { "doc", "main", "term" } },
+  },
+})
+
+T["code window"]["the current code window is not taken outside Normal mode"]["%s"] = function(_, more, row)
+  child.lua(MAIN_AREA, { "edit a.lua" .. more })
   child.lua([[vim.api.nvim_set_current_win(_G.code)]])
   child.type_keys("i")
   eq(child.api.nvim_get_mode().mode, "i")
   child.lua([[_G.doc = assert(_G.show({ title = "Doc", content = "x" }))]])
+  eq(child.api.nvim_get_mode().mode, "i")
   eq(
-    h.wait(function()
-      return child.api.nvim_get_mode().mode == "n"
-    end),
-    true
+    child.lua_get(
+      "{ _G.row(), vim.api.nvim_get_current_win() == _G.code, vim.api.nvim_win_get_buf(_G.code) == _G.main, vim.v.errmsg }"
+    ),
+    { row, true, true, "" }
   )
-  eq(child.lua_get("{ vim.api.nvim_get_current_buf() == _G.doc, vim.v.errmsg }"), { true, "" })
+end
+
+T["code window"]["a code window that shows the file already is not made the document's"] = function()
+  child.lua(MAIN_AREA, { "edit lua/notes.md" })
+  child.lua([[_G.doc = assert(_G.show({ title = "n", path = "lua/notes.md" }))]])
+  eq(
+    child.lua_get("{ _G.row(), _G.doc == _G.main, _G.S.is_document_window(_G.code), vim.bo[_G.main].readonly }"),
+    { { "main", "doc", "term" }, true, false, false }
+  )
+end
+
+T["code window"]["a window in diff mode is not taken"] = function()
+  child.lua(MAIN_AREA, { "edit a.lua | diffthis" })
+  child.lua([[assert(_G.show({ title = "Doc", content = "x" }))]])
+  eq(
+    child.lua_get("{ _G.row(), vim.api.nvim_win_get_buf(_G.code) == _G.main, vim.wo[_G.code].diff }"),
+    { { "main", "doc", "term" }, true, true }
+  )
+end
+
+T["code window"]["after q the window's alternate is what it was, never the document"] = function()
+  child.lua(MAIN_AREA, { "edit lua/notes.md | edit a.lua" })
+  local got = child.lua([[
+    local function alt()
+      return vim.api.nvim_win_call(_G.code, function()
+        return vim.fn.bufnr("#")
+      end)
+    end
+    local notes = alt()
+    local named = vim.fn.bufname(notes)
+    local doc = assert(_G.show({ title = "Doc", content = "x" }))
+    local during = alt()
+    assert(_G.S.close())
+    local kept = alt()
+    -- With the alternate gone, CTRL-^ has nowhere to go: not to the document.
+    doc = assert(_G.show({ title = "Doc", content = "x" }))
+    vim.cmd.bwipeout(notes)
+    assert(_G.S.close())
+    vim.api.nvim_set_current_win(_G.code)
+    pcall(vim.cmd, "normal! \x1e")
+    return {
+      notes = named,
+      during = during == notes,
+      kept = kept == notes,
+      gone = alt() ~= doc,
+      shown = vim.api.nvim_get_current_buf() == _G.main,
+    }
+  ]])
+  eq(got, { notes = "lua/notes.md", during = true, kept = true, gone = true, shown = true })
 end
 
 T["code window"]["the file the document window shows, opened there, is the user's again"] = function()

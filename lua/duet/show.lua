@@ -588,6 +588,18 @@ local function record_replaced(win, give_back)
   replaced[win] = give_back
 end
 
+---Show `buf` in `win` as `:buffer` does, keeping the window's alternate file and jumplist (so
+---that CTRL-^ never leads to a document), and loading `buf` when it is not.
+---@param win integer
+---@param buf integer
+---@return boolean ok
+---@return any err
+local function set_buf_keepalt(win, buf)
+  return pcall(vim.api.nvim_win_call, win, function()
+    vim.cmd(("keepjumps keepalt buffer %d"):format(buf))
+  end)
+end
+
 ---Show `buf` in the code window `win` in place of its buffer, saving what close() gives back.
 ---@param win integer
 ---@param buf integer
@@ -605,7 +617,7 @@ local function take_code_window(win, buf)
   if hide then
     vim.bo[old].bufhidden = "hide"
   end
-  local ok = pcall(vim.api.nvim_win_set_buf, win, buf)
+  local ok = set_buf_keepalt(win, buf)
   if hide and vim.api.nvim_buf_is_valid(old) then
     vim.bo[old].bufhidden = bufhidden
   end
@@ -615,12 +627,9 @@ local function take_code_window(win, buf)
   if not ok or vim.api.nvim_win_get_buf(win) ~= buf then
     -- An autocommand that fails leaves the document there: the code goes back.
     if vim.api.nvim_win_get_buf(win) == buf and vim.api.nvim_buf_is_valid(old) then
-      pcall(vim.api.nvim_win_set_buf, win, old)
+      set_buf_keepalt(win, old)
       pcall(vim.api.nvim_win_call, win, function()
         vim.fn.winrestview(view)
-        if alt > 0 then
-          vim.fn.setreg("#", alt)
-        end
       end)
     end
     return false
@@ -651,8 +660,18 @@ local function open_split(buf)
   -- document takes only a window it can leave without writing the user's edits.
   local no_write = vim.deepcopy(snap)
   no_write.options = vim.tbl_extend("force", snap.options, { autowriteall = false })
+  -- Not the current window while the user is in another mode than Normal there (typing,
+  -- selecting, a command line); not a window in diff mode, nor one that shows `buf` already
+  -- (a file shown: the user's window would become the document's).
+  local busy = vim.api.nvim_get_mode().mode ~= "n"
+  local function can_take(win)
+    return vim.api.nvim_win_is_valid(win)
+      and not (busy and win == snap.current)
+      and not vim.wo[win].diff
+      and vim.api.nvim_win_get_buf(win) ~= buf
+  end
   for _, candidate in ipairs(plan.code_windows(no_write)) do
-    if vim.api.nvim_win_is_valid(candidate.win) then
+    if can_take(candidate.win) then
       local ok, give_back = take_code_window(candidate.win, buf)
       if ok then
         record_replaced(candidate.win, give_back --[[@as duet.show.GiveBack]])
@@ -998,23 +1017,21 @@ local function give_back_code(win, screen)
   local alt = screen.alt
   local alt_ok = alt ~= nil and vim.api.nvim_buf_is_valid(alt) and vim.bo[alt].buflisted and not doc_bufs[alt]
   if vim.api.nvim_buf_is_valid(screen.buf) then
-    -- nvim_win_set_buf() loads it again when it was unloaded ('bufhidden' "unload").
-    local ok, err = pcall(vim.api.nvim_win_set_buf, win, screen.buf)
+    -- Loaded again when it was unloaded ('bufhidden' "unload").
+    local ok, err = set_buf_keepalt(win, screen.buf)
     if ok and vim.api.nvim_win_is_valid(win) then
       pcall(vim.api.nvim_win_call, win, function()
         vim.fn.winrestview(screen.view)
-        if alt_ok then
-          -- So that CTRL-^ goes back to the alternate file, not to the document.
-          vim.fn.setreg("#", alt)
-        end
       end)
     end
     return ok, err
   end
   if alt_ok then
-    return pcall(vim.api.nvim_win_set_buf, win, alt)
+    return set_buf_keepalt(win, alt --[[@as integer]])
   end
-  return pcall(vim.api.nvim_win_call, win, vim.cmd.enew)
+  return pcall(vim.api.nvim_win_call, win, function()
+    vim.cmd("keepalt enew")
+  end)
 end
 
 ---Close the document window: `win`, or the current tab's. In the last window of the last
