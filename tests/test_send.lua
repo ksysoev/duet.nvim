@@ -537,7 +537,8 @@ end
 S["submits a slash command while Claude Code's command menu is open"] = function()
   -- Claude Code's screens and readiness rule: the input box, then (once the paste has
   -- arrived) a cleared screen with the box holding `/clear` and the command menu below
-  -- it. The test checks that Enter went through on the menu's screen.
+  -- it. The test checks that Enter went through on the menu's screen: from the paste until
+  -- the menu shows, the agent reads as not ready, which holds Enter back.
   local rule = string.rep("─", 60)
   local box = ("printf '%%s\\r\\n' '%s' '❯ ' '%s'"):format(rule, rule)
   local menu = ("printf '\\033[2J\\033[H'; printf '%%s\\r\\n' '%s' '❯\194\160/clear' '%s' '  ❯ /clear    Start a new session'"):format(
@@ -546,11 +547,7 @@ S["submits a slash command while Claude Code's command menu is open"] = function
   )
   local paste = #(P .. "/clear" .. E)
   fake(
-    ([[stty raw -echo; %s; dd bs=1 count=%d of="$OUT" 2>/dev/null; %s; exec cat >> "$OUT"]]):format(box, paste, menu),
-    {
-      -- Long enough for the menu to be on screen before Enter.
-      send = { submit_delay_ms = 300 },
-    }
+    ([[stty raw -echo; %s; dd bs=1 count=%d of="$OUT" 2>/dev/null; %s; exec cat >> "$OUT"]]):format(box, paste, menu)
   )
   child.lua([[
     local claude = require("duet.agents").get("claude")
@@ -558,12 +555,16 @@ S["submits a slash command while Claude Code's command menu is open"] = function
     _G.saw_menu = false
     _G.ready = function(_, lines)
       _G.saw_menu = table.concat(lines, "\n"):find("❯ /clear    Start", 1, true) ~= nil
+      if #_G.writes > 0 and not _G.saw_menu then
+        return false
+      end
       return claude:read_screen(lines).ready
     end
   ]])
-  child.lua("_G.send('/clear')")
-  eq(child.lua_get("_G.wait_done(1)"), { "ok" })
-  eq(child.lua_get("_G.read(_G.out)"), P .. "/clear" .. E .. "\r")
+  child.lua("_G.send('/clear', { timings = { grace_ms = h.timeout(5000) } })")
+  -- Longer than the grace period, so a menu that never shows fails with send()'s error.
+  eq(child.lua_get("_G.wait_done(1, 10000)"), { "ok" })
+  eq(wait_out(P .. "/clear" .. E .. "\r"), P .. "/clear" .. E .. "\r")
   eq(child.lua_get("_G.saw_menu"), true)
 end
 
