@@ -184,6 +184,22 @@ T["from outside"]["the opened buffer keeps its 'bufhidden', its view and its win
   eq(child.lua_get("_G.events"), {})
 end
 
+T["from outside"]["with 'nohidden' the code it hid stays loaded, with its undo history"] = function()
+  child.lua([[
+    vim.o.hidden = false
+    vim.api.nvim_buf_set_lines(_G.main, 0, 1, false, { "changed" })
+    vim.api.nvim_buf_call(_G.main, function()
+      vim.cmd("silent write")
+    end)
+    _G.doc()
+  ]])
+  eq(child.lua_get("_G.open('other.lua', 7)"), true)
+  eq(state().name, "other.lua")
+  eq(child.lua_get("{ vim.api.nvim_buf_is_loaded(_G.main), vim.bo[_G.main].bufhidden }"), { true, "" })
+  eq(child.lua_get("vim.fn.undotree(_G.main).seq_last"), 1)
+  eq(child.lua_get("_G.press('<C-o>')"), { "main.lua", 20, 3 })
+end
+
 T["from outside"]["an autocommand that enters another window changes nothing of it"] = function()
   child.lua([[
     _G.doc()

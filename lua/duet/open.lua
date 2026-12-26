@@ -49,12 +49,14 @@ local function come_from_hidden(win, hidden, jump)
       return
     end
     -- Only the buffer a window shows can be a jump of it: the hidden one is shown for a moment,
-    -- with no autocommand and no redraw, and the opened one kept whatever its 'bufhidden' is.
+    -- with no autocommand and no redraw. Both stay loaded, with their undo history, whatever
+    -- 'bufhidden' and 'hidden' are.
     local view = vim.fn.winsaveview()
-    local bufhidden = vim.bo[buf].bufhidden
+    local bufhidden, hidden_bufhidden = vim.bo[buf].bufhidden, vim.bo[hidden.buf].bufhidden
     vim.cmd("noautocmd setlocal bufhidden=hide")
     local ok, err = pcall(function()
       vim.cmd(("noautocmd keepjumps keepalt buffer %d"):format(hidden.buf))
+      vim.cmd("noautocmd setlocal bufhidden=hide")
       vim.api.nvim_win_set_cursor(win, hidden.cursor)
       vim.cmd("normal! m'")
     end)
@@ -63,6 +65,7 @@ local function come_from_hidden(win, hidden, jump)
       vim.fn.winrestview(view)
     end
     vim.cmd("noautocmd setlocal bufhidden=" .. bufhidden)
+    vim.bo[hidden.buf].bufhidden = hidden_bufhidden
     if not ok then
       require("duet.log").warn("open: no jump from the file the document hid: %s", err)
     end
