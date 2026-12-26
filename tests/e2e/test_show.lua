@@ -498,6 +498,12 @@ local function wait_annotate_review()
   return child.lua_get("vim.api.nvim_buf_get_name(0)"), child.lua_get("vim.api.nvim_buf_get_lines(0, 0, -1, false)")
 end
 
+---The current window's alternate file, by its name.
+---@return string
+local function alternate()
+  return child.lua_get([[vim.fn.fnamemodify(vim.fn.bufname("#"), ":t")]])
+end
+
 ---Wait until a notification is `msg`; return its level.
 ---@param msg string
 ---@return integer level
@@ -541,6 +547,8 @@ T["a document in the only code window: :Duet note next opens the note in the doc
   e.cmd(child, "Duet note next")
   local at = e.where(child)
   eq({ at.win, vim.fn.fnamemodify(at.name, ":t"), at.line }, { doc, "main.lua", 30 })
+  -- The window's alternate file is its own again, never the document.
+  eq(alternate(), "other.lua")
   eq(child.lua_get("require('duet.show').is_document_window(...)", { doc }), false)
   eq(child.lua_get([[vim.tbl_map(function(entry) return entry.title end, require("duet.show").list())]]), { "Summary" })
   eq(#windows(), 2)
@@ -562,6 +570,32 @@ T["a document in the only code window: :Duet note prev opens another file's note
   eq({ at.win, vim.fn.fnamemodify(at.name, ":t"), at.line }, { doc, "other.lua", 4 })
   eq(child.lua_get([[vim.tbl_map(function(entry) return entry.title end, require("duet.show").list())]]), { "Summary" })
   wait_note("notes: back at the last note")
+  -- The jump came from the file the document hid, at its cursor: CTRL-^ and CTRL-O lead there.
+  eq(alternate(), "main.lua")
+  e.type(child, "<C-o>")
+  at = e.where(child)
+  eq({ at.win, vim.fn.fnamemodify(at.name, ":t"), at.line }, { doc, "main.lua", 20 })
+end
+
+-- Issue #845, review: from inside the document, its own cursor and buffer count, as before
+T["a document in the only code window: from inside it, the context and note jumps start from the document"] = function()
+  e.write_file(child, "docs/plan.md", { "# Plan", "", "text" })
+  local bridge, doc = hide_code()
+  eq(show(bridge, { title = "Plan", path = "docs/plan.md" }), { "shown", false })
+  e.normal_mode(child)
+  e.type(child, "<C-w>h")
+  eq(e.where(child).win, doc)
+  e.cmd(child, "Duet send Look at {file}")
+  e.wait_for_event(child, "submit")
+  eq(e.record(child):find("Look at docs/plan.md", 1, true) ~= nil, true)
+  eq(e.record(child):find("main.lua", 1, true), nil)
+  -- No note in docs/plan.md: the first one, opened there without making the document the
+  -- alternate file.
+  e.cmd(child, "Duet note next")
+  local at = e.where(child)
+  eq({ at.win, vim.fn.fnamemodify(at.name, ":t"), at.line }, { doc, "main.lua", 30 })
+  eq(alternate(), "other.lua")
+  eq(child.lua_get("require('duet.show').is_document_window(...)", { doc }), false)
 end
 
 -- Issue #845, criterion 4

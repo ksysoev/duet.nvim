@@ -222,8 +222,9 @@ end
 ---opening a picker). From the agent's terminal (or another non-code buffer) it captures
 ---the code window instead, and ignores the range, which was about the terminal; with no
 ---code window in the tab, it captures the file a document hides when the document took the
----tab's code window (util.hidden_code(): `hidden`, its saved cursor, no range), else the current
----window without a range. It knows nothing of sessions or agents: see target() and capture().
+---tab's code window (util.hidden_code(): `hidden`, its saved cursor, no range) and the call
+---comes from outside the document's window, else the current window without a range. It
+---knows nothing of sessions or agents: see target() and capture().
 ---@param opts? duet.EditorOpts|duet.CommandOpts
 ---@return duet.EditorState
 function M.editor(opts)
@@ -232,7 +233,8 @@ function M.editor(opts)
   local win, found = code_window()
   if not found then
     local hidden = require("duet.util").hidden_code()
-    if hidden then
+    -- From inside the document, the context is the document's, as before.
+    if hidden and hidden.win ~= vim.api.nvim_get_current_win() then
       return { buf = hidden.buf, win = hidden.win, cursor = hidden.cursor, hidden = true }
     end
   end

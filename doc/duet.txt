@@ -2034,11 +2034,13 @@ require("duet").show({opts})                                    *duet.show()*
     screen's window (|duet-links|); it is then a code window (a file duet
     loaded read-only there is yours again), and the document stays in
     |:Duet-history|. When the document took the tab's only code window,
-    the file it hides stands in for the code window: the context reads
-    that file at the cursor it had (no range; `{visible}` is empty), and
-    `:Duet note next` and `prev` (|duet-notes|) and |:Duet-annotate|
-    without a path use it too; a note's file then opens in the document's
-    window, which becomes a code window. `q` in Normal mode closes it (in a
+    the file it hides stands in for the code window outside the document's
+    window: the context reads that file at the cursor it had (no range;
+    `{visible}` is empty), and `:Duet note next` and `prev` (|duet-notes|)
+    and |:Duet-annotate| without a path use it too; a note's file then
+    opens in the document's window, which becomes a code window. Inside the
+    document's window, the context is the document's. `q` in Normal mode
+    closes it (in a
     file duet loaded, only in the document window; elsewhere `q` records a
     macro as usual). In the last
     window of the editor, an empty buffer takes its place instead. A
@@ -2126,10 +2128,10 @@ require("duet.context").editor([{opts}])           *duet.context.editor()*
     window current, the context reads the float and a file opened from
     the agent goes to the window under it.
     With no code window in the tab, when a document took the tab's code
-    window (|duet-config-show-layout| `"split"`), it takes the file the
-    document hides: `buf` is that file's buffer, `win` the document's
-    window, `cursor` the one the file had there, with no range and
-    `hidden = true`. Else it takes the current window, without a range.
+    window (|duet-config-show-layout| `"split"`) and the current window
+    is not the document's, it takes the file the document hides: `buf` is
+    that file's buffer, `win` the document's window, `cursor` the one the
+    file had there, with no range and `hidden = true`. Else it takes the current window, without a range.
 
 require("duet.context").last_selection({buf})
                                             *duet.context.last_selection()*
@@ -6850,10 +6852,13 @@ project, in the same order, across files: the note's file opens in the code
 window (not a diff window nor a review's), with the cursor on its first
 line (line 1 for a file's note) and
 the jump in the |jumplist|. When a document the agent showed took the
-tab's only code window (|duet.show()|), the next note is the one after the
-cursor in the file it hides, and the note's file opens in the document's
-window, which becomes a code window (the document stays in
-|:Duet-history|). Past the last note `next` goes back to the
+tab's only code window (|duet.show()|), the note's file opens in the
+document's window, which becomes a code window (the document stays in
+|:Duet-history|). From outside that window, the file the document hides
+goes back there first, and the next note is the one after its cursor, where
+|CTRL-O| goes back to; from inside it, the one after the document's cursor,
+and the document does not become the |alternate-file|. Past the last note
+`next` goes back to the
 first, and `prev` past the first to the last, with a message. Without
 notes, `list`, `next` and `prev` say so and change nothing.
 

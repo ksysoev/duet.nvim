@@ -159,6 +159,21 @@ T["editor"]["with no code window, the file the document hides, its saved cursor,
   eq(got, { win = true, buf = true, cursor = { 2, 3 }, range = vim.NIL, hidden = true, visible = vim.NIL })
 end
 
+T["editor"]["from inside the document's window, the document, as before"] = function()
+  local got = child.lua([[
+    _G.S = require("duet.show")
+    local doc = assert(_G.S.show({ title = "Doc", content = "x", focus = true }))
+    local state = require("duet.context").editor()
+    return {
+      current = vim.api.nvim_get_current_win() == _G.code,
+      win = state.win == _G.code,
+      buf = state.buf == doc,
+      hidden = state.hidden or vim.NIL,
+    }
+  ]])
+  eq(got, { current = true, win = true, buf = true, hidden = vim.NIL })
+end
+
 T["editor"]["a second code window is taken, as before"] = function()
   local got = child.lua([[
     _G.S = require("duet.show")
