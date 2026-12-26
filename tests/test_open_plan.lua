@@ -58,6 +58,14 @@ local function screen(win, over)
   return scratch(win, vim.tbl_extend("force", { filetype = "alpha" }, over or {}))
 end
 
+---The tab's document window (duet.show) showing a content document, with `over` on top.
+---@param win integer
+---@param over? table
+---@return duet.open.WinFacts
+local function doc(win, over)
+  return scratch(win, vim.tbl_extend("force", { document = true, filetype = "markdown", named = true }, over or {}))
+end
+
 ---A duet terminal of `layout`, with `over` on top.
 ---@param win integer
 ---@param layout string
@@ -296,6 +304,40 @@ local candidate_cases = {
   },
 }
 
+-- #844: the document window, taken like a start screen.
+vim.list_extend(candidate_cases, {
+  {
+    name = "#844 the document window instead of a split",
+    snap = snap({ scratch(1), doc(2), term(3, "right") }, { current = 3, from_win = 3 }),
+    want = { { kind = "start", win = 2 } },
+  },
+  {
+    name = "#844 the document window with no links.replace_filetypes",
+    snap = snap({ doc(1), term(2, "right") }, { current = 2, from_win = 2, replace_filetypes = {} }),
+    want = { { kind = "start", win = 1 } },
+  },
+  {
+    name = "#844 a code window before the document window",
+    snap = snap({ doc(1), code(2), term(3, "right") }, { current = 3, from_win = 3 }),
+    want = { { kind = "code", win = 2 }, { kind = "start", win = 1 } },
+  },
+  {
+    name = "#844 a floating document window is not taken",
+    snap = snap({ scratch(1), doc(2, { float = true }), term(3, "right") }, { current = 3, from_win = 3 }),
+    want = { split(3, "left") },
+  },
+  {
+    name = "#844 a document window that sets 'winfixbuf' is not taken",
+    snap = snap({ scratch(1), doc(2, { winfixbuf = true }), term(3, "right") }, { current = 3, from_win = 3 }),
+    want = { split(3, "left") },
+  },
+  {
+    name = "#844 a modified document window is not taken",
+    snap = snap({ scratch(1), doc(2, { modified = true }), term(3, "right") }, { current = 3, from_win = 3 }),
+    want = { split(3, "left") },
+  },
+})
+
 for _, case in ipairs(candidate_cases) do
   T["candidates()"][case.name] = function()
     eq(plan.candidates(case.snap, TARGET), case.want)
@@ -324,6 +366,21 @@ local parts_cases = {
     fallback = split(1),
   },
 }
+
+T["code_windows() and fallback()"]["#844 with no target, the windows `:edit` may leave, each of kind code"] = function()
+  local s = snap({
+    code(1, { path = "/p/a.lua" }),
+    code(2, { winfixbuf = true }),
+    code(3, { modified = true }),
+    code(4),
+    doc(5),
+  }, { current = 5, last = 4, options = { hidden = false } })
+  eq(plan.code_windows(s), { { kind = "code", win = 4 }, { kind = "code", win = 1 } })
+  eq({ plan.shows(code(1, { path = "/p/a.lua" })), plan.accepts(code(1, { winfixbuf = true }), nil, s.options) }, {
+    false,
+    false,
+  })
+end
 
 for _, case in ipairs(parts_cases) do
   T["code_windows() and fallback()"][case.name] = function()

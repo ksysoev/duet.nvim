@@ -11,6 +11,7 @@ local SPLIT_FROM = { right = "left", left = "right", bottom = "above" }
 ---@class duet.open.WinFacts what the planner knows of a window in the current tab
 ---@field win integer
 ---@field code boolean it shows code (util.is_code_window())
+---@field document? boolean it is its tab's document window (duet.show.is_document_window())
 ---@field review? boolean it is a diff window of a review (duet.review.ui), which may show a
 ---file's own buffer: a file is never opened in it
 ---@field float boolean
@@ -108,10 +109,11 @@ end
 ---symlink, a hard link, or `/var` for `/private/var` on macOS). Like `:edit`, which finds a
 ---file's buffer by file id, it compares device and inode.
 ---@param facts duet.open.WinFacts
----@param target duet.open.Target
+---@param target? duet.open.Target nil for a buffer that is not a file (a document): no
+---window shows it
 ---@return boolean
 function M.shows(facts, target)
-  if facts.path == nil then
+  if target == nil or facts.path == nil then
     return false
   end
   if facts.path == target.path then
@@ -147,8 +149,8 @@ function M.can_leave(facts, options)
 end
 
 ---Whether a file may be opened in the window in place of what it shows: a start screen (a
----filetype in `links.replace_filetypes`) that is not modified, in a window that is not
----floating, not a terminal and does not fix its buffer.
+---filetype in `links.replace_filetypes`) or the tab's document window (duet.show), not
+---modified, in a window that is not floating, not a terminal and does not fix its buffer.
 ---@param facts duet.open.WinFacts
 ---@param filetypes string[]
 ---@return boolean
@@ -157,14 +159,15 @@ function M.is_replaceable(facts, filetypes)
     and not facts.terminal
     and not facts.winfixbuf
     and not facts.modified
-    and vim.tbl_contains(filetypes, facts.filetype)
+    and (facts.document == true or vim.tbl_contains(filetypes, facts.filetype))
 end
 
 ---Whether the file may open in a code window that is not a diff window of a review: one
 ---that shows it, or else one that does not set 'winfixbuf' and whose buffer `:edit` may
 ---leave (see can_leave()).
 ---@param facts duet.open.WinFacts
----@param target duet.open.Target
+---@param target? duet.open.Target nil for a buffer that is not a file (a document): only a
+---window whose buffer `:edit` may leave
 ---@param options { hidden: boolean, autowriteall: boolean, write: boolean }
 ---@return boolean
 function M.accepts(facts, target, options)
@@ -180,7 +183,8 @@ end
 ---`:edit` would fail there: it sets 'winfixbuf', or its buffer can't be left (see
 ---can_leave()).
 ---@param snap duet.open.Snapshot
----@param target duet.open.Target
+---@param target? duet.open.Target nil for a buffer that is not a file (a document): only the
+---windows whose buffer `:edit` may leave, each of kind "code"
 ---@return duet.open.Candidate[]
 function M.code_windows(snap, target)
   local list, seen = {}, {}
@@ -204,16 +208,13 @@ function M.code_windows(snap, target)
   return list
 end
 
----A start screen window in the tab to open a file in: the current window when it is
----one, else the previous window, else the widest (then the tallest). See
+---A start screen window or the document window in the tab to open a file in: the current
+---window when it is one, else the previous window, else the widest (then the tallest). See
 ---is_replaceable().
 ---@param snap duet.open.Snapshot
 ---@return integer|nil win
 function M.start_screen(snap)
   local filetypes = snap.replace_filetypes
-  if #filetypes == 0 then
-    return nil
-  end
   for _, win in ipairs({ snap.current, snap.previous }) do
     local facts = facts_of(snap, win)
     if facts and M.is_replaceable(facts, filetypes) then
@@ -258,8 +259,8 @@ local function split(snap)
   return { kind = "split", win = win, side = M.split_side(facts and facts.layout) }
 end
 
----Where the file opens when no code window will do: a start screen window when there is
----one (see start_screen()), else a split (see split()).
+---Where the file opens when no code window will do: a start screen or the document window
+---when there is one (see start_screen()), else a split (see split()).
 ---@param snap duet.open.Snapshot
 ---@return duet.open.Candidate
 function M.fallback(snap)
