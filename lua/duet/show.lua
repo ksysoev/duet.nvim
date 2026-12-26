@@ -714,7 +714,14 @@ local function place(buf, title)
 
   if win then
     if vim.api.nvim_win_get_buf(win) ~= buf then
-      local ok, err = pcall(vim.api.nvim_win_set_buf, win, buf)
+      -- In a code window a document took, the alternate file stays the code's (see close()).
+      local took_code = replaced[win] ~= nil and replaced[win].code
+      local ok, err
+      if took_code then
+        ok, err = set_buf_keepalt(win, buf)
+      else
+        ok, err = pcall(vim.api.nvim_win_set_buf, win, buf)
+      end
       if not ok then
         return nil, util.error_line(("show: cannot show %s"):format(title), err)
       end
@@ -1016,7 +1023,8 @@ end
 local function give_back_code(win, screen)
   local alt = screen.alt
   local alt_ok = alt ~= nil and vim.api.nvim_buf_is_valid(alt) and vim.bo[alt].buflisted and not doc_bufs[alt]
-  if vim.api.nvim_buf_is_valid(screen.buf) then
+  -- Not a buffer the user deleted (`:bdelete`) while the document hid it.
+  if vim.api.nvim_buf_is_valid(screen.buf) and vim.bo[screen.buf].buflisted then
     -- Loaded again when it was unloaded ('bufhidden' "unload").
     local ok, err = set_buf_keepalt(win, screen.buf)
     if ok and vim.api.nvim_win_is_valid(win) then

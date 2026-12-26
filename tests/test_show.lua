@@ -1405,6 +1405,40 @@ T["code window"]["a window in diff mode is not taken"] = function()
   )
 end
 
+T["code window"]["a second document in the window keeps the code's alternate; q gives it back"] = function()
+  child.lua(MAIN_AREA, { "edit lua/notes.md | edit a.lua" })
+  local got = child.lua([[
+    local function alt()
+      return vim.api.nvim_win_call(_G.code, function()
+        return vim.fn.bufnr("#")
+      end)
+    end
+    local before = alt()
+    local a = assert(_G.show({ title = "A", content = "a" }))
+    local b = assert(_G.show({ title = "B", content = "b" }))
+    local same = vim.api.nvim_win_get_buf(_G.code) == b
+    assert(_G.S.close())
+    local after = alt()
+    return { same = same, kept = after == before, a = after == a, b = after == b }
+  ]])
+  eq(got, { same = true, kept = true, a = false, b = false })
+end
+
+T["code window"]["q with the code's buffer deleted (:bdelete) gives its alternate buffer back"] = function()
+  child.lua(MAIN_AREA, { "edit lua/notes.md | edit a.lua" })
+  child.lua([[
+    assert(_G.show({ title = "Doc", content = "x" }))
+    vim.cmd.bdelete(_G.main)
+    assert(_G.S.close())
+  ]])
+  eq(
+    child.lua_get(
+      "{ _G.row(), vim.fn.fnamemodify(vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(_G.code)), ':.') }"
+    ),
+    { { "main", "term" }, "lua/notes.md" }
+  )
+end
+
 T["code window"]["after q the window's alternate is what it was, never the document"] = function()
   child.lua(MAIN_AREA, { "edit lua/notes.md | edit a.lua" })
   local got = child.lua([[

@@ -2039,8 +2039,8 @@ require("duet").show({opts})                                    *duet.show()*
     start screen again, or an empty buffer once that is gone. A document
     that took the code window gives it back: the file it showed, with the
     cursor and the top line where they were and its |alternate-file| (never
-    the document);
-    once that buffer is gone, its alternate buffer, else an empty one. When
+    the document); once that buffer is gone or deleted (|:bdelete|), its
+    alternate buffer, else an empty one. When
     the window cannot be closed (e.g. a changed file with 'nohidden'), `q`
     says why. If the focus cannot move to the document (e.g. from the
     command-line window), it is still shown.
