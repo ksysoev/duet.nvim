@@ -435,18 +435,19 @@ local function before(a, b)
   return require("duet.review.format").compare(a, b)
 end
 
----The note `step` (1 or -1) from the cursor of window `win` among `notes`: the next one after it
+---The note `step` (1 or -1) from the cursor in window `win` among `notes`: the next one after it
 ---(or the previous one before it), wrapping around. The cursor is the note the last jump went
----to while the cursor stays there, else its line of its buffer's file.
+---to while the cursor stays there, else line `row` of `buf`'s file.
 ---@param notes duet.Annotation[] in the order they are sent, not empty
 ---@param step integer
 ---@param win integer
+---@param buf integer the buffer the cursor is in: the window's, or the one a document hides there
+---@param row integer the cursor's line in `buf`
 ---@param root string
 ---@return duet.Annotation pick
 ---@return boolean wrapped the pick wrapped around from the cursor
-local function pick_note(notes, step, win, root)
-  local file = M.file_of(vim.api.nvim_win_get_buf(win), root)
-  local row = vim.api.nvim_win_get_cursor(win)[1]
+local function pick_note(notes, step, win, buf, row, root)
+  local file = M.file_of(buf, root)
   local cursor ---@type duet.AnnotationRecord|nil
   local last = last_jump
   if last and last.root == root and last.win == win and last.file == file and last.row == row then
@@ -490,7 +491,12 @@ end
 ---`:Duet note next|prev`: go to the next note (`step` 1) or the previous one (-1) of the current
 ---project, across its files in the order they are sent, wrapping around with a message. The
 ---note's file opens in the code window (util.code_window(), not a diff window nor a review's), the cursor on its first line (line
----1 for a file-level note), the jump in the jumplist. With no notes, says so and moves nothing.
+---1 for a file-level note), the jump in the jumplist. Without one, when a document took the tab's
+---code window (util.hidden_code()), the note's file opens in the document's window, which is a code
+---window then (the document stays in `:Duet history`): from elsewhere (the agent's terminal) the
+---file it hides goes back there first, at its saved cursor, which the next note is picked from and
+---the jump starts at; from inside the document, from the document's cursor, and the document is
+---not the alternate file then. With no notes, says so and moves nothing.
 ---@param step integer
 ---@return boolean|nil ok
 ---@return string|nil err
@@ -508,17 +514,56 @@ local function jump(step)
     local ui = package.loaded["duet.review.ui"]
     return not vim.wo[id].diff and not (ui and ui.is_review_window(id))
   end)
-  if not found then
-    return nil, "notes: no window to open the note's file in"
+  local buf, row
+  -- No code window: the document's window that took the tab's code window, entered from
+  -- elsewhere (`hidden`) or from inside it (`in_doc`).
+  local hidden, in_doc
+  if found then
+    buf, row = vim.api.nvim_win_get_buf(win), vim.api.nvim_win_get_cursor(win)[1]
+  else
+    hidden = util.hidden_code()
+    if not hidden then
+      return nil, "notes: no window to open the note's file in"
+    end
+    win = hidden.win
+    in_doc = win == vim.api.nvim_get_current_win()
+    if in_doc then
+      -- From the document's own buffer and cursor, as in a code window.
+      buf, row = vim.api.nvim_win_get_buf(win), vim.api.nvim_win_get_cursor(win)[1]
+      hidden = nil
+    else
+      buf, row = hidden.buf, hidden.cursor[1]
+    end
   end
-  local a, wrapped = pick_note(notes, step, win, root)
+  local a, wrapped = pick_note(notes, step, win, buf, row, root)
   vim.api.nvim_set_current_win(win)
+  local was_doc = in_doc or hidden ~= nil
+  if hidden then
+    -- The file it hides goes back first, at its cursor, so that the jump starts there and the
+    -- document is never the alternate file nor a jump back (CTRL-^, CTRL-O).
+    local ok, back_err = pcall(function()
+      vim.cmd(("keepjumps keepalt buffer %d"):format(hidden.buf))
+      vim.api.nvim_win_set_cursor(win, hidden.cursor)
+    end)
+    if not ok then
+      return nil, util.error_line("notes", back_err)
+    end
+  end
   vim.cmd("normal! m'")
   if M.file_of(vim.api.nvim_win_get_buf(win), root) ~= a.file then
-    local ok, edit_err = pcall(vim.api.nvim_command, "edit " .. vim.fn.fnameescape(M.path(a.file, root)))
+    -- From inside the document, it is not the alternate file either.
+    local edit = (in_doc and "keepalt edit " or "edit ") .. vim.fn.fnameescape(M.path(a.file, root))
+    local ok, edit_err = pcall(vim.api.nvim_command, edit)
     if not ok then
+      if hidden then
+        require("duet.show").forget_window(win)
+      end
       return nil, util.error_line("notes", edit_err)
     end
+  end
+  if was_doc then
+    -- A code window now, as for a file opened there (duet.open); the document stays in the history.
+    require("duet.show").forget_window(win)
   end
   local line = not a.file_level and a.start_line or 1
   line = math.max(1, math.min(line, vim.api.nvim_buf_line_count(vim.api.nvim_win_get_buf(win))))

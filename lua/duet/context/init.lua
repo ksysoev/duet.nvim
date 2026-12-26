@@ -20,8 +20,10 @@ M.MAX_ITEMS = 200
 
 ---@class duet.Context
 ---@field buf integer buffer the context is about
----@field win integer window showing `buf`
+---@field win integer window showing `buf`, unless `hidden`
 ---@field cursor integer[] `{ line, col }` in `win` when captured: 1-based line, 0-based byte column
+---@field hidden? boolean `buf` is hidden under the document shown in `win` (see duet.EditorState):
+---`win` does not show it, and `cursor` is the one it had there
 ---@field cwd string root that paths are made relative to
 ---@field agent? duet.Agent adapter whose `format_ref` formats file references
 ---@field range? duet.Range lines (or region) the command was given
@@ -48,6 +50,8 @@ M.MAX_ITEMS = 200
 ---@field win integer window showing `buf`
 ---@field cursor integer[] `{ line, col }` in `win`: 1-based line, 0-based byte column
 ---@field range? duet.Range lines (or region) the command was given
+---@field hidden? boolean `buf` is hidden under the document shown in `win` (|duet.show()|): no
+---window shows it, and `cursor` is the one it had
 
 ---@class duet.Target
 ---@field agent? duet.Agent adapter of the session the text goes to (nil: no adapter for its name)
@@ -219,14 +223,23 @@ end
 ---range, as they are now. Call it before anything changes windows (showing the agent,
 ---opening a picker). From the agent's terminal (or another non-code buffer) it captures
 ---the code window instead, and ignores the range, which was about the terminal; with no
----code window in the tab, it captures the current window without a range. It knows
----nothing of sessions or agents: see target() and capture().
+---code window in the tab, it captures the file a document hides when the document took the
+---tab's code window (util.hidden_code(): `hidden`, its saved cursor, no range) and the call
+---comes from outside the document's window, else the current window without a range. It
+---knows nothing of sessions or agents: see target() and capture().
 ---@param opts? duet.EditorOpts|duet.CommandOpts
 ---@return duet.EditorState
 function M.editor(opts)
   opts = opts or {}
   local mode = vim.fn.mode()
-  local win = code_window()
+  local win, found = code_window()
+  if not found then
+    local hidden = require("duet.util").hidden_code()
+    -- From inside the document, the context is the document's, as before.
+    if hidden and hidden.win ~= vim.api.nvim_get_current_win() then
+      return { buf = hidden.buf, win = hidden.win, cursor = hidden.cursor, hidden = true }
+    end
+  end
   local buf = vim.api.nvim_win_get_buf(win)
   local range
   -- A range or selection made in a terminal (or other non-code buffer) is not code.
@@ -352,6 +365,7 @@ function M.capture(opts)
     buf = state.buf,
     win = state.win,
     cursor = state.cursor,
+    hidden = state.hidden,
     cwd = cwd,
     agent = agent,
     range = state.range,

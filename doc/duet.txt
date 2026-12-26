@@ -1574,10 +1574,12 @@ diagrams ~
     Annotate a document, without a diff (|duet-review-document|): the file
     at {path} (relative to the current directory, or absolute), or, without
     {path}, the buffer of the code window as it is now (saved or not; a
-    buffer without a name is titled `untitled`). In the window of a
-    document the agent showed (|duet-tools-show|), without {path}, that
-    document as it is shown, as `a` there opens it: titled with its title
-    (|duet.show()|), or a file's with the file's path. Then send your
+    buffer without a name is titled `untitled`); with no code window in
+    the tab, the file hidden under a document that took the code window's
+    place (|duet.show()|). In the window of a document the agent showed
+    (|duet-tools-show|), without {path}, that document as it is shown, as
+    `a` there opens it: titled with its title (|duet.show()|), or a file's
+    with the file's path. Then send your
     annotations to the agent as |:Duet-review| does: `q` sends them and
     closes the review, `Q` throws them away, `O` sends them and keeps the
     review open.
@@ -2031,7 +2033,14 @@ require("duet").show({opts})                                    *duet.show()*
     open a file in it only when no code window will do, as in a start
     screen's window (|duet-links|); it is then a code window (a file duet
     loaded read-only there is yours again), and the document stays in
-    |:Duet-history|. `q` in Normal mode closes it (in a
+    |:Duet-history|. When the document took the tab's only code window,
+    the file it hides stands in for the code window outside the document's
+    window: the context reads that file at the cursor it had (no range;
+    `{visible}` is empty), and `:Duet note next` and `prev` (|duet-notes|)
+    and |:Duet-annotate| without a path use it too; a note's file then
+    opens in the document's window, which becomes a code window. Inside the
+    document's window, the context is the document's. `q` in Normal mode
+    closes it (in a
     file duet loaded, only in the document window; elsewhere `q` records a
     macro as usual). In the last
     window of the editor, an empty buffer takes its place instead. A
@@ -2118,6 +2127,12 @@ require("duet.context").editor([{opts}])           *duet.context.editor()*
     opened in a float (it may be a preview), so with a file in a floating
     window current, the context reads the float and a file opened from
     the agent goes to the window under it.
+    With no code window in the tab, when a document took the tab's code
+    window (|duet-config-show-layout| `"split"`) and the current window
+    is not the document's, it takes the file the document hides: `buf` is
+    that file's buffer, `win` the document's window, `cursor` the one the
+    file had there, with no range and `hidden = true`. Else it takes the
+    current window, without a range.
 
 require("duet.context").last_selection({buf})
                                             *duet.context.last_selection()*
@@ -3483,11 +3498,14 @@ The tools ~
                (|duet.context.last_selection()|), which may be old; the
                other names use the cursor line. References are in duet's
                own `path:L10-L20` format, relative to the project root.
-               With no code window in the tab, every name but `buffers`,
-               `quickfix` and `diagnostics_all` (your own providers
-               included) says "(no file is open in the editor)", and those
-               three run as usual; when none of them is asked for (as by
-               default), it returns "No file is open in the editor.".
+               When a document (|duet.show()|) took the tab's only code
+               window, the names read the file it hides, at the cursor it
+               had there. Else, with no code window in the tab, every
+               name but `buffers`, `quickfix` and `diagnostics_all` (your
+               own providers included) says "(no file is open in the
+               editor)", and those three run as usual; when none of them
+               is asked for (as by default), it returns "No file is open
+               in the editor.".
 
                                                           *duet-tools-show*
   `show`       Show you a document in an editor buffer: an explanation, a
@@ -5268,6 +5286,10 @@ and `range` (`nil`, or `{ start_line, end_line, mode }` with `mode` one of
 last two: 1-based byte columns of the selection's ends, on `start_line` and
 `end_line`. For a block they are its two corners, which getregion() turns
 into screen columns, and `to_end` is `true` for a block made with `$`).
+When `hidden` is `true`, `buf` is a file a document hides
+(|duet.context.editor()|): `win` is the document's window, which does not
+show `buf`, and `cursor` the one the file had there; read no lines or
+cursor of `win` as the file's.
 
                                                        *duet-context-mappings*
 Mappings, for example: >lua
@@ -6834,7 +6856,14 @@ current list again, rather than adding another one.
 project, in the same order, across files: the note's file opens in the code
 window (not a diff window nor a review's), with the cursor on its first
 line (line 1 for a file's note) and
-the jump in the |jumplist|. Past the last note `next` goes back to the
+the jump in the |jumplist|. When a document the agent showed took the
+tab's only code window (|duet.show()|), the note's file opens in the
+document's window, which becomes a code window (the document stays in
+|:Duet-history|). From outside that window, the file the document hides
+goes back there first, and the next note is the one after its cursor, where
+|CTRL-O| goes back to; from inside it, the one after the document's cursor,
+and the document does not become the |alternate-file|. Past the last note
+`next` goes back to the
 first, and `prev` past the first to the last, with a message. Without
 notes, `list`, `next` and `prev` say so and change nothing.
 
