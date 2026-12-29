@@ -106,12 +106,13 @@ end
 ---@param listed table<string, duet.review.File>
 ---@return string
 local function diff_path(path, root, repo, listed)
-  local abs = vim.fs.normalize(path:sub(1, 1) == "/" and path or vim.fs.joinpath(root, path))
+  local util = require("duet.util")
+  local abs = vim.fs.normalize(path:sub(1, 1) == "/" and path or vim.fs.joinpath(root, path), { expand_env = false })
   local real_repo = vim.uv.fs_realpath(repo) or repo
   for _, candidate in ipairs({ abs, real_path(abs) or abs }) do
     for _, base in ipairs({ repo, real_repo }) do
-      local rel = vim.fs.relpath(base, candidate)
-      if rel and listed[rel] then
+      local rel, inside = util.relpath(candidate, base)
+      if inside and listed[rel] then
         return listed[rel].path
       end
     end
@@ -127,9 +128,10 @@ end
 ---@param repo string the repository's root
 ---@return string|nil
 local function repo_path(path, root, repo)
-  local abs = vim.fs.normalize(path:sub(1, 1) == "/" and path or vim.fs.joinpath(root, path))
+  local util = require("duet.util")
+  local abs = vim.fs.normalize(path:sub(1, 1) == "/" and path or vim.fs.joinpath(root, path), { expand_env = false })
   if path:sub(1, 1) ~= "/" and not vim.uv.fs_stat(abs) then
-    local from_repo = vim.fs.normalize(vim.fs.joinpath(repo, path))
+    local from_repo = vim.fs.normalize(vim.fs.joinpath(repo, path), { expand_env = false })
     if vim.uv.fs_stat(from_repo) then
       abs = from_repo
     end
@@ -137,8 +139,8 @@ local function repo_path(path, root, repo)
   local real_repo = vim.uv.fs_realpath(repo) or repo
   for _, candidate in ipairs({ abs, real_path(abs) or abs }) do
     for _, base in ipairs({ repo, real_repo }) do
-      local rel = vim.fs.relpath(base, candidate)
-      if rel and rel ~= "." then
+      local rel, inside = util.relpath(candidate, base)
+      if inside and rel ~= "." then
         return rel
       end
     end

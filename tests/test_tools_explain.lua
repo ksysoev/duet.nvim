@@ -1474,6 +1474,46 @@ T["on a file system that ignores case, a path of the diff in another case is a d
   eq(files_of_walk(walk), { { "alpha.lua", false }, { "zeta.lua", false } })
 end
 
+-- Expanded, the name would be zeta.lua (in the diff) or ctx.lua (not in it), which have no line 4.
+T["a file named $NAME while NAME is set (#852)"] = MiniTest.new_set({
+  parametrize = {
+    { "a file of the diff, relative", true, "$DUET_T852.lua" },
+    { "a file of the diff, absolute", true, "%s/$DUET_T852.lua" },
+    { "a context file, relative", false, "$DUET_T852.lua" },
+    { "a context file, absolute", false, "%s/$DUET_T852.lua" },
+    { "a context file, from a subdirectory's session", false, "$DUET_T852.lua", "sub" },
+  },
+})
+
+T["a file named $NAME while NAME is set (#852)"]["%s"] = function(_, changed, path, rel)
+  child.lua(
+    [[
+    local changed = ...
+    local name = "$DUET_T852.lua"
+    h.write_file(_G.project, name, { "l1", "l2", "l3", "l4" })
+    h.git(_G.project, "add", name)
+    h.git(_G.project, "commit", "-q", "-m", "literal")
+    if changed then
+      h.write_file(_G.project, name, { "l1", "l2", "l3", "L4" })
+    end
+    vim.fn.mkdir(_G.project .. "/sub", "p")
+    vim.env.DUET_T852 = changed and "zeta" or "ctx"
+  ]],
+    { changed }
+  )
+  if path:sub(1, 2) == "%s" then
+    path = child.lua_get("_G.project") .. path:sub(3)
+  end
+  local walk = {
+    title = "Literal",
+    overview = "",
+    groups = { { title = "One", steps = { { title = "L", body = "", file = path, line = 4 } } } },
+  }
+  local alpha, zeta = { "alpha.lua", false }, { "zeta.lua", false }
+  local want = changed and { { "$DUET_T852.lua", false }, alpha, zeta } or { alpha, zeta, { "$DUET_T852.lua", true } }
+  eq(files_of_walk(walk, rel), want)
+end
+
 T["a renamed file's old path names the file, on its old side"] = function()
   local got = child.lua([[
     h.commit(_G.project, "changes")
