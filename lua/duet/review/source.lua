@@ -571,12 +571,13 @@ local function is_absolute(path)
   return path:match("^/") ~= nil or path:match("^%a:[/\\]") ~= nil
 end
 
----`path` relative to `root`: `"."` for the root itself, nil when it is outside.
+---`path` relative to `root`: `"."` for the root itself, nil when it is outside. A `$NAME` in it is
+---literal, as in git's paths.
 ---@param root string
 ---@param path string
 ---@return string|nil
 local function under_root(root, path)
-  path = vim.fs.normalize(path)
+  path = vim.fs.normalize(path, { expand_env = false })
   if path == root then
     return "."
   elseif vim.startswith(path, root .. "/") then
@@ -620,7 +621,7 @@ local function repo_relative(root, list)
     if is_absolute(path) then
       local rel = under_root(root, path)
       if not rel then
-        local real = real_path(vim.fs.normalize(path))
+        local real = real_path(vim.fs.normalize(path, { expand_env = false }))
         rel = real and under_root(root, real)
       end
       if not rel then

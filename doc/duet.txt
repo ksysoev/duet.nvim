@@ -1515,7 +1515,8 @@ diagrams ~
     as usual; showing it is an error that names it. {paths}
     narrow the files, each flag given as `--flag=P` or `--flag P`, and
     repeatable: `--only=P`, a path or a suffix after a `/`; `--include=P`
-    (`-I P`), paths under P; `--exclude=P` (`-X P`), not under P. A path
+    (`-I P`), paths under P; `--exclude=P` (`-X P`), not under P. A `$NAME`
+    in P is part of the name, not expanded from the environment. A path
     that starts with `-` must follow `=`: `--only -x` is an error. A bad ref,
     an unknown flag, `--worktree` with a ref or `--staged`, or a directory
     outside a repository is an error, and no tab opens. While an agent waits
