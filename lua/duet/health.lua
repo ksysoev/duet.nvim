@@ -107,9 +107,11 @@ end
 
 -- The optional plugin that draws an explanation's diagrams, and the first release that draws them on
 -- its page.
-local RUBRIC = "rubric.nvim (https://github.com/ksysoev/rubric.nvim), v0.3.0 or later"
+local RUBRIC_MIN = "0.3.0"
+local RUBRIC = ("rubric.nvim (https://github.com/ksysoev/rubric.nvim), v%s or later"):format(RUBRIC_MIN)
 
----The `diagrams` section: whether rubric.nvim is there to draw an explanation's diagrams. duet
+---The `diagrams` section: whether rubric.nvim is there, and new enough, to draw an explanation's
+---diagrams. Its version is known for a LuaRocks install only (a git one says "dev"). duet
 ---draws none itself, and does not need it.
 local function check_diagrams()
   local ok, rubric = pcall(require, "rubric")
@@ -126,7 +128,21 @@ local function check_diagrams()
     local got, value = pcall(rubric.version)
     version = got and type(value) == "string" and value or nil
   end
-  vim.health.ok("rubric.nvim found" .. (version and (": version " .. version) or ""))
+  local release = version and vim.version.parse(version, { strict = true })
+  if release and vim.version.lt(release, RUBRIC_MIN) then
+    vim.health.info(
+      ("rubric.nvim %s is too old to draw an explanation's diagrams: they show as Mermaid source. Update it to v%s or later"):format(
+        version,
+        RUBRIC_MIN
+      )
+    )
+    return
+  end
+  vim.health.ok(
+    "rubric.nvim found"
+      .. (version and (": version " .. version) or "")
+      .. (release and "" or (" (it draws an explanation's diagrams from v%s on)"):format(RUBRIC_MIN))
+  )
   vim.health.info(
     "rubric.nvim draws diagrams with mermaid-text.lua: `:checkhealth rubric` says whether it is installed"
   )

@@ -1875,7 +1875,8 @@ Run `:checkhealth duet` to check:
   the inotify limit.
 - diagrams (|duet-diagrams|): whether rubric.nvim, which draws the diagrams
   of an explanation's pages, is installed, and its version; info, not a
-  warning, when it is not: the diagrams then show as Mermaid source.
+  warning, when it is not, or is too old to draw them there: the diagrams
+  then show as Mermaid source.
 - review: the icon plugin of the review's file panel
   (|duet-config-review-icons|): mini.icons, nvim-web-devicons, none found,
   or off.
@@ -6921,6 +6922,11 @@ With |vim.pack| (Neovim 0.12 and later): >lua
 It draws a page as it opens, with no command to run. While the cursor is in a
 diagram's block, the block shows its source; move the cursor out of it to see
 the diagram again.
+
+A diagram wider than the window is cut at its edge. Scroll it with `zl`, `zL`
+and the like: Neovim scrolls only as far as the cursor's line is long, so put
+the cursor on a long line of the page first. Or open it in a window of its
+own: with the cursor in its block, `:Rubric mermaid`.
 
 `:checkhealth duet` (|duet-health|) says whether rubric.nvim is installed, and
 `:checkhealth rubric` whether it finds mermaid-text.lua.

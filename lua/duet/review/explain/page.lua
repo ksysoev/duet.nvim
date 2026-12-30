@@ -167,6 +167,7 @@ end
 ---@field buf integer|nil the page's buffer
 ---@field group integer|nil its augroup
 ---@field ended boolean the explanation ended: nothing more is shown
+---@field text_width? integer the width of the text of the page's window at the last refresh
 ---@field top? boolean the view goes back to the top once the lines are written in the page's window (another position)
 ---@field highlighted? boolean treesitter's markdown highlighting runs in the buffer
 ---@field failed? boolean treesitter's markdown highlighting could not start: the page is drawn as markdown off
@@ -348,6 +349,16 @@ local function text_width(win)
   return math.max(1, (info and info.width or vim.api.nvim_win_get_width(win)) - (info and info.textoff or 0))
 end
 
+---Whether line `row` (0-based) takes a row of `win`, not hidden by the highlighting of its buffer. A
+---render plugin (rubric.nvim) may take the fence-hiding patterns out of this buffer's highlighting
+---only, which hides_fences() does not see.
+---@param win integer
+---@param row integer
+---@return boolean
+local function row_shown(win, row)
+  return vim.api.nvim_win_text_height(win, { start_row = row, end_row = row }).all > 0
+end
+
 ---The width the page's prose is wrapped to: compose.PROSE_WIDTH, or the width of the text of the
 ---page's window when narrower (not shown: compose.PROSE_WIDTH).
 ---@return integer
@@ -396,6 +407,25 @@ function Page:dress(win)
   wo.concealcursor = "nc"
 end
 
+---Scroll `win`, `width` cells of text wide, back to the last view of lines as wide as `widths` (as
+---shown) when it is scrolled past it. Only for content that got narrower or a window that got wider,
+---not on a scroll: what a render plugin draws (a diagram) may be wider than the lines.
+---@param win integer
+---@param widths integer[]
+---@param width integer
+function M.unscroll(win, widths, width)
+  local widest = 0
+  for _, w in ipairs(widths) do
+    widest = math.max(widest, w)
+  end
+  local most = math.max(0, widest - width)
+  vim.api.nvim_win_call(win, function()
+    if vim.fn.winsaveview().leftcol > most then
+      vim.fn.winrestview({ leftcol = most })
+    end
+  end)
+end
+
 ---Compose the page again (a resize, the option) for the width of its window, and write
 ---it into its buffer when it changed. While the review shows it, the view's top line and the
 ---cursor's stay on the source lines they showed (keep()), or go to the top for another position.
@@ -420,20 +450,24 @@ function Page:refresh()
     require("duet.buf").set_lines(buf, page.lines)
   end
   self.composed = page
+  if win then
+    M.conceal(win, markdown)
+  end
   vim.api.nvim_buf_clear_namespace(buf, ns, 0, -1)
   for _, o in ipairs(page.overlays) do
-    vim.api.nvim_buf_set_extmark(
-      buf,
-      ns,
-      o.row,
-      o.col,
-      { virt_text = { { o.text, o.hl } }, virt_text_pos = "overlay", priority = 200 }
-    )
+    if not (win and o.fence and row_shown(win, o.fence)) then
+      vim.api.nvim_buf_set_extmark(
+        buf,
+        ns,
+        o.row,
+        o.col,
+        { virt_text = { { o.text, o.hl } }, virt_text_pos = "overlay", priority = 200 }
+      )
+    end
   end
   if not win then
     return
   end
-  M.conceal(win, markdown)
   if self.top then
     pcall(vim.api.nvim_win_call, win, function()
       -- The cursor on the first line shown (not a hidden fence line): `j` and `zl` act at once.
@@ -457,6 +491,11 @@ function Page:refresh()
     end
   end
   self.top = nil
+  local width = text_width(win)
+  if before and not vim.deep_equal(before.lines, page.lines) or self.text_width and width > self.text_width then
+    M.unscroll(win, page.widths, width)
+  end
+  self.text_width = width
   self:mark()
 end
 
@@ -534,20 +573,7 @@ function Page:mark()
   end
   local ok, err = pcall(function()
     local width = text_width(win)
-    -- Scrolled past content that got narrower or a window that got wider: back to its last view.
-    local widest = 0
-    for _, w in ipairs(page.widths) do
-      widest = math.max(widest, w)
-    end
-    local leftcol = vim.api.nvim_win_call(win, function()
-      local view = vim.fn.winsaveview()
-      local most = math.max(0, widest - width)
-      if view.leftcol > most then
-        vim.fn.winrestview({ leftcol = most })
-        return most
-      end
-      return view.leftcol
-    end)
+    local leftcol = vim.api.nvim_win_call(win, vim.fn.winsaveview).leftcol
     vim.api.nvim_buf_clear_namespace(buf, marks_ns, 0, -1)
     for _, marker in ipairs(M.markers(page.widths, leftcol, width)) do
       local right = marker.side == ">"

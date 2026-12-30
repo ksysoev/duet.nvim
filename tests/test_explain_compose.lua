@@ -200,9 +200,9 @@ T["lines(): a diagram: its source in its place, in a block still named mermaid"]
       { "8|1. Flow:", "0|   ```mermaid", "11|   graph TD", "0|   ```", "17|   which shows it", "7|2. Next" },
     },
     {
-      "opened on a list item's line: the fence at the bullet's indent (the bullet an overlay)",
+      "opened on a list item's line: the fence line as written, its bullet kept",
       { "1. First", "2. ```mermaid", "   graph TD", "   ```" },
-      { "8|1. First", "0|   ```mermaid", "11|   graph TD", "0|   ```" },
+      { "8|1. First", "0|2. ```mermaid", "11|   graph TD", "0|   ```" },
     },
     {
       "two diagrams, each at its place, their fences and info strings as written",
@@ -413,24 +413,38 @@ end
 T["lines(): a fence on a list item's line: read as a fence, the bullet an overlay"] = MiniTest.new_set({
   parametrize = {
     {
-      "a diagram on a wide bullet of a list's first item: the fence at 3, not a code block indented",
+      "a diagram on a wide bullet of a list's first item: the fence line as written, the list one list",
       { "-   ```mermaid", "    flowchart LR", "    ```", "-   next item" },
-      { "0|   ```mermaid", "16|    flowchart LR", "0|   ```", "13|-   next item" },
-      { { row = 1, col = 0, text = "-", hl = "@markup.list" } },
-      { "fenced_code_block", "list", "list_item" },
+      { "0|-   ```mermaid", "16|    flowchart LR", "0|    ```", "13|-   next item" },
+      { { row = 1, col = 0, text = "-", hl = "@markup.list", fence = 0 } },
+      { "list", "list_item", "fenced_code_block", "list_item" },
     },
     {
-      "a diagram on a wide bullet after an item: the fence in that item",
+      "a diagram on a wide bullet after an item: in an item of its own",
       { "- one", "-   ```mermaid", "    flowchart LR", "    ```" },
-      { "5|- one", "0|    ```mermaid", "16|    flowchart LR", "0|    ```" },
-      { { row = 2, col = 0, text = "-", hl = "@markup.list" } },
-      { "list", "list_item", "fenced_code_block" },
+      { "5|- one", "0|-   ```mermaid", "16|    flowchart LR", "0|    ```" },
+      { { row = 2, col = 0, text = "-", hl = "@markup.list", fence = 1 } },
+      { "list", "list_item", "list_item", "fenced_code_block" },
     },
     {
       "a diagram on a nested bullet's line",
       { "- a", "  - ```mermaid", "    graph TD", "    ```" },
-      { "3|- a", "0|    ```mermaid", "12|    graph TD", "0|    ```" },
-      { { row = 2, col = 2, text = "-", hl = "@markup.list" } },
+      { "3|- a", "0|  - ```mermaid", "12|    graph TD", "0|    ```" },
+      { { row = 2, col = 2, text = "-", hl = "@markup.list", fence = 1 } },
+      { "list", "list_item", "list", "list_item", "fenced_code_block" },
+    },
+    {
+      "a diagram on an ordered bullet, left open: closed at the item's content column",
+      { "1. a", "2. ~~~ Mermaid", "   graph TD" },
+      { "4|1. a", "0|2. ~~~ Mermaid", "11|   graph TD", "0|   ~~~" },
+      { { row = 2, col = 0, text = "2.", hl = "@markup.list", fence = 1 } },
+      { "list", "list_item", "list_item", "fenced_code_block" },
+    },
+    {
+      "a diagram's closing fence not indented under its item: put there, so it opens no block",
+      { "- ```mermaid", "  graph TD", "```", "After." },
+      { "0|- ```mermaid", "10|  graph TD", "0|  ```", "6|After." },
+      { { row = 1, col = 0, text = "-", hl = "@markup.list", fence = 0 } },
       { "list", "list_item", "fenced_code_block" },
     },
     {
@@ -443,9 +457,9 @@ T["lines(): a fence on a list item's line: read as a fence, the bullet an overla
     {
       "a blank first line: the bullet on the next one, which has room for it",
       { "- a", "  - ```mermaid", "", "    graph TD", "    ```" },
-      { "3|- a", "0|    ```mermaid", "0|", "12|    graph TD", "0|    ```" },
-      { { row = 3, col = 2, text = "-", hl = "@markup.list" } },
-      { "list", "list_item", "fenced_code_block" },
+      { "3|- a", "0|  - ```mermaid", "0|", "12|    graph TD", "0|    ```" },
+      { { row = 3, col = 2, text = "-", hl = "@markup.list", fence = 1 } },
+      { "list", "list_item", "list", "list_item", "fenced_code_block" },
     },
     {
       "an agent's fence on a bullet line: the fence at the item's indent, the list one list",

@@ -51,12 +51,21 @@ set[":checkhealth duet: no rubric.nvim, an info line that recommends it, no warn
   eq(text:find("OK", 1, true), nil)
 end
 
+-- What the line says when the version is not known.
+local UNKNOWN = " (it draws an explanation's diagrams from v0.3.0 on)"
+
 set[":checkhealth duet: rubric.nvim installed"] = MiniTest.new_set({
   parametrize = {
     { "its version", "return { setup = print, version = function() return '0.3.0' end }", ": version 0.3.0" },
-    { "without version()", "return { setup = print }", "" },
-    { "a version() that throws", "return { setup = print, version = function() error('no') end }", "" },
-    { "a version() that gives no string", "return { setup = print, version = function() return {} end }", "" },
+    { "a later one", "return { setup = print, version = function() return '0.10.1' end }", ": version 0.10.1" },
+    {
+      "a git install, its version not known",
+      "return { setup = print, version = function() return 'dev' end }",
+      ": version dev" .. UNKNOWN,
+    },
+    { "without version()", "return { setup = print }", UNKNOWN },
+    { "a version() that throws", "return { setup = print, version = function() error('no') end }", UNKNOWN },
+    { "a version() that gives no string", "return { setup = print, version = function() return {} end }", UNKNOWN },
   },
 })
 
@@ -68,6 +77,16 @@ set[":checkhealth duet: rubric.nvim installed"]["%s"] = function(_, stub, versio
   expect_section(text, { "OK rubric.nvim found" .. version, "mermaid-text.lua", ":checkhealth rubric" })
   eq(text:match("rubric%.nvim found([^\n]*)"), version)
   eq(text:find("not found", 1, true), nil)
+end
+
+set[":checkhealth duet: a rubric.nvim too old to draw on the page, an info line, no warning"] = function()
+  child.lua("package.loaded.rubric = { setup = print, version = function() return '0.2.0' end }")
+  local text = section()
+  expect_section(text, {
+    "rubric.nvim 0.2.0 is too old to draw an explanation's diagrams",
+    "Update it to v0.3.0 or later",
+  })
+  eq(text:find("OK", 1, true), nil)
 end
 
 set[":checkhealth duet: another module named rubric is not rubric.nvim"] = function()

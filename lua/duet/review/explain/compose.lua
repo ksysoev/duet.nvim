@@ -14,7 +14,8 @@
 --- the line is (`-`, `#`, `1.`, `>`, …): the word before it goes down with it. A diagram is a fenced
 --- block like any other: its source, the info string `mermaid` kept, for a render plugin to draw. A
 --- fenced block opened on a list item's line keeps its bullet: an overlay draws it on the block's
---- first row when the fence line is hidden; a fence line shown keeps it as written. A fence line
+--- first row when the fence line is hidden, and a diagram's fence line keeps it as written too, for
+--- a render plugin to show; a fence line shown keeps it as written. A fence line
 --- counts as hidden (width 0, not a shown row) only with `hide_fences`, when the loaded highlights
 --- query hides it; else it is shown. Each line says which line of
 --- the source it comes from (`sources`), so a page wrapped again keeps the reader's line. With
@@ -33,6 +34,7 @@ M.PROSE_WIDTH = 90
 ---@field col integer
 ---@field text string
 ---@field hl string
+---@field fence? integer the row (0-based) of the block's fence line when it has the bullet too (a diagram's): the overlay is for where that line is hidden
 
 ---A page's buffer lines and what goes with them.
 ---@class duet.explain.PageLines
@@ -337,6 +339,30 @@ local function ends_table(line)
     or line:find("^%s*>") ~= nil
 end
 
+---Whether the fence line `lines[i]` opens a diagram on a list item's line and each line of the block,
+---up to its closing fence (`length` times `char`), is indented to the item's content column `col`: the
+---markdown reads the block as written, bullet included.
+---@param lines string[]
+---@param i integer
+---@param col integer
+---@param char string
+---@param length integer
+---@return boolean
+local function diagram_in_item(lines, i, col, char, length)
+  if not lines[i]:sub(col + 1):lower():find("^%p+%s*mermaid%f[^%w_-]") then
+    return false
+  end
+  for k = i + 1, #lines do
+    local line = lines[k]
+    if require("duet.review.markdown").fence_closes(line, char, length) then
+      return true
+    elseif line:find("%S") and #line:match("^ *") < col then
+      return false
+    end
+  end
+  return true
+end
+
 ---Add part number `n`, of the agent's markdown: its blank lines at the start and the end left
 ---out, its fenced blocks and tables as written (a fenced block left open closed at its end with
 ---markdown on), the rest wrapped.
@@ -347,9 +373,10 @@ function Composer:add_markdown(n, part)
   local lines = markdown.lines_of(part.text)
   lines = vim.tbl_map(markdown.expand_tabs, lines)
   -- The fenced block open: with markdown on, one opened on a list item's bullet line is written
-  -- at `lead` (fence_indent()), its bullet drawn over its first row (`bullet`); one in a block
+  -- at `lead` (fence_indent()), its bullet drawn over its first row (`bullet`), a diagram's as
+  -- written (its fence line's row `fence`, `lead` its closing fence's indent); one in a block
   -- quote (`quote`) ends with it.
-  local open ---@type { char: string, length: integer, lead?: string, bullet?: string, quote?: boolean, close?: string }|nil
+  local open ---@type { char: string, length: integer, lead?: string, bullet?: string, fence?: integer, quote?: boolean, close?: string }|nil
   -- In a table, from its header row to a line that ends it (ends_table()).
   local in_table = false
   self.list_col = nil
@@ -370,6 +397,7 @@ function Composer:add_markdown(n, part)
         self:add(line, vim.fn.strdisplaywidth(line))
         local overlay = open.bullet and bullet_overlay(open.bullet, #self.out.lines - 1)
         if overlay and line:find("^" .. (" "):rep(overlay.col + #overlay.text)) then
+          overlay.fence = open.fence
           self.out.overlays[#self.out.overlays + 1] = overlay
           open.bullet = nil
         elseif line:find("%S") then
@@ -393,9 +421,17 @@ function Composer:add_markdown(n, part)
       if char and length and self:fence_hidden() and prefix:find("%S") then
         -- On a list item's bullet line, the fence line hidden: the fence at fence_indent(), the
         -- bullet an overlay (a fence line shown keeps its bullet as written).
-        local lead = (" "):rep(self:fence_indent(vim.fn.strdisplaywidth(prefix)))
-        open = { char = char, length = length, lead = lead, bullet = prefix }
-        self:add_fence(lead .. line:sub(#prefix + 1))
+        if diagram_in_item(lines, i, #prefix, char, length) then
+          -- A diagram's fence line keeps its bullet as written too: a render plugin that draws the
+          -- diagram shows the bullet from it, and may hide the row the overlay is on.
+          open = { char = char, length = length, lead = (" "):rep(#prefix), bullet = prefix }
+          self:add_fence(line)
+          open.fence = #self.out.lines - 1
+        else
+          local lead = (" "):rep(self:fence_indent(vim.fn.strdisplaywidth(prefix)))
+          open = { char = char, length = length, lead = lead, bullet = prefix }
+          self:add_fence(lead .. line:sub(#prefix + 1))
+        end
       elseif char and length then
         -- Left open, closed at its own indent (a list item's content column), not at column 0,
         -- where it would open another block.

@@ -205,7 +205,7 @@ local PRELUDE = [[
     local shown = {}
     local hides = vim.wo[win].conceallevel > 0
     for _, line in ipairs(lines) do
-      if not (hides and (line:find("^%s*```") or line:find("^%s*%d+%. ```"))) then
+      if not (hides and (line:find("^%s*```") or line:find("^%s*%d+%. ```") or line:find("^%s*- ```"))) then
         shown[#shown + 1] = line
       end
     end
@@ -945,7 +945,7 @@ end
 main["a diagram on a list item's line: the bullet on its first row, on screen"] = function()
   call("explain", walk(table.concat({ "- First", "- ```mermaid", "  graph TD", "  ```", "- Last" }, "\n")))
   local float = wait_page({ "# Overview", "", "Nums", "", "- First", "  graph TD", "- Last" }, "Overview")
-  eq(vim.list_slice(float.lines, 6, 8), { "  ```mermaid", "  graph TD", "  ```" })
+  eq(vim.list_slice(float.lines, 6, 8), { "- ```mermaid", "  graph TD", "  ```" })
   local rows = screen_rows(float)
   eq(vim.list_slice(rows, 5, 7), { "- First", "- graph TD", "- Last" })
   close()

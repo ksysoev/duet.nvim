@@ -533,6 +533,84 @@ T["a page"]["scrolled past content that got narrower: back in view, no ← (#602
   eq(got, { leftcol = 0, marks = 0 })
 end
 
+T["a page"]["something drawn wider than the lines (a plugin's diagram): scrolled, the view stays there"] = function()
+  child.lua([[
+    _G.d:set(0, _G.parts("short"), "Overview")
+    local win = _G.d:window()
+    -- As a render plugin does: inline virtual text wider than the window on the diagram's line.
+    vim.api.nvim_buf_set_extmark(
+      vim.api.nvim_win_get_buf(win),
+      vim.api.nvim_create_namespace("plugin"),
+      1,
+      0,
+      { virt_text = { { ("x"):rep(300) } }, virt_text_pos = "inline" }
+    )
+    _G.view = function()
+      local ns = vim.api.nvim_get_namespaces()["duet.explain.page.marks"]
+      return {
+        leftcol = vim.api.nvim_win_call(win, vim.fn.winsaveview).leftcol,
+        marks = #vim.api.nvim_buf_get_extmarks(vim.api.nvim_win_get_buf(win), ns, 0, -1, {}),
+      }
+    end
+    vim.api.nvim_win_call(win, function()
+      vim.fn.winrestview({ leftcol = 40 })
+    end)
+  ]])
+  local function marked()
+    return child.lua("return _G.view().marks > 0")
+  end
+  -- The ← of the three lines: the page has followed the scroll (WinScrolled).
+  eq(h.wait(marked), true)
+  eq(child.lua("return _G.view()"), { leftcol = 40, marks = 3 })
+  -- Drawn again with nothing changed (the review's tab entered): still there.
+  child.lua([[vim.cmd("tabnew"); vim.cmd("tabprevious")]])
+  eq(child.lua("return _G.view()"), { leftcol = 40, marks = 3 })
+end
+
+T["a page"]["scrolled, then its window wider than the lines: back in view, no ←"] = function()
+  child.lua([[
+    vim.o.columns = 200
+    vim.api.nvim_win_set_width(_G.win, 40)
+    _G.d:set(0, _G.parts(("x"):rep(60)), "Overview")
+    vim.api.nvim_win_call(_G.d:window(), function() vim.fn.winrestview({ leftcol = 20 }) end)
+  ]])
+  child.lua([[vim.api.nvim_win_set_width(_G.win, 100)]])
+  eq(
+    h.wait(function()
+      return child.lua("return vim.api.nvim_win_call(_G.d:window(), vim.fn.winsaveview).leftcol") == 0
+    end),
+    true
+  )
+end
+
+T["a page"]["a diagram on a list item's line: its bullet drawn over the source only while the fence line is hidden"] = function()
+  local overlays = [[
+    local buf = vim.api.nvim_win_get_buf(_G.d:window())
+    local ns = vim.api.nvim_get_namespaces()["duet.explain.page"]
+    return vim.tbl_map(function(m)
+      return { m[2], m[3], m[4].virt_text[1][1] }
+    end, vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, { details = true }))
+  ]]
+  child.lua([[
+    require("duet").setup({ review = { explain = { markdown = true } } })
+    _G.d:set(0, { { text = "- a\n- ```mermaid\n  graph TD\n  ```", markdown = true } }, "Overview")
+  ]])
+  eq(child.lua("return _G.page_lines()"), { "- a", "- ```mermaid", "  graph TD", "  ```" })
+  eq(child.lua(overlays), { { 2, 0, "-" } })
+  -- As rubric.nvim does: this buffer's highlighting without the query's conceals, the query as it
+  -- was. The fence line shows, with its bullet.
+  child.lua([[
+    local buf = vim.api.nvim_win_get_buf(_G.d:window())
+    local hl = vim.treesitter.highlighter.active[buf]
+    local tree = hl.tree
+    hl:destroy()
+    vim.treesitter.highlighter.new(tree, { queries = { markdown = "(fenced_code_block) @markup.raw.block" } })
+    _G.d:refresh()
+  ]])
+  eq(child.lua("return _G.page_lines()"), { "- a", "- ```mermaid", "  graph TD", "  ```" })
+  eq(child.lua(overlays), {})
+end
+
 T["a page"]["markdown on: a markdown buffer treesitter draws, fence lines and markers hidden"] = function()
   child.lua([[
     require("duet").setup({ review = { explain = { markdown = true } } })
