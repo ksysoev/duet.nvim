@@ -527,6 +527,22 @@ T["hidden()"]["without the parser: nil and why"] = function()
   eq({ ok, out, err }, { true, nil, "markdown: no markdown_inline parser: none" })
 end
 
+T["fence_open()"] = MiniTest.new_set({
+  parametrize = {
+    { "backticks with an info string", "```lua  ", { "`", 3, 0 } },
+    { "tildes, indented", "  ~~~~ Mermaid x", { "~", 4, 2 } },
+    { "after a bullet", "  - ```mermaid", { "`", 3, 4 } },
+    { "after a number", "10. ~~~", { "~", 3, 4 } },
+    { "a backtick in the info string", "```a`b", {} },
+    { "two backticks", "``x", {} },
+    { "text", "graph TD", {} },
+  },
+})
+
+T["fence_open()"]["%s"] = function(_, line, want)
+  eq({ require("duet.review.markdown").fence_open(line) }, want)
+end
+
 T["define_highlights()"] = MiniTest.new_set()
 
 T["define_highlights()"]["links each group by default; a user's definition wins"] = function()

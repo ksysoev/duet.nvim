@@ -405,12 +405,6 @@ T["validation error"] = MiniTest.new_set({
       { review = { explain = { prev_group = "a b" } } },
       "^review.explain.prev_group: expected",
     },
-    { "diagrams.cmd as a string", { diagrams = { cmd = "mmdflux" } }, "^diagrams.cmd: expected" },
-    { "diagrams.cmd empty", { diagrams = { cmd = {} } }, "^diagrams.cmd: expected" },
-    { "diagrams.cmd true", { diagrams = { cmd = true } }, "^diagrams.cmd: expected" },
-    { "diagrams.cmd with a number", { diagrams = { cmd = { "mmdflux", 1 } } }, "^diagrams.cmd: expected" },
-    { "diagrams.timeout_ms zero", { diagrams = { timeout_ms = 0 } }, "^diagrams.timeout_ms: expected" },
-    { "diagrams.timeout_ms fractional", { diagrams = { timeout_ms = 1.5 } }, "^diagrams.timeout_ms: expected" },
   },
 })
 
@@ -725,13 +719,19 @@ T["review.explain.page and review.explain.diagram are unknown"]["%s"] = function
   eq(config().schema["review.explain." .. name], nil)
 end
 
-T["diagrams: cmd a list or false, unset by default; timeout_ms 5000 by default"] = function()
-  eq(config().get().diagrams, { timeout_ms = 5000 })
-  eq(config().setup({ diagrams = { cmd = false } }), true)
-  eq(config().get().diagrams, { cmd = false, timeout_ms = 5000 })
-  eq(config().setup({ diagrams = { cmd = { "mermaid-ascii", "-x", "2" }, timeout_ms = 100 } }), true)
-  eq(config().get().diagrams, { cmd = { "mermaid-ascii", "-x", "2" }, timeout_ms = 100 })
-  eq(capture.messages, {})
+-- duet draws no diagram: its `diagrams` options are gone, with no alias.
+T["diagrams is unknown: one warning, the rest of the config applies"] = MiniTest.new_set({
+  parametrize = {
+    { "cmd = false", { cmd = false } },
+    { "a command and a timeout", { cmd = { "render", "--ascii" }, timeout_ms = 100 } },
+  },
+})
+
+T["diagrams is unknown: one warning, the rest of the config applies"]["%s"] = function(_, diagrams)
+  eq(config().setup({ diagrams = diagrams, terminal = { layout = "float" } }), true)
+  eq(capture.messages, { { msg = "[duet] unknown option(s): diagrams", level = vim.log.levels.WARN } })
+  eq(config().get().terminal.layout, "float")
+  eq({ config().schema.diagrams, vim.tbl_get(config().defaults, "diagrams") }, {})
 end
 
 T["a plan timeout of more than 2^31 - 1 ms is valid: it is in seconds, for the agent"] = function()

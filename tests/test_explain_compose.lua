@@ -11,7 +11,7 @@ local T = MiniTest.new_set({ hooks = { pre_case = h.reset_modules } })
 
 ---The page of `parts`, its lines written `<width>|<line>`, and the rest of it.
 ---@param parts duet.markdown.Part[]
----@param opts table width, markdown (default true), hide_fences (default true), results (default {})
+---@param opts table width, markdown (default true), hide_fences (default true)
 ---@return string[] lines
 ---@return duet.explain.PageLines page
 local function compose(parts, opts)
@@ -19,7 +19,6 @@ local function compose(parts, opts)
     width = opts.width or 30,
     markdown = opts.markdown ~= false,
     hide_fences = opts.hide_fences ~= false,
-    results = opts.results or {},
   })
   local out = {} ---@type string[]
   for i, line in ipairs(page.lines) do
@@ -30,13 +29,12 @@ end
 
 ---A part of the agent's markdown.
 ---@param text string|string[]
----@param diagrams? boolean
 ---@return duet.markdown.Part
-local function md(text, diagrams)
+local function md(text)
   if type(text) == "table" then
     text = table.concat(text, "\n")
   end
-  return { text = text, markdown = true, diagrams = diagrams }
+  return { text = text, markdown = true }
 end
 
 T["lines(): the agent's markdown"] = MiniTest.new_set({
@@ -173,11 +171,6 @@ T["lines(): fenced blocks"] = MiniTest.new_set({
       { md({ "```", "**not bold**" }), { text = "Head", markdown = false } },
       { "0|```", "12|**not bold**", "0|```", "4|Head" },
     },
-    {
-      "a ```mermaid fence of a part without diagrams: as written",
-      { md({ "```mermaid", "graph LR", "```" }) },
-      { "0|```mermaid", "8|graph LR", "0|```" },
-    },
   },
 })
 
@@ -187,86 +180,74 @@ end
 
 -- Diagrams --------------------------------------------------------------------------------------
 
-local FLOW = md({ "Flow:", "```mermaid", "graph LR", "A-->B", "```", "Done." }, true)
-
-T["lines(): a diagram in its place"] = MiniTest.new_set({
+T["lines(): a diagram: its source in its place, in a block still named mermaid"] = MiniTest.new_set({
   parametrize = {
     {
-      "pending: rendering… in DuetDiagramHint",
-      { FLOW },
-      {},
-      { "5|Flow:", "0|```", "10|rendering…", "0|```", "5|Done." },
-      { { 2, 0, #"rendering…", "DuetDiagramHint" } },
-      { { first = 2, count = 1 } },
-    },
-    {
-      "rendered: its lines, never wrapped",
-      { FLOW },
-      { { lines = { "+------------------------+", "| A |---->| B |" } } },
-      { "5|Flow:", "0|```", "26|+------------------------+", "15|| A |---->| B |", "0|```", "5|Done." },
-      {},
-      { { first = 2, count = 2 } },
-    },
-    {
-      "failed: the reason on one line in DuetDiagramError, then the source",
-      { FLOW },
-      { { err = "diagrams: bad\ndiagram" } },
-      { "5|Flow:", "0|```", "21|diagrams: bad diagram", "8|graph LR", "5|A-->B", "0|```", "5|Done." },
-      { { 2, 0, #"diagrams: bad diagram", "DuetDiagramError" } },
-      { { first = 2, count = 3 } },
+      "between two paragraphs, its lines never wrapped",
+      { "Flow:", "```mermaid", "graph LR", "  A[One long label] --> B[Another]", "```", "Done." },
+      {
+        "5|Flow:",
+        "0|```mermaid",
+        "8|graph LR",
+        "34|  A[One long label] --> B[Another]",
+        "0|```",
+        "5|Done.",
+      },
     },
     {
       "in a list item: indented under it, the list goes on",
-      { md({ "1. Flow:", "   ```mermaid", "   graph TD", "   ```", "   which shows it", "2. Next" }, true) },
-      { { lines = { "+--+" } } },
-      { "8|1. Flow:", "0|   ```", "7|   +--+", "0|   ```", "17|   which shows it", "7|2. Next" },
-      {},
-      { { first = 2, count = 1 } },
+      { "1. Flow:", "   ```mermaid", "   graph TD", "   ```", "   which shows it", "2. Next" },
+      { "8|1. Flow:", "0|   ```mermaid", "11|   graph TD", "0|   ```", "17|   which shows it", "7|2. Next" },
     },
     {
-      "opened on a list item's line: the fence at the bullet's indent (the bullet an overlay)",
-      { md({ "1. First", "2. ```mermaid", "   graph TD", "   ```" }, true) },
-      {},
-      { "8|1. First", "0|   ```", "13|   rendering…", "0|   ```" },
-      { { 2, 3, 3 + #"rendering…", "DuetDiagramHint" } },
-      { { first = 2, count = 1 } },
+      "opened on a list item's line: the fence line as written, its bullet kept",
+      { "1. First", "2. ```mermaid", "   graph TD", "   ```" },
+      { "8|1. First", "0|2. ```mermaid", "11|   graph TD", "0|   ```" },
     },
     {
-      "two diagrams, each at its place and by its index; a fence longer than a backtick run",
-      { md({ "```mermaid", "a", "```", "Then:", "```mermaid", "b", "```" }, true) },
-      { [2] = { lines = { "x ``` y" } } },
-      { "0|```", "10|rendering…", "0|```", "5|Then:", "0|````", "7|x ``` y", "0|````" },
-      { { 1, 0, #"rendering…", "DuetDiagramHint" } },
-      { { first = 1, count = 1 }, { first = 5, count = 1 } },
+      "two diagrams, each at its place, their fences and info strings as written",
+      { "```mermaid", "a", "```", "Then:", "~~~~Mermaid title", "b", "~~~~" },
+      { "0|```mermaid", "1|a", "0|```", "5|Then:", "0|~~~~Mermaid title", "1|b", "0|~~~~" },
+    },
+    {
+      "one left open: closed at the part's end",
+      { "```mermaid", "graph LR" },
+      { "0|```mermaid", "8|graph LR", "0|```" },
     },
   },
 })
 
-T["lines(): a diagram in its place"]["%s"] = function(_, parts, results, want, want_hls, want_blocks)
-  local lines, page = compose(parts, { width = 20, results = results })
-  eq(lines, want)
-  eq(page.hls, want_hls)
-  eq(page.blocks, want_blocks)
+T["lines(): a diagram: its source in its place, in a block still named mermaid"]["%s"] = function(_, text, want)
+  eq((compose({ md(text) }, { width = 20 })), want)
 end
 
-T["lines(): a diagram on a list item's line: its bullet drawn over its first row"] = function()
-  local _, page = compose({ md({ "- a", "  - ```mermaid", "    graph TD", "    ```" }, true) }, {})
-  eq(page.lines, { "- a", "    ```", "    rendering…", "    ```" })
-  eq(page.overlays, { { row = 2, col = 2, text = "-", hl = "@markup.list" } })
-  -- Not on an indent alone, nor with markdown off (the bullet is on the first row then).
-  local _, plain = compose({ md({ "  ```mermaid", "  graph TD", "  ```" }, true) }, {})
-  eq(plain.overlays, {})
-  local _, off = compose({ md({ "- ```mermaid", "  graph TD", "  ```" }, true) }, { markdown = false })
-  eq({ off.lines, off.overlays }, { { "- rendering…" }, {} })
+T["lines(): whether a plugin may draw a diagram on the page"] = MiniTest.new_set({
+  parametrize = {
+    { "a mermaid block", { "```mermaid", "graph", "```" }, true, true },
+    {
+      "on a list item's line, its info string in another case",
+      { "- ~~~ Mermaid title", "  graph", "  ~~~" },
+      true,
+      true,
+    },
+    { "in a block quote", { "> ```mermaid", "> graph", "> ```" }, true, true },
+    { "another block", { "```mermaid-js", "graph", "```", "mermaid" }, true, false },
+    { "markdown off: no plugin draws the page", { "```mermaid", "graph", "```" }, false, false },
+  },
+})
+
+T["lines(): whether a plugin may draw a diagram on the page"]["%s"] = function(_, text, markdown, want)
+  local _, page = compose({ md(text) }, { markdown = markdown })
+  eq(page.diagram, want)
 end
 
-T["lines(): each line's source line, shared by the rows wrapped from it and by a diagram's"] = function()
+T["lines(): each line's source line, shared by the rows wrapped from it"] = function()
   local _, page = compose({
     { text = "Head", markdown = false },
-    md({ "one two three", "```mermaid", "graph", "```", "end" }, true),
-  }, { width = 8, results = { { lines = { "a", "b" } } } })
-  eq(page.lines, { "Head", "one two", "three", "```", "a", "b", "```", "end" })
-  eq(page.sources, { "1:1", "2:1", "2:1", "2:2", "2:2", "2:2", "2:2", "2:5" })
+    md({ "one two three", "```mermaid", "graph", "```", "end" }),
+  }, { width = 8 })
+  eq(page.lines, { "Head", "one two", "three", "```mermaid", "graph", "```", "end" })
+  eq(page.sources, { "1:1", "2:1", "2:1", "2:2", "2:3", "2:4", "2:5" })
 end
 
 ---The blocks the markdown parser reads in `lines` (the page's buffer), in order: its lists,
@@ -334,7 +315,7 @@ end
 
 T["lines(): a part not markdown"] = MiniTest.new_set()
 
-T["lines(): a part not markdown"]["its lines plain rows, wrapped to the width: no fence, no highlight"] = function()
+T["lines(): a part not markdown"]["its lines plain rows, wrapped to the width: no fence"] = function()
   local lines, page = compose({
     md("# Title"),
     { text = "", markdown = false },
@@ -342,7 +323,6 @@ T["lines(): a part not markdown"]["its lines plain rows, wrapped to the width: n
     md("Body."),
   }, { width = 20 })
   eq(lines, { "7|# Title", "0|", "17|Use ``` and *.lua", "13|here, plainly", "5|Body." })
-  eq(page.hls, {})
   eq(page.rows, 5)
   eq(page.first, 1)
 end
@@ -366,7 +346,6 @@ T["lines(): a part not markdown"]["a page's head: its heading and position line 
   })
   -- No fenced block: the head is markdown, not fenced.
   eq(blocks(page.lines), {})
-  eq(page.hls, {})
   eq(page.first, 1)
 end
 
@@ -387,12 +366,11 @@ end
 
 T["lines(): fence lines shown where the highlighting cannot hide them (hide_fences false)"] = function()
   local lines, page = compose({
-    md({ "Code:", "```lua", "x = 1", "```", "Flow:", "```mermaid", "graph LR", "```" }, true),
-  }, { width = 30, hide_fences = false, results = { { lines = { "+--+" } } } })
-  -- Every fence line counts as shown; the diagram's fence is plain (no `mermaid` info string).
-  eq(lines, { "5|Code:", "6|```lua", "5|x = 1", "3|```", "5|Flow:", "3|```", "4|+--+", "3|```" })
+    md({ "Code:", "```lua", "x = 1", "```", "Flow:", "```mermaid", "graph LR", "```" }),
+  }, { width = 30, hide_fences = false })
+  -- Every fence line counts as shown, a diagram's too.
+  eq(lines, { "5|Code:", "6|```lua", "5|x = 1", "3|```", "5|Flow:", "10|```mermaid", "8|graph LR", "3|```" })
   eq(page.rows, 8)
-  eq(page.blocks, { { first = 6, count = 1 } })
   -- A fence line first: it is the first line shown.
   local _, first = compose({ md({ "```", "x", "```" }) }, { hide_fences = false })
   eq({ first.first, first.rows }, { 1, 3 })
@@ -455,32 +433,74 @@ end
 T["lines(): a fence on a list item's line: read as a fence, the bullet an overlay"] = MiniTest.new_set({
   parametrize = {
     {
-      "a diagram on a wide bullet of a list's first item: the fence at 3, not a code block indented",
-      { "-   ```mermaid", "flowchart LR", "```", "-   next item" },
-      { "0|   ```", "14|    rendering…", "0|   ```", "13|-   next item" },
-      { { row = 1, col = 0, text = "-", hl = "@markup.list" } },
-      { "fenced_code_block", "list", "list_item" },
-    },
-    {
-      "a diagram on a wide bullet after an item: the fence in that item",
-      { "- one", "-   ```mermaid", "flowchart LR", "```" },
-      { "5|- one", "0|    ```", "14|    rendering…", "0|    ```" },
-      { { row = 2, col = 0, text = "-", hl = "@markup.list" } },
-      { "list", "list_item", "fenced_code_block" },
-    },
-    {
-      "an agent's fence on a bullet line: the fence at the item's indent, the list one list",
-      { "- a", "- ```sh", "  ls", "  ```", "- b" },
-      { "3|- a", "0|  ```sh", "4|  ls", "0|  ```", "3|- b" },
-      { { row = 2, col = 0, text = "-", hl = "@markup.list" } },
+      "a diagram on a wide bullet of a list's first item: the fence line as written, the list one list",
+      { "-   ```mermaid", "    flowchart LR", "    ```", "-   next item" },
+      { "0|-   ```mermaid", "16|    flowchart LR", "0|    ```", "13|-   next item" },
+      { { row = 1, col = 0, text = "-", hl = "@markup.list", fence = 0 } },
       { "list", "list_item", "fenced_code_block", "list_item" },
     },
     {
-      "an agent's fence on a wide numbered bullet, first: at 3, closed at 3",
+      "a diagram on a wide bullet after an item: in an item of its own",
+      { "- one", "-   ```mermaid", "    flowchart LR", "    ```" },
+      { "5|- one", "0|-   ```mermaid", "16|    flowchart LR", "0|    ```" },
+      { { row = 2, col = 0, text = "-", hl = "@markup.list", fence = 1 } },
+      { "list", "list_item", "list_item", "fenced_code_block" },
+    },
+    {
+      "a diagram on a nested bullet's line",
+      { "- a", "  - ```mermaid", "    graph TD", "    ```" },
+      { "3|- a", "0|  - ```mermaid", "12|    graph TD", "0|    ```" },
+      { { row = 2, col = 2, text = "-", hl = "@markup.list", fence = 1 } },
+      { "list", "list_item", "list", "list_item", "fenced_code_block" },
+    },
+    {
+      "a diagram on an ordered bullet, left open: closed at the item's content column",
+      { "1. a", "2. ~~~ Mermaid", "   graph TD" },
+      { "4|1. a", "0|2. ~~~ Mermaid", "11|   graph TD", "0|   ~~~" },
+      { { row = 2, col = 0, text = "2.", hl = "@markup.list", fence = 1 } },
+      { "list", "list_item", "list_item", "fenced_code_block" },
+    },
+    {
+      "a diagram's closing fence not indented under its item: put there, so it opens no block",
+      { "- ```mermaid", "  graph TD", "```", "After." },
+      { "0|- ```mermaid", "10|  graph TD", "0|  ```", "6|After." },
+      { { row = 1, col = 0, text = "-", hl = "@markup.list", fence = 0 } },
+      { "list", "list_item", "fenced_code_block" },
+    },
+    {
+      "a diagram not indented under its item: moved right together, the list goes on",
+      { "- a", "- ```mermaid", "flowchart LR", "", "  A --> B", "```", "- b" },
+      { "3|- a", "0|- ```mermaid", "14|  flowchart LR", "0|", "11|    A --> B", "0|  ```", "3|- b" },
+      { { row = 2, col = 0, text = "-", hl = "@markup.list", fence = 1 } },
+      { "list", "list_item", "list_item", "fenced_code_block", "list_item" },
+    },
+    {
+      "a block indented less than its item's text: moved by what its least indented line lacks",
+      { "10. ```yaml", "    a:", "  b: 1", " ```", "11. c" },
+      { "0|10. ```yaml", "8|      a:", "8|    b: 1", "0|    ```", "5|11. c" },
+      { { row = 1, col = 0, text = "10.", hl = "@markup.list", fence = 0 } },
+      { "list", "list_item", "fenced_code_block", "list_item" },
+    },
+    {
+      "a blank first line: the bullet on the next one, which has room for it",
+      { "- a", "  - ```mermaid", "", "    graph TD", "    ```" },
+      { "3|- a", "0|  - ```mermaid", "0|", "12|    graph TD", "0|    ```" },
+      { { row = 3, col = 2, text = "-", hl = "@markup.list", fence = 1 } },
+      { "list", "list_item", "list", "list_item", "fenced_code_block" },
+    },
+    {
+      "another block on a bullet's line: as a diagram, the fence line as written, the list one list",
+      { "- a", "- ```sh", "  ls", "  ```", "- b" },
+      { "3|- a", "0|- ```sh", "4|  ls", "0|  ```", "3|- b" },
+      { { row = 2, col = 0, text = "-", hl = "@markup.list", fence = 1 } },
+      { "list", "list_item", "list_item", "fenced_code_block", "list_item" },
+    },
+    {
+      "another block on a wide numbered bullet",
       { "10.  ```sh", "     ls", "     ```" },
-      { "0|   ```sh", "7|     ls", "0|   ```" },
-      { { row = 1, col = 0, text = "10.", hl = "@markup.list" } },
-      { "fenced_code_block" },
+      { "0|10.  ```sh", "7|     ls", "0|     ```" },
+      { { row = 1, col = 0, text = "10.", hl = "@markup.list", fence = 0 } },
+      { "list", "list_item", "fenced_code_block" },
     },
   },
 })
@@ -492,7 +512,7 @@ T["lines(): a fence on a list item's line: read as a fence, the bullet an overla
   want_overlays,
   want_blocks
 )
-  local lines, page = compose({ md(text, true) }, { width = 30 })
+  local lines, page = compose({ md(text) }, { width = 30 })
   eq(lines, want)
   eq(page.overlays, want_overlays)
   eq(blocks(page.lines), want_blocks)
@@ -502,14 +522,14 @@ T["lines(): a fence on a list item's line, fence lines shown: the bullet as writ
   parametrize = {
     {
       "a diagram on a wide bullet of a list's first item: the item goes on",
-      { "-   ```mermaid", "flowchart LR", "```", "-   next item" },
-      { "7|-   ```", "14|    rendering…", "7|    ```", "13|-   next item" },
+      { "-   ```mermaid", "    flowchart LR", "    ```", "-   next item" },
+      { "14|-   ```mermaid", "16|    flowchart LR", "7|    ```", "13|-   next item" },
       { "list", "list_item", "fenced_code_block", "list_item" },
     },
     {
       "a diagram on a bullet after an item",
-      { "- one", "- ```mermaid", "flowchart LR", "```" },
-      { "5|- one", "5|- ```", "12|  rendering…", "5|  ```" },
+      { "- one", "- ```mermaid", "  flowchart LR", "  ```" },
+      { "5|- one", "12|- ```mermaid", "14|  flowchart LR", "5|  ```" },
       { "list", "list_item", "list_item", "fenced_code_block" },
     },
     {
@@ -517,6 +537,12 @@ T["lines(): a fence on a list item's line, fence lines shown: the bullet as writ
       { "- a", "- ```sh", "  ls", "  ```", "- b" },
       { "3|- a", "7|- ```sh", "4|  ls", "5|  ```", "3|- b" },
       { "list", "list_item", "list_item", "fenced_code_block", "list_item" },
+    },
+    {
+      "a block not indented under its item: moved right, the list goes on",
+      { "- ```mermaid", "graph TD", "```", "- b" },
+      { "12|- ```mermaid", "10|  graph TD", "5|  ```", "3|- b" },
+      { "list", "list_item", "fenced_code_block", "list_item" },
     },
     {
       "an agent's fence on a bullet line left open: closed at the item's content column",
@@ -533,7 +559,7 @@ T["lines(): a fence on a list item's line, fence lines shown: the bullet as writ
   want,
   want_blocks
 )
-  local lines, page = compose({ md(text, true) }, { width = 30, hide_fences = false })
+  local lines, page = compose({ md(text) }, { width = 30, hide_fences = false })
   eq(lines, want)
   eq(page.overlays, {})
   eq(blocks(page.lines), want_blocks)
@@ -544,41 +570,33 @@ T["lines(): widths as Neovim's query conceals: an escape's backslash as it does,
   eq((compose({ md("use \\*ptr and items[i] here") }, { width = 90 })), { width .. "|use \\*ptr and items[i] here" })
 end
 
-T["sources()"] = function()
-  local compose_mod = require("duet.review.explain.compose")
-  eq(
-    compose_mod.sources({
-      { text = "```mermaid\nnot one\n```", markdown = true },
-      FLOW,
-      md({ "  ```mermaid", "  graph TD", "  ```", "```lua", "```mermaid", "```" }, true),
-    }),
-    { "graph LR\nA-->B", "graph TD" }
-  )
-end
-
 -- Markdown off ------------------------------------------------------------------------------------
 
 T["lines() with markdown off"] = MiniTest.new_set()
 
-T["lines() with markdown off"]["as written: no fence added, raw widths, diagrams drawn"] = function()
+T["lines() with markdown off"]["as written: no fence added, raw widths, a diagram's source in its fence"] = function()
   local lines, page = compose({
     { text = "Nums", markdown = false },
     { text = "", markdown = false },
-    md({ "A **b** and [c](u) go", "- ```mermaid", "  graph", "  ```", "```lua", "x" }, true),
-  }, { width = 16, markdown = false, results = { { lines = { "+--+", "|AB|" } } } })
+    md({ "A **b** and [c](u) go", "- ```mermaid", "  graph", "  ```", "```lua", "x" }),
+  }, { width = 16, markdown = false })
   eq(lines, {
     "4|Nums",
     "0|",
     "11|A **b** and",
     "9|[c](u) go",
-    "6|- +--+",
-    "6|  |AB|",
+    "12|- ```mermaid",
+    "7|  graph",
+    "5|  ```",
     "6|```lua",
     "1|x",
   })
-  eq(page.hls, {})
-  eq(page.blocks, { { first = 4, count = 2 } })
-  eq(page.rows, 8)
+  eq(page.overlays, {})
+  eq(page.rows, 9)
+  -- A block on a list item's line, not indented under it: not moved.
+  local text = { "- ```mermaid", "graph TD", "```", "- b" }
+  local _, off = compose({ md(text) }, { width = 16, markdown = false })
+  eq(off.lines, text)
 end
 
 return T

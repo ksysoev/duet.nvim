@@ -8,18 +8,16 @@
 --- shown in place of the old one, which a render plugin stayed attached to), drawn by Neovim's treesitter
 --- highlighting ('conceallevel' 2: the markers hidden, the fence lines too where the highlights
 --- query as loaded hides them, hides_fences(); else shown) or by a render plugin the user has
---- (render-markdown.nvim, which sets its own 'conceallevel'), each ```mermaid fence's diagram in
---- its place, rendered by duet.diagrams (`rendering…` while pending, the
---- reason and the source of one that failed; a visit renders a failed one again). Prose is
+--- (rubric.nvim, which draws each ```mermaid block as a diagram too): duet leaves a diagram's source
+--- as the agent wrote it. Prose is
 --- wrapped to compose.PROSE_WIDTH, or the width of the window's text when narrower, again on a
---- resize of the editor or of the window; a wider diagram or fenced block is cut, never wrapped:
+--- resize of the editor or of the window; a wider fenced block is cut, never wrapped:
 --- a row cut there shows `→` (DuetDiagramHint) in its last column, a row with text left of the
 --- view (scrolled with zl/zh) `←` in its first, drawn again when it scrolls (WinScrolled). The
 --- markdown is drawn only when the markdown and markdown_inline parsers are there: else, logged
 --- once, as markdown off. The filetype is set (its ftplugins run) away from a terminal window, and
 --- the target's keys mapped again after it, so an ftplugin's map (`]]`, `gO`) does not shadow one.
---- Composed again (a render's
---- result, a resize, the option), the page keeps the reader where they are: the line at the top
+--- Composed again (a resize, the option), the page keeps the reader where they are: the line at the top
 --- of the view, and the cursor's, stay on the source line they showed (keep()). A position
 --- without a page shows its file in the diff in place of the page. A visit that asks for the
 --- focus (set()'s `focus`: the overview's when the explanation opens, a step key or <CR> that
@@ -165,8 +163,6 @@ end
 ---@field pos integer|nil the position shown
 ---@field parts duet.markdown.Part[]|nil the page's parts (model.page_parts()); nil: no page here
 ---@field name string the page's name in its winbar (`Overview`, `Step 1.2 · <title>`)
----@field results table<integer, duet.explain.DiagramResult> its diagrams' results so far, by index (replaced for another position)
----@field started table<integer, true> the renders started for `results`
 ---@field composed duet.explain.PageLines|nil the lines in the buffer
 ---@field buf integer|nil the page's buffer
 ---@field group integer|nil its augroup
@@ -191,8 +187,6 @@ function Page.new(nth, target)
     target = target,
     nth = nth,
     name = "",
-    results = {},
-    started = {},
     ended = false,
   }, Page)
   self:watch()
@@ -354,6 +348,16 @@ local function text_width(win)
   return math.max(1, (info and info.width or vim.api.nvim_win_get_width(win)) - (info and info.textoff or 0))
 end
 
+---Whether line `row` (0-based) takes a row of `win`, not hidden by the highlighting of its buffer. A
+---render plugin (rubric.nvim) may take the fence-hiding patterns out of this buffer's highlighting
+---only, which hides_fences() does not see.
+---@param win integer
+---@param row integer
+---@return boolean
+local function row_shown(win, row)
+  return vim.api.nvim_win_text_height(win, { start_row = row, end_row = row }).all > 0
+end
+
 ---The width the page's prose is wrapped to: compose.PROSE_WIDTH, or the width of the text of the
 ---page's window when narrower (not shown: compose.PROSE_WIDTH).
 ---@return integer
@@ -380,7 +384,7 @@ function M.conceal(win, markdown)
 end
 
 ---Give the page's window its options, in the page's buffer only (a file shown there again has
----its own): no wrap (a wider diagram is cut, scrolled with zl/zh: the prose is wrapped by
+---its own): no wrap (a wider fenced block is cut, scrolled with zl/zh: the prose is wrapped by
 ---compose), no line numbers, sign or fold column, spell, list or cursor line, and the markdown's
 ---markers and fence lines hidden, on the cursor's line too (a render plugin sets its own
 ---'conceallevel' when it draws: not fought).
@@ -402,7 +406,7 @@ function Page:dress(win)
   wo.concealcursor = "nc"
 end
 
----Compose the page again (a result, a resize, the option) for the width of its window, and write
+---Compose the page again (a resize, the option) for the width of its window, and write
 ---it into its buffer when it changed. While the review shows it, the view's top line and the
 ---cursor's stay on the source lines they showed (keep()), or go to the top for another position.
 ---It does not show the page: a file the user showed meanwhile (<Tab>, …) stays.
@@ -419,7 +423,6 @@ function Page:refresh()
     markdown = markdown,
     -- Read on each refresh: a render plugin may disable the query's patterns after the first.
     hide_fences = markdown and M.hides_fences(),
-    results = self.results,
   })
   local win = self:window()
   local view = win and not self.top and vim.api.nvim_win_call(win, vim.fn.winsaveview) or nil
@@ -427,32 +430,32 @@ function Page:refresh()
     require("duet.buf").set_lines(buf, page.lines)
   end
   self.composed = page
-  vim.api.nvim_buf_clear_namespace(buf, ns, 0, -1)
-  for _, hl in ipairs(page.hls) do
-    -- Above treesitter's highlights (a fenced block's).
-    vim.api.nvim_buf_set_extmark(buf, ns, hl[1], hl[2], { end_col = hl[3], hl_group = hl[4], priority = 200 })
+  if win then
+    M.conceal(win, markdown)
   end
+  vim.api.nvim_buf_clear_namespace(buf, ns, 0, -1)
   for _, o in ipairs(page.overlays) do
-    vim.api.nvim_buf_set_extmark(
-      buf,
-      ns,
-      o.row,
-      o.col,
-      { virt_text = { { o.text, o.hl } }, virt_text_pos = "overlay", priority = 200 }
-    )
+    if not (win and row_shown(win, o.fence)) then
+      vim.api.nvim_buf_set_extmark(
+        buf,
+        ns,
+        o.row,
+        o.col,
+        { virt_text = { { o.text, o.hl } }, virt_text_pos = "overlay", priority = 200 }
+      )
+    end
   end
   if not win then
     return
   end
-  M.conceal(win, markdown)
   if self.top then
     pcall(vim.api.nvim_win_call, win, function()
       -- The cursor on the first line shown (not a hidden fence line): `j` and `zl` act at once.
       vim.fn.winrestview({ lnum = page.first, col = 0, topline = 1, leftcol = 0 })
     end)
   elseif view and before then
-    -- The top line and the cursor's on the source lines they showed: a diagram above the view
-    -- that gained or lost rows, or the text wrapped again to another width.
+    -- The top line and the cursor's on the source lines they showed: the text wrapped
+    -- again to another width.
     local count = #page.lines
     local topline = M.keep(before, page, view.topline) or view.topline
     local lnum = M.keep(before, page, view.lnum) or view.lnum
@@ -535,7 +538,10 @@ function Page:pend(pending)
 end
 
 ---Draw the markers of the cut rows (markers()) for the width and scroll of the page's window, in
----window columns, so they stay put while it scrolls; a failure is logged.
+---window columns, so they stay put while it scrolls; a failure is logged. A view scrolled past the
+---last one of the lines (a hidden URL makes a line longer than shown; content that got narrower, a
+---window that got wider) goes back to it first, but not on a page with a diagram: a render plugin may
+---draw it wider than its lines, by how much is not known.
 function Page:mark()
   local win = self:window()
   local buf = self.buf
@@ -545,19 +551,13 @@ function Page:mark()
   end
   local ok, err = pcall(function()
     local width = text_width(win)
-    -- Scrolled past content that got narrower or a window that got wider: back to its last view.
-    local widest = 0
-    for _, w in ipairs(page.widths) do
-      widest = math.max(widest, w)
-    end
+    local most = page.diagram and math.huge or math.max(0, vim.fn.max(page.widths) - width)
     local leftcol = vim.api.nvim_win_call(win, function()
-      local view = vim.fn.winsaveview()
-      local most = math.max(0, widest - width)
-      if view.leftcol > most then
+      local at = vim.fn.winsaveview().leftcol
+      if at > most then
         vim.fn.winrestview({ leftcol = most })
-        return most
       end
-      return view.leftcol
+      return math.min(at, most)
     end)
     vim.api.nvim_buf_clear_namespace(buf, marks_ns, 0, -1)
     for _, marker in ipairs(M.markers(page.widths, leftcol, width)) do
@@ -576,21 +576,18 @@ end
 
 ---Show the page `parts` of position `pos`, named `name` in its winbar, in the diff area (show()),
 ---in place of the file shown; nil parts: no page here (the file the explanation shows next takes
----its place). Another position's page starts at its top and its diagrams' renders start; with
----`opts.visit` (the user went to the position), one that failed is rendered again (a renderer
----installed meanwhile); a result of a position no longer shown is dropped. With `opts.focus`, the page is focused once shown
+---its place). Another position's page starts at its top. With `opts.focus`, the page is focused once shown
 ---(focus()): now, or later in this visit unless the user typed a key meanwhile (pend()); a visit
 ---without it drops a focus still pending.
 ---@param pos integer
 ---@param parts duet.markdown.Part[]|nil
 ---@param name string
----@param opts? { focus?: boolean, visit?: boolean }
+---@param opts? { focus?: boolean }
 function Page:set(pos, parts, name, opts)
   if self.ended then
     return
   end
   if pos ~= self.pos then
-    self.results, self.started = {}, {}
     self.top = true
   end
   self.pos, self.parts, self.name = pos, parts, name
@@ -599,31 +596,10 @@ function Page:set(pos, parts, name, opts)
     self.composed = nil
     return
   end
-  -- A diagram that failed is rendered again on each visit.
-  if opts and opts.visit then
-    for i, result in pairs(self.results) do
-      if result.err then
-        self.results[i], self.started[i] = nil, nil
-      end
-    end
-  end
-  local results, started = self.results, self.started
-  for i, source in ipairs(require("duet.review.explain.compose").sources(parts)) do
-    if not started[i] then
-      started[i] = true
-      require("duet.diagrams").render(source, function(lines, err)
-        if self.ended or self.results ~= results then
-          return
-        end
-        results[i] = { lines = lines, err = err }
-        self:refresh_later()
-      end)
-    end
-  end
   self:show()
 end
 
----refresh() for a render's result or a resize, which may come while the command-line window is
+---refresh() for a resize or a tab entered, which may come while the command-line window is
 ---open, where no buffer but its own can change (E11): then again once it is closed. Another
 ---failure is logged.
 function Page:refresh_later()
@@ -708,8 +684,7 @@ function Page:watch()
   })
 end
 
----The explanation ended: its buffer and its autocmds go; a render's result coming later is
----dropped.
+---The explanation ended: its buffer and its autocmds go.
 function Page:close()
   self.ended = true
   self:pend(false)

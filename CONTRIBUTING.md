@@ -121,16 +121,15 @@ the take's name instead.
   what it saves, and the task refuses a recording that still has them. Watch `demo/out/review.gif`, record again until
   the take reads well, and commit the fixture.
 
-Both need `vhs` (`brew install vhs`), `npm` (to install the pinned Claude Code once), `curl` (to download the pinned
-mmdflux once, for the explain clip) and the demo's font (`mise run demo:font` once: JetBrainsMono Nerd Font, into
-`~/Library/Fonts` on macOS or `$XDG_DATA_HOME/fonts`, by default `~/.local/share/fonts`, on Linux). Each take runs in
-a scratch project at `/tmp/duet-demo` (`demo/project.sh`; each scene is duet.nvim itself before a PR, with that PR's
-change uncommitted: #502 for the explain clip, #554 for the review clip; the plan clip's is duet.nvim before issue
-#453, which Claude plans). The demo's editor has Tokyo Night, nvim-web-devicons
-and lualine, which the task fetches into the demo's own Neovim data directory (`NVIM_APPNAME=duet-demo`), and renders
-the explain clip's Mermaid diagram with [mmdflux](https://github.com/kevinswiber/mmdflux), which the task downloads into
-`.tests/demo/` (macOS, and Linux on x86-64); their commits and the font's and mmdflux's releases are pinned in
-`demo/deps.sh`.
+Both need `vhs` (`brew install vhs`), `npm` (to install the pinned Claude Code once) and the demo's font (`mise run
+demo:font` once: JetBrainsMono Nerd Font, into `~/Library/Fonts` on macOS or `$XDG_DATA_HOME/fonts`, by default
+`~/.local/share/fonts`, on Linux). Each take runs in a scratch project at `/tmp/duet-demo` (`demo/project.sh`; each
+scene is duet.nvim itself before a PR, with that PR's change uncommitted: #502 for the explain clip, #554 for the review
+clip; the plan clip's is duet.nvim before issue #453, which Claude plans). The demo's editor has Tokyo Night,
+nvim-web-devicons, lualine and [rubric.nvim](https://github.com/ksysoev/rubric.nvim) with
+[mermaid-text.lua](https://github.com/ksysoev/mermaid-text.lua), which draw the explain clip's Mermaid diagram. The task
+fetches them into the demo's own Neovim data directory (`NVIM_APPNAME=duet-demo`); their commits and the font's release
+are pinned in `demo/deps.sh`.
 
 The clips are not committed. The `Site` workflow's job Render renders every clip that has a fixture (`mise run
 demo:ci`, on Linux: `mise run demo` with vhs and ttyd pinned as tools of that task, Ubuntu's ffmpeg, and the font by

@@ -212,13 +212,6 @@ return {
     ["status.screen_check_ms"] = {
       case = "tests/e2e/test_status.lua: status.screen_check_ms: the screen is read at that interval while busy",
     },
-    diagrams = { reason = "a table of the diagrams.* options, each listed here" },
-    ["diagrams.cmd"] = {
-      case = "tests/e2e/test_diagrams.lua: diagrams.cmd: its command renders, a renderer on PATH not run; :checkhealth duet names it",
-    },
-    ["diagrams.timeout_ms"] = {
-      case = "tests/e2e/test_diagrams.lua: diagrams.timeout_ms: a renderer that takes longer is stopped, nil and why, no notification",
-    },
     title = { reason = "a table of the title.* options, each listed here" },
     ["title.enabled"] = {
       case = "tests/e2e/test_title.lua: busy, needs you and done show their icon and the agent's task",
@@ -297,7 +290,7 @@ return {
     links = { case = "tests/e2e/test_links.lua: with 'mouse' set to %q" },
     watch = { case = "tests/e2e/test_watch.lua: shows the mode and how many directories are watched" },
     diagrams = {
-      case = "tests/e2e/test_diagrams.lua: :checkhealth duet: no renderer, a warning with how to install one",
+      case = "tests/e2e/test_diagrams.lua: :checkhealth duet: no rubric.nvim, an info line that recommends it, no warning",
     },
     review = {
       case = "tests/e2e/test_review_icons.lua: :checkhealth duet names the panel's icon provider, none, or off",

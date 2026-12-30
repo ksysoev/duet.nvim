@@ -38,10 +38,10 @@ opencode, GitHub Copilot CLI, pi and Kiro CLI are built in.
 
 Ask the agent to explain its change, or run `:Duet explain`: the review tab lists its tour, the overview,
 then groups of steps, each marked in the diff. The overview and a text-only step show on a page in the diff area, in
-place of a file, each Mermaid diagram rendered in its place. A page is a markdown buffer: Neovim's markdown
-highlighting draws it, or a render plugin such as [render-markdown.nvim](https://github.com/MeanderingProgrammer/render-markdown.nvim)
-(tables aligned, headings drawn). A page opens with the focus in it, and the step keys go on from there. The agent can stop the tour at a page, before or after any step, to explain a concept the notes cannot
-carry: a protocol, a lifecycle, a data flow.
+place of a file. A page is a markdown buffer: Neovim's markdown highlighting draws it, and with
+[rubric.nvim](https://github.com/ksysoev/rubric.nvim) its Mermaid diagrams, tables and headings are drawn in place.
+A page opens with the focus in it, and the step keys go on from there. The agent can stop the tour at a page, before or
+after any step, to explain a concept the notes cannot carry: a protocol, a lifecycle, a data flow.
 Step through with `]s` and `[s`, annotate as you go, and `q` hands your notes back. `:Duet explain PR 123`
 explains a pull request: the agent reads it with `gh`, walks you through it read-only, and answers your annotations
 without touching the code.
@@ -101,9 +101,8 @@ Annotate its lines, and `q` sends your notes back as its feedback: the agent sta
 
 Optional:
 
-- A Mermaid renderer, [mmdflux](https://github.com/kevinswiber/mmdflux) or
-  [mermaid-ascii](https://github.com/AlexanderGrooff/mermaid-ascii) (or your own command, `diagrams.cmd`): draws an
-  explanation's diagrams as text; without one they are shown as Mermaid source.
+- [rubric.nvim](https://github.com/ksysoev/rubric.nvim), v0.3.0 or later: draws the diagrams, tables and headings of an
+  explanation's pages; without it the diagrams show as Mermaid source.
   [Diagrams](https://ksysoev.github.io/duet.nvim/diagrams.html#duet-diagrams)
 - [`gh`](https://cli.github.com): an agent walking you through a pull request reads it with `gh pr view`; without it
   the agent reads it with git alone.

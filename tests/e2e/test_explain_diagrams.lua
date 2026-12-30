@@ -2,10 +2,9 @@
 -- tool `explain` through the real bridge (`nvim -l bridge/mcp.lua`), the case being the agent.
 -- The overview and a text step are shown on a page in the review's diff area, in place of a file
 -- (alone in the new window, the old one closed), with their whole text, its markdown drawn and
--- each ```mermaid fence's diagram in its place, rendered by a fake renderer:
--- a shell script `mmdflux` the case writes into a bin dir put first on the child's PATH, so a
--- real renderer on this machine changes nothing. The panel shows no description while a page
--- is shown. The agent's terminal runs the Claude-like fake.
+-- each ```mermaid block as the agent wrote it. duet runs no program for a diagram: every case has
+-- fake renderers (`mmdflux`, `mermaid-ascii`) first on the child's PATH that leave a file when run,
+-- and fails if one did. The panel shows no description while a page is shown. The agent's terminal runs the Claude-like fake.
 --
 -- An explanation without a panel (its header): no user entry point opens one, so
 -- tests/test_explain_page.lua tests it on the explanation's module.
@@ -36,9 +35,9 @@ local function fence(lines)
   return "```mermaid\n" .. table.concat(lines, "\n") .. "\n```"
 end
 
--- An overview with one diagram, and its page's lines as shown (the fence lines hidden).
+-- An overview with one diagram, and its page's lines as shown (the fence lines left out).
 local OVERVIEW = "Flow:\n" .. fence({ "graph LR", "  A --> B" }) .. "\nDone."
-local OVERVIEW_PAGE = { "# Overview", "", "Nums", "", "Flow:", "R| graph LR", "R|   A --> B", "Done." }
+local OVERVIEW_PAGE = { "# Overview", "", "Nums", "", "Flow:", "graph LR", "  A --> B", "Done." }
 
 ---An explanation titled Nums of nums.lua with `overview` and a group "Core" of `steps`, then REST
 ---(not with `no_rest`).
@@ -59,23 +58,26 @@ local child
 -- The bridge of the case running: connect() starts it; nil between cases.
 ---@type duet.e2e.Bridge
 local bridge
--- The case's bin dir, first on the child's PATH (use_bin()).
+-- The case's bin dir, first on the child's PATH (fake_renderers()).
 local bin
 
----Make a new bin dir the first of the child's PATH.
-local function use_bin()
+---Make a new bin dir the first of the child's PATH, with programs named as Mermaid renderers are:
+---shell scripts that leave the file `<name>.ran` there when run, and fail. A real one on this machine
+---is never reached.
+local function fake_renderers()
   bin = h.tmp_dir()
+  for _, name in ipairs({ "mmdflux", "mermaid-ascii" }) do
+    local path = vim.fs.joinpath(bin, name)
+    h.write_file(bin, name, ("#!/bin/sh\n: > '%s.ran'\nexit 3\n"):format(path))
+    vim.uv.fs_chmod(path, tonumber("755", 8))
+  end
   child.lua("vim.env.PATH = ... .. ':' .. vim.env.PATH", { bin })
 end
 
----Write the fake renderer `mmdflux` into the bin dir: a shell script with `body`, which reads
----the source into `$src`; `$DIR` is the bin dir. By default each line of the source prefixed
----with `R| `.
----@param body? string
-local function renderer(body)
-  body = body or "printf '%s\\n' \"$src\" | sed 's/^/R| /'"
-  h.write_file(bin, "mmdflux", ("#!/bin/sh\nDIR='%s'\nsrc=$(cat)\n%s\n"):format(bin, body))
-  vim.uv.fs_chmod(vim.fs.joinpath(bin, "mmdflux"), tonumber("755", 8))
+---The files the fake renderers left: which of them ran.
+---@return string[]
+local function renderers_run()
+  return vim.fn.glob(vim.fs.joinpath(bin, "*.ran"), true, true)
 end
 
 ---A set of cases with the Claude-like fake, `config` over the review options and the rest.
@@ -89,10 +91,10 @@ local function new_set(config)
     hooks = {
       pre_case = function()
         child = own
-        use_bin()
-        renderer()
+        fake_renderers()
       end,
       post_case = function()
+        eq(renderers_run(), {})
         if bridge then
           local b = bridge
           ---@diagnostic disable-next-line: cast-local-type -- nil only between cases: connect() sets it before a case uses it
@@ -164,7 +166,7 @@ end
 -- left out), its winbar's text (`title`), whether it is a float, the review's new window, with an
 -- old window beside it, the screen cell of its text's top-left (`top`, `left`: below the winbar,
 -- right of the number and sign columns) and its text's size, the panel's right edge, whether it is
--- current, the rows (1-based, of `lines`) in DuetDiagramError, its view's leftcol and topline, how
+-- current, its view's leftcol and topline, how
 -- many marks color its lines as a file shown alone, the marks with virtual lines in its buffer (an
 -- explanation's markers), and its 'diff', 'scrollbind' and 'foldenable'; `_G.page_buffers()` how
 -- many buffers named duet://explain-page there are.
@@ -186,13 +188,6 @@ local PRELUDE = [[
     local pos = vim.api.nvim_win_get_position(win)
     local info = vim.fn.getwininfo(win)[1]
     local title = (vim.wo[win].winbar:gsub("%%#[^#]*#", ""):gsub("%%%*", ""))
-    local errors = {}
-    local ns = vim.api.nvim_get_namespaces()["duet.explain.page"]
-    for _, m in ipairs(vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, { details = true })) do
-      if m[4].hl_group == "DuetDiagramError" then
-        errors[#errors + 1] = m[2] + 1
-      end
-    end
     local colored, virt = 0, 0
     for _, m in ipairs(vim.api.nvim_buf_get_extmarks(buf, -1, 0, -1, { details = true })) do
       local group = m[4].hl_group
@@ -210,7 +205,7 @@ local PRELUDE = [[
     local shown = {}
     local hides = vim.wo[win].conceallevel > 0
     for _, line in ipairs(lines) do
-      if not (hides and (line:find("^%s*```") or line:find("^%s*%d+%. ```"))) then
+      if not (hides and (line:find("^%s*```") or line:find("^%s*%d+%. ```") or line:find("^%s*- ```"))) then
         shown[#shown + 1] = line
       end
     end
@@ -229,7 +224,6 @@ local PRELUDE = [[
       height = info.height,
       panel_right = panel and vim.api.nvim_win_get_position(panel)[2] + vim.api.nvim_win_get_width(panel) or vim.NIL,
       current = vim.api.nvim_get_current_win() == win,
-      errors = errors,
       leftcol = vim.api.nvim_win_call(win, function()
         return vim.fn.winsaveview().leftcol
       end),
@@ -257,7 +251,11 @@ local PRELUDE = [[
 local function page()
   child.lua(PRELUDE)
   local got = child.lua("return _G.page()")
-  return got ~= vim.NIL and got or nil
+  if got == vim.NIL then
+    return nil
+  end
+  eq(table.concat(got.lines, "\n"):find("rendering…", 1, true), nil)
+  return got
 end
 
 ---Wait until the page shows `shown` (its lines as shown; and, given, the winbar `title`); fail
@@ -478,7 +476,7 @@ main["the overview's page: alone in the diff area, no float, no color, focused, 
   -- No REST: the two changed lines are not covered.
   call("explain", walk(OVERVIEW, { FIVE }, true))
   local p = wait_page(
-    { "# Overview", "", "Nums", "2 changes not covered", "", "Flow:", "R| graph LR", "R|   A --> B", "Done." },
+    { "# Overview", "", "Nums", "2 changes not covered", "", "Flow:", "graph LR", "  A --> B", "Done." },
     "Overview"
   )
   in_diff_area(p)
@@ -527,12 +525,12 @@ local FLOWS_PAGE = {
   "The two flows.",
   "",
   "One:",
-  "R| graph LR",
-  "R| A-->B",
+  "graph LR",
+  "A-->B",
   "Two:",
   "",
-  "R| graph TD",
-  "R| C-->D",
+  "graph TD",
+  "C-->D",
 }
 local LAST = { title = "Last", body = "That is all." }
 
@@ -597,8 +595,7 @@ local RICH = {
   attention = "focus",
   reason = "layout",
 }
--- RICH's page as its buffer's lines, with markdown on (the fence lines duet writes for the
--- diagram, and the code block's, among them).
+-- RICH's page as its buffer's lines (the fence lines among them).
 local RICH_LINES = {
   "# Shapes",
   "",
@@ -613,8 +610,8 @@ local RICH_LINES = {
   "```lua",
   "local x = 1",
   "```",
-  "```",
-  "R| graph LR",
+  "```mermaid",
+  "graph LR",
   "```",
 }
 
@@ -723,111 +720,30 @@ main["drawn on screen: markers and fence lines hidden, a bold span across two ro
   close()
 end
 
--- Criterion 9 ----------------------------------------------------------------------------------
+-- Diagrams on a page ---------------------------------------------------------------------------
 
-main["a renderer that fails for one of two diagrams: its reason and source in place, the other rendered"] = function()
-  renderer([[
-case "$src" in
-  *FAIL*) echo "bad diagram" >&2; exit 3 ;;
-esac
-printf '%s\n' "$src" | sed 's/^/R| /']])
-  local two = "First:\n" .. fence({ "graph LR", "FAIL-->B" }) .. "\nSecond:\n" .. fence({ "graph TD", "C-->D" })
-  call("explain", walk(two))
-  local float = wait_page({
-    "# Overview",
-    "",
-    "Nums",
-    "",
-    "First:",
-    "diagrams: mmdflux exited with code 3: bad diagram",
-    "graph LR",
-    "FAIL-->B",
-    "Second:",
-    "R| graph TD",
-    "R| C-->D",
-  }, "Overview")
-  eq(#float.errors, 1)
-  eq(float.lines[float.errors[1]], "diagrams: mmdflux exited with code 3: bad diagram")
+main["a diagram's source stays as written, on each visit; no renderer on PATH is run, no note"] = function()
+  local text = "One:\n"
+    .. fence({ "graph LR", "  A --> B" })
+    .. "\nTwo:\n"
+    .. fence({ "sequenceDiagram", "  A->>B: hi" })
+  call("explain", walk(text, { { title = "Why", body = text }, FIVE }))
+  local source = vim.split(text, "\n")
+  local shown = { "One:", "graph LR", "  A --> B", "Two:", "sequenceDiagram", "  A->>B: hi" }
+  local overview = vim.list_extend({ "# Overview", "", "Nums", "" }, shown)
+  local step = vim.list_extend({ "# Why", "", "Group 1/1 · Step 1/3 · Core", "" }, shown)
+  eq(vim.list_slice(wait_page(overview, "Overview").lines, 5), source)
+  e.type(child, "]s")
+  eq(vim.list_slice(wait_page(step, "Step 1.1 · Why").lines, 5), source)
+  e.type(child, "[s")
+  eq(vim.list_slice(wait_page(overview, "Overview").lines, 5), source)
+  -- Time for a program to start and for what it did to show.
+  h.settle(300)
+  eq(vim.list_slice(assert(page()).lines, 5), source)
+  eq(renderers_run(), {})
   no_notes()
   close()
 end
-
-main["a diagram that failed is rendered again when its page is visited again"] = function()
-  -- It fails until the case writes the file `ok`.
-  renderer([[
-if [ ! -f "$DIR/ok" ]; then echo "not yet" >&2; exit 3; fi
-printf '%s\n' "$src" | sed 's/^/R| /']])
-  call("explain", walk(OVERVIEW, { FIVE }))
-  wait_page({
-    "# Overview",
-    "",
-    "Nums",
-    "",
-    "Flow:",
-    "diagrams: mmdflux exited with code 3: not yet",
-    "graph LR",
-    "  A --> B",
-    "Done.",
-  })
-  h.write_file(bin, "ok", "")
-  e.type(child, "]s")
-  wait_no_page()
-  e.type(child, "[s")
-  wait_page(OVERVIEW_PAGE, "Overview")
-  close()
-end
-
-main["a slow renderer: rendering… in place, the text readable; its result keeps the reader's place"] = function()
-  -- Each diagram waits for its own gate file, which the case writes.
-  renderer([[
-case "$src" in
-  *S1*) gate="$DIR/go1" ;;
-  *) gate="$DIR/go2" ;;
-esac
-while [ ! -f "$gate" ]; do sleep 0.02; done
-printf '%s\n' "$src" | sed 's/^/R| /']])
-  local lines = {} ---@type string[]
-  for i = 1, 60 do
-    lines[i] = "Line " .. i .. "."
-  end
-  local s1 =
-    { title = "S1", body = "Before.\n" .. fence({ "graph S1", "a", "b" }) .. "\n" .. table.concat(lines, "\n") }
-  local s2 = { title = "S2", body = fence({ "graph S2" }) }
-  call("explain", walk("Plain.", { s1, s2, FIVE }))
-  wait_page({ "# Overview", "", "Nums", "", "Plain." })
-  -- ]s from the overview's page: the focus in the next one.
-  e.type(child, "]s")
-  local p =
-    wait_page(vim.list_extend({ "# S1", "", "Group 1/1 · Step 1/4 · Core", "", "Before.", "rendering…" }, lines))
-  eq(p.current, true)
-  -- Scrolled down: "Line 20." at the top.
-  local row = child.lua(
-    "return vim.fn.index(vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(...), 0, -1, false), 'Line 20.')",
-    { p.win }
-  )
-  child.lua("vim.fn.winrestview({ topline = ..., lnum = ... })", { row + 1, row + 1 })
-  h.write_file(bin, "go1", "")
-  local rendered = wait_page(
-    vim.list_extend(
-      { "# S1", "", "Group 1/1 · Step 1/4 · Core", "", "Before.", "R| graph S1", "R| a", "R| b" },
-      lines
-    )
-  )
-  eq(rendered.lines[rendered.topline], "Line 20.")
-  e.type(child, "]s")
-  wait_page({ "# S2", "", "Group 1/1 · Step 2/4 · Core", "", "rendering…" })
-  e.type(child, "]s")
-  wait_no_page()
-  h.write_file(bin, "go2", "")
-  -- The render ends (its result kept by the renderer's cache) while a step on code is current.
-  h.settle(300)
-  eq(page(), nil)
-  e.type(child, "[s")
-  wait_page({ "# S2", "", "Group 1/1 · Step 2/4 · Core", "", "R| graph S2" })
-  close()
-end
-
--- Criterion 10 ---------------------------------------------------------------------------------
 
 main["two diagrams, one in a list item: each in its place, the rest of the list a list"] = function()
   local overview = table.concat({
@@ -847,12 +763,14 @@ main["two diagrams, one in a list item: each in its place, the rest of the list 
     "Nums",
     "",
     "1. **Flow**:",
-    "   R| graph TD",
+    "   graph TD",
     "   which shows the call path",
     "2. Next",
     "",
-    "R| graph LR",
+    "graph LR",
   }, "Overview")
+  -- The buffer has both blocks with their info string, for a render plugin.
+  eq(vim.list_slice(float.lines, 5), vim.split(overview, "\n"))
   -- The two items in one list of the markdown.
   eq(
     child.lua(
@@ -879,7 +797,7 @@ main["two diagrams, one in a list item: each in its place, the rest of the list 
   local rows = screen_rows(float)
   eq(
     vim.list_slice(rows, 5, 10),
-    { "1. Flow:", "   R| graph TD", "   which shows the call path", "2. Next", "", "R| graph LR" }
+    { "1. Flow:", "   graph TD", "   which shows the call path", "2. Next", "", "graph LR" }
   )
   close()
 end
@@ -889,12 +807,12 @@ end
 main["a wide diagram: cut at the window's edge, never over the panel; zl scrolls it, → and ←"] = function()
   local wide = "graph LR; " .. ("A"):rep(200)
   call("explain", walk(fence({ wide })))
-  local p = wait_page({ "# Overview", "", "Nums", "", "R| " .. wide }, "Overview")
+  local p = wait_page({ "# Overview", "", "Nums", "", wide }, "Overview")
   in_diff_area(p)
   eq(p.current, true)
   -- The cut row (the page's fifth shown): → in the window's last text column, nothing at its first.
   wait_cell(p.top + 4, p.left + p.width - 1, "→")
-  eq(cell(p.top + 4, p.left), "R")
+  eq(cell(p.top + 4, p.left), "g")
   e.type(child, "zl")
   eq(page().leftcol, 1)
   -- Scrolled: ← in its first text column, → still in its last.
@@ -1026,16 +944,17 @@ end
 
 main["a diagram on a list item's line: the bullet on its first row, on screen"] = function()
   call("explain", walk(table.concat({ "- First", "- ```mermaid", "  graph TD", "  ```", "- Last" }, "\n")))
-  local float = wait_page({ "# Overview", "", "Nums", "", "- First", "  R| graph TD", "- Last" }, "Overview")
+  local float = wait_page({ "# Overview", "", "Nums", "", "- First", "  graph TD", "- Last" }, "Overview")
+  eq(vim.list_slice(float.lines, 6, 8), { "- ```mermaid", "  graph TD", "  ```" })
   local rows = screen_rows(float)
-  eq(vim.list_slice(rows, 5, 7), { "- First", "- R| graph TD", "- Last" })
+  eq(vim.list_slice(rows, 5, 7), { "- First", "- graph TD", "- Last" })
   close()
 end
 
 main["a wide diagram after a resize: still cut at the narrower window's edge, right of the panel"] = function()
   local wide = "graph LR; " .. ("A"):rep(200)
   call("explain", walk(fence({ wide, "B" })))
-  local p = wait_page({ "# Overview", "", "Nums", "", "R| " .. wide, "R| B" })
+  local p = wait_page({ "# Overview", "", "Nums", "", wide, "B" })
   wait_cell(p.top + 4, p.left + p.width - 1, "→")
   child.o.columns = 90
   child.o.lines = 30
@@ -1082,27 +1001,23 @@ main["review.explain.page and review.explain.diagram are unknown options"] = fun
   eq(notes[#notes].msg, "[duet] unknown option(s): review.explain.diagram")
 end
 
--- Criterion 9: no renderer ---------------------------------------------------------------------
+-- The options of the renderer duet no longer has -----------------------------------------------
 
-local off = new_set({ diagrams = { cmd = false } })
-T["no renderer"] = off
+local gone = new_set({ diagrams = { cmd = false } })
+T["diagrams options"] = gone
 
-off["diagrams.cmd = false: the reason in DuetDiagramError, then the source; no notification"] = function()
+gone["setup({ diagrams = … }): one warning about the unknown option, the explanation opens"] = function()
   call("explain", walk(OVERVIEW))
-  local float = wait_page({
-    "# Overview",
-    "",
-    "Nums",
-    "",
-    "Flow:",
-    "diagrams: rendering is off (diagrams.cmd = false)",
-    "graph LR",
-    "  A --> B",
-    "Done.",
-  })
-  eq(float.lines[float.errors[1]], "diagrams: rendering is off (diagrams.cmd = false)")
-  wait_panel({})
-  no_notes()
+  wait_page(OVERVIEW_PAGE, "Overview")
+  local warned = vim.tbl_filter(function(n)
+    return n.msg:find("diagrams", 1, true) ~= nil
+  end, e.notes(child))
+  eq(
+    vim.tbl_map(function(n)
+      return n.msg
+    end, warned),
+    { "[duet] unknown option(s): diagrams" }
+  )
   close()
 end
 
@@ -1111,24 +1026,23 @@ end
 local plain = new_set({ review = { explain = { markdown = false } } })
 T["markdown off"] = plain
 
-plain["review.explain.markdown = false: the page's text with its markers, its diagram drawn"] = function()
+plain["review.explain.markdown = false: the page's text with its markers, its diagram's source in its fence"] = function()
   call("explain", walk("A **b**, `c` and [d](u).\n" .. fence({ "graph LR" })))
-  local float = wait_page({ "# Overview", "", "Nums", "", "A **b**, `c` and [d](u).", "R| graph LR" }, "Overview")
-  eq(float.lines, float.shown)
+  local lines = { "# Overview", "", "Nums", "", "A **b**, `c` and [d](u).", "```mermaid", "graph LR", "```" }
+  local float = wait_page(lines, "Overview")
+  eq(float.lines, lines)
   local rows = screen_rows(float)
-  eq(vim.list_slice(rows, 1, 6), { "# Overview", "", "Nums", "", "A **b**, `c` and [d](u).", "R| graph LR" })
+  eq(vim.list_slice(rows, 1, 8), lines)
   close()
 end
 
-plain["review.explain.markdown = false: a page of filetype text, as written, no conceal, its diagram drawn"] = function()
+plain["review.explain.markdown = false: a page of filetype text, as written, no conceal"] = function()
   call("explain", walk("Plain.", { RICH, FIVE }))
   wait_page({ "# Overview", "", "Nums", "", "Plain." }, "Overview")
   e.type(child, "]s")
-  -- No fence added for the diagram; the code block's fence lines shown.
-  local lines = vim.list_slice(RICH_LINES, 1, 13)
-  lines[#lines + 1] = "R| graph LR"
-  local p = wait_page(lines, "Step 1.1 · Shapes")
-  eq(p.lines, lines)
+  -- Every fence line shown.
+  local p = wait_page(RICH_LINES, "Step 1.1 · Shapes")
+  eq(p.lines, RICH_LINES)
   eq(
     child.lua(
       [[
@@ -1382,11 +1296,7 @@ main["<Tab>, <S-Tab> and R in a page as in the diff; <C-o> leaves the page in it
   close()
 end
 
-main["r on a page with a failed diagram marks the step, its render not started again"] = function()
-  -- Each render counted (a line in the file `count`), each one failing.
-  renderer([[
-echo x >> "$DIR/count"
-echo "bad" >&2; exit 3]])
+main["r on the page of the last step marks the step, the page stays"] = function()
   local why = { title = "Why", body = fence({ "graph LR" }) }
   -- ONE and TWELVE cover both changes: the text step is the last.
   call("explain", walk("Plain.", { ONE, TWELVE, why }, true))
@@ -1394,15 +1304,8 @@ echo "bad" >&2; exit 3]])
   e.type(child, "]s")
   wait_no_page()
   e.type(child, "]s", "]s")
-  local failed =
-    { "# Why", "", "Group 1/1 · Step 3/3 · Core", "", "diagrams: mmdflux exited with code 3: bad", "graph LR" }
-  wait_page(failed, "Step 1.3 · Why")
-  ---How many renders ran.
-  ---@return integer
-  local function renders()
-    return #vim.fn.readfile(vim.fs.joinpath(bin, "count"))
-  end
-  local before = renders()
+  local shown = { "# Why", "", "Group 1/1 · Step 3/3 · Core", "", "graph LR" }
+  wait_page(shown, "Step 1.3 · Why")
   -- r on the last step: reviewed, the page stays; again: not reviewed.
   e.type(child, "r")
   eq(
@@ -1418,8 +1321,7 @@ echo "bad" >&2; exit 3]])
     end, e.TIMEOUT),
     true
   )
-  h.settle(300)
-  eq({ renders(), page().shown }, { before, failed })
+  eq({ page().shown, page().title }, { shown, "Step 1.3 · Why" })
   close()
 end
 

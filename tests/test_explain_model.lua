@@ -354,7 +354,7 @@ T["uncovered"]["description_parts(): the agent's text as markdown, duet's lines 
   eq(parts, {
     { text = "Rename b", markdown = false },
     { text = "", markdown = false },
-    { text = "Renamed b to B.", markdown = true, diagrams = true },
+    { text = "Renamed b to B.", markdown = true },
   })
   for pos = 0, #model.steps(walk) do
     local texts = vim.tbl_map(function(part)
@@ -362,33 +362,6 @@ T["uncovered"]["description_parts(): the agent's text as markdown, duet's lines 
     end, model.description_parts(walk, pos))
     eq({ pos, table.concat(texts, "\n") }, { pos, model.description(walk, pos) })
   end
-end
-
-T["uncovered"]["description_parts(): diagrams in the overview and a text step's body only"] = function()
-  local walk = assert(model.parse({
-    title = "T",
-    overview = "O",
-    groups = {
-      {
-        title = "G",
-        summary = "S",
-        steps = {
-          { title = "Text", body = "B1" },
-          { title = "Whole", body = "B2", file = "a.lua" },
-        },
-      },
-    },
-  }))
-  local function flagged(pos)
-    local out = {}
-    for _, part in ipairs(model.description_parts(walk, pos)) do
-      if part.diagrams then
-        out[#out + 1] = part.text
-      end
-    end
-    return out
-  end
-  eq({ flagged(0), flagged(1), flagged(2) }, { { "O" }, { "B1" }, {} })
 end
 
 T["uncovered"]["the group: last, in the outline and the steps, the count in the overview's header"] = function()
@@ -648,13 +621,13 @@ local function text_step(group, step)
   }))
 end
 
----The parts of `walk`'s page at `pos`, each `<m|·><d|·>|<text>` (markdown, diagrams).
+---The parts of `walk`'s page at `pos`, each `<m|·>|<text>` (markdown or not).
 ---@param walk duet.explain.Explanation
 ---@param pos integer
 ---@return string[]
 local function page_of(walk, pos)
   return vim.tbl_map(function(part)
-    return ("%s%s|%s"):format(part.markdown and "m" or "·", part.diagrams and "d" or "·", part.text)
+    return ("%s|%s"):format(part.markdown and "m" or "·", part.text)
   end, assert(model.page_parts(walk, pos)))
 end
 
@@ -664,49 +637,49 @@ T["page_parts: the head, in markdown"] = MiniTest.new_set({
       "a text step: its title a heading, where it is under it, then its body",
       {},
       { body = "Because **it** does." },
-      { "m·|# Why it works\n\nGroup 1/2 · Step 2/2 · Core", "··|", "md|Because **it** does." },
+      { "m|# Why it works\n\nGroup 1/2 · Step 2/2 · Core", "·|", "m|Because **it** does." },
     },
     {
       "no body: the head alone",
       {},
       {},
-      { "m·|# Why it works\n\nGroup 1/2 · Step 2/2 · Core" },
+      { "m|# Why it works\n\nGroup 1/2 · Step 2/2 · Core" },
     },
     {
       "the group's summary under the head, before the body",
       { summary = "The *core*." },
       { body = "B" },
-      { "m·|# Why it works\n\nGroup 1/2 · Step 2/2 · Core", "··|", "m·|The *core*.", "··|", "md|B" },
+      { "m|# Why it works\n\nGroup 1/2 · Step 2/2 · Core", "·|", "m|The *core*.", "·|", "m|B" },
     },
     {
       "the step's attention and reason",
       {},
       { attention = "focus", reason = "concurrency" },
-      { "m·|# Why it works\n\nGroup 1/2 · Step 2/2 · Core · **focus**: concurrency" },
+      { "m|# Why it works\n\nGroup 1/2 · Step 2/2 · Core · **focus**: concurrency" },
     },
     {
       "the group's attention and reason",
       { attention = "skim", reason = "generated" },
       {},
-      { "m·|# Why it works\n\nGroup 1/2 · Step 2/2 · Core · **skim**: generated" },
+      { "m|# Why it works\n\nGroup 1/2 · Step 2/2 · Core · **skim**: generated" },
     },
     {
       "an attention alone",
       { attention = "focus" },
       {},
-      { "m·|# Why it works\n\nGroup 1/2 · Step 2/2 · Core · **focus**" },
+      { "m|# Why it works\n\nGroup 1/2 · Step 2/2 · Core · **focus**" },
     },
     {
       "a reason alone",
       {},
       { reason = "subtle" },
-      { "m·|# Why it works\n\nGroup 1/2 · Step 2/2 · Core · subtle" },
+      { "m|# Why it works\n\nGroup 1/2 · Step 2/2 · Core · subtle" },
     },
     {
       "titles of two lines: on one",
       { title = "Core\npart" },
       { title = "Why\nit works" },
-      { "m·|# Why it works\n\nGroup 1/2 · Step 2/2 · Core part" },
+      { "m|# Why it works\n\nGroup 1/2 · Step 2/2 · Core part" },
     },
   },
 })
@@ -719,22 +692,22 @@ T["page_parts: the head, in markdown"]["a context step: the position says so, th
   local walk = text_step({}, {})
   local step = model.steps(walk)[2]
   step.context = true
-  eq(page_of(walk, 2), { "m·|# Why it works\n\nGroup 1/2 · Step 2/2 · context · Core\n" .. model.CONTEXT_NOTE })
+  eq(page_of(walk, 2), { "m|# Why it works\n\nGroup 1/2 · Step 2/2 · context · Core\n" .. model.CONTEXT_NOTE })
 end
 
 T["page_parts: the head, in markdown"]["the overview: `# Overview`, the title and the count under it"] = function()
   local walk = assert(model.parse(args()))
-  eq(page_of(walk, 0), { "m·|# Overview\n\nRename b", "··|", "md|Renamed b to B." })
+  eq(page_of(walk, 0), { "m|# Overview\n\nRename b", "·|", "m|Renamed b to B." })
   walk.uncovered = 2
-  eq(page_of(walk, 0)[1], "m·|# Overview\n\nRename b\n2 changes not covered")
+  eq(page_of(walk, 0)[1], "m|# Overview\n\nRename b\n2 changes not covered")
   walk.uncovered = 1
-  eq(page_of(walk, 0)[1], "m·|# Overview\n\nRename b\n1 change not covered")
+  eq(page_of(walk, 0)[1], "m|# Overview\n\nRename b\n1 change not covered")
   walk.title = "Two\nlines"
-  eq(page_of(walk, 0)[1], "m·|# Overview\n\nTwo lines\n1 change not covered")
+  eq(page_of(walk, 0)[1], "m|# Overview\n\nTwo lines\n1 change not covered")
   walk.title = ""
-  eq(page_of(walk, 0)[1], "m·|# Overview\n\n1 change not covered")
+  eq(page_of(walk, 0)[1], "m|# Overview\n\n1 change not covered")
   walk.uncovered = nil
-  eq(page_of(walk, 0)[1], "m·|# Overview")
+  eq(page_of(walk, 0)[1], "m|# Overview")
 end
 
 T["subject"] = MiniTest.new_set({

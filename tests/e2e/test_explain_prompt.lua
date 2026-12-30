@@ -139,7 +139,7 @@ claude_set["tools/list: the explain tool says where its overview, summary, title
   has(tool.description, "Markdown in `overview`, `summary` and `body` is drawn, its markers hidden: `code` for")
   has(tool.description, "`code` for identifiers, **bold** for the one thing to check")
   has(tool.description, "structure (headings, tables, lists) only where it helps the reader.")
-  -- A diagram is a Mermaid fence, which duet renders (#580).
+  -- A diagram is a Mermaid fence, which a render plugin draws (#580).
   has(tool.description, "A diagram is a ```mermaid fenced block")
   has(tool.description, "preferably a `flowchart` with a direction (e.g. `flowchart LR`) or a `sequenceDiagram`")
   has(tool.description, "small (about a dozen nodes or participants at most, short labels")
