@@ -705,6 +705,60 @@ T["absolute filter paths"]["relative to the root, also through a symlink; outsid
   eq({ resolve({ cwd = root, files = { outside } }) }, { nil, "source: path outside the repository: " .. outside })
 end
 
+-- Expanded, "$DUET_T855" would be "bar": the other file, the other directory, or a path outside
+-- the repository.
+T["absolute filter paths"]["$NAME is literal while NAME is set (#855)"] = MiniTest.new_set({
+  hooks = {
+    pre_case = function()
+      vim.env.DUET_T855 = "bar"
+    end,
+    post_case = function()
+      vim.env.DUET_T855 = nil
+    end,
+  },
+  parametrize = {
+    { "a plain path", "repo", false },
+    { "through a symlink", "repo", true },
+    { "a repository under $NAME", "$DUET_T855/repo", false },
+    { "a repository under $NAME, through a symlink", "$DUET_T855/repo", true },
+  },
+})
+
+T["absolute filter paths"]["$NAME is literal while NAME is set (#855)"]["%s"] = function(_, dir, linked)
+  local root = h.tmp_dir() .. "/" .. dir
+  nested_repo(root, "one\n")
+  local base = root
+  if linked then
+    base = h.tmp_dir() .. "/$DUET_T855"
+    assert(vim.uv.fs_symlink(root, base))
+  end
+  local all = { "$DUET_T855.txt", "$DUET_T855/a.txt", "bar.txt", "bar/a.txt" }
+  for _, path in ipairs(all) do
+    h.write_file(root, path, "new\n")
+  end
+  local cases = {
+    { { files = { base .. "/$DUET_T855.txt" } }, { "$DUET_T855.txt" } },
+    { { include = { base .. "/$DUET_T855" } }, { "$DUET_T855/a.txt" } },
+    { { exclude = { base .. "/$DUET_T855.txt" } }, { "$DUET_T855/a.txt", "bar.txt", "bar/a.txt" } },
+    { { include = { base } }, all },
+  }
+  for _, case in ipairs(cases) do
+    local spec = vim.tbl_extend("force", { cwd = root, untracked = true }, case[1])
+    eq({ case[1], paths(files_of(must_resolve(spec))) }, case)
+  end
+
+  -- repo_state() too: with bar.txt gone, only the literal name is a change.
+  vim.fn.delete(root .. "/bar.txt")
+  local state, err = wait(function(cb)
+    source().repo_state(root, { untracked = true, files = { base .. "/$DUET_T855.txt" } }, cb)
+  end)
+  eq(err, nil)
+  eq(state.dirty, true)
+
+  local outside = h.tmp_dir() .. "/$DUET_T855.txt"
+  eq({ resolve({ cwd = root, files = { outside } }) }, { nil, "source: path outside the repository: " .. outside })
+end
+
 T["contents"]["an unmerged file deleted on the old side reads as empty there"] = function()
   local root = new_repo({ ["f.txt"] = "a\n" }, "initial")
   h.git(root, "checkout", "-q", "-b", "other")
