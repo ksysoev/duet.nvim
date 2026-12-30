@@ -6909,7 +6909,7 @@ the diagrams for it: neither needs a program on your PATH.
 With lazy.nvim, which installs mermaid-text.lua too: >lua
     { "ksysoev/rubric.nvim", version = ">=0.3.0", lazy = false, opts = {} }
 <
-With |vim.pack| (Neovim 0.12 and later): >lua
+With `vim.pack` (Neovim 0.12 and later): >lua
     vim.pack.add({
       {
         src = "https://github.com/ksysoev/rubric.nvim",
