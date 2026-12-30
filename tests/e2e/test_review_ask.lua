@@ -585,7 +585,7 @@ explanation["c sends the step's note, or the text without a place, and q the ann
   e.type(child, "what for?", "<C-s>")
   local first = e.wait_for_prompts(child, 1)[1]
   first_prompt(first, ABOUT.overview .. "what for?", "uncommitted changes")
-  -- The prompt has the diagram's source, as the agent wrote it (the page draws it rendered).
+  -- The prompt has the diagram's source, as the agent wrote it (so has the page).
   eq({ first:find(" gm", 1, true), select(2, first:gsub("flowchart LR", "")) }, { nil, 2 })
   hide()
 

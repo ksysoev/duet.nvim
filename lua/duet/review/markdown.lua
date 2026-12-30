@@ -7,9 +7,9 @@
 --- start under its text; a fenced block (``` or ~~~) is not parsed, fences included, its lines
 --- shown as written. Text with no markdown wraps as duet.buf.wrap() does. Pure (render_logged()
 --- logs): no window or buffer. It also draws a review's description in the panel and the header
---- (draw_parts()). fence_open() and fence_closes() are shared with duet.diagrams and an
---- explanation's page (duet.review.explain.compose), so they agree on what a fence is; hidden()
---- gives the page the bytes a line's rendering hides.
+--- (draw_parts()). fence_open() and fence_closes() are shared with an explanation's page
+--- (duet.review.explain.compose), so they agree on what a fence is; hidden() gives the page the bytes a
+--- line's rendering hides.
 
 local M = {}
 
@@ -379,12 +379,11 @@ local function wrap(chars, first, rest, width, out)
   end
 end
 
----The fence at the start of `line` (after its spaces): its character, its length, its info
----string (trimmed) and its column (the spaces before it), or nil.
+---The fence at the start of `line` (after its spaces): its character, its length and its
+---column (the spaces before it), or nil.
 ---@param line string
 ---@return string|nil char
 ---@return integer|nil length
----@return string|nil info
 ---@return integer|nil indent
 local function fence_at(line)
   local lead, fence, info = line:match("^(%s*)(```+)(.*)$")
@@ -396,33 +395,31 @@ local function fence_at(line)
     lead, fence, info = line:match("^(%s*)(~~~+)(.*)$")
   end
   if fence then
-    return fence:sub(1, 1), #fence, vim.trim(info), #lead
+    return fence:sub(1, 1), #fence, #lead
   end
   return nil
 end
 
 ---The fence `line` opens a fenced block with, also after a list item's bullet (`- ```lua`): its
----character, its length, its info string (trimmed: ```` ```mermaid ```` gives "mermaid") and its
----indent (the bytes before the fence, a list item's bullet included: the leading spaces a line of
----the block may drop), or nil.
+---character, its length and its indent (the bytes before the fence, a list item's bullet included:
+---the leading spaces a line of the block may drop), or nil.
 ---@param line string
 ---@return string|nil char
 ---@return integer|nil length
----@return string|nil info
 ---@return integer|nil indent
 function M.fence_open(line)
-  local char, length, info, indent = fence_at(line)
+  local char, length, indent = fence_at(line)
   if char then
-    return char, length, info, indent
+    return char, length, indent
   end
   local bullet, item = line:match("^(%s*[-*+]%s+)(.*)$")
   if not bullet then
     bullet, item = line:match("^(%s*%d+%.%s+)(.*)$")
   end
   if item then
-    char, length, info, indent = fence_at(item)
+    char, length, indent = fence_at(item)
     if char then
-      return char, length, info, #bullet + indent
+      return char, length, #bullet + indent
     end
   end
   return nil
@@ -543,11 +540,9 @@ function M.render(lines, width)
 end
 
 ---The lines of a text to render(), as written (their indent is the markdown's: a list's
----nesting, a fenced block), its blank lines at the start and the end left out; and how many
----were left out at the start.
+---nesting, a fenced block), its blank lines at the start and the end left out.
 ---@param text string
----@return string[] lines
----@return integer dropped
+---@return string[]
 function M.lines_of(text)
   local lines = vim.split(text, "\n", { plain = true })
   local dropped = 0
@@ -560,7 +555,7 @@ function M.lines_of(text)
   while lines[#lines] and not lines[#lines]:find("%S") do
     lines[#lines] = nil
   end
-  return lines, dropped
+  return lines
 end
 
 ---A span of a buffer line: its row (0-based, of the lines to_lines() gives), its byte columns
@@ -571,8 +566,6 @@ end
 ---@class duet.markdown.Part
 ---@field text string
 ---@field markdown boolean
----@field diagrams? boolean its ```mermaid fences are an explanation's diagrams (the overview, a
----text step's body): the explanation's page shows each rendered in its place
 
 ---The text of `rows` as buffer lines, and their spans for extmarks: each run's groups, the
 ---outermost first.
@@ -643,7 +636,7 @@ function M.draw_parts(parts, width, plain)
   for _, part in ipairs(parts) do
     local rows ---@type duet.markdown.Row[]|nil
     if part.markdown then
-      rows = M.render_logged((M.lines_of(part.text)), width)
+      rows = M.render_logged(M.lines_of(part.text), width)
     end
     if rows then
       local texts, part_spans = M.to_lines(rows)

@@ -18,7 +18,7 @@ local HINT = "DuetDiagramHint"
 ---@param sources string[]
 ---@return duet.explain.PageLines
 local function sourced(sources)
-  return { lines = {}, widths = {}, rows = 0, first = 1, hls = {}, blocks = {}, sources = sources, overlays = {} }
+  return { lines = {}, widths = {}, rows = 0, first = 1, sources = sources, overlays = {} }
 end
 
 T["keep()"] = MiniTest.new_set({
@@ -32,7 +32,13 @@ T["keep()"] = MiniTest.new_set({
       3,
     },
     { "as many rows: the same row of them", { "1:1", "1:2", "1:2" }, { "1:1", "1:1", "1:2", "1:2" }, 3, 4 },
-    { "a diagram above it grew: moved down with it", { "1:2", "1:3" }, { "1:2", "1:2", "1:2", "1:3" }, 2, 4 },
+    {
+      "a line above it wrapped to more rows: moved down with it",
+      { "1:2", "1:3" },
+      { "1:2", "1:2", "1:2", "1:3" },
+      2,
+      4,
+    },
     { "its source line gone: nil", { "1:1", "1:9" }, { "1:1" }, 2, nil },
   },
 })
@@ -103,18 +109,15 @@ T["without a panel"] = MiniTest.new_set({
   },
 })
 
-T["without a panel"]["the header shows no description at the overview, its page the text and diagram"] = function()
+T["without a panel"]["the header shows no description at the overview, its page the text, the diagram's source"] = function()
   local root = h.git_repo({
     { files = { ["a.lua"] = { "one", "two" } }, message = "initial" },
     { files = { ["a.lua"] = { "ONE", "two" } } },
   })
-  local bin = h.tmp_dir()
-  h.write_file(bin, "render", "#!/bin/sh\nsed 's/^/R| /'\n")
-  vim.uv.fs_chmod(vim.fs.joinpath(bin, "render"), tonumber("755", 8))
   child.lua(
     [[
-    local root, cmd = ...
-    require("duet").setup({ diagrams = { cmd = { cmd } } })
+    local root = ...
+    require("duet").setup({})
     vim.fn.chdir(root)
     require("duet.review.source").resolve({ cwd = root }, function(source, err)
       assert(source, err)
@@ -132,7 +135,7 @@ T["without a panel"]["the header shows no description at the overview, its page 
       }))
     end)
   ]],
-    { root, vim.fs.joinpath(bin, "render") }
+    { root }
   )
   eq(
     h.wait(function()
@@ -146,7 +149,7 @@ T["without a panel"]["the header shows no description at the overview, its page 
           if vim.api.nvim_buf_get_name(buf):find("duet://explain-page", 1, true) then
             return vim.deep_equal(
               vim.api.nvim_buf_get_lines(buf, 0, -1, false),
-              { "# Overview", "", "T", "", "Flow:", "```", "R| graph LR", "```" }
+              { "# Overview", "", "T", "", "Flow:", "```mermaid", "graph LR", "```" }
             )
           end
         end
@@ -186,8 +189,7 @@ T["without a panel"]["the header shows no description at the overview, its page 
 end
 
 -- A Page shown in a window of the child's tab that stands for the diff's new one (`_G.win`, the
--- right of two; `_G.other` the left one): `_G.d`, its renders caught in `_G.renders` (their
--- callbacks), `_G.bar` the name its last show gave, `_G.shows` how many shows there were. Markdown
+-- right of two; `_G.other` the left one): `_G.d`, `_G.bar` the name its last show gave, `_G.shows` how many shows there were. Markdown
 -- is off, so the buffer's lines are the text shown; `_G.parts(...)` gives a page's parts, one
 -- diagram of each source.
 local PAGE = [[
@@ -196,10 +198,7 @@ local PAGE = [[
   local wins = vim.api.nvim_tabpage_list_wins(0)
   _G.other, _G.win = wins[1], wins[2]
   _G.tab = vim.api.nvim_get_current_tabpage()
-  _G.renders, _G.shows = {}, 0
-  require("duet.diagrams").render = function(_, cb)
-    _G.renders[#_G.renders + 1] = cb
-  end
+  _G.shows = 0
   _G.d = require("duet.review.explain.page").Page.new(990, {
     show = function(buf, name)
       if _G.fail_show then
@@ -240,7 +239,7 @@ local PAGE = [[
     for _, source in ipairs({ ... }) do
       texts[#texts + 1] = "```mermaid\n" .. source .. "\n```"
     end
-    return { { text = table.concat(texts, "\n"), markdown = true, diagrams = true } }
+    return { { text = table.concat(texts, "\n"), markdown = true } }
   end
   _G.page_lines = function()
     local win = _G.d:window()
@@ -266,7 +265,7 @@ T["a page"]["shown through the target, named, its keys mapped, its window dresse
     vim.wo[_G.win].signcolumn = "yes"
     _G.d:set(0, _G.parts("graph LR"), "Overview")
   ]])
-  eq(child.lua("return { _G.page_lines(), _G.bar }"), { { "rendering…" }, "Overview" })
+  eq(child.lua("return { _G.page_lines(), _G.bar }"), { { "```mermaid", "graph LR", "```" }, "Overview" })
   eq(
     child.lua([[
       local wo = vim.wo[_G.win]
@@ -281,23 +280,23 @@ T["a page"]["shown through the target, named, its keys mapped, its window dresse
   child.lua([[vim.api.nvim_win_set_buf(_G.win, vim.api.nvim_create_buf(true, false))]])
   eq(child.lua("return _G.page_lines()"), vim.NIL)
   child.lua([[_G.d:set(1, _G.parts("graph TD"), "Step 1.1 · T")]])
-  eq(child.lua("return { _G.page_lines(), _G.bar }"), { { "rendering…" }, "Step 1.1 · T" })
+  eq(child.lua("return { _G.page_lines(), _G.bar }"), { { "```mermaid", "graph TD", "```" }, "Step 1.1 · T" })
 end
 
-T["a page"]["no page here: nothing shown, a result of the position gone dropped"] = function()
+T["a page"]["no page here: nothing shown, nor on a later resize"] = function()
   child.lua([[_G.d:set(0, _G.parts("graph LR"), "Overview"); _G.d:set(1, nil, "Step 1.1")]])
   eq(child.lua("return { _G.shows, vim.v.errmsg }"), { 1, "" })
-  -- A file in the window now; the overview's result comes: the file stays.
+  -- A file in the window now; the editor is resized: the file stays.
   child.lua([[
     vim.api.nvim_win_set_buf(_G.win, vim.api.nvim_create_buf(true, false))
-    _G.renders[1]({ "R" })
+    vim.o.columns = vim.o.columns - 10
   ]])
   eq(child.lua("return { _G.page_lines(), _G.shows }"), { vim.NIL, 1 })
 end
 
-T["a page"]["a result that comes while the command-line window is open is drawn once it closes"] = function()
+T["a page"]["a resize while the command-line window is open: drawn again once it closes"] = function()
   child.lua([[_G.d:set(0, _G.parts("graph LR"), "Overview")]])
-  eq(child.lua("return _G.page_lines()"), { "rendering…" })
+  local before = child.lua("return _G.page_lines()")
   child.type_keys("q:")
   eq(child.fn.getcmdwintype(), ":")
   -- A change that fails there with E11 (no buffer but its own may change): made to fail on every
@@ -312,13 +311,20 @@ T["a page"]["a result that comes while the command-line window is open is drawn 
       return set_lines(...)
     end
   ]])
-  child.lua([[_G.renders[1]({ "R| graph LR" })]])
+  -- Closing that window restores the sizes the windows had, so the page's text changes too: a
+  -- redraw that was lost would leave the old one. No WinResized, which the close gives, so only
+  -- the redraw put off draws it.
+  child.lua([[
+    vim.o.eventignore = "WinResized"
+    _G.d.parts = _G.parts("graph TD")
+    vim.o.columns = vim.o.columns - 10
+  ]])
   -- Not drawn in the command-line window, and no error.
-  eq(child.lua("return _G.page_lines()"), { "rendering…" })
+  eq(child.lua("return _G.page_lines()"), before)
   child.type_keys(":q<CR>")
   eq(
     h.wait(function()
-      return vim.deep_equal(child.lua("return _G.page_lines()"), { "R| graph LR" })
+      return vim.deep_equal(child.lua("return _G.page_lines()"), { "```mermaid", "graph TD", "```" })
     end),
     true
   )
@@ -332,28 +338,10 @@ T["a page"]["a visit in the command-line window: shown once it closes"] = functi
   child.type_keys(":q<CR>")
   eq(
     h.wait(function()
-      return vim.deep_equal(child.lua("return _G.page_lines()"), { "rendering…" })
+      return vim.deep_equal(child.lua("return _G.page_lines()"), { "```mermaid", "graph LR", "```" })
     end),
     true
   )
-end
-
-T["a page"]["a visit renders a failed diagram again, a rendered one not"] = function()
-  child.lua([[
-    _G.d:set(0, _G.parts("a", "b"), "Overview")
-    _G.renders[1](nil, "diagrams: no renderer")
-    _G.renders[2]({ "B" })
-  ]])
-  eq(child.lua("return #_G.renders"), 2)
-  -- The same position set again but not visited (e.g. described again): nothing runs again.
-  child.lua([[_G.d:set(0, _G.parts("a", "b"), "Overview")]])
-  eq(child.lua("return #_G.renders"), 2)
-  child.lua([[_G.d:set(0, _G.parts("a", "b"), "Overview", { visit = true })]])
-  -- Only the failed one runs again: pending meanwhile, the rendered one kept.
-  eq(child.lua("return #_G.renders"), 3)
-  eq(child.lua("return _G.page_lines()"), { "rendering…", "B" })
-  child.lua([[_G.renders[3]({ "A" })]])
-  eq(child.lua("return _G.page_lines()"), { "A", "B" })
 end
 
 T["a page"]["a show that fails: an error message, no error thrown"] = function()
@@ -439,28 +427,36 @@ T["a page"]["prose wrapped to the window's text, again when it is resized"] = fu
   )
 end
 
-T["a page"]["a late result keeps the reader on the rows they read"] = function()
+T["a page"]["wrapped again, the rows above grown: the reader kept on the rows they read"] = function()
   child.lua([[
     vim.o.lines = 20
+    vim.o.columns = 200
     local lines = {}
     for i = 1, 40 do
       lines[i] = "Line " .. i .. "."
     end
-    local parts = _G.parts("graph LR")
-    parts[1].text = parts[1].text .. "\n" .. table.concat(lines, "\n")
-    _G.d:set(0, parts, "Overview")
+    -- One row in the wide window, a row a word in the narrow one, above the lines.
+    local text = "aaaaaaaaaaaaaaa bbbbbbbbbbbbbbb ccccccccccccccc\n" .. table.concat(lines, "\n")
+    _G.d:set(0, { { text = text, markdown = true } }, "Overview")
     vim.api.nvim_win_call(_G.d:window(), function()
       vim.fn.winrestview({ topline = 11, lnum = 12 })
     end)
-    _G.renders[1]({ "R1", "R2", "R3" })
+    _G.rows = #_G.page_lines()
+    vim.api.nvim_win_set_width(_G.win, 20)
   ]])
+  eq(
+    h.wait(function()
+      return child.lua("return #_G.page_lines() == _G.rows + 2")
+    end),
+    true
+  )
   local view = child.lua([[
     local win = _G.d:window()
     local v = vim.api.nvim_win_call(win, vim.fn.winsaveview)
     local buf = vim.api.nvim_win_get_buf(win)
     return { top = vim.api.nvim_buf_get_lines(buf, v.topline - 1, v.topline, false)[1], lnum = v.lnum }
   ]])
-  -- "Line 10." was at row 11 (the diagram's one row above it): two rows more above it now.
+  -- "Line 10." was at row 11, one row above it from the long line: two rows more now.
   eq(view, { top = "Line 10.", lnum = 14 })
 end
 
@@ -479,7 +475,7 @@ T["a page"]["another position starts at its top"] = function()
 end
 
 T["a page"]["a cut diagram: → on cut rows, ← once scrolled (#602)"] = function()
-  child.lua([[_G.d:set(0, _G.parts("graph LR"), "Overview"); _G.renders[1]({ ("x"):rep(300), "short" })]])
+  child.lua([[_G.d:set(0, _G.parts(("x"):rep(300) .. "\nshort"), "Overview")]])
   local function state()
     return child.lua([[
       local win = _G.d:window()
@@ -495,18 +491,25 @@ T["a page"]["a cut diagram: → on cut rows, ← once scrolled (#602)"] = functi
     ]])
   end
   local got = state()
-  eq(got.marks, { { 0, "→", HINT, got.width - 1 } })
+  -- The rows: the fence line, the wide one, the short one, the fence line (markdown off: shown).
+  eq(got.marks, { { 1, "→", HINT, got.width - 1 } })
   -- Scrolled: ← on each row with text, its own view's WinScrolled draws them.
   child.lua([[vim.api.nvim_win_call(_G.d:window(), function() vim.cmd("normal! zl") end)]])
   eq(
     h.wait(function()
-      return #state().marks == 3
+      return #state().marks == 5
     end),
     true
   )
-  eq(state().marks, { { 0, "←", HINT, 0 }, { 1, "←", HINT, 0 }, { 0, "→", HINT, got.width - 1 } })
+  eq(state().marks, {
+    { 0, "←", HINT, 0 },
+    { 1, "←", HINT, 0 },
+    { 2, "←", HINT, 0 },
+    { 3, "←", HINT, 0 },
+    { 1, "→", HINT, got.width - 1 },
+  })
   -- Another position's page that fits: shown unscrolled, no marks.
-  child.lua([[_G.d:set(1, _G.parts("graph TD"), "Step 1.1"); _G.renders[2]({ "small" })]])
+  child.lua([[_G.d:set(1, _G.parts("small"), "Step 1.1")]])
   eq(
     h.wait(function()
       return #state().marks == 0
@@ -516,9 +519,9 @@ T["a page"]["a cut diagram: → on cut rows, ← once scrolled (#602)"] = functi
 end
 
 T["a page"]["scrolled past content that got narrower: back in view, no ← (#602)"] = function()
-  child.lua([[_G.d:set(0, _G.parts("graph LR"), "Overview"); _G.renders[1]({ ("x"):rep(300), "short" })]])
+  child.lua([[_G.d:set(0, _G.parts(("x"):rep(300) .. "\nshort"), "Overview")]])
   child.lua([[vim.api.nvim_win_call(_G.d:window(), function() vim.fn.winrestview({ leftcol = 250 }) end)]])
-  child.lua([[_G.d.results[1] = { lines = { "short" } }; _G.d:refresh()]])
+  child.lua([[_G.d:set(0, _G.parts("short"), "Overview")]])
   local got = child.lua([[
     local win = _G.d:window()
     local ns = vim.api.nvim_get_namespaces()["duet.explain.page.marks"]

@@ -105,6 +105,33 @@ local function check_core()
   end
 end
 
+-- The optional plugin that draws an explanation's diagrams, and the first release that draws them on
+-- its page.
+local RUBRIC = "rubric.nvim (https://github.com/ksysoev/rubric.nvim), v0.3.0 or later"
+
+---The `diagrams` section: whether rubric.nvim is there to draw an explanation's diagrams. duet
+---draws none itself, and does not need it.
+local function check_diagrams()
+  local ok, rubric = pcall(require, "rubric")
+  if not ok or type(rubric) ~= "table" or type(rubric.setup) ~= "function" then
+    vim.health.info(
+      ("rubric.nvim not found: an explanation's diagrams show as Mermaid source. To draw them, install %s"):format(
+        RUBRIC
+      )
+    )
+    return
+  end
+  local version
+  if type(rubric.version) == "function" then
+    local got, value = pcall(rubric.version)
+    version = got and type(value) == "string" and value or nil
+  end
+  vim.health.ok("rubric.nvim found" .. (version and (": version " .. version) or ""))
+  vim.health.info(
+    "rubric.nvim draws diagrams with mermaid-text.lua: `:checkhealth rubric` says whether it is installed"
+  )
+end
+
 -- Built-in checks. Add feature checks here with a lazy require, e.g.:
 --   M.register("agents", function() require("duet.agents").health() end)
 M.register("duet", check_core)
@@ -117,9 +144,7 @@ end)
 M.register("watch", function()
   require("duet.watch").health()
 end)
-M.register("diagrams", function()
-  require("duet.diagrams").health()
-end)
+M.register("diagrams", check_diagrams)
 M.register("review", function()
   require("duet.review.icons").health()
 end)

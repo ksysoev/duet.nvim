@@ -741,9 +741,7 @@ end
 ---description()'s text in parts, joined by line breaks: the agent's text (the overview, a group's
 ---summary, a step's body) with `markdown`, drawn as markdown (each part apart, as the notes and
 ---summaries in the diff are), and duet's lines around it (the titles, the position, the context
----note and the blank lines between) without: shown as written. {} for a step on code. The
----overview and a text step's body (no file) have `diagrams`: their ```mermaid fences are the
----diagrams their page shows (page_parts()).
+---note and the blank lines between) without: shown as written. {} for a step on code.
 ---@param walk duet.explain.Explanation
 ---@param pos integer 0: the overview; k: the k-th step of steps()
 ---@return duet.markdown.Part[]
@@ -756,7 +754,7 @@ function M.description_parts(walk, pos)
     local parts = { { text = head, markdown = false } }
     if walk.overview ~= "" then
       parts[#parts + 1] = { text = "", markdown = false }
-      parts[#parts + 1] = { text = walk.overview, markdown = true, diagrams = true }
+      parts[#parts + 1] = { text = walk.overview, markdown = true }
     end
     return parts
   end
@@ -789,8 +787,7 @@ function M.description_parts(walk, pos)
   end
   if step.body ~= "" then
     parts[#parts + 1] = { text = "", markdown = false }
-    -- A text step's body carries diagrams; a step on a whole file's shows its fences as written.
-    parts[#parts + 1] = { text = step.body, markdown = true, diagrams = step.file == nil or nil }
+    parts[#parts + 1] = { text = step.body, markdown = true }
   end
   return parts
 end
@@ -839,8 +836,7 @@ end
 ---explanation's title and the count of changes not covered on the lines under it, then the
 ---overview), a text step's (one without a file: its head, step_head(), then its group's summary and
 ---its body); nil where there is no page (an empty overview, a step on code or on a whole file),
----whose description is the view's (description_parts()). The overview and a text step's body have
----`diagrams`: their ```mermaid fences are the diagrams the page shows.
+---whose description is the view's (description_parts()).
 ---@param walk duet.explain.Explanation
 ---@param pos integer 0: the overview; k: the k-th step of steps()
 ---@return duet.markdown.Part[]|nil
@@ -865,7 +861,7 @@ function M.page_parts(walk, pos)
     return {
       { text = table.concat(head, "\n"), markdown = true },
       { text = "", markdown = false },
-      { text = walk.overview, markdown = true, diagrams = true },
+      { text = walk.overview, markdown = true },
     }
   end
   local step = assert(M.steps(walk)[pos], "explain: no such step")
@@ -880,7 +876,7 @@ function M.page_parts(walk, pos)
   end
   if step.body ~= "" then
     parts[#parts + 1] = { text = "", markdown = false }
-    parts[#parts + 1] = { text = step.body, markdown = true, diagrams = true }
+    parts[#parts + 1] = { text = step.body, markdown = true }
   end
   return parts
 end

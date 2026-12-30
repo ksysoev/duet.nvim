@@ -2,7 +2,7 @@
 # Mermaid diagram in the tour's overview; the user looks at the diagram, steps through the tour, adds
 # a note on a step and hands it back, Claude answers. Run through demo/render.sh (mise run demo),
 # which builds the scratch project (demo/project.sh explain: duet.nvim before PR #502, with that
-# PR's change uncommitted), installs the diagram renderer and sets $DUET_DEMO_INIT.
+# PR's change uncommitted), fetches the plugins and sets $DUET_DEMO_INIT.
 
 Output demo/out/explain.gif
 
@@ -33,7 +33,7 @@ Sleep 500ms
 Enter
 # Claude calls explain: the review opens in a new tab, the tour in its panel (the overview,
 # then the groups and their steps). The overview shows on a page in the diff area, in place of
-# a file, the focus in it, its markdown drawn and its diagram rendered in place by mmdflux. (A
+# a file, the focus in it, its markdown drawn and its diagram drawn in place by rubric.nvim. (A
 # recording waits for the model; a replay does not.) Waited for by the page's winbar, right of
 # the panel's border.
 Wait+Screen@300s /│Overview/

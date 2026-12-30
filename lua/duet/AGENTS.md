@@ -69,7 +69,6 @@ ask/popup.lua              -- the question popup: its float, keys, input and key
 ask/hook.lua               -- the hook ask_user's handler: the agent's own question tool, in the popup
 show.lua                   -- documents shown to the user, and the recent ones
 status.lua                 -- agent status for a statusline and notifications
-diagrams.lua               -- Mermaid diagrams rendered as text by an external CLI
 title.lua                  -- the terminal title from the most urgent session
 plan.lua                   -- plan review: the hook plan_review's handler
 history.lua                -- review history: saved reviews and notes, :Duet history

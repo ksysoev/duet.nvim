@@ -2,8 +2,8 @@
 --- changes (duet.review.explain.model) shown on a review session (duet.review.session) of
 --- them. The panel lists the overview, the groups and their steps in the order given; the
 --- overview (not empty) and a text step (no file) are shown on a page, in the diff area in place
---- of a file (duet.review.explain.page): their whole text, its markdown drawn, each ```mermaid
---- fence's diagram rendered in its place; the view's description is then empty. It shows a step
+--- of a file (duet.review.explain.page): their whole text, its markdown drawn (a
+--- diagram's source as written, for a render plugin to draw); the view's description is then empty. It shows a step
 --- on a whole file, and nothing for a step on code, whose note is in the diff. It opens at the
 --- overview: its page, focused, or for an empty overview the first step's file (of the first step
 --- that names one), the panel focused; a step key or `<CR>` that goes to a page moves the focus
@@ -93,9 +93,8 @@ local function define_highlights()
     DuetExplainStepCurrent = "Title",
     DuetExplainNote = "Comment",
     DuetExplainSummary = "Comment",
-    -- A diagram's `rendering…` and the page's cut marks, and a failed render's reason.
+    -- The marks of a page's cut rows, a wide diagram's or another block's.
     DuetDiagramHint = "Special",
-    DuetDiagramError = "Comment",
   }) do
     vim.api.nvim_set_hl(0, group, { link = link, default = true })
   end
@@ -423,12 +422,10 @@ end
 
 ---Describe position `p` in the view (description_of()) and show its page in the diff area, if
 ---it has one, in place of the file shown (whose markers and range go): with `focus`, the page
----focused; with `visit` (a step key, <CR>, a click: go()), a diagram of its page that failed is
----rendered again.
+---focused.
 ---@param p integer
 ---@param focus? boolean
----@param visit? boolean
-function Explain:describe(p, focus, visit)
+function Explain:describe(p, focus)
   local session = self.session
   ---@cast session -?
   local model = require("duet.review.explain.model")
@@ -436,7 +433,7 @@ function Explain:describe(p, focus, visit)
   if self.page then
     -- The file's markers and range go once the page shows (show below), also one shown later
     -- (the command-line window open).
-    self.page:set(p, model.page_parts(self.walk, p), self:page_name(p), { focus = focus, visit = visit })
+    self.page:set(p, model.page_parts(self.walk, p), self:page_name(p), { focus = focus })
   end
 end
 
@@ -456,7 +453,7 @@ function Explain:go(p, how)
   local view = session.view
   view:set_current(model.entry_of(self.kinds, p))
   -- Its markdown drawn while the option is on (read now, as the markers do); its page.
-  self:describe(p, focus, true)
+  self:describe(p, focus)
   -- The current step's marker, if its file is shown; else once it is ("shown").
   self:draw_markers()
   local step = self.steps[p]
@@ -945,7 +942,7 @@ function Explain:start(opts)
   end)
   -- The overview's page, focused; an empty overview: its title in the description, the panel
   -- focused (its first step's file shown below).
-  self:describe(0, true, true)
+  self:describe(0, true)
   if #left_out > 0 then
     require("duet.util").notify(
       ("explanation: %s left out, with no key here:\n%s"):format(

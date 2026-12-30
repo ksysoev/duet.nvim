@@ -98,7 +98,7 @@ T["text() holds every rule of the protocol"] = function()
       .. "picture in a few lines.",
     "A page (a text-only step, item 7) is not held to 1 to 3 sentences: it runs to the few short paragraphs its "
       .. "concept needs",
-    -- Diagrams as Mermaid fences, which duet renders (#580), for any concept on a page (#747).
+    -- Diagrams as Mermaid fences, which a render plugin draws (#580), for any concept on a page (#747).
     "one may explain any concept on a page (the overview or a text-only step)",
     "A diagram is a ```mermaid fenced block",
     "preferably a `flowchart` with a direction (e.g. `flowchart LR`) or a `sequenceDiagram`",

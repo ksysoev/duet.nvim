@@ -36,7 +36,7 @@ explain.lua                -- an explanation over a review session: outline, des
 explain/model.lua          -- an explanation's model: parse, check against the diff, outline, notes (pure)
 explain/markers.lua        -- an explanation's step markers: signs and notes as virtual lines, padded, scrolled
 explain/page.lua           -- an explanation's page: the overview or a text step, drawn in the diff area
-explain/compose.lua        -- a page's lines: the text wrapped, its diagrams in place (pure)
+explain/compose.lua        -- a page's lines: the text wrapped, its fenced blocks as written (pure)
 explain/prompt.lua         -- the explain protocol: MCP prompt, :Duet explain, the skill (pure)
 ```
 
