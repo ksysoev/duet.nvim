@@ -3977,7 +3977,9 @@ The tools ~
                another block) are never wrapped; the spaces between two
                words of a row are kept, and tabs are expanded to stops of
                4 columns. A fenced block opened on a list item's line
-               keeps its bullet, drawn over its first row. Wrapped again
+               keeps its bullet; when its lines start left of the item's
+               text, they are moved right together, under it, so the
+               block stays in the list. Wrapped again
                (the editor or the review's windows resized), the page
                keeps the line at the top of its view there. The
                markdown is drawn only with the `markdown` and

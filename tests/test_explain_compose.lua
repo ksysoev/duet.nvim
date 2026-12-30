@@ -221,6 +221,26 @@ T["lines(): a diagram: its source in its place, in a block still named mermaid"]
   eq((compose({ md(text) }, { width = 20 })), want)
 end
 
+T["lines(): whether a plugin may draw a diagram on the page"] = MiniTest.new_set({
+  parametrize = {
+    { "a mermaid block", { "```mermaid", "graph", "```" }, true, true },
+    {
+      "on a list item's line, its info string in another case",
+      { "- ~~~ Mermaid title", "  graph", "  ~~~" },
+      true,
+      true,
+    },
+    { "in a block quote", { "> ```mermaid", "> graph", "> ```" }, true, true },
+    { "another block", { "```mermaid-js", "graph", "```", "mermaid" }, true, false },
+    { "markdown off: no plugin draws the page", { "```mermaid", "graph", "```" }, false, false },
+  },
+})
+
+T["lines(): whether a plugin may draw a diagram on the page"]["%s"] = function(_, text, markdown, want)
+  local _, page = compose({ md(text) }, { markdown = markdown })
+  eq(page.diagram, want)
+end
+
 T["lines(): each line's source line, shared by the rows wrapped from it"] = function()
   local _, page = compose({
     { text = "Head", markdown = false },
@@ -448,11 +468,18 @@ T["lines(): a fence on a list item's line: read as a fence, the bullet an overla
       { "list", "list_item", "fenced_code_block" },
     },
     {
-      "a block not indented under its item: the bullet never over its text",
-      { "- ```mermaid", "graph TD", "```" },
-      { "0|  ```mermaid", "8|graph TD", "0|  ```" },
-      {},
-      { "fenced_code_block" },
+      "a diagram not indented under its item: moved right together, the list goes on",
+      { "- a", "- ```mermaid", "flowchart LR", "", "  A --> B", "```", "- b" },
+      { "3|- a", "0|- ```mermaid", "14|  flowchart LR", "0|", "11|    A --> B", "0|  ```", "3|- b" },
+      { { row = 2, col = 0, text = "-", hl = "@markup.list", fence = 1 } },
+      { "list", "list_item", "list_item", "fenced_code_block", "list_item" },
+    },
+    {
+      "a block indented less than its item's text: moved by what its least indented line lacks",
+      { "10. ```yaml", "    a:", "  b: 1", " ```", "11. c" },
+      { "0|10. ```yaml", "8|      a:", "8|    b: 1", "0|    ```", "5|11. c" },
+      { { row = 1, col = 0, text = "10.", hl = "@markup.list", fence = 0 } },
+      { "list", "list_item", "fenced_code_block", "list_item" },
     },
     {
       "a blank first line: the bullet on the next one, which has room for it",
@@ -462,18 +489,18 @@ T["lines(): a fence on a list item's line: read as a fence, the bullet an overla
       { "list", "list_item", "list", "list_item", "fenced_code_block" },
     },
     {
-      "an agent's fence on a bullet line: the fence at the item's indent, the list one list",
+      "another block on a bullet's line: as a diagram, the fence line as written, the list one list",
       { "- a", "- ```sh", "  ls", "  ```", "- b" },
-      { "3|- a", "0|  ```sh", "4|  ls", "0|  ```", "3|- b" },
-      { { row = 2, col = 0, text = "-", hl = "@markup.list" } },
-      { "list", "list_item", "fenced_code_block", "list_item" },
+      { "3|- a", "0|- ```sh", "4|  ls", "0|  ```", "3|- b" },
+      { { row = 2, col = 0, text = "-", hl = "@markup.list", fence = 1 } },
+      { "list", "list_item", "list_item", "fenced_code_block", "list_item" },
     },
     {
-      "an agent's fence on a wide numbered bullet, first: at 3, closed at 3",
+      "another block on a wide numbered bullet",
       { "10.  ```sh", "     ls", "     ```" },
-      { "0|   ```sh", "7|     ls", "0|   ```" },
-      { { row = 1, col = 0, text = "10.", hl = "@markup.list" } },
-      { "fenced_code_block" },
+      { "0|10.  ```sh", "7|     ls", "0|     ```" },
+      { { row = 1, col = 0, text = "10.", hl = "@markup.list", fence = 0 } },
+      { "list", "list_item", "fenced_code_block" },
     },
   },
 })
@@ -510,6 +537,12 @@ T["lines(): a fence on a list item's line, fence lines shown: the bullet as writ
       { "- a", "- ```sh", "  ls", "  ```", "- b" },
       { "3|- a", "7|- ```sh", "4|  ls", "5|  ```", "3|- b" },
       { "list", "list_item", "list_item", "fenced_code_block", "list_item" },
+    },
+    {
+      "a block not indented under its item: moved right, the list goes on",
+      { "- ```mermaid", "graph TD", "```", "- b" },
+      { "12|- ```mermaid", "10|  graph TD", "5|  ```", "3|- b" },
+      { "list", "list_item", "fenced_code_block", "list_item" },
     },
     {
       "an agent's fence on a bullet line left open: closed at the item's content column",
@@ -560,6 +593,10 @@ T["lines() with markdown off"]["as written: no fence added, raw widths, a diagra
   })
   eq(page.overlays, {})
   eq(page.rows, 9)
+  -- A block on a list item's line, not indented under it: not moved.
+  local text = { "- ```mermaid", "graph TD", "```", "- b" }
+  local _, off = compose({ md(text) }, { width = 16, markdown = false })
+  eq(off.lines, text)
 end
 
 return T

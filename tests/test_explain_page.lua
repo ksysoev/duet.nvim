@@ -18,7 +18,7 @@ local HINT = "DuetDiagramHint"
 ---@param sources string[]
 ---@return duet.explain.PageLines
 local function sourced(sources)
-  return { lines = {}, widths = {}, rows = 0, first = 1, sources = sources, overlays = {} }
+  return { lines = {}, widths = {}, rows = 0, first = 1, sources = sources, overlays = {}, diagram = false }
 end
 
 T["keep()"] = MiniTest.new_set({
@@ -533,9 +533,13 @@ T["a page"]["scrolled past content that got narrower: back in view, no ← (#602
   eq(got, { leftcol = 0, marks = 0 })
 end
 
-T["a page"]["something drawn wider than the lines (a plugin's diagram): scrolled, the view stays there"] = function()
+T["a page"]["a diagram, drawn wider than its lines by a plugin: the view stays where it is scrolled"] = function()
   child.lua([[
-    _G.d:set(0, _G.parts("short"), "Overview")
+    vim.o.columns = 200
+    require("duet").setup({ review = { explain = { markdown = true } } })
+    local parts = _G.parts("short")
+    parts[1].text = parts[1].text .. "\n\n" .. ("word "):rep(16)
+    _G.d:set(0, parts, "Overview")
     local win = _G.d:window()
     -- As a render plugin does: inline virtual text wider than the window on the diagram's line.
     vim.api.nvim_buf_set_extmark(
@@ -559,12 +563,44 @@ T["a page"]["something drawn wider than the lines (a plugin's diagram): scrolled
   local function marked()
     return child.lua("return _G.view().marks > 0")
   end
-  -- The ← of the three lines: the page has followed the scroll (WinScrolled).
+  -- The ← of the two lines with text shown: the page has followed the scroll (WinScrolled).
   eq(h.wait(marked), true)
-  eq(child.lua("return _G.view()"), { leftcol = 40, marks = 3 })
+  eq(child.lua("return _G.view()"), { leftcol = 40, marks = 2 })
   -- Drawn again with nothing changed (the review's tab entered): still there.
   child.lua([[vim.cmd("tabnew"); vim.cmd("tabprevious")]])
-  eq(child.lua("return _G.view()"), { leftcol = 40, marks = 3 })
+  eq(child.lua("return _G.view()"), { leftcol = 40, marks = 2 })
+  -- A narrower window, the prose wrapped again: still there.
+  child.lua([[_G.rows = #_G.page_lines(); vim.api.nvim_win_set_width(_G.win, 60)]])
+  eq(
+    h.wait(function()
+      return child.lua("return #_G.page_lines() > _G.rows")
+    end),
+    true
+  )
+  eq(child.lua("return _G.view().leftcol"), 40)
+end
+
+T["a page"]["no diagram, a line longer than shown (a link's hidden URL): zL goes back to the last view"] = function()
+  child.lua([[
+    require("duet").setup({ review = { explain = { markdown = true } } })
+    local text = "See [the docs](https://example.com/" .. ("a"):rep(300) .. ") now."
+    _G.d:set(0, { { text = text, markdown = true } }, "Overview", { focus = true })
+    -- After the page's own WinScrolled.
+    vim.api.nvim_create_autocmd("WinScrolled", {
+      callback = function()
+        _G.scrolled = true
+      end,
+    })
+  ]])
+  child.type_keys("zL")
+  eq(
+    h.wait(function()
+      return child.lua("return _G.scrolled == true")
+    end),
+    true
+  )
+  -- The line fits as shown: its last view is the first.
+  eq(child.lua("return vim.fn.winsaveview().leftcol"), 0)
 end
 
 T["a page"]["scrolled, then its window wider than the lines: back in view, no ←"] = function()

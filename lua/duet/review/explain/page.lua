@@ -167,7 +167,6 @@ end
 ---@field buf integer|nil the page's buffer
 ---@field group integer|nil its augroup
 ---@field ended boolean the explanation ended: nothing more is shown
----@field text_width? integer the width of the text of the page's window at the last refresh
 ---@field top? boolean the view goes back to the top once the lines are written in the page's window (another position)
 ---@field highlighted? boolean treesitter's markdown highlighting runs in the buffer
 ---@field failed? boolean treesitter's markdown highlighting could not start: the page is drawn as markdown off
@@ -407,25 +406,6 @@ function Page:dress(win)
   wo.concealcursor = "nc"
 end
 
----Scroll `win`, `width` cells of text wide, back to the last view of lines as wide as `widths` (as
----shown) when it is scrolled past it. Only for content that got narrower or a window that got wider,
----not on a scroll: what a render plugin draws (a diagram) may be wider than the lines.
----@param win integer
----@param widths integer[]
----@param width integer
-function M.unscroll(win, widths, width)
-  local widest = 0
-  for _, w in ipairs(widths) do
-    widest = math.max(widest, w)
-  end
-  local most = math.max(0, widest - width)
-  vim.api.nvim_win_call(win, function()
-    if vim.fn.winsaveview().leftcol > most then
-      vim.fn.winrestview({ leftcol = most })
-    end
-  end)
-end
-
 ---Compose the page again (a resize, the option) for the width of its window, and write
 ---it into its buffer when it changed. While the review shows it, the view's top line and the
 ---cursor's stay on the source lines they showed (keep()), or go to the top for another position.
@@ -455,7 +435,7 @@ function Page:refresh()
   end
   vim.api.nvim_buf_clear_namespace(buf, ns, 0, -1)
   for _, o in ipairs(page.overlays) do
-    if not (win and o.fence and row_shown(win, o.fence)) then
+    if not (win and row_shown(win, o.fence)) then
       vim.api.nvim_buf_set_extmark(
         buf,
         ns,
@@ -491,11 +471,6 @@ function Page:refresh()
     end
   end
   self.top = nil
-  local width = text_width(win)
-  if before and not vim.deep_equal(before.lines, page.lines) or self.text_width and width > self.text_width then
-    M.unscroll(win, page.widths, width)
-  end
-  self.text_width = width
   self:mark()
 end
 
@@ -563,7 +538,10 @@ function Page:pend(pending)
 end
 
 ---Draw the markers of the cut rows (markers()) for the width and scroll of the page's window, in
----window columns, so they stay put while it scrolls; a failure is logged.
+---window columns, so they stay put while it scrolls; a failure is logged. A view scrolled past the
+---last one of the lines (a hidden URL makes a line longer than shown; content that got narrower, a
+---window that got wider) goes back to it first, but not on a page with a diagram: a render plugin may
+---draw it wider than its lines, by how much is not known.
 function Page:mark()
   local win = self:window()
   local buf = self.buf
@@ -573,7 +551,14 @@ function Page:mark()
   end
   local ok, err = pcall(function()
     local width = text_width(win)
-    local leftcol = vim.api.nvim_win_call(win, vim.fn.winsaveview).leftcol
+    local most = page.diagram and math.huge or math.max(0, vim.fn.max(page.widths) - width)
+    local leftcol = vim.api.nvim_win_call(win, function()
+      local at = vim.fn.winsaveview().leftcol
+      if at > most then
+        vim.fn.winrestview({ leftcol = most })
+      end
+      return math.min(at, most)
+    end)
     vim.api.nvim_buf_clear_namespace(buf, marks_ns, 0, -1)
     for _, marker in ipairs(M.markers(page.widths, leftcol, width)) do
       local right = marker.side == ">"
